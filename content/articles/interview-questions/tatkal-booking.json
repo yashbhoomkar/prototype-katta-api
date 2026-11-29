@@ -532,6 +532,33 @@
             "max": 24000
           }
         ]
+      },
+      {
+        "id": "bots",
+        "name": "Bots at 10:00",
+        "desc": "At 10:10 one bot network sends 150 times the usual traffic for 15 minutes. These are model figures. Real travellers must still get a berth.",
+        "hours": 1,
+        "startHour": 10,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "noCrash"
+          }
+        ],
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "abuse",
+            "factor": 150,
+            "minutes": 15
+          }
+        ]
       }
     ],
     "start": {
@@ -692,16 +719,33 @@
               ]
             }
           }
+        },
+        {
+          "id": "gw",
+          "type": "apigw",
+          "x": 240,
+          "y": -160,
+          "name": "API gateway",
+          "config": {
+            "rateLimit": "perClient",
+            "perClientRps": 5
+          }
         }
       ],
       "edges": [
         {
           "from": "clients",
-          "to": "cdn"
+          "to": "cdn",
+          "carries": [
+            "open"
+          ]
         },
         {
           "from": "cdn",
-          "to": "lb"
+          "to": "lb",
+          "carries": [
+            "open"
+          ]
         },
         {
           "from": "lb",
@@ -725,6 +769,20 @@
         {
           "from": "w",
           "to": "db"
+        },
+        {
+          "from": "clients",
+          "to": "gw",
+          "carries": [
+            "book"
+          ]
+        },
+        {
+          "from": "gw",
+          "to": "lb",
+          "carries": [
+            "book"
+          ]
         }
       ]
     },
@@ -1813,6 +1871,195 @@
             "to": "db"
           }
         ]
+      },
+      {
+        "name": "No limit per client",
+        "why": "One bot sends hundreds of booking calls a second. With no limit on each client, its calls use the room real travellers need.",
+        "fails": "bots",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 9,
+              "zones": 3
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 0,
+            "name": "Bookings to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 0,
+            "name": "Berth bookers",
+            "config": {
+              "size": "m5.large",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Berth inventory",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 2,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "berths",
+                    "fields": [
+                      {
+                        "name": "train_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "berth_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "booked_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "booked_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "train_id",
+                      "berth_id"
+                    ]
+                  },
+                  {
+                    "name": "trains",
+                    "fields": [
+                      {
+                        "name": "train_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "berths_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "train_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "gw",
+            "type": "apigw",
+            "x": 240,
+            "y": -160,
+            "name": "API gateway",
+            "config": {
+              "rateLimit": "off"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn",
+            "carries": [
+              "open"
+            ]
+          },
+          {
+            "from": "cdn",
+            "to": "lb",
+            "carries": [
+              "open"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db",
+            "carries": [
+              "open"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "clients",
+            "to": "gw",
+            "carries": [
+              "book"
+            ]
+          },
+          {
+            "from": "gw",
+            "to": "lb",
+            "carries": [
+              "book"
+            ]
+          }
+        ]
       }
     ],
     "mutantsAllowed": [
@@ -1993,8 +2240,12 @@
       {
         "step": "design",
         "x": "Booking can only go so fast. A Queue between the API and the berth bookers is the line. Book a berth only if it is still free, in a database with a standby in another zone."
+      },
+      {
+        "step": "design",
+        "x": "Bots hammer the booking call. Put an API gateway on that path with a limit for each client, so one bot cannot use up the room real travellers need. The page everyone reads stays on the CDN."
       }
     ],
-    "referenceNote": "The CDN answers the page everyone refreshes. Bookings go through a queue to berth bookers, which book a berth only if it is still free, in a database with a standby in another zone."
+    "referenceNote": "The CDN answers the page everyone refreshes. Bookings go through a queue to berth bookers, which book a berth only if it is still free, in a database with a standby in another zone. Booking calls pass an API gateway that limits each client, so a bot cannot crowd out real travellers."
   }
 }
