@@ -952,6 +952,7 @@
     {
       "date": "29 Nov 2026",
       "items": [
+        "3D is now the default everywhere, on every phone. A Try it in 2D button on each 3D scene switches to the flat view, and the choice is remembered on the other pages. If you ask your device for less motion, 3D waits for a tap.",
         "New test on Tatkal booking, \"Bots at 10:00\": one bot sends 150 times the normal traffic (model figures), and an API gateway with a limit for each client keeps real travellers booking.",
         "The footer no longer squeezes its text into a narrow column on tablets and small laptops.",
         "Replay and Watch now open in 3D by default. Phones with little memory still start in 2D, and the 2D | 3D switch remembers your choice.",
