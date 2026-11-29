@@ -913,7 +913,7 @@
       ],
       [
         "Feedback",
-        "The Report button on every page lets you tell us about a problem or an idea. Quick feedback sends your note. Visual feedback also takes a screenshot of the page when you open that tab, shows it to you first, and sends it with your note. Either way the page address (without anything after a ? or #), your browser, screen size, language, the site's version and the time go with it. It is sent through BugDrop (bugdrop.dev) to a public GitHub repository the owner uses to fix problems, so anyone can read what you send, the screenshot included: leave out anything private. Nothing is sent until you press Send. To turn the button off, open any page with ?feedback=off."
+        "The Feedback button on every page lets you tell us about a problem or an idea. Quick feedback sends your note. Visual feedback also takes a screenshot of the page when you open that tab, shows it to you first, and sends it with your note. Either way the page address (without anything after a ? or #), your browser, screen size, language, the site's version and the time go with it. It is sent through BugDrop (bugdrop.dev) to a public GitHub repository the owner uses to fix problems, so anyone can read what you send, the screenshot included: leave out anything private. Nothing is sent until you press Send. To turn the button off, open any page with ?feedback=off."
       ]
     ]
   },
@@ -952,7 +952,8 @@
     {
       "date": "29 Nov 2026",
       "items": [
-        "Problem pages no longer crash on phones with little memory: the canvas now starts in 2D there, and you can switch to 3D."
+        "Problem pages no longer crash on phones with little memory: the canvas now starts in 2D there, and you can switch to 3D.",
+        "The blue Report button is now called Feedback, and the Feedback tab shows in the screenshot you send."
       ]
     },
     {
