@@ -83,8 +83,8 @@
     {
       "t": "code",
       "label": "API",
-      "x": "GET  /trains/12951-3A-0112/tatkal      → 200 { \"status\": \"tatkal open\", \"berths_left\": 64 }\nPOST /trains/12951-3A-0112/line         → 202 { \"token\": \"…signed…\", \"place\": 41207 }\nPOST /trains/12951-3A-0112/bookings     Authorization: Bearer <token>   { \"berth_id\": \"B2-14\", \"user_id\": \"u1\" }   → 202 { \"accepted\": true }",
-      "say": "Read whether Tatkal is open, join the line and get a signed token with your place, and book a berth with an admitted token."
+      "x": "GET  /trains/12951-3A-0112/tatkal      → 200 { \"status\": \"tatkal open\", \"berths_left\": 64 }\nPOST /trains/12951-3A-0112/line         → 202 { \"token\": \"…signed…\", \"place\": 41207 }\nPOST /trains/12951-3A-0112/bookings     Authorization: Bearer <token>   { \"berth_id\": \"B2-14\", \"user_id\": \"u1\" }   → 202 { \"accepted\": true }\nGET  /bookings/8K2L9       → 200 { \"pnr\": \"8K2L9\", \"status\": \"confirmed\", \"berth_id\": \"B2-14\" }",
+      "say": "Read whether Tatkal is open, join the line and get a signed token with your place, book a berth with an admitted token, and check the booking with its PNR."
     },
     {
       "t": "h2",
@@ -529,7 +529,7 @@
           },
           {
             "kind": "cost",
-            "max": 23200
+            "max": 24000
           }
         ]
       }
@@ -603,7 +603,7 @@
           "name": "Booking service",
           "config": {
             "size": "c5.2xlarge",
-            "count": 12,
+            "count": 9,
             "zones": 3
           }
         },
@@ -623,7 +623,7 @@
           "name": "Berth bookers",
           "config": {
             "size": "m5.large",
-            "count": 6,
+            "count": 8,
             "zones": 2
           }
         },
@@ -637,7 +637,7 @@
             "engine": "postgres",
             "size": "db.r5.2xlarge",
             "multiAz": true,
-            "shards": 1,
+            "shards": 2,
             "schema": {
               "tables": [
                 {
@@ -1816,12 +1816,10 @@
       }
     ],
     "mutantsAllowed": [
-      "remove:lb",
       "engine:db:dynamodb",
       "engine:db:cassandra"
     ],
     "mutantsAllowedWhy": {
-      "remove:lb": "The CDN may reach the booking servers directly in this model.",
       "engine:db:dynamodb": "DynamoDB has conditional writes: booking a berth only if it is free works the same.",
       "engine:db:cassandra": "Cassandra books a berth only if it is free with a lightweight transaction: as good for 5,000 bookings a second."
     },

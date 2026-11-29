@@ -754,8 +754,8 @@
           "y": 0,
           "name": "Video API",
           "config": {
-            "size": "m5.xlarge",
-            "count": 3,
+            "size": "c5.2xlarge",
+            "count": 2,
             "zones": 3
           }
         },
@@ -889,7 +889,7 @@
           "name": "Transcoders",
           "config": {
             "size": "c5.2xlarge",
-            "count": 9,
+            "count": 6,
             "zones": 3
           }
         }
@@ -2124,13 +2124,11 @@
       }
     ],
     "mutantsAllowed": [
-      "remove:lb",
       "ttl:cache",
       "engine:db:dynamodb",
       "engine:db:mongodb"
     ],
     "mutantsAllowedWhy": {
-      "remove:lb": "The CDN may reach the API group directly in this model.",
       "ttl:cache": "How long video details stay cached only changes how soon a new title shows; no test asks for that.",
       "engine:db:dynamodb": "DynamoDB is an equally good store for video details keyed by video.",
       "engine:db:mongodb": "MongoDB is an equally good store for video details keyed by video."

@@ -588,7 +588,7 @@
           "name": "Search API",
           "config": {
             "size": "m5.xlarge",
-            "count": 4,
+            "count": 5,
             "zones": 2,
             "timeoutMs": 300
           }
@@ -616,7 +616,7 @@
             "engine": "opensearch",
             "size": "r6g.2xlarge.search",
             "multiAz": true,
-            "shards": 3,
+            "shards": 2,
             "schema": {
               "tables": [
                 {
@@ -1489,11 +1489,9 @@
       }
     ],
     "mutantsAllowed": [
-      "remove:lb",
       "onezone:cache"
     ],
     "mutantsAllowedWhy": {
-      "remove:lb": "Clients may reach the Service group directly in this model.",
       "onezone:cache": "The index can take every search of the dinner peak for the 15 minutes the cache is gone: the replica only saves warming it up again."
     },
     "rubric": {

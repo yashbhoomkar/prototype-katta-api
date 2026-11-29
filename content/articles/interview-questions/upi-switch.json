@@ -828,7 +828,7 @@
           "name": "UPI switch",
           "config": {
             "size": "c5.2xlarge",
-            "count": 5,
+            "count": 6,
             "zones": 3
           }
         },
@@ -842,7 +842,7 @@
             "engine": "postgres",
             "size": "db.r5.2xlarge",
             "multiAz": true,
-            "shards": 4,
+            "shards": 6,
             "schema": {
               "tables": [
                 {
@@ -933,7 +933,7 @@
           "name": "Bank workers",
           "config": {
             "size": "m5.large",
-            "count": 16,
+            "count": 10,
             "zones": 2
           }
         },
@@ -2825,7 +2825,7 @@
       "remove:lb"
     ],
     "mutantsAllowedWhy": {
-      "remove:lb": "The payer apps and the banks may call the switch directly in this model."
+      "remove:lb": "The API gateway already spreads the calls across the switch's instances, so the load balancer behind it adds nothing in this model."
     },
     "rubric": {
       "fr": [

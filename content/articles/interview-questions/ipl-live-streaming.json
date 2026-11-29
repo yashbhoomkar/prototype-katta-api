@@ -2323,12 +2323,10 @@
       }
     ],
     "mutantsAllowed": [
-      "remove:lb",
       "half:cache:nodes",
       "ttl:cache"
     ],
     "mutantsAllowedWhy": {
-      "remove:lb": "The CDN may reach the origin servers directly in this model.",
       "half:cache:nodes": "Half as many shield nodes still hold every live segment: a live segment is small and short-lived.",
       "ttl:cache": "A live segment never changes once made: how long the shield keeps it only changes how much it holds."
     },

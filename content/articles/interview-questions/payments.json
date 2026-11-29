@@ -838,7 +838,7 @@
           "name": "Payments service",
           "config": {
             "size": "c5.2xlarge",
-            "count": 3,
+            "count": 4,
             "zones": 3
           }
         },
@@ -2831,12 +2831,8 @@
         ]
       }
     ],
-    "mutantsAllowed": [
-      "remove:lb"
-    ],
-    "mutantsAllowedWhy": {
-      "remove:lb": "The phones and the provider may call the Service group directly in this model."
-    },
+    "mutantsAllowed": [],
+    "mutantsAllowedWhy": {},
     "rubric": {
       "fr": [
         {

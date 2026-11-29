@@ -542,7 +542,7 @@
           "name": "Quiz API",
           "config": {
             "size": "c5.2xlarge",
-            "count": 40,
+            "count": 44,
             "zones": 3
           }
         },
@@ -561,7 +561,6 @@
             "structures": [
               {
                 "name": "scores",
-                "kind": "zset",
                 "fields": [
                   {
                     "name": "player_id",
@@ -578,7 +577,8 @@
                 ],
                 "key": [
                   "player_id"
-                ]
+                ],
+                "kind": "zset"
               }
             ]
           }
@@ -1113,11 +1113,9 @@
       }
     ],
     "mutantsAllowed": [
-      "remove:lb",
       "ttl:board"
     ],
     "mutantsAllowedWhy": {
-      "remove:lb": "Clients may reach the Service group directly in this model.",
       "ttl:board": "Scores kept in a structure of the cache are its data, not copies: how long copies are kept changes nothing here."
     },
     "rubric": {
