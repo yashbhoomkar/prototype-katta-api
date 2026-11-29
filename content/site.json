@@ -950,6 +950,12 @@
   },
   "changelog": [
     {
+      "date": "29 Nov 2026",
+      "items": [
+        "Problem pages no longer crash on phones with little memory: the canvas now starts in 2D there, and you can switch to 3D."
+      ]
+    },
+    {
       "date": "28 Nov 2026",
       "items": [
         "The first screen opens faster: the 3D scene now loads only when you press Play in 3D, and every article can be read as plain text.",
