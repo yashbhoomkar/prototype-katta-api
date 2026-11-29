@@ -953,7 +953,8 @@
       "date": "29 Nov 2026",
       "items": [
         "Problem pages no longer crash on phones with little memory: the canvas now starts in 2D there, and you can switch to 3D.",
-        "The blue Report button is now called Feedback, and the Feedback tab shows in the screenshot you send."
+        "The blue Report button is now called Feedback, and the Feedback tab shows in the screenshot you send.",
+        "On phones and tablets the top bar keeps Search, the theme button and Sign in together on the right, away from the logo."
       ]
     },
     {
