@@ -180,7 +180,7 @@ test('ground-truth-review.md matches the truth (else: node ai-evals/ground-truth
 test('answer key: written for every design, naming only facts the model is shown, and agreeing with the verdict', async () => {
   const { ANSWER_KEY } = await import('../ai-evals/answer-key.mjs');
   const { loadCases } = await import('../ai-evals/evaluate.mjs');
-  const { factsFor } = await import('../src/ai/prompt.js');
+  const { factsFor } = await import('../src/services/ai/prompt.js');
   const cases = loadCases();
   assert.equal(ANSWER_KEY.size, cases.length);
   for (const c of cases) {
@@ -196,7 +196,7 @@ test('answer key: written for every design, naming only facts the model is shown
 test('answer key: the advice is marked (right fix, wrong advice, both faults)', async () => {
   const { ANSWER_KEY } = await import('../ai-evals/answer-key.mjs');
   const { loadCases } = await import('../ai-evals/evaluate.mjs');
-  const { verifyReview, namesOf } = await import('../src/ai/verify.js');
+  const { verifyReview, namesOf } = await import('../src/services/ai/verify.js');
   const byId = new Map(loadCases().map((c) => [c.id, c]));
   const mark = (id, items, next) => {
     const c = byId.get(id), raw = { headline: 'The judge found one main fault.', items, next: { text: next, repair: null } };

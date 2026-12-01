@@ -6,8 +6,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadContent } from '../src/content/store.js';
-import { drillErrors, guideErrors, anchorOf } from '../src/content/validate-learn.js';
+import { loadContent } from '../src/services/content/store.js';
+import { drillErrors, guideErrors, anchorOf } from '../src/services/content/validate-learn.js';
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'content');
 const content = await loadContent(repo);

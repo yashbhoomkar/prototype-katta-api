@@ -3,9 +3,10 @@
 **/dist
 .git
 .github
-frontend/public
-frontend/analytics
-frontend/dashboard
+frontend
+backend/test
+backend/ai-evals
+ops
 status-page
 tools
 **/.env

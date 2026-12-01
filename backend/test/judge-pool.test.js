@@ -2,8 +2,8 @@
 // a bounded queue, and an API thread that stays free while a slow design is judged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { judgePool, JudgeError } from '../src/auth/judge-pool.js';
-import { loadContent } from '../src/content/store.js';
+import { judgePool, JudgeError } from '../src/workers/judge-pool.js';
+import { loadContent } from '../src/services/content/store.js';
 import { cleanDesign } from '../../frontend/src/lab/store.js';
 import { judge, copyOf } from '../../frontend/src/judge/judge.js';
 

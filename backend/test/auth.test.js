@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongoClient } from 'mongodb';
-import { googleVerifier } from '../src/auth/google.js';
+import { googleVerifier } from '../src/services/google-auth.service.js';
 
 const ORIGIN = 'http://localhost:5410', CLIENT = 'test-client.apps.googleusercontent.com';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -142,7 +142,7 @@ test('Google key handling: cached per Cache-Control, an unknown kid refreshes at
 });
 
 test('errorKind names a MongoDB failure without its message', async () => {
-  const { errorKind } = await import('../src/auth/accounts.js');
+  const { errorKind } = await import('../src/repositories/accounts.repo.js');
   const { MongoClient } = await import('mongodb');
   const c = new MongoClient('mongodb://user:secret-pw@127.0.0.1:1/?directConnection=true', { serverSelectionTimeoutMS: 300 });
   const e = await c.db('x').command({ ping: 1 }).catch((x) => x); await c.close();
@@ -201,7 +201,7 @@ test('a session in use is renewed to 30 days from now, never past 90 days after 
 });
 
 test('usage events: allowlisted events and fields stored, signed-in ones tied to the account, deleted with it', async () => {
-  const { cleanBatch, MAX_BATCH } = await import('../src/auth/events.js');
+  const { cleanBatch, MAX_BATCH } = await import('../src/services/events.service.js');
   const events = client.db('tk_test').collection('events');
   const visitor = 'v'.repeat(20);
   const batch = { visitor, device: 'phone', events: [
@@ -289,7 +289,7 @@ test('sign-in needs the Terms ticked (recorded on the account); the ads opt-in i
 });
 
 test('Meta audience export: consented accounts only, normalised and SHA-256 hashed', async () => {
-  const { audienceCsv, norm } = await import('../src/auth/audience.js');
+  const { audienceCsv, norm } = await import('../src/services/audience.service.js');
   const { createHash } = await import('node:crypto');
   const h = (v) => createHash('sha256').update(v).digest('hex');
   assert.equal(norm.email('  Asha.Rao@Example.COM '), 'asha.rao@example.com');
@@ -338,7 +338,7 @@ test('first sign-in from two tabs at once makes one account; the Terms consent i
 });
 
 test('health reports storage; usage events pause over the limit while accounts keep working', async () => {
-  const { openAccounts } = await import('../src/auth/accounts.js');
+  const { openAccounts } = await import('../src/repositories/accounts.repo.js');
   const acc = openAccounts({ uri: mongo.getUri(), dbName: 'tk_limit', secret: 'x'.repeat(40), eventsMaxMB: -1 });
   assert.equal(await acc.warmUp(), true);
   acc.health(); for (let i = 0; i < 50 && !acc.storage(); i += 1) await new Promise((r) => setTimeout(r, 20));
@@ -433,7 +433,7 @@ test('admin analytics: 401 signed out, 403 for non-admins, summary and Meta CSV 
 });
 
 test('admins: a verified email whose hash is listed, ADMIN_EMAILS, or role', async () => {
-  const { isAdmin, ADMIN_EMAIL_SHA256 } = await import('../src/auth/accounts.js');
+  const { isAdmin, ADMIN_EMAIL_SHA256 } = await import('../src/repositories/accounts.repo.js');
   const { createHash } = await import('node:crypto');
   const h = (v) => createHash('sha256').update(v).digest('hex');
   assert.equal(ADMIN_EMAIL_SHA256.size, 1, 'one owner hash in the code (the owner address itself is not in the repo)');
@@ -453,7 +453,7 @@ test('admins: a verified email whose hash is listed, ADMIN_EMAILS, or role', asy
 });
 
 test('rate limiter: a flood of new addresses never resets a counted one; full of live windows, new ones wait', async () => {
-  const { makeLimiter } = await import('../src/auth/routes.js');
+  const { makeLimiter } = await import('../src/controllers/auth.controller.js');
   let t = 0; const limit = makeLimiter({ maxKeys: 1_000, now: () => t });
   for (let i = 0; i < 30; i += 1) assert.equal(limit('signin:1.2.3.4', 30, 600_000), false);
   assert.equal(limit('signin:1.2.3.4', 30, 600_000), true, 'the 31st in the window is refused');
@@ -539,16 +539,16 @@ test('a problem submitted while signed in is judged again on the server and coun
 });
 
 test('the server sends to accountRoutes exactly the paths it answers', async () => {
-  const { ACCOUNT_PATHS } = await import('../src/auth/routes.js');
+  const { ACCOUNT_PATHS } = await import('../src/controllers/auth.controller.js');
   const { readFile } = await import('node:fs/promises');
-  const src = await readFile(new URL('../src/auth/routes.js', import.meta.url), 'utf8');
+  const src = await readFile(new URL('../src/controllers/auth.controller.js', import.meta.url), 'utf8');
   const answered = new Set([...src.matchAll(/pathname === '([^']+)'/g)].map((m) => m[1]));
   assert.deepEqual([...ACCOUNT_PATHS].sort(), [...answered].sort());
 });
 
 test('internal accounts: ADMIN_EMAILS and INTERNAL_EMAILS mark an account, its events and its browser\'s later events get internal: true', async () => {
-  const { isInternal } = await import('../src/auth/accounts.js');
-  const { cleanBatch } = await import('../src/auth/events.js');
+  const { isInternal } = await import('../src/repositories/accounts.repo.js');
+  const { cleanBatch } = await import('../src/services/events.service.js');
   assert.equal(isInternal({ email: 'Staff@Example.com ' }, 'staff@example.com'), true);
   assert.equal(isInternal({ email: 'x@example.com', role: 'admin' }, ''), true, 'an admin is internal (ADMIN_EMAILS and the owner list work the same way, isAdmin)');
   assert.equal(isInternal({ email: 'someone@example.com' }, 'staff@example.com'), false);

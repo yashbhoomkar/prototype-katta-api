@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sweep } from '../../frontend/src/tkd/sweep.js';
+import { sweep } from '../../packages/engine/src/tkd/sweep.js';
 
 const [slug, dirArg] = process.argv.slice(2);
 if (!slug) { console.error('usage: node backend/scripts/sweep-problem.mjs <slug> [content-dir]'); process.exit(2); }

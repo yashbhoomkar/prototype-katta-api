@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { accountRoutes } from '../src/auth/routes.js';
-import { loadContent } from '../src/content/store.js';
+import { accountRoutes } from '../src/controllers/auth.controller.js';
+import { loadContent } from '../src/services/content/store.js';
 
 const content = await loadContent(new URL('../../content', import.meta.url).pathname);
 const problem = content.articles.find((a) => a.slug === 'url-shortener');
