@@ -8,7 +8,7 @@
 //   reasonOk(text, reasons)               → does the text state the reason the answer key asks for?
 //   scoreObserve(testCase, verified)      → the mark (see below)
 //   mockObserve(testCase, mode)           → a stand-in answer, no network ('perfect' | 'empty' | 'noisy' | 'wrong-reason')
-import { problemBlock as problemText } from '../src/ai/prompt.js';
+import { problemBlock as problemText } from '../src/services/ai/prompt.js';
 import { CATEGORIES } from './cases-v3.mjs';
 
 export const OBSERVE_VERSION = 2;

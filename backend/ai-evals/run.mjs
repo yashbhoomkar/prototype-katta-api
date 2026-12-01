@@ -9,7 +9,7 @@
 // lead with the fault the judge found, did it call a good fact a problem, did it praise a failing design.
 // Results are written to ai-evals/results/<out>.json. A person still reads a sample for tone and usefulness.
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { aiConfig, configProblems, createClient } from '../src/ai/client.js';
+import { aiConfig, configProblems, createClient } from '../src/services/ai/client.js';
 import { loadCases, evaluate } from './evaluate.mjs';
 
 const args = process.argv.slice(2), opt = (name, d) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : d; };

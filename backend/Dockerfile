@@ -13,11 +13,10 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
 
 # dependencies first, so a code-only change reuses this layer
 COPY backend/package.json backend/package-lock.json backend/
-RUN cd backend && npm ci --omit=dev && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm cd backend && npm ci --omit=dev
 
-# frontend/package.json marks frontend/src as ES modules, which the API imports
-COPY frontend/package.json frontend/package.json
-COPY frontend/src frontend/src
+# packages/engine holds the pure-JS Lab, eval, and judge modules shared with the frontend
+COPY packages/engine packages/engine
 COPY backend/src backend/src
 COPY backend/scripts backend/scripts
 COPY content content

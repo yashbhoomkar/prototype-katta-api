@@ -7,7 +7,7 @@
 //   node scripts/analytics-clean-report.mjs --json events.json users.json [--day 2026-11-27]   (collections exported as JSON arrays)
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { isInternal } from '../src/auth/accounts.js';
+import { isInternal } from '../src/repositories/accounts.repo.js';
 
 const IST = 330 * 60_000;
 export function dayRange(day) { const t = Date.parse(`${day}T00:00:00Z`) - IST; return [new Date(t), new Date(t + 86_400_000)]; }

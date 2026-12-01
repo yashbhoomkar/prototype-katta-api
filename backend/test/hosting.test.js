@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { clientIp, ipReader, DEFAULT_IP_HEADERS } from '../src/auth/routes.js';
-import { defaultSize } from '../src/auth/judge-pool.js';
+import { clientIp, ipReader, DEFAULT_IP_HEADERS } from '../src/controllers/auth.controller.js';
+import { defaultSize } from '../src/workers/judge-pool.js';
 
 const req = (headers, address = '10.0.0.1') => ({ headers, socket: { remoteAddress: address } });
 

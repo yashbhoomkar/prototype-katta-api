@@ -5,14 +5,14 @@
 //   node scripts/meta-audience.mjs --json users.json > audience.csv   (users exported as a JSON array)
 // Never commit the output or attach it to a public place (it is personal data, even hashed).
 import { readFile } from 'node:fs/promises';
-import { audienceCsv } from '../src/auth/audience.js';
+import { audienceCsv } from '../src/services/audience.service.js';
 
 const i = process.argv.indexOf('--json');
 let users;
 if (i > 0) {
   users = JSON.parse(await readFile(process.argv[i + 1], 'utf8')).filter((u) => u?.adsConsent?.ads === true);
 } else {
-  const { openAccounts } = await import('../src/auth/accounts.js');
+  const { openAccounts } = await import('../src/repositories/accounts.repo.js');
   if (!process.env.MONGODB_URI) { console.error('Set MONGODB_URI (or use --json users.json).'); process.exit(1); }
   const accounts = openAccounts({ uri: process.env.MONGODB_URI, dbName: process.env.ACCOUNTS_DB || 'techkatta_app', secret: 'unused-for-export' });
   users = await accounts.consentedUsers(); await accounts.close();

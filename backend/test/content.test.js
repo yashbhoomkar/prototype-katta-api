@@ -7,8 +7,8 @@ import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadContent } from '../src/content/store.js';
-import { validateContent } from '../src/content/validate.js';
+import { loadContent } from '../src/services/content/store.js';
+import { validateContent } from '../src/services/content/validate.js';
 
 const repoContent = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'content');
 const { site, examples, articles: allArticles, lab } = await loadContent(repoContent);
@@ -435,12 +435,12 @@ test('subsections and "Try it on the canvas" cards are checked', () => {
 });
 
 test('each figure module belongs to a sub-tab or an article, with the same ids in the frontend and the backend', async () => {
-  const { FIGS } = await import('../src/content/validate.js');
+  const { FIGS } = await import('../src/services/content/validate.js');
   const { readFile, readdir } = await import('node:fs/promises');
   // frontend/src/figs/<tab>/<name>.jsx exports FIGS, one "id":{C:…} per line; backend/src/content/figs/<tab>/<name>.js
   // lists the same ids. <name> is a real sub-tab (site.json dashboard.groups) or, for a long article with its own
   // figures (each Concepts topic), that article's slug. Both folders hold the same files, and both sides gather them all.
-  const fe = new URL('../../frontend/src/figs/', import.meta.url), be = new URL('../src/content/figs/', import.meta.url);
+  const fe = new URL('../../frontend/src/figs/', import.meta.url), be = new URL('../src/services/content/figs/', import.meta.url);
   const site = JSON.parse(await readFile(new URL('../../content/site.json', import.meta.url), 'utf8'));
   const subTabs = new Set(Object.entries(site.dashboard.groups).flatMap(([tab, gs]) => gs.map(([g]) => `${tab}/${g}`)));
   const articles = new Set(allArticles.map((a) => `${a.section}/${a.slug}`));
@@ -529,7 +529,7 @@ test('GET /v1/articles/:slug/wrong serves the common wrong designs: name, why, t
 });
 
 test('a design in content may give its database an engine and a schema, which must be valid for it', async () => {
-  const { validateDesign } = await import('../src/content/validate.js');
+  const { validateDesign } = await import('../src/services/content/validate.js');
   const lab = JSON.parse((await import('node:fs')).readFileSync(new URL('../../content/lab.json', import.meta.url)));
   const d = (config) => ({ name: 'x', nodes: [{ id: 'c', type: 'client', x: 0, y: 0, config: {} }, { id: 'db', type: 'database', x: 1, y: 0, config }], edges: [{ from: 'c', to: 'db' }] });
   const ok = { engine: 'dynamodb', schema: { tables: [{ name: 'links', fields: [{ name: 'code', type: 'string' }], key: ['code'] }] } };
@@ -589,7 +589,7 @@ test('eval.json validation catches every kind of mistake', () => {
 
 // ---- v2 problems (practice.v === 2; tech-katta-context/evaluator.md §6, §12.2) ----
 test('a v2 problem is validated by its own rules, and every rule catches its mistake', async () => {
-  const { validatePractice } = await import('../src/content/validate.js');
+  const { validatePractice } = await import('../src/services/content/validate.js');
   const fixture = JSON.parse(await readFile(path.join(repoContent, '..', 'frontend', 'src', 'eval', 'fixtures', 'url-shortener.v2.json'), 'utf8'));
   const v1 = allArticles.find((a) => a.slug === 'url-shortener').practice;
   const good = { ...fixture, rubric: v1.rubric, hints: v1.hints };
