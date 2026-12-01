@@ -1,8 +1,8 @@
 // One model over the ground truth: every case sent as the production review job, every answer through the production
 // verifier, then scored against the case's truth (score.mjs). Used by run.mjs (one model) and bakeoff.mjs (several).
 import { buildEvidence, redact } from '../../frontend/src/v3/evidence.js';
-import { SYSTEM, problemBlock, reviewRequest, reviewSchema } from '../src/ai/prompt.js';
-import { verifyReview, namesOf } from '../src/ai/verify.js';
+import { SYSTEM, problemBlock, reviewRequest, reviewSchema } from '../src/services/ai/prompt.js';
+import { verifyReview, namesOf } from '../src/services/ai/verify.js';
 import { buildGroundTruth, readGroundTruth, loadProblems, designsOf } from './ground-truth.mjs';
 import { scoreReview, summarise } from './score.mjs';
 import { ANSWER_KEY } from './answer-key.mjs';

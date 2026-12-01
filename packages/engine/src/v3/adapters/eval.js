@@ -4,7 +4,7 @@
 // hidden (every fact has hidden: false). Pure.
 //   canvasEvidence(judged, article) → pack      judged: judge/judge.js judge(design, lab, practice), every test
 //   canvasProblem(article)          → { id, slug, title, statement, constraints, requests } for the prompt's
-//                                     problem block (backend/src/ai/prompt.js), from what the problem page shows
+//                                     problem block (backend/src/services/ai/prompt.js), from what the problem page shows
 import { REASON_WORDS } from '../words.js';
 import { normalMonth } from '../../solve/cost.js';
 

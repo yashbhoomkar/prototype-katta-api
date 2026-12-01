@@ -22,8 +22,8 @@
 //
 // Output: results/bakeoff-<out>-<model>.json per model (every answer) and results/bakeoff-<out>.md (the table).
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { aiConfig, createClient } from '../src/ai/client.js';
-import { SYSTEM, problemBlock, reviewRequest } from '../src/ai/prompt.js';
+import { aiConfig, createClient } from '../src/services/ai/client.js';
+import { SYSTEM, problemBlock, reviewRequest } from '../src/services/ai/prompt.js';
 import { loadCases, evaluate } from './evaluate.mjs';
 import { GATES, gateFailures } from './score.mjs';
 

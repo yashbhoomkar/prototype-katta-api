@@ -20,7 +20,7 @@ import { msg } from '../../../packages/engine/src/tkd/messages.js';
 import { makeLimiter } from '../middleware/rate-limit.js';
 import { sendJson } from '../utils/response.js';
 import { corsHeaders, handlePreflight } from '../middleware/cors.js';
-import { tokenOf, readJsonBody } from '../utils/request.js';
+import { tokenOf, readJsonBody, clientIp } from '../utils/request.js';
 import { JudgeError } from '../workers/judge-pool.js';
 import { MIN_COMPARE } from '../repositories/practice.repo.js';
 import { buildEvidence, redact } from '../../../packages/engine/src/v3/evidence.js';

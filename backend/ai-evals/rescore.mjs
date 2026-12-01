@@ -6,7 +6,7 @@
 // Each saved raw answer goes through the production verifier again (it is deterministic) and is scored by score.mjs.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { buildEvidence, redact } from '../../frontend/src/v3/evidence.js';
-import { verifyReview, namesOf } from '../src/ai/verify.js';
+import { verifyReview, namesOf } from '../src/services/ai/verify.js';
 import { readGroundTruth, loadProblems, designsOf } from './ground-truth.mjs';
 import { scoreReview, gateFailures, GATES } from './score.mjs';
 import { summary } from './evaluate.mjs';

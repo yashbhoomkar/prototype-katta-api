@@ -5,7 +5,7 @@ name: Backend
 # also imports the Lab, store and judge code from frontend/src, so those paths count too.
 on:
   pull_request:
-    paths: ['backend/**', 'packages/engine/**', 'content/**', '.dockerignore', '.github/workflows/backend.yml']
+    paths: ['backend/**', 'packages/engine/**', 'frontend/src/**', 'frontend/package.json', 'content/**', '.dockerignore', '.github/workflows/backend.yml']
 
 permissions:
   contents: read

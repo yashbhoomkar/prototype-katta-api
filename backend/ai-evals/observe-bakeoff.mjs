@@ -31,7 +31,7 @@
 // Behind a proxy that injects the key (a cloud session), run Node with NODE_USE_ENV_PROXY=1.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { buildEvidence, redact } from '../../frontend/src/v3/evidence.js';
-import { aiConfig, createClient } from '../src/ai/client.js';
+import { aiConfig, createClient } from '../src/services/ai/client.js';
 import { loadProblems } from './ground-truth.mjs';
 import { loadCases, CLASSES } from './cases-v3.mjs';
 import { observeRequest, verifyObserve, scoreObserve, mockObserve, OBSERVE_VERSION } from './observe.mjs';

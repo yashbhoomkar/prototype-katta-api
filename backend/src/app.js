@@ -8,7 +8,7 @@ const HEALTH_PATHS = new Set(['/health', '/health/', '/health/live', '/health/re
  */
 export function createApp({ allowedOrigin, content, account, accountPaths, practice, healthPayload }) {
   const allowedOrigins = new Set([allowedOrigin].filter(Boolean));
-  const jsonCors = (request) => corsHeaders(request, allowedOrigins, { credentials: false });
+  const jsonCors = (request) => corsHeaders(request, allowedOrigins, { credentials: false, fallbackWildcard: true });
   const replyJson = (request, response, statusCode, body) => sendJson(request, response, statusCode, body, jsonCors(request));
 
   return function route(request, response) {
