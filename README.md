@@ -60,3 +60,4 @@ Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WOR
   - commit the migration;
   - the deploy applies it.
 - **Check database:** a manual workflow that confirms `DATABASE_URL` reaches CI and Supabase answers. It never prints the value.
+- **Backups:** every night a workflow dumps the database, proves the dump restores, and keeps it for 7 days. This also keeps the Free-plan project awake. See [docs/backup-and-restore.md](docs/backup-and-restore.md).

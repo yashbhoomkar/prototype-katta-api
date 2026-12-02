@@ -1,0 +1,82 @@
+name: Back up database
+
+# Every night: dump the app's tables from Supabase, restore the dump into a scratch Postgres to
+# prove it works, and keep it as an artifact for 7 days. The nightly connection also keeps the
+# Free-plan Supabase project from being paused for inactivity. See docs/backup-and-restore.md.
+on:
+  schedule:
+    - cron: '47 20 * * *' # 02:17 in India
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/backup-database.yml', 'scripts/backup-database.sh']
+
+permissions:
+  contents: read
+  issues: write # to open an issue when a nightly run fails
+
+concurrency:
+  group: backup-database
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    # Dependabot PRs get no repository secrets, so the dump cannot run there.
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      scratch:
+        image: postgres:17
+        env:
+          POSTGRES_USER: scratch
+          POSTGRES_PASSWORD: scratch
+          POSTGRES_DB: restore_check
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U scratch" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Postgres 17 client (must not be older than the server)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Dump, restore and check
+        env:
+          SOURCE_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RESTORE_DATABASE_URL: postgresql://scratch:scratch@localhost:5432/restore_check
+        run: |
+          if [ -z "$SOURCE_DATABASE_URL" ]; then
+            echo "::error::The DATABASE_URL repository secret is missing."
+            exit 1
+          fi
+          pg_dump --version
+          scripts/backup-database.sh "tech-katta-$(date -u +%Y-%m-%d).dump"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: database-backup-${{ github.run_id }}
+          path: tech-katta-*.dump
+          retention-days: 7
+          if-no-files-found: error
+
+      # GitHub's own failure email goes to whoever last edited the schedule, which may be a bot.
+      - name: Open an issue if a scheduled backup failed
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly database backup failed"
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=ops&per_page=100" \
+            --jq "map(select(.title == \"$title\"))[0].number // empty")
+          if [ -n "$number" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -f body="Failed again: $RUN_URL" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f "labels[]=ops" \
+              -f body="The nightly backup failed: $RUN_URL. Until it passes again, the newest backup is getting older. Close this issue once a run succeeds." >/dev/null
+          fi
