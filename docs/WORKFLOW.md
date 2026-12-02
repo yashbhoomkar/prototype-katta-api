@@ -26,7 +26,7 @@ Every issue belongs to one milestone.
 - **Open, nobody assigned:** ready to pick up.
 - **Open and assigned:** someone is working on it.
 - **A linked PR is open:** in review.
-- **Closed:** the PR is merged into `main`. It closes by itself when the PR says `Closes #12`.
+- **Closed:** the PR is merged into `main`. The PR says `Closes #12`; if the issue stays open after the merge, close it by hand.
 
 For a board view, create a GitHub Project for the org (Projects → New → Board) and turn on its **Auto-add** workflow for this repo. New issues then appear on it by themselves.
 
@@ -38,8 +38,8 @@ For a board view, create a GitHub Project for the org (Projects → New → Boar
 4. **Open a PR** into `main`:
    - its body says `Closes #11`;
    - CI must be green;
-   - CODEOWNERS asks both owners for a review, and one approval is enough.
-5. **Squash-merge.** The issue closes by itself.
+   - `/code-review` runs on the PR and its findings are handled; once CI is green, the session merges it without waiting for approval.
+5. **Squash-merge.** If the issue is still open afterwards (merges through the API don't always close it), close it with a note.
 
 ## Rules
 

@@ -65,7 +65,8 @@ Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WOR
 - **Branches:** keep them to a minimum. Each session works on one branch and keeps one PR open at a time; the PR says `Closes #<issue>`.
   - CI must be green: format, lint, typecheck, tests (with a real Postgres), migrations and build.
   - Squash merge.
-  - The Free plan can't enforce branch protection on a private repo, so this is a team rule. CODEOWNERS requests a review from both owners.
+  - The Free plan can't enforce branch protection on a private repo, so this is a team rule.
+  - Run `/code-review` on the PR and handle its findings; once CI is green, the session merges it itself.
 - **Secrets:** repository secrets, never in git. On the Free plan, organization secrets don't reach private repos.
   - `DATABASE_URL`: the Supabase Session pooler string.
   - Later: the VPS deploy settings.
