@@ -1,0 +1,78 @@
+name: Check VPS
+
+# Confirms the deploy settings work: the VPS_* variables and the VPS_SSH_KEY secret are set, the
+# server's host key matches VPS_FINGERPRINT, and the deploy user can log in and use sudo.
+# Prints a short overview of the server. Never prints the key. The server address is masked in
+# the output, though GitHub still shows variables in each step's env header; store VPS_HOST as a
+# secret instead of a variable to hide it there too (the workflow accepts either).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/check-vps.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Dependabot PRs get no repository secrets.
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST || vars.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER }}
+      VPS_FINGERPRINT: ${{ vars.VPS_FINGERPRINT }}
+    steps:
+      - name: Settings are present
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          missing=""
+          for v in VPS_HOST VPS_USER VPS_FINGERPRINT VPS_SSH_KEY; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Missing:$missing (Settings → Secrets and variables → Actions)"; exit 1; fi
+          echo "::add-mask::$VPS_HOST"
+          case "$VPS_SSH_KEY" in
+            *"BEGIN OPENSSH PRIVATE KEY"*) echo "VPS_SSH_KEY looks like an OpenSSH private key." ;;
+            *) echo "::error::VPS_SSH_KEY is not an OpenSSH private key (paste the whole file, including the BEGIN and END lines)."; exit 1 ;;
+          esac
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          if ! ssh-keygen -y -P '' -f ~/.ssh/deploy >/dev/null 2>&1; then
+            echo "::error::VPS_SSH_KEY can't be used without a passphrase. Use the tk_api_deploy key, which has none."; exit 1
+          fi
+
+      - name: Server host key matches VPS_FINGERPRINT
+        run: |
+          echo "::add-mask::$VPS_HOST"
+          want=$(grep -oE 'SHA256:[A-Za-z0-9+/=]+' <<<"$VPS_FINGERPRINT" | head -1)
+          [ -n "$want" ] || { echo "::error::VPS_FINGERPRINT should contain the SHA256:… value."; exit 1; }
+          # All host key types: the fingerprint may be of the ed25519, ECDSA or RSA key.
+          ssh-keyscan -T 10 "$VPS_HOST" 2>/dev/null > /tmp/hostkeys || true
+          [ -s /tmp/hostkeys ] || { echo "::error::Could not reach the server on port 22."; exit 1; }
+          match=""
+          while read -r line; do
+            fp=$(ssh-keygen -lf - <<<"$line" 2>/dev/null | grep -oE 'SHA256:[A-Za-z0-9+/=]+' || true)
+            [ "$fp" = "$want" ] && match="$line"
+          done < <(grep -v '^#' /tmp/hostkeys)
+          if [ -z "$match" ]; then echo "::error::None of the server's host keys match VPS_FINGERPRINT. Don't deploy until this is explained."; exit 1; fi
+          printf '%s\n' "$match" >> ~/.ssh/known_hosts
+          echo "Host key matches VPS_FINGERPRINT."
+
+      - name: Deploy user can log in and use sudo
+        run: |
+          echo "::add-mask::$VPS_HOST"
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "$VPS_USER@$VPS_HOST" 'bash -s' <<'REMOTE'
+          set -e
+          sudo -n true || { echo "::error::The deploy user cannot use sudo without a password."; exit 1; }
+          echo "login and sudo: ok"
+          echo "os: $(. /etc/os-release && echo "$PRETTY_NAME")"
+          echo "node: $(node -v 2>/dev/null || echo 'not installed')"
+          echo "nginx: $(systemctl is-active nginx 2>/dev/null || true)"
+          echo "old API (tech-katta-api): $(systemctl is-active tech-katta-api 2>/dev/null || true)"
+          echo "nginx sites: $(ls /etc/nginx/sites-enabled 2>/dev/null | paste -sd' ')"
+          echo "/opt: $(ls /opt 2>/dev/null | paste -sd' ')"
+          echo "origin certificate: $(sudo test -s /etc/tech-katta/tls/origin.pem && sudo openssl x509 -in /etc/tech-katta/tls/origin.pem -noout -subject -enddate 2>/dev/null | paste -sd' ' || echo 'not found')"
+          echo "listening: $(sudo ss -ltnp 2>/dev/null | awk 'NR>1{print $4}' | sed 's/.*://' | sort -un | paste -sd' ')"
+          echo "disk free: $(df -h / | awk 'NR==2{print $4}'), memory: $(free -h | awk '/Mem/{print $2" total, "$7" available"}')"
+          REMOTE
