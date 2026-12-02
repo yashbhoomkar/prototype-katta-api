@@ -8,6 +8,7 @@ import { requestLogger } from './middleware/requestLogger.js';
 import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { healthRoutes } from './routes/health.js';
+import { contentRoutes } from './routes/contentRoutes.js';
 
 // What routes and controllers need. Passed in (not imported) so tests can supply their own.
 export interface AppContext {
@@ -24,11 +25,15 @@ export function createApp(ctx: AppContext) {
 
   app.use(requestLogger(ctx.logger));
   app.use(helmet());
-  app.use(cors({ origin: ctx.env.CORS_ORIGINS, credentials: true }));
   app.use(express.json({ limit: '100kb' }));
 
-  app.use(healthRoutes(ctx));
-  // API routes go under /v1, e.g. app.use('/v1/lessons', lessonRoutes(ctx));
+  // Public, read-only routes answer every origin the same way (`Access-Control-Allow-Origin: *`,
+  // no credentials). Cloudflare ignores `Vary: Origin`, so a header that changed with the request's
+  // Origin would be cached for one site and served to another. Routes that use the sign-in cookie
+  // get their own credentialed CORS limited to CORS_ORIGINS.
+  const publicCors = cors();
+  app.use(publicCors, healthRoutes(ctx));
+  app.use('/v1', publicCors, contentRoutes(ctx));
 
   app.use(notFound);
   app.use(errorHandler);

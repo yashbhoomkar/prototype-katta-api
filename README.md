@@ -9,7 +9,7 @@ TypeScript, Express 5, PostgreSQL (Supabase, Mumbai) through Drizzle. See `docs/
 src/
 ├─ server.ts        start: load settings, connect the database, listen, shut down cleanly
 ├─ app.ts           build the Express app: middleware, routes, error handling (used by server.ts and tests)
-├─ routes/          URL → controller, one file per resource (health.ts, later lessons.ts, user.ts…)
+├─ routes/          URL → controller, one file per resource (health.ts, contentRoutes.ts, later user.ts…)
 ├─ controllers/     read and validate the request, call models, send the response
 ├─ models/          Drizzle tables and their queries, one file per resource (lessonModel.ts…)
 ├─ middleware/      requestLogger, errorHandler, notFound (later requireAuth, rateLimit)
@@ -36,12 +36,15 @@ Checks before a PR: `npm run lint && npm run typecheck && npm test && npm run bu
 
 ## Endpoints so far
 
-| Route         | Meaning                                                            |
-| ------------- | ------------------------------------------------------------------ |
-| `GET /health` | The process is up. Returns the version; never touches the database |
-| `GET /ready`  | The database answers. 200, or 503 when it does not                 |
+| Route                                     | Meaning                                                                                                                                      |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                             | The process is up. Returns the version; never touches the database                                                                           |
+| `GET /ready`                              | The database answers. 200, or 503 when it does not                                                                                           |
+| `GET /v1/courses`                         | Every course in display order, with its published lesson count                                                                               |
+| `GET /v1/courses/:course`                 | The course with its modules and published lessons in order                                                                                   |
+| `GET /v1/courses/:course/lessons/:lesson` | One published lesson: `body` (Markdown for now; `null` with `locked: true` when the lesson is not free), headings, module, previous and next |
 
-API routes will live under `/v1`.
+Read API rules: slugs are checked against the same pattern as the database (a bad slug is a 400; an unknown course, or a lesson that is unknown, a draft or scheduled, is a 404). Responses list their fields explicitly and carry no internal ids. Successful responses have an `ETag` and `Cache-Control: public, max-age=60, s-maxage=300`; a matching `If-None-Match` gets a 304. Errors are not cached.
 
 ## Content tables
 

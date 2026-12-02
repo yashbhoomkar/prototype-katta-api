@@ -12,6 +12,7 @@ const schema = z.object({
     .url()
     .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgresql:// URL'),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
+  // Website origins allowed to send the sign-in cookie. Public content routes allow any origin.
   CORS_ORIGINS: z
     .string()
     .default('')

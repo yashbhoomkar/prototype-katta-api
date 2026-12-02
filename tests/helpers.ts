@@ -10,6 +10,10 @@ export function testApp(overrides: { dbUp?: boolean; env?: Record<string, string
     NODE_ENV: 'test',
     ...overrides.env,
   });
-  const db = { ping: async () => overrides.dbUp ?? true, close: async () => undefined } as unknown as DbConnection;
+  const db = {
+    db: {},
+    ping: async () => overrides.dbUp ?? true,
+    close: async () => undefined,
+  } as unknown as DbConnection;
   return createApp({ env, db, logger: pino({ level: 'silent' }) });
 }

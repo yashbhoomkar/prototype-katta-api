@@ -1,10 +1,12 @@
 name: Check VPS
 
-# Confirms the deploy settings work: the VPS_* variables and the VPS_SSH_KEY secret are set, the
+# Confirms the deploy settings work: VPS_HOST, VPS_FINGERPRINT and the VPS_SSH_KEY secret are set
+# (VPS_USER is optional and defaults to `deploy`; keep it a variable, because as a secret every
+# "deploy" in the log would be masked as ***), the
 # server's host key matches VPS_FINGERPRINT, and the deploy user can log in and use sudo.
 # Prints a short overview of the server. Never prints the key. The server address is masked in
 # the output, though GitHub still shows variables in each step's env header; store VPS_HOST as a
-# secret instead of a variable to hide it there too (the workflow accepts either).
+# secret instead of a variable to hide it there too. Each VPS_* setting may be a variable or a secret.
 on:
   workflow_dispatch:
   pull_request:
@@ -21,8 +23,9 @@ jobs:
     timeout-minutes: 5
     env:
       VPS_HOST: ${{ secrets.VPS_HOST || vars.VPS_HOST }}
-      VPS_USER: ${{ vars.VPS_USER }}
-      VPS_FINGERPRINT: ${{ vars.VPS_FINGERPRINT }}
+      # The deploy user is `deploy` unless a VPS_USER secret or variable says otherwise.
+      VPS_USER: ${{ secrets.VPS_USER || vars.VPS_USER || 'deploy' }}
+      VPS_FINGERPRINT: ${{ secrets.VPS_FINGERPRINT || vars.VPS_FINGERPRINT }}
     steps:
       - name: Settings are present
         env:

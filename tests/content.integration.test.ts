@@ -2,6 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { pino } from 'pino';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { loadEnv } from '../src/config/env.js';
 import { connectDb, type DbConnection } from '../src/db/index.js';
 import { seedSampleCourse } from '../src/db/sampleContent.js';
 import { courses, listCourses } from '../src/models/courseModel.js';
@@ -113,5 +117,55 @@ describe.skipIf(!url)('content tables (integration)', () => {
     await seedSampleCourse(conn.db);
     const after = await conn.db.select({ n: sql<number>`count(*)::int` }).from(lessons);
     expect(after).toEqual(before);
+  });
+
+  describe('read API over the seeded database', () => {
+    const app = () =>
+      createApp({
+        env: loadEnv({ DATABASE_URL: url!, NODE_ENV: 'test' }),
+        db: conn,
+        logger: pino({ level: 'silent' }),
+      });
+
+    it('lists the sample course with its published lesson count', async () => {
+      const res = await request(app()).get('/v1/courses');
+      expect(res.status).toBe(200);
+      expect(res.body.courses).toEqual([
+        expect.objectContaining({ slug: 'sample-system-design', status: 'open', lessonCount: 3 }),
+      ]);
+      expect(res.body.courses[0]).not.toHaveProperty('id');
+    });
+
+    it('serves the table of contents in order, without the draft', async () => {
+      const res = await request(app()).get('/v1/courses/sample-system-design');
+      expect(res.status).toBe(200);
+      expect(res.body.modules.map((m: { lessons: { slug: string }[] }) => m.lessons.map((l) => l.slug))).toEqual([
+        ['what-system-design-is', 'latency-and-throughput'],
+        ['how-databases-store-data'],
+      ]);
+      expect(JSON.stringify(res.body)).not.toContain('replication-draft');
+    });
+
+    it('serves a lesson with its Markdown as body and answers 304 on a repeat', async () => {
+      const path = '/v1/courses/sample-system-design/lessons/latency-and-throughput';
+      const res = await request(app()).get(path);
+      expect(res.status).toBe(200);
+      expect(res.body.lesson.body).toContain('Latency is how long one request takes');
+      expect(res.body.previous.slug).toBe('what-system-design-is');
+      expect(res.body.next.slug).toBe('how-databases-store-data');
+      expect(res.body.lesson).not.toHaveProperty('id');
+      const again = await request(app())
+        .get(path)
+        .set('If-None-Match', res.headers.etag as string);
+      expect(again.status).toBe(304);
+    });
+
+    it('404s for the draft, an unknown lesson and an unknown course; 400s for a bad slug', async () => {
+      const get = (p: string) => request(app()).get(p);
+      expect((await get('/v1/courses/sample-system-design/lessons/replication-draft')).status).toBe(404);
+      expect((await get('/v1/courses/sample-system-design/lessons/nope')).status).toBe(404);
+      expect((await get('/v1/courses/nope')).status).toBe(404);
+      expect((await get('/v1/courses/Not_A_Slug')).status).toBe(400);
+    });
   });
 });
