@@ -1,7 +1,7 @@
 name: Check database
 
 # Confirms the DATABASE_URL secret reaches this repository's workflows and that the database answers.
-# The value is never printed. Runs on demand, and on pushes that change this file.
+# Nothing derived from the value is printed: on failure only a generic reason is shown.
 on:
   workflow_dispatch:
   push:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Secret is visible and the database answers
+      - name: Secret is visible and well formed
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
@@ -23,6 +23,22 @@ jobs:
             echo "::error::DATABASE_URL is empty here. Add it as a repository secret (organization secrets do not reach private repos on the Free plan)."
             exit 1
           fi
-          echo "DATABASE_URL is set (${#DATABASE_URL} characters)."
+          node -e '
+            const raw = process.env.DATABASE_URL;
+            let u; try { u = new URL(raw); } catch { console.log("::error::DATABASE_URL is not a valid URL."); process.exit(1); }
+            if (!/^postgres(ql)?:$/.test(u.protocol)) { console.log("::error::DATABASE_URL must start with postgresql://"); process.exit(1); }
+            if ((raw.match(/@/g) || []).length !== 1) { console.log("::error::DATABASE_URL contains more than one @. Characters such as @ : / # ? in the password must be percent-encoded (@ becomes %40), or reset the password to letters and digits only."); process.exit(1); }
+            if (!u.hostname.endsWith(".supabase.com")) { console.log("::error::DATABASE_URL host is not a Supabase host."); process.exit(1); }
+            console.log("DATABASE_URL is well formed (host ends with .supabase.com, port " + (u.port || "5432") + ").");
+          '
+      - name: Database answers
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
           command -v psql >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc "select 'connected: ' || current_database() || ', ' || split_part(version(), ' on ', 1)"
+          if out=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc "select 'connected: ' || current_database() || ', ' || split_part(version(), ' on ', 1)" 2>/dev/null); then
+            echo "$out"
+          else
+            echo "::error::Could not connect with DATABASE_URL (details hidden so no part of the secret is printed). Check the password and that it is the Session pooler string."
+            exit 1
+          fi
