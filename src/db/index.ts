@@ -23,7 +23,7 @@ export function connectDb(url: string, max: number): DbConnection {
     // Supabase requires TLS; local and CI Postgres do not offer it.
     ssl: /supabase\.(co|com)/.test(url) ? { rejectUnauthorized: false } : undefined,
   });
-  const db = drizzle(pool);
+  const db = drizzle(pool, { casing: 'snake_case' });
   return {
     db,
     pool,

@@ -1,0 +1,46 @@
+name: Migrate database
+
+# Applies new files in migrations/ to the Supabase database once they are on main, after taking a
+# fresh backup. Migrations that already ran are skipped (drizzle records them in
+# drizzle.__drizzle_migrations). Until the VPS deploy exists (issue #9), this is how schema changes
+# reach Supabase. If a push did not start it, run it by hand from Actions.
+on:
+  push:
+    branches: [main]
+    paths: ['migrations/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write # needed by the backup workflow it calls
+
+concurrency:
+  group: migrate-database
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    uses: ./.github/workflows/backup-database.yml
+    secrets: inherit
+
+  migrate:
+    needs: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Apply migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NODE_ENV: production
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The DATABASE_URL repository secret is missing."
+            exit 1
+          fi
+          npm run db:migrate

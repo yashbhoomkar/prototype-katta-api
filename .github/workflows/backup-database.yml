@@ -7,6 +7,7 @@ on:
   schedule:
     - cron: '47 20 * * *' # 02:17 in India
   workflow_dispatch:
+  workflow_call: # the Migrate database workflow takes a backup first
   pull_request:
     paths: ['.github/workflows/backup-database.yml', 'scripts/backup-database.sh']
 

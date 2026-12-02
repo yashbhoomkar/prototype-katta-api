@@ -29,5 +29,5 @@ export default tseslint.config(
       ],
     },
   },
-  { files: ['src/db/migrate.ts', 'tests/**'], rules: { 'no-console': 'off' } },
+  { files: ['src/db/migrate.ts', 'src/db/seed.ts', 'tests/**'], rules: { 'no-console': 'off' } },
 );

@@ -43,11 +43,26 @@ Checks before a PR: `npm run lint && npm run typecheck && npm test && npm run bu
 
 API routes will live under `/v1`.
 
+## Content tables
+
+Structured like fanout.sh: **course → numbered modules → lessons**. Lesson URLs are flat (`/courses/<course>/lessons/<lesson>`). The database is the source of truth for lesson text.
+
+| Table              | Holds                                                                                                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `courses`          | slug, title, summary, `open` / `coming_soon`, display position                                                                                                                                                     |
+| `modules`          | belongs to a course; numbered position ("01 Foundations"); not part of any URL                                                                                                                                     |
+| `lessons`          | belongs to a module **of the same course** (enforced by a foreign key); slug unique per course; `body_md`, `body_blocks`, `headings`, reading minutes, `is_free`; `published_at` empty = draft, future = scheduled |
+| `lesson_revisions` | every saved version of a lesson, so an edit can be undone                                                                                                                                                          |
+
+All four tables have row level security on and no policies. Supabase's public API roles therefore can't read or write them; the API connects as the table owner, which RLS doesn't restrict.
+
+For a local database: `npm run db:migrate`, then `npm run db:seed` to add a sample course. The seed refuses to run when `NODE_ENV` is production.
+
 ## How we work
 
-Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the milestones, the labels, and the one issue → one branch → one PR flow.
+Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the milestones, the labels, and the one issue → one PR flow.
 
-- **Branches:** name them `<issue>-short-name` (e.g. `11-content-tables`), then open a PR into `main` that says `Closes #<issue>`.
+- **Branches:** keep them to a minimum. Each session works on one branch and keeps one PR open at a time; the PR says `Closes #<issue>`.
   - CI must be green: format, lint, typecheck, tests (with a real Postgres), migrations and build.
   - Squash merge.
   - The Free plan can't enforce branch protection on a private repo, so this is a team rule. CODEOWNERS requests a review from both owners.
@@ -58,6 +73,6 @@ Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WOR
   - edit a model;
   - run `npm run db:generate`;
   - commit the migration;
-  - the deploy applies it.
+  - once it is on `main`, the **Migrate database** workflow backs up the database, then applies it to Supabase. Already-applied migrations are skipped. It runs on pushes to `main` that change `migrations/`, and can be run by hand from Actions; run it by hand if it didn't start.
 - **Check database:** a manual workflow that confirms `DATABASE_URL` reaches CI and Supabase answers. It never prints the value.
 - **Backups:** every night a workflow dumps the database, proves the dump restores, and keeps it for 7 days. This also keeps the Free-plan project awake. See [docs/backup-and-restore.md](docs/backup-and-restore.md).

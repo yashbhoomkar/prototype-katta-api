@@ -30,16 +30,16 @@ Every issue belongs to one milestone.
 
 For a board view, create a GitHub Project for the org (Projects → New → Board) and turn on its **Auto-add** workflow for this repo. New issues then appear on it by themselves.
 
-## One issue → one branch → one PR
+## One issue → one PR
 
 1. **Pick** an open issue and assign it to yourself.
-2. **Branch** from `main` with the issue number first: `11-content-tables`.
+2. **Branch:** keep branches to a minimum. Each session works on one branch and keeps one PR open at a time. After a squash-merge, that branch is brought up to date with `main`.
 3. **Commit** in small steps with clear messages.
 4. **Open a PR** into `main`:
    - its body says `Closes #11`;
    - CI must be green;
    - CODEOWNERS asks both owners for a review, and one approval is enough.
-5. **Squash-merge.** The issue closes by itself. Delete the branch.
+5. **Squash-merge.** The issue closes by itself.
 
 ## Rules
 

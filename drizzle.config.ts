@@ -6,6 +6,7 @@ export default defineConfig({
   schema: './src/models/*Model.ts',
   out: './migrations',
   dbCredentials: { url: process.env.DATABASE_URL ?? '' },
+  casing: 'snake_case',
   strict: true,
   verbose: true,
 });
