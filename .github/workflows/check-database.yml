@@ -25,7 +25,14 @@ jobs:
           fi
           node -e '
             const raw = process.env.DATABASE_URL;
-            let u; try { u = new URL(raw); } catch { console.log("::error::DATABASE_URL is not a valid URL."); process.exit(1); }
+            const hints = [];
+            if (raw !== raw.trim()) hints.push("it starts or ends with a space or a line break");
+            if (/\s/.test(raw.trim())) hints.push("it contains a space or line break inside");
+            if (/^["']|["']$/.test(raw.trim())) hints.push("it is wrapped in quotes; paste it without quotes");
+            if (/[\[\]]/.test(raw)) hints.push("it contains [ or ]; replace [YOUR-PASSWORD] with the real password, without brackets");
+            if (!/^postgres(ql)?:\/\//.test(raw.trim())) hints.push("it does not start with postgresql:// (paste only the connection string, not a psql command or a key=value form)");
+            let u; try { u = new URL(raw.trim()); } catch { console.log("::error::DATABASE_URL is not a valid URL" + (hints.length ? ": " + hints.join("; ") : ". Characters such as @ : / # ? % in the password must be percent-encoded, or reset the password to letters and digits only.")); process.exit(1); }
+            if (hints.length) { console.log("::error::DATABASE_URL problem: " + hints.join("; ")); process.exit(1); }
             if (!/^postgres(ql)?:$/.test(u.protocol)) { console.log("::error::DATABASE_URL must start with postgresql://"); process.exit(1); }
             if ((raw.match(/@/g) || []).length !== 1) { console.log("::error::DATABASE_URL contains more than one @. Characters such as @ : / # ? in the password must be percent-encoded (@ becomes %40), or reset the password to letters and digits only."); process.exit(1); }
             if (!u.hostname.endsWith(".supabase.com")) { console.log("::error::DATABASE_URL host is not a Supabase host."); process.exit(1); }
