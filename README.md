@@ -113,6 +113,7 @@ Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WOR
   - run `npm run db:generate`;
   - commit the migration;
   - once it is on `main`, the **Migrate database** workflow backs up the database, then applies it to Supabase. Already-applied migrations are skipped. It runs on pushes to `main` that change `migrations/`, and can be run by hand from Actions; run it by hand if it didn't start.
+- **Import content:** lessons live in Postgres only. Write them as a Markdown course folder, then `npm run content:import -- <dir> --emit-sql lessons.sql` produces one SQL script to run in the Supabase SQL editor. See [docs/content-import.md](docs/content-import.md).
 - **Check database:** a manual workflow that confirms `DATABASE_URL` reaches CI and Supabase answers. It never prints the value.
 - **Backups:** every night a workflow dumps the database, proves the dump restores, and keeps it for 7 days. This also keeps the Free-plan project awake. See [docs/backup-and-restore.md](docs/backup-and-restore.md).
 - **Deploy:** the **Deploy** workflow builds `main`, ships it to the VPS, restarts the `tk-api` service and checks `/ready`, going back to the previous release if it fails. It runs only when started by hand from Actions, and does not run migrations. The owner enables the `push` trigger in `deploy.yml` after the first successful manual deploy. One-time setup (secrets, `scripts/vps-bootstrap.sh`, TLS) is in [docs/deploy.md](docs/deploy.md).

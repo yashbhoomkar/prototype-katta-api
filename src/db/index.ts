@@ -12,14 +12,20 @@ export interface DbConnection {
 }
 
 // One pool for the whole process. Models receive `db` and run their queries through it.
-export function connectDb(url: string, max: number, onIdleError?: (err: Error) => void): DbConnection {
+// `queryTimeoutMs` defaults to the short API value; the content importer passes a longer one.
+export function connectDb(
+  url: string,
+  max: number,
+  onIdleError?: (err: Error) => void,
+  queryTimeoutMs = 5_000,
+): DbConnection {
   const pool = new pg.Pool({
     connectionString: url,
     max,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
     // A stuck query fails instead of hanging (so /ready answers 503 quickly).
-    query_timeout: 5_000,
+    query_timeout: queryTimeoutMs,
     // Supabase requires TLS; local and CI Postgres do not offer it.
     ssl: /supabase\.(co|com)/.test(url) ? { rejectUnauthorized: false } : undefined,
   });

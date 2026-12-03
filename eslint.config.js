@@ -30,7 +30,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/db/migrate.ts', 'src/db/seed.ts', 'src/db/feedbackReport.ts', 'tests/**'],
+    files: ['src/db/migrate.ts', 'src/db/seed.ts', 'src/db/feedbackReport.ts', 'src/content/cli.ts', 'tests/**'],
     rules: { 'no-console': 'off' },
   },
 );

@@ -2,3 +2,6 @@
 
 // Slugs appear in URLs: lowercase letters and digits, single hyphens between words.
 export const SLUG_PATTERN = '^[a-z0-9]+(-[a-z0-9]+)*$';
+
+// The longest slug the importer accepts and the read API's URL check allows.
+export const SLUG_MAX_LENGTH = 100;

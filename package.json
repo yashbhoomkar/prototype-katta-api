@@ -21,7 +21,8 @@
     "db:migrate:prod": "node dist/db/migrate.js",
     "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
     "feedback:report:prod": "node dist/db/feedbackReport.js",
-    "feedback:report": "tsx --env-file-if-exists=.env src/db/feedbackReport.ts"
+    "feedback:report": "tsx --env-file-if-exists=.env src/db/feedbackReport.ts",
+    "content:import": "tsx --env-file-if-exists=.env src/content/import.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
@@ -32,6 +33,7 @@
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
