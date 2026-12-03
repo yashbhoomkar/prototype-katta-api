@@ -36,15 +36,22 @@ Checks before a PR: `npm run lint && npm run typecheck && npm test && npm run bu
 
 ## Endpoints so far
 
-| Route                                     | Meaning                                                                                                                                      |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`                             | The process is up. Returns the version; never touches the database                                                                           |
-| `GET /ready`                              | The database answers. 200, or 503 when it does not                                                                                           |
-| `GET /v1/courses`                         | Every course in display order, with its published lesson count                                                                               |
-| `GET /v1/courses/:course`                 | The course with its modules and published lessons in order                                                                                   |
-| `GET /v1/courses/:course/lessons/:lesson` | One published lesson: `body` (Markdown for now; `null` with `locked: true` when the lesson is not free), headings, module, previous and next |
+| Route                                     | Meaning                                                                                                                                                                                                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`                             | The process is up. Returns the version; never touches the database                                                                                                                                                                                                     |
+| `GET /ready`                              | The database answers. 200, or 503 when it does not                                                                                                                                                                                                                     |
+| `GET /v1/courses`                         | Every course in display order, with its published lesson count                                                                                                                                                                                                         |
+| `GET /v1/courses/:course`                 | The course with its modules and published lessons in order                                                                                                                                                                                                             |
+| `GET /v1/search?q=`                       | Up to 20 published lessons matching `q` (2-100 characters; web-style: `"phrase"`, `-word`, `or`), best first: `courseSlug`, `lessonSlug`, `title`, `snippet`. Cached 60 s                                                                                              |
+| `GET /v1/sitemap`                         | `{ courses: [{ slug, updatedAt, lessons: [{ slug, updatedAt }] }] }`, published lessons only, from one query. Cached 5 min, 1 h at Cloudflare                                                                                                                          |
+| `POST /v1/feedback`                       | Reader feedback on a lesson, no sign-in: `courseSlug`, `lessonSlug`, `kind` (`mistake`, `unclear`, `helpful`), optional `message` (up to 1,000 characters) and `headingId`. 202 with no body; never cached; 10 a minute per IP; a hidden `website` field is a honeypot |
+| `GET /v1/courses/:course/lessons/:lesson` | One published lesson: `body` (Markdown for now; `null` with `locked: true` when the lesson is not free), headings, module, previous and next                                                                                                                           |
 
 Read API rules: slugs are checked against the same pattern as the database (a bad slug is a 400; an unknown course, or a lesson that is unknown, a draft or scheduled, is a 404). Responses list their fields explicitly and carry no internal ids. Successful responses have an `ETag` and `Cache-Control: public, max-age=60, s-maxage=300`; a matching `If-None-Match` gets a 304. Errors are not cached.
+
+Search uses a generated `tsvector` column on `lessons` (title weight A, summary B, body C) with a GIN index and `websearch_to_tsquery`. Results are ranked in a subquery and `ts_headline` runs only on the final rows. A snippet is lesson text with the matches in `<mark>`; everything else in it is HTML-escaped, so it is safe to render as HTML.
+
+Feedback is stored in `lesson_feedback` (row level security on, no policies). No IP address is stored: `ip_hash` is an HMAC of the UTC day and the IP, keyed with `FEEDBACK_SALT`, so it can only spot repeats within a day (one "helpful" vote per sender per lesson per day). Without `FEEDBACK_SALT` the endpoint answers 503. Read it with `npm run feedback:report [days]` (`npm run feedback:report:prod [days]` on the VPS, after a build). The 10-a-minute limit is in memory and per process; #28 will generalise it. Both the limit and the hash use `req.ip` (`trust proxy` is 1, for nginx). If Cloudflare is also in front, nginx must pass the visitor's real address (its real-ip module with Cloudflare's ranges), or every visitor behind one edge shares one limit and one hash.
 
 ## Content tables
 
@@ -56,8 +63,9 @@ Structured like fanout.sh: **course → numbered modules → lessons**. Lesson U
 | `modules`          | belongs to a course; numbered position ("01 Foundations"); not part of any URL                                                                                                                                     |
 | `lessons`          | belongs to a module **of the same course** (enforced by a foreign key); slug unique per course; `body_md`, `body_blocks`, `headings`, reading minutes, `is_free`; `published_at` empty = draft, future = scheduled |
 | `lesson_revisions` | every saved version of a lesson, so an edit can be undone                                                                                                                                                          |
+| `lesson_feedback`  | what readers report about a lesson; a daily salted hash of the sender, never an IP                                                                                                                                 |
 
-All four tables have row level security on and no policies. Supabase's public API roles therefore can't read or write them; the API connects as the table owner, which RLS doesn't restrict.
+All five tables have row level security on and no policies. Supabase's public API roles therefore can't read or write them; the API connects as the table owner, which RLS doesn't restrict.
 
 For a local database: `npm run db:migrate`, then `npm run db:seed` to add a sample course. The seed refuses to run when `NODE_ENV` is production.
 

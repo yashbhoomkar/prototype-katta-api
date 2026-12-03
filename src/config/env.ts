@@ -53,6 +53,9 @@ const schema = z.object({
       .transform((v) => v.replace(/\/+$/, '')),
   ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  // Secret that salts the daily IP hash on feedback. Unset means POST /v1/feedback answers 503
+  // (never a hash without a salt). Generate one with `openssl rand -hex 32`; never commit it.
+  FEEDBACK_SALT: optional(z.string().min(16)),
   APP_VERSION: z.string().default('dev'),
 });
 

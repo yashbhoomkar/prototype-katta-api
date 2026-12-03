@@ -95,12 +95,12 @@ describe('GET /v1/courses/:course', () => {
     });
   });
 
-  it('404s for an unknown course, without cache headers', async () => {
+  it('404s for an unknown course, marked no-store', async () => {
     vi.mocked(findCourseContents).mockResolvedValue(undefined);
     const res = await request(app).get('/v1/courses/nope');
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('not_found');
-    expect(res.headers['cache-control']).toBeUndefined();
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it.each(['Bad_Slug', 'UPPER', 'a--b', '-a', 'a-', 'x'.repeat(101)])('400s on the slug %s', async (slug) => {

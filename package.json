@@ -19,7 +19,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:migrate:prod": "node dist/db/migrate.js",
-    "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts"
+    "db:seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+    "feedback:report:prod": "node dist/db/feedbackReport.js",
+    "feedback:report": "tsx --env-file-if-exists=.env src/db/feedbackReport.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

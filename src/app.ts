@@ -12,6 +12,7 @@ import { healthRoutes } from './routes/health.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { meRoutes } from './routes/meRoutes.js';
 import { contentRoutes } from './routes/contentRoutes.js';
+import { feedbackRoutes } from './routes/feedbackRoutes.js';
 
 // What routes and controllers need. Passed in (not imported) so tests can supply their own.
 export interface AppContext {
@@ -28,7 +29,16 @@ export function createApp(ctx: AppContext) {
 
   app.use(requestLogger(ctx.logger));
   app.use(helmet());
+  // Before the body parser, so a malformed or oversized POST body still gets CORS headers and the
+  // website can read the error.
+  const publicCors = cors();
+  app.use('/v1/feedback', publicCors);
   app.use(express.json({ limit: '100kb' }));
+
+  // The one state-changing public route: no cookie, so there is nothing for a forged request to
+  // ride on and no web-origin check; it answers every origin (`*`) and is limited per IP instead.
+  // Mounted before the origin check below, which is for the cookie routes.
+  app.use('/v1', feedbackRoutes(ctx));
 
   // Routes that use the sign-in cookie: credentialed CORS for our own website origins only, never
   // cached. Every state-changing request under /v1 must come from one of those origins (CSRF).
@@ -42,7 +52,6 @@ export function createApp(ctx: AppContext) {
   // Public, read-only routes answer every origin the same way (`Access-Control-Allow-Origin: *`,
   // no credentials). Cloudflare ignores `Vary: Origin`, so a header that changed with the request's
   // Origin would be cached for one site and served to another.
-  const publicCors = cors();
   app.use(publicCors, healthRoutes(ctx));
   app.use('/v1', publicCors, contentRoutes(ctx));
 

@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, isNotNull, lte, sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -15,6 +16,13 @@ import type { Database } from '../db/index.js';
 import { courses } from './courseModel.js';
 import { modules } from './moduleModel.js';
 import { SLUG_PATTERN } from './shared.js';
+
+// Full-text search column. Postgres fills it from title (A), summary (B) and body (C); the app
+// never writes it. The body of a lesson that is not free is left out, so search cannot be used to
+// probe text the read API withholds; only the first 200,000 characters are indexed, which keeps a
+// huge body from overflowing the 1 MB tsvector limit and failing the save. 'english' is spelled out because a generated column needs an immutable expression.
+const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
+export const SEARCH_CONFIG = 'english';
 
 // One article. The database is the source of truth for lesson text (decision 2026-12-02).
 // URLs are flat: /courses/<course>/lessons/<lesson>, so the slug is unique within its course.
@@ -39,6 +47,11 @@ export const lessons = pgTable(
     // Section headings, for an "on this page" list.
     headings: jsonb().notNull().default([]),
     readingMinutes: integer().notNull().default(0),
+    searchVector: tsvector()
+      .notNull()
+      .generatedAlwaysAs(
+        sql`setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(summary, '')), 'B') || setweight(to_tsvector('english', case when is_free then left(coalesce(body_md, ''), 200000) else '' end), 'C')`,
+      ),
     // Null means draft. Drafts and lessons scheduled for the future are never served.
     publishedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -57,6 +70,7 @@ export const lessons = pgTable(
       foreignColumns: [modules.id, modules.courseId],
     }).onDelete('cascade'),
     index('lessons_course_published').on(t.courseId, t.publishedAt),
+    index('lessons_search').using('gin', t.searchVector),
     check('lessons_position_positive', sql`${t.position} >= 1`),
     check('lessons_reading_minutes', sql`${t.readingMinutes} >= 0`),
     check('lessons_slug_format', sql`${t.slug} ~ ${sql.raw(`'${SLUG_PATTERN}'`)}`),
@@ -84,6 +98,11 @@ export const lessonRevisions = pgTable(
 // A lesson is visible once it has a publish time that is not in the future.
 export const isPublished = () => and(isNotNull(lessons.publishedAt), lte(lessons.publishedAt, sql`now()`));
 
+// Every column except the search vector, which is large and only the database uses.
+const lessonColumns = Object.fromEntries(
+  Object.entries(getTableColumns(lessons)).filter(([name]) => name !== 'searchVector'),
+) as Omit<ReturnType<typeof getTableColumns<typeof lessons>>, 'searchVector'>;
+
 export type Lesson = typeof lessons.$inferSelect;
 export type NewLesson = typeof lessons.$inferInsert;
 
@@ -102,7 +121,7 @@ export async function findPublishedLesson(db: Database, courseSlug: string, less
   if (at === -1) return undefined;
 
   const [row] = await db
-    .select({ lesson: lessons, module: { position: modules.position, slug: modules.slug, title: modules.title } })
+    .select({ lesson: lessonColumns, module: { position: modules.position, slug: modules.slug, title: modules.title } })
     .from(lessons)
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
     .where(eq(lessons.id, order[at]!.id))
@@ -120,4 +139,86 @@ export async function listLessonRevisions(db: Database, lessonId: number) {
     .from(lessonRevisions)
     .where(eq(lessonRevisions.lessonId, lessonId))
     .orderBy(desc(lessonRevisions.createdAt), desc(lessonRevisions.id));
+}
+
+export const SEARCH_LIMIT = 20;
+// A snippet is cut from the start of the body only: ts_headline reads all the text it is given, and
+// a long lesson would make every search slow. Matches deeper in the body still count for ranking.
+const HEADLINE_CHARS = 10_000;
+// ts_headline wraps matches in these; the controller escapes the text and turns them into <mark>.
+export const MARK_START = '\u0002';
+export const MARK_END = '\u0003';
+
+// Published lessons matching a web-style search ("quoted phrase", -excluded, or), best first.
+// Ranking runs in the subquery over the index; ts_headline, the costly part, runs only on the
+// final rows. One query, no per-lesson lookups.
+export async function searchPublishedLessons(db: Database, q: string) {
+  const query = sql`websearch_to_tsquery(${sql.raw(`'${SEARCH_CONFIG}'`)}, ${q})`;
+  const ranked = db
+    .select({
+      courseSlug: sql<string>`${courses.slug}`.as('course_slug'),
+      lessonSlug: sql<string>`${lessons.slug}`.as('lesson_slug'),
+      title: sql<string>`${lessons.title}`.as('title'),
+      // A lesson that is not free never has its body quoted: the read API withholds it too.
+      // The two control characters are the highlight markers below, so they are removed first.
+      text: sql<string>`translate(case when ${lessons.isFree} then coalesce(nullif(left(${lessons.bodyMd}, ${HEADLINE_CHARS}), ''), ${lessons.summary}) else ${lessons.summary} end, chr(2) || chr(3), '')`.as(
+        'text',
+      ),
+      rank: sql<number>`ts_rank(${lessons.searchVector}, ${query})`.as('rank'),
+      coursePosition: sql<number>`${courses.position}`.as('course_position'),
+      lessonId: sql<number>`${lessons.id}`.as('lesson_id'),
+    })
+    .from(lessons)
+    .innerJoin(courses, eq(courses.id, lessons.courseId))
+    .where(
+      and(
+        sql`${lessons.searchVector} @@ ${query}`,
+        // A query of only excluded words (-foo) matches everything with rank 0: that is no match.
+        sql`ts_rank(${lessons.searchVector}, ${query}) > 0`,
+        isPublished(),
+      ),
+    )
+    .orderBy(sql`rank desc`, asc(courses.position), asc(lessons.id))
+    .limit(SEARCH_LIMIT)
+    .as('ranked');
+  return db
+    .select({
+      courseSlug: ranked.courseSlug,
+      lessonSlug: ranked.lessonSlug,
+      title: ranked.title,
+      snippet: sql<string>`ts_headline(${sql.raw(`'${SEARCH_CONFIG}'`)}, ${ranked.text}, ${query}, ${sql.raw(
+        `'StartSel=${MARK_START}, StopSel=${MARK_END}, MaxFragments=1, MinWords=12, MaxWords=30'`,
+      )})`,
+    })
+    .from(ranked)
+    .orderBy(sql`${ranked.rank} desc`, ranked.coursePosition, ranked.lessonId);
+}
+
+// Every course that has a published lesson, with its published lessons in reading order, from one
+// query. A course's updatedAt is the latest change to it or to any of its lessons.
+export async function listSitemap(db: Database) {
+  const rows = await db
+    .select({
+      course: courses.slug,
+      courseUpdatedAt: courses.updatedAt,
+      lesson: lessons.slug,
+      lessonUpdatedAt: lessons.updatedAt,
+    })
+    .from(lessons)
+    .innerJoin(courses, eq(courses.id, lessons.courseId))
+    .innerJoin(modules, eq(modules.id, lessons.moduleId))
+    .where(isPublished())
+    .orderBy(asc(courses.position), asc(courses.title), asc(courses.id), asc(modules.position), asc(lessons.position));
+
+  const result: { slug: string; updatedAt: Date; lessons: { slug: string; updatedAt: Date }[] }[] = [];
+  for (const r of rows) {
+    let course = result.at(-1);
+    if (course?.slug !== r.course) {
+      course = { slug: r.course, updatedAt: r.courseUpdatedAt, lessons: [] };
+      result.push(course);
+    }
+    course.lessons.push({ slug: r.lesson, updatedAt: r.lessonUpdatedAt });
+    if (r.lessonUpdatedAt > course.updatedAt) course.updatedAt = r.lessonUpdatedAt;
+  }
+  return result;
 }

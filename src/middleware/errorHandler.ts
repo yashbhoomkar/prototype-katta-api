@@ -10,6 +10,8 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
     next(err);
     return;
   }
+  // Errors are never cached, whatever the route's success headers were.
+  res.set('Cache-Control', 'no-store');
   if (err instanceof AppError) {
     res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
     return;

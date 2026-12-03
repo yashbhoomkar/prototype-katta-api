@@ -42,6 +42,7 @@ describe.skipIf(!url)('content tables (integration)', () => {
     );
     expect(res.rows).toEqual([
       { relname: 'courses', relrowsecurity: true },
+      { relname: 'lesson_feedback', relrowsecurity: true },
       { relname: 'lesson_progress', relrowsecurity: true },
       { relname: 'lesson_revisions', relrowsecurity: true },
       { relname: 'lessons', relrowsecurity: true },

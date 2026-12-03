@@ -35,3 +35,12 @@ describe('loadEnv', () => {
     }
   });
 });
+
+describe('FEEDBACK_SALT', () => {
+  const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db' };
+  it('may be missing or empty (feedback is then off) but not short', () => {
+    expect(loadEnv(base).FEEDBACK_SALT).toBeUndefined();
+    expect(loadEnv({ ...base, FEEDBACK_SALT: '' }).FEEDBACK_SALT).toBeUndefined();
+    expect(() => loadEnv({ ...base, FEEDBACK_SALT: 'short' })).toThrow(/FEEDBACK_SALT/);
+  });
+});
