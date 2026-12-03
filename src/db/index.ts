@@ -12,7 +12,7 @@ export interface DbConnection {
 }
 
 // One pool for the whole process. Models receive `db` and run their queries through it.
-export function connectDb(url: string, max: number): DbConnection {
+export function connectDb(url: string, max: number, onIdleError?: (err: Error) => void): DbConnection {
   const pool = new pg.Pool({
     connectionString: url,
     max,
@@ -23,6 +23,9 @@ export function connectDb(url: string, max: number): DbConnection {
     // Supabase requires TLS; local and CI Postgres do not offer it.
     ssl: /supabase\.(co|com)/.test(url) ? { rejectUnauthorized: false } : undefined,
   });
+  // An idle connection the server dropped (restart, pooler timeout) emits 'error'. The pool discards
+  // it and opens a new one on demand; without a listener Node would crash the process instead.
+  pool.on('error', (err) => onIdleError?.(err));
   const db = drizzle(pool, { casing: 'snake_case' });
   return {
     db,

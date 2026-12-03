@@ -12,7 +12,7 @@ src/
 ├─ routes/          URL → controller, one file per resource (health.ts, contentRoutes.ts, later user.ts…)
 ├─ controllers/     read and validate the request, call models, send the response
 ├─ models/          Drizzle tables and their queries, one file per resource (lessonModel.ts…)
-├─ middleware/      requestLogger, errorHandler, notFound (later requireAuth, rateLimit)
+├─ middleware/      requestLogger, errorHandler, notFound (auth.ts: loadSession, requireAuth, CSRF origin check; later rateLimit)
 ├─ config/env.ts    every setting, checked at startup (the only reader of process.env)
 ├─ db/              the Postgres pool and the migration runner
 └─ utils/           logger, AppError
@@ -60,6 +60,26 @@ Structured like fanout.sh: **course → numbered modules → lessons**. Lesson U
 All four tables have row level security on and no policies. Supabase's public API roles therefore can't read or write them; the API connects as the table owner, which RLS doesn't restrict.
 
 For a local database: `npm run db:migrate`, then `npm run db:seed` to add a sample course. The seed refuses to run when `NODE_ENV` is production.
+
+## Sign in
+
+Readers sign in with **Google** (OAuth). There are no passwords and no Supabase Auth: sessions live in our Postgres.
+
+| Route                                              | Meaning                                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/auth/google/start?returnTo=`              | Redirects to Google. `returnTo` must be on a `CORS_ORIGINS` origin, else it goes to the first one                   |
+| `GET /v1/auth/google/callback`                     | Checks state and PKCE, upserts the user, sets the `tk_session` cookie, redirects back (`?auth_error=` on a failure) |
+| `POST /v1/auth/logout`                             | Deletes the session and clears the cookie                                                                           |
+| `GET /v1/me`                                       | `{ user }`, or 401. Never cached                                                                                    |
+| `GET /v1/me/progress?course=<slug>`                | The reader's progress in one course                                                                                 |
+| `PUT /v1/me/progress/:course/:lesson` `{ status }` | `started` or `completed`; published lessons only                                                                    |
+
+- **Tables** (RLS on, no policies): `users`, `oauth_accounts`, `sessions`, `lesson_progress`. `oauth_accounts` keeps a provider column (text), so another provider can be added without a migration. Only an email Google reports as verified is stored or used to link.
+- **Sessions:** the cookie holds a random token; only its SHA-256 is stored. 30 days, lengthened at most once a day. Expired rows are deleted in batches on login. Cookie: `tk_session`, httpOnly, Secure, SameSite=Lax, host-only.
+- **Progress** is set to exactly the status sent (so a client can reopen a completed lesson); the website decides when to send `started`.
+- **Only `/v1/me` reads the session**, so public content routes stay cacheable and never touch it.
+- **CSRF:** a POST, PUT or DELETE under `/v1` must carry an `Origin` that is in `CORS_ORIGINS`. Only the sign-in routes (`/v1/auth`, `/v1/me`) use credentialed CORS for those origins; public routes answer `*`.
+- **Settings** (see `.env.example`): `GOOGLE_CLIENT_ID/SECRET`, `AUTH_COOKIE_SECRET`, `API_PUBLIC_URL`, `CORS_ORIGINS`. Sign-in is optional: while any of them is missing the sign-in routes answer 503 and the app still starts. For local sign-in over `http://localhost` use Chrome or Firefox: they accept Secure cookies on localhost, Safari does not. Callback URL to register: `<API_PUBLIC_URL>/v1/auth/google/callback`.
 
 ## How we work
 

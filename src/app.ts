@@ -7,7 +7,10 @@ import type { DbConnection } from './db/index.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { requireWebOrigin, noStore } from './middleware/auth.js';
 import { healthRoutes } from './routes/health.js';
+import { authRoutes } from './routes/authRoutes.js';
+import { meRoutes } from './routes/meRoutes.js';
 import { contentRoutes } from './routes/contentRoutes.js';
 
 // What routes and controllers need. Passed in (not imported) so tests can supply their own.
@@ -27,10 +30,18 @@ export function createApp(ctx: AppContext) {
   app.use(helmet());
   app.use(express.json({ limit: '100kb' }));
 
+  // Routes that use the sign-in cookie: credentialed CORS for our own website origins only, never
+  // cached. Every state-changing request under /v1 must come from one of those origins (CSRF).
+  // They are mounted before the public routes, so the public `*` header never lands on them.
+  const credentialedCors = cors({ origin: ctx.env.CORS_ORIGINS, credentials: true });
+  app.use('/v1', requireWebOrigin(ctx));
+  // Each ends in notFound so an unknown path cannot fall through to the public `*` CORS below.
+  app.use('/v1/auth', noStore, credentialedCors, authRoutes(ctx), notFound);
+  app.use('/v1/me', noStore, credentialedCors, meRoutes(ctx), notFound);
+
   // Public, read-only routes answer every origin the same way (`Access-Control-Allow-Origin: *`,
   // no credentials). Cloudflare ignores `Vary: Origin`, so a header that changed with the request's
-  // Origin would be cached for one site and served to another. Routes that use the sign-in cookie
-  // get their own credentialed CORS limited to CORS_ORIGINS.
+  // Origin would be cached for one site and served to another.
   const publicCors = cors();
   app.use(publicCors, healthRoutes(ctx));
   app.use('/v1', publicCors, contentRoutes(ctx));

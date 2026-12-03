@@ -36,15 +36,19 @@ describe.skipIf(!url)('content tables (integration)', () => {
     await admin?.close();
   });
 
-  it('creates the four tables with row level security on', async () => {
+  it('creates every table with row level security on', async () => {
     const res = await conn.db.execute<{ relname: string; relrowsecurity: boolean }>(
       sql`select relname, relrowsecurity from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by relname`,
     );
     expect(res.rows).toEqual([
       { relname: 'courses', relrowsecurity: true },
+      { relname: 'lesson_progress', relrowsecurity: true },
       { relname: 'lesson_revisions', relrowsecurity: true },
       { relname: 'lessons', relrowsecurity: true },
       { relname: 'modules', relrowsecurity: true },
+      { relname: 'oauth_accounts', relrowsecurity: true },
+      { relname: 'sessions', relrowsecurity: true },
+      { relname: 'users', relrowsecurity: true },
     ]);
   });
 

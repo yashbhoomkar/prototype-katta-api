@@ -6,7 +6,9 @@ import { createApp } from './app.js';
 // Like the course's server.js: read settings, connect the database, start listening.
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, env.NODE_ENV === 'development');
-const db = connectDb(env.DATABASE_URL, env.DATABASE_POOL_MAX);
+const db = connectDb(env.DATABASE_URL, env.DATABASE_POOL_MAX, (err) =>
+  logger.warn({ err }, 'idle database connection dropped'),
+);
 const app = createApp({ env, db, logger });
 
 const server = app.listen(env.PORT, env.HOST, () => {
