@@ -1,0 +1,123 @@
+name: Deploy
+
+# Takes main to the VPS: build here, ship one tarball, switch the `current` symlink, restart
+# systemd `tk-api`, wait for /ready, and go back to the previous release if it does not come up.
+# See docs/deploy.md for the one-time setup (secrets, bootstrap script, TLS).
+#
+# This workflow does NOT run database migrations. The Migrate database workflow applies them
+# when migrations reach main; run that first when a release needs a schema change.
+#
+# It only runs when someone starts it by hand, so merging a PR can never deploy.
+on:
+  workflow_dispatch:
+  # Enable after the first successful manual deploy (see docs/deploy.md):
+  # push:
+  #   branches: [main]
+  # Migrate database runs on the same push when migrations change, and the two are not ordered.
+  # Keep schema changes backward compatible (add first, remove in a later release).
+
+permissions:
+  contents: read
+  checks: read # to see whether CI passed on the commit
+
+# One deploy at a time. A second one waits instead of cutting the first one off halfway.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy to the VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SHA: ${{ github.sha }}
+      # The same settings as Check VPS: each may be a secret or a variable.
+      VPS_HOST: ${{ secrets.VPS_HOST || vars.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER || vars.VPS_USER || 'deploy' }}
+      VPS_FINGERPRINT: ${{ secrets.VPS_FINGERPRINT || vars.VPS_FINGERPRINT }}
+    steps:
+      - name: Only a CI-green tip of main is deployed, as the user `deploy`
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A skipped job would show as green, so a wrong branch fails loudly instead.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Deploy only runs on main. Pick main in Run workflow."; exit 1; }
+          # "Re-run" on an old run keeps its old commit, so compare with where main is now.
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [ "$SHA" = "$tip" ] || { echo "::error::This run is for an older commit than the tip of main. Start a new run instead of re-running an old one."; exit 1; }
+          # The systemd unit and the sudo rule on the server are written for that user.
+          [ "$VPS_USER" = deploy ] || { echo "::error::VPS_USER must be deploy (the sudo rule and the unit are written for it)."; exit 1; }
+          # CI must have passed on this exact commit. Wait for it if it is still running.
+          for i in $(seq 1 40); do
+            states=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name == "Lint, typecheck, test, build" or .name == "Deploy scripts and workflows") | (.conclusion // .status)] | join(",")')
+            case "$states" in
+              "success,success") echo "CI passed on this commit."; break ;;
+              *failure* | *cancelled* | *timed_out* | *action_required*) echo "::error::CI did not pass on this commit ($states). Fix it before deploying."; exit 1 ;;
+            esac
+            [ "$i" -lt 40 ] || { echo "::error::CI has not finished on this commit after 20 minutes ($states)."; exit 1; }
+            echo "Waiting for CI on this commit: ${states:-no checks yet}"
+            sleep 30
+          done
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+          scripts/package-release.sh "$SHA" "$RUNNER_TEMP/release.tgz"
+
+      - name: Connect (deploy key and pinned host key)
+        uses: ./.github/actions/vps-ssh
+        with:
+          host: ${{ env.VPS_HOST }}
+          user: ${{ env.VPS_USER }}
+          fingerprint: ${{ env.VPS_FINGERPRINT }}
+          ssh-key: ${{ secrets.VPS_SSH_KEY }}
+
+      - name: Install the release script on the server
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          # Written beside the old copy and renamed over it, so a running deploy is never half-replaced.
+          ssh tk-vps 'mkdir -p /opt/tk-api/shared && cat > /opt/tk-api/shared/.release.sh.new && chmod 755 /opt/tk-api/shared/.release.sh.new && mv -f /opt/tk-api/shared/.release.sh.new /opt/tk-api/shared/release.sh' < scripts/release.sh
+
+      - name: Upload and unpack the release
+        run: |
+          # SHA is checked to be 40 hex characters by the script on the server and by Build above.
+          # shellcheck disable=SC2029
+          ssh tk-vps "/opt/tk-api/shared/release.sh receive $SHA" < "$RUNNER_TEMP/release.tgz"
+
+      - name: Write the server's environment file
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CORS_ORIGINS: ${{ secrets.CORS_ORIGINS }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          AUTH_COOKIE_SECRET: ${{ secrets.AUTH_COOKIE_SECRET }}
+          FEEDBACK_SALT: ${{ secrets.FEEDBACK_SALT }}
+          API_PUBLIC_URL: ${{ secrets.API_PUBLIC_URL }}
+        run: |
+          # The values go to a private file on the runner, then over SSH on stdin: never on a command line.
+          envfile="$RUNNER_TEMP/tk-api.env"
+          trap 'rm -f "$envfile"' EXIT
+          (umask 077; scripts/build-env.sh "$SHA" > "$envfile")
+          # shellcheck disable=SC2029
+          ssh tk-vps "/opt/tk-api/shared/release.sh write-env $SHA" < "$envfile"
+
+      - name: Switch to the new release, check /ready, roll back on failure
+        run: |
+          # shellcheck disable=SC2029
+          ssh tk-vps "/opt/tk-api/shared/release.sh activate $SHA"
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f ~/.ssh/deploy ~/.ssh/config "$RUNNER_TEMP/tk-api.env"

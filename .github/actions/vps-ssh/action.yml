@@ -1,0 +1,86 @@
+name: Connect to the VPS
+description: >-
+  Installs the deploy key and pins the server's host key, then defines an SSH alias `tk-vps`.
+  The same checks as the Check VPS workflow: the server's host key must match VPS_FINGERPRINT,
+  and StrictHostKeyChecking stays on. Never prints the key.
+
+inputs:
+  host:
+    description: Server address (VPS_HOST)
+    required: true
+  user:
+    description: Deploy user (VPS_USER)
+    required: true
+  fingerprint:
+    description: Expected host key fingerprint, SHA256:... (VPS_FINGERPRINT)
+    required: true
+  ssh-key:
+    description: The deploy private key, without a passphrase (VPS_SSH_KEY)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Settings are present and well formed
+      shell: bash
+      env:
+        VPS_HOST: ${{ inputs.host }}
+        VPS_USER: ${{ inputs.user }}
+        VPS_FINGERPRINT: ${{ inputs.fingerprint }}
+        VPS_SSH_KEY: ${{ inputs.ssh-key }}
+      run: |
+        missing=""
+        for v in VPS_HOST VPS_USER VPS_FINGERPRINT VPS_SSH_KEY; do [ -n "${!v}" ] || missing="$missing $v"; done
+        if [ -n "$missing" ]; then echo "::error::Missing:$missing (Settings → Secrets and variables → Actions)"; exit 1; fi
+        echo "::add-mask::$VPS_HOST"
+        # These two values go into an SSH config file, so a line break or a space could add settings.
+        [[ "$VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || { echo "::error::VPS_HOST has characters that are not allowed in a host name or address."; exit 1; }
+        [[ "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "::error::VPS_USER is not a plain user name."; exit 1; }
+        case "$VPS_SSH_KEY" in
+          *"BEGIN OPENSSH PRIVATE KEY"*) ;;
+          *) echo "::error::VPS_SSH_KEY is not an OpenSSH private key (paste the whole file, including the BEGIN and END lines)."; exit 1 ;;
+        esac
+        install -d -m 700 ~/.ssh
+        # \r is dropped: a key pasted from a Windows editor has CRLF line endings.
+        (umask 077; printf '%s\n' "${VPS_SSH_KEY//$'\r'/}" > ~/.ssh/deploy)
+        if ! ssh-keygen -y -P '' -f ~/.ssh/deploy >/dev/null 2>&1; then
+          echo "::error::VPS_SSH_KEY could not be read: it is truncated, in the wrong format, or protected by a passphrase. Use the tk_api_deploy key, which has none."; exit 1
+        fi
+
+    - name: Pin the server's host key
+      shell: bash
+      env:
+        VPS_HOST: ${{ inputs.host }}
+        VPS_USER: ${{ inputs.user }}
+        VPS_FINGERPRINT: ${{ inputs.fingerprint }}
+      run: |
+        echo "::add-mask::$VPS_HOST"
+        want=$(grep -oE 'SHA256:[A-Za-z0-9+/=]+' <<<"$VPS_FINGERPRINT" | head -1 || true)
+        [ -n "$want" ] || { echo "::error::VPS_FINGERPRINT should contain the SHA256:… value."; exit 1; }
+        # All host key types: the fingerprint may be of the ed25519, ECDSA or RSA key.
+        hostkeys="$(mktemp)"
+        ssh-keyscan -T 10 -- "$VPS_HOST" 2>/dev/null > "$hostkeys" || true
+        [ -s "$hostkeys" ] || { echo "::error::Could not reach the server on port 22."; exit 1; }
+        match=""
+        while read -r line; do
+          fp=$(ssh-keygen -lf - <<<"$line" 2>/dev/null | grep -oE 'SHA256:[A-Za-z0-9+/=]+' || true)
+          [ "$fp" = "$want" ] && match="$line"
+        done < <(grep -v '^#' "$hostkeys")
+        rm -f "$hostkeys"
+        if [ -z "$match" ]; then echo "::error::None of the server's host keys match VPS_FINGERPRINT. Don't deploy until this is explained."; exit 1; fi
+        # Only the key that matched is trusted. With StrictHostKeyChecking on, ssh refuses any other.
+        printf '%s\n' "$match" > ~/.ssh/known_hosts
+        cat > ~/.ssh/config <<CONFIG
+        Host tk-vps
+          HostName $VPS_HOST
+          User $VPS_USER
+          IdentityFile ~/.ssh/deploy
+          IdentitiesOnly yes
+          BatchMode yes
+          StrictHostKeyChecking yes
+          ConnectTimeout 15
+          ServerAliveInterval 15
+          ServerAliveCountMax 4
+        CONFIG
+        chmod 600 ~/.ssh/config ~/.ssh/known_hosts
+        echo "Host key matches VPS_FINGERPRINT; ssh alias tk-vps is ready."

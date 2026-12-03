@@ -47,3 +47,16 @@ jobs:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+
+  deploy-scripts:
+    name: Deploy scripts and workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+      - name: Deploy script tests (fake systemctl, temporary folder)
+        run: scripts/test-deploy.sh

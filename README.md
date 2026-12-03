@@ -100,7 +100,7 @@ Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WOR
   - Run `/code-review` on the PR and handle its findings; once CI is green, the session merges it itself.
 - **Secrets:** repository secrets, never in git. On the Free plan, organization secrets don't reach private repos.
   - `DATABASE_URL`: the Supabase Session pooler string.
-  - Later: the VPS deploy settings.
+  - The VPS settings (`VPS_HOST`, `VPS_USER`, `VPS_FINGERPRINT`, `VPS_SSH_KEY`) and the API's own settings (`CORS_ORIGINS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_COOKIE_SECRET`, `FEEDBACK_SALT`, `API_PUBLIC_URL`) are listed in [docs/deploy.md](docs/deploy.md).
 - **Schema changes:**
   - edit a model;
   - run `npm run db:generate`;
@@ -108,3 +108,4 @@ Tasks are tracked in GitHub Issues on this repo. See [docs/WORKFLOW.md](docs/WOR
   - once it is on `main`, the **Migrate database** workflow backs up the database, then applies it to Supabase. Already-applied migrations are skipped. It runs on pushes to `main` that change `migrations/`, and can be run by hand from Actions; run it by hand if it didn't start.
 - **Check database:** a manual workflow that confirms `DATABASE_URL` reaches CI and Supabase answers. It never prints the value.
 - **Backups:** every night a workflow dumps the database, proves the dump restores, and keeps it for 7 days. This also keeps the Free-plan project awake. See [docs/backup-and-restore.md](docs/backup-and-restore.md).
+- **Deploy:** the **Deploy** workflow builds `main`, ships it to the VPS, restarts the `tk-api` service and checks `/ready`, going back to the previous release if it fails. It runs only when started by hand from Actions, and does not run migrations. The owner enables the `push` trigger in `deploy.yml` after the first successful manual deploy. One-time setup (secrets, `scripts/vps-bootstrap.sh`, TLS) is in [docs/deploy.md](docs/deploy.md).
