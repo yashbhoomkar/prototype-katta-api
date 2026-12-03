@@ -2,8 +2,8 @@ name: Migrate database
 
 # Applies new files in migrations/ to the Supabase database once they are on main, after taking a
 # fresh backup. Migrations that already ran are skipped (drizzle records them in
-# drizzle.__drizzle_migrations). Until the VPS deploy exists (issue #9), this is how schema changes
-# reach Supabase. If a push did not start it, run it by hand from Actions.
+# drizzle.__drizzle_migrations). Deploy waits for this run when a push changes migrations/.
+# If a push did not start it, run it by hand from Actions.
 on:
   push:
     branches: [main]

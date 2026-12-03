@@ -2,9 +2,9 @@
 
 The **Deploy** workflow takes `main` to the server: it builds on the runner, uploads one tarball, switches the `current` symlink, restarts the `tk-api` systemd unit and waits for `/ready`. If the new release does not come up within 60 seconds it switches back to the previous one and fails.
 
-It runs only when started by hand (Actions → Deploy → Run workflow, on `main`). Merging a PR never deploys.
+It runs on every push to `main` (so every merged PR ships), except a push that only changes Markdown or `docs/`. You can also start it by hand: Actions → Deploy → Run workflow, on `main`.
 
-It does **not** run database migrations. The **Migrate database** workflow does that when migrations reach `main`; for a release that needs a schema change, make sure it has run first.
+It does **not** run database migrations. The **Migrate database** workflow does that when migrations reach `main`. When a push changes `migrations/`, Deploy waits for that Migrate database run on the same commit and stops if it fails, so new code never starts against the old schema. A manual run also waits for a Migrate database run on its commit, if there is one.
 
 The old API (`tech-katta-api` unit, `tech-api.katta.cc`) is never touched.
 
@@ -55,9 +55,12 @@ Actions → Deploy → Run workflow → branch `main`. Watch the last step: it e
 
 Open `https://api-v2.katta.cc/ready`. It returns 200 when the database answers.
 
-### 6. Enable deploy on every push to main
+### 6. Deploy on every push to main
 
-Only after step 5 works: in `.github/workflows/deploy.yml`, uncomment the `push: branches: [main]` trigger and merge that change. Note that Deploy and **Migrate database** then both start on a push that changes migrations, and neither waits for the other: ship schema changes in two steps (add the column or table first; use it in a later release).
+This is on (since the first deploy worked on 2026-12-03). Two things to know:
+
+- **Old code runs against the new schema for a moment.** Migrations are applied before the new release starts, while the previous release is still serving. Keep schema changes backward compatible: add a column or table first, and remove the old one in a later release.
+- **Merging twice in a row ships only the newer commit.** The deploy for the older one notices that `main` has moved on, and skips with a notice instead of failing. Commits that only touch Markdown or `docs/` start no deploy, so they never make an older code commit skip. If such a commit cancels the code commit's CI, that deploy fails and says so; run Deploy by hand once CI passes on `main`.
 
 ## After launch: lock the origin to Cloudflare
 
@@ -65,7 +68,7 @@ The nginx site passes `CF-Connecting-IP` through as received, and the API does n
 
 ## How a deploy works
 
-0. Deploy refuses to run unless this is the tip of `main` and the CI checks (**Lint, typecheck, test, build** and **Deploy scripts and workflows**) passed on that commit; it waits up to 20 minutes for CI that is still running.
+0. A gate job checks that this is the tip of `main` and that the CI checks (**Lint, typecheck, test, build** and **Deploy scripts and workflows**) passed on that commit, plus **Migrate database** when the push changed migrations. It waits up to 20 minutes for them. If `main` moves on while it waits, a push run skips (the newer run deploys); a manual run fails.
 1. Build on the runner: `npm ci`, `npm run build`, then `npm ci --omit=dev` into a clean folder. One tarball holds `dist`, `node_modules` (production only), `package.json`, `migrations` (for reference) and a `RELEASE` file with the commit SHA.
 2. SSH uses the deploy key and the pinned host key: the server's key must match `VPS_FINGERPRINT`, and host key checking stays on.
 3. The tarball is unpacked into `/opt/tk-api/releases/<sha>/`.
