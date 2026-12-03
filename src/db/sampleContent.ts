@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { Database } from './index.js';
 import { courses } from '../models/courseModel.js';
 import { modules } from '../models/moduleModel.js';
+import { compileLesson } from '../content/markdown.js';
 import { lessons } from '../models/lessonModel.js';
 
 // A small sample course for development and tests. Safe to run again: rows are matched by slug
@@ -65,12 +66,6 @@ const SAMPLE = {
   ],
 };
 
-// Words per minute used for the reading-time estimate.
-const WPM = 200;
-
-const headingsOf = (md: string) =>
-  [...md.matchAll(/^(#{2,3})\s+(.+)$/gm)].map((m) => ({ level: m[1]!.length, text: m[2]!.trim() }));
-
 export async function seedSampleCourse(db: Database) {
   return db.transaction(async (tx) => {
     const [course] = await tx
@@ -99,15 +94,22 @@ export async function seedSampleCourse(db: Database) {
         .returning({ id: modules.id });
 
       for (const [i, l] of m.lessons.entries()) {
-        const words = l.bodyMd.split(/\s+/).filter(Boolean).length;
+        let compiled: ReturnType<typeof compileLesson>;
+        try {
+          compiled = compileLesson(l.bodyMd);
+        } catch (e) {
+          throw new Error(`sample lesson ${l.slug}: ${(e as Error).message}`, { cause: e });
+        }
+        const { blocks, headings, readingMinutes } = compiled;
         const values = {
           moduleId: mod!.id,
           position: i + 1,
           title: l.title,
           summary: l.summary,
           bodyMd: l.bodyMd,
-          headings: headingsOf(l.bodyMd),
-          readingMinutes: Math.max(1, Math.round(words / WPM)),
+          bodyBlocks: blocks,
+          headings,
+          readingMinutes,
           publishedAt: l.published ? new Date('2026-12-01T00:00:00Z') : null,
         };
         await tx

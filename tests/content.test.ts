@@ -37,8 +37,8 @@ const lessonRow = {
     summary: 'sum',
     isFree: true,
     bodyMd: '# L1\n\nText',
-    bodyBlocks: [],
-    headings: [{ level: 2, text: 'H' }],
+    bodyBlocks: [{ type: 'paragraph', text: 'Text' }],
+    headings: [{ id: 'h', level: 2, text: 'H' }],
     readingMinutes: 3,
     publishedAt: new Date('2026-01-01T00:00:00Z'),
     createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -128,14 +128,25 @@ describe('GET /v1/courses/:course/lessons/:lesson', () => {
         isFree: true,
         locked: false,
         readingMinutes: 3,
-        headings: [{ level: 2, text: 'H' }],
+        headings: [{ id: 'h', level: 2, text: 'H' }],
         body: '# L1\n\nText',
+        blocks: [{ type: 'paragraph', text: 'Text' }],
         publishedAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-02T00:00:00.000Z',
       },
       previous: null,
       next: { slug: 'l2', title: 'L2' },
     });
+  });
+
+  it('sends an empty blocks list when none are compiled yet', async () => {
+    vi.mocked(findPublishedLesson).mockResolvedValue({
+      ...lessonRow,
+      lesson: { ...lessonRow.lesson, bodyBlocks: [] },
+    } as never);
+    const res = await request(app).get('/v1/courses/sd/lessons/l1');
+    expect(res.body.lesson.blocks).toEqual([]);
+    expect(res.body.lesson.body).toBe('# L1\n\nText');
   });
 
   it('sends no body for a lesson that is not free', async () => {
@@ -147,6 +158,7 @@ describe('GET /v1/courses/:course/lessons/:lesson', () => {
     expect(res.status).toBe(200);
     expect(res.body.lesson.locked).toBe(true);
     expect(res.body.lesson.body).toBeNull();
+    expect(res.body.lesson.blocks).toEqual([]);
     expect(JSON.stringify(res.body)).not.toContain('Text');
   });
 

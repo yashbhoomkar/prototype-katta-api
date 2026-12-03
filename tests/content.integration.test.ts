@@ -73,7 +73,8 @@ describe.skipIf(!url)('content tables (integration)', () => {
     expect(found?.module).toEqual({ position: 1, slug: 'foundations', title: 'Foundations' });
     expect(found?.previous?.slug).toBe('what-system-design-is');
     expect(found?.next?.slug).toBe('how-databases-store-data');
-    expect(found?.lesson.headings).toEqual([{ level: 2, text: 'They are different' }]);
+    expect(found?.lesson.headings).toEqual([{ id: 'they-are-different', level: 2, text: 'They are different' }]);
+    expect(found?.lesson.bodyBlocks.map((b) => b.type)).toEqual(['paragraph', 'heading', 'paragraph']);
 
     const first = await findPublishedLesson(conn.db, 'sample-system-design', 'what-system-design-is');
     expect(first?.previous).toBeNull();

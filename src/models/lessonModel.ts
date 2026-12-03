@@ -15,6 +15,7 @@ import {
 import type { Database } from '../db/index.js';
 import { courses } from './courseModel.js';
 import { modules } from './moduleModel.js';
+import type { Block, LessonHeading } from '../content/blocks.js';
 import { SLUG_PATTERN } from './shared.js';
 
 // Full-text search column. Postgres fills it from title (A), summary (B) and body (C); the app
@@ -41,11 +42,12 @@ export const lessons = pgTable(
     isFree: boolean().notNull().default(true),
     // What the writer wrote.
     bodyMd: text().notNull().default(''),
-    // The same text as blocks the website renders as components. Nothing fills it yet: the
-    // Markdown-to-blocks step comes with lesson writing (#13); until then serve body_md.
-    bodyBlocks: jsonb().notNull().default([]),
-    // Section headings, for an "on this page" list.
-    headings: jsonb().notNull().default([]),
+    // The same text as blocks the website renders as components, compiled from body_md by
+    // src/content/markdown.ts when the lesson is imported (the sample seed does it today; the importer is #24). Empty until then: the website falls
+    // back to body_md.
+    bodyBlocks: jsonb().$type<Block[]>().notNull().default([]),
+    // Section headings, for an "on this page" list. Filled together with body_blocks.
+    headings: jsonb().$type<LessonHeading[]>().notNull().default([]),
     readingMinutes: integer().notNull().default(0),
     searchVector: tsvector()
       .notNull()

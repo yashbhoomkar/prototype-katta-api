@@ -25,8 +25,10 @@ export const getLesson = (ctx: AppContext) => async (req: Request, res: Response
       locked,
       readingMinutes: lesson.readingMinutes,
       headings: lesson.headings,
-      // Markdown for now; structured blocks come with lesson writing (#13).
+      // The same text twice: `blocks` is what the website renders, compiled when the lesson was
+      // imported; it is empty until then and the website falls back to `body` (Markdown).
       body: locked ? null : lesson.bodyMd,
+      blocks: locked ? [] : lesson.bodyBlocks,
       publishedAt: lesson.publishedAt,
       updatedAt: lesson.updatedAt,
     },

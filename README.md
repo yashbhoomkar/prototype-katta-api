@@ -14,6 +14,7 @@ src/
 ├─ models/          Drizzle tables and their queries, one file per resource (lessonModel.ts…)
 ├─ middleware/      requestLogger, errorHandler, notFound (auth.ts: loadSession, requireAuth, CSRF origin check; later rateLimit)
 ├─ config/env.ts    every setting, checked at startup (the only reader of process.env)
+├─ content/         pure lesson layer: block types (blocks.ts) and Markdown → blocks (markdown.ts)
 ├─ db/              the Postgres pool and the migration runner
 └─ utils/           logger, AppError
 tests/              Vitest + Supertest; *.integration.test.ts need a real Postgres (CI starts one)
@@ -45,7 +46,7 @@ Checks before a PR: `npm run lint && npm run typecheck && npm test && npm run bu
 | `GET /v1/search?q=`                       | Up to 20 published lessons matching `q` (2-100 characters; web-style: `"phrase"`, `-word`, `or`), best first: `courseSlug`, `lessonSlug`, `title`, `snippet`. Cached 60 s                                                                                              |
 | `GET /v1/sitemap`                         | `{ courses: [{ slug, updatedAt, lessons: [{ slug, updatedAt }] }] }`, published lessons only, from one query. Cached 5 min, 1 h at Cloudflare                                                                                                                          |
 | `POST /v1/feedback`                       | Reader feedback on a lesson, no sign-in: `courseSlug`, `lessonSlug`, `kind` (`mistake`, `unclear`, `helpful`), optional `message` (up to 1,000 characters) and `headingId`. 202 with no body; never cached; 10 a minute per IP; a hidden `website` field is a honeypot |
-| `GET /v1/courses/:course/lessons/:lesson` | One published lesson: `body` (Markdown for now; `null` with `locked: true` when the lesson is not free), headings, module, previous and next                                                                                                                           |
+| `GET /v1/courses/:course/lessons/:lesson` | One published lesson: `body` (Markdown) and `blocks` (the same text compiled for rendering; empty until imported, then the website uses `body`), both empty/`null` with `locked: true` when the lesson is not free, headings, module, previous and next                |
 
 Read API rules: slugs are checked against the same pattern as the database (a bad slug is a 400; an unknown course, or a lesson that is unknown, a draft or scheduled, is a 404). Responses list their fields explicitly and carry no internal ids. Successful responses have an `ETag` and `Cache-Control: public, max-age=60, s-maxage=300`; a matching `If-None-Match` gets a 304. Errors are not cached.
 
@@ -66,6 +67,8 @@ Structured like fanout.sh: **course → numbered modules → lessons**. Lesson U
 | `lesson_feedback`  | what readers report about a lesson; a daily salted hash of the sender, never an IP                                                                                                                                 |
 
 All five tables have row level security on and no policies. Supabase's public API roles therefore can't read or write them; the API connects as the table owner, which RLS doesn't restrict.
+
+Lessons are written in Markdown and compiled to `body_blocks` when they are imported, never per request: see [docs/lesson-format.md](docs/lesson-format.md).
 
 For a local database: `npm run db:migrate`, then `npm run db:seed` to add a sample course. The seed refuses to run when `NODE_ENV` is production.
 
