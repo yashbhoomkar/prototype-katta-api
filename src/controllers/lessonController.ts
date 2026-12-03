@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { AppContext } from '../app.js';
-import { findPublishedLesson } from '../models/lessonModel.js';
+import { z } from 'zod';
+import { findPublishedLesson, latestLessonsQuery } from '../models/lessonModel.js';
 import { AppError } from '../utils/AppError.js';
 import { sendCacheable } from '../utils/cache.js';
 import { parseLessonParams } from '../utils/slug.js';
@@ -35,4 +36,20 @@ export const getLesson = (ctx: AppContext) => async (req: Request, res: Response
     previous,
     next,
   });
+};
+
+// Digits only: z.coerce would also accept '1e1', '0x10' or ' 5 ', each a different cache key for the same data.
+const latestQuery = z.object({
+  limit: z
+    .string()
+    .regex(/^[1-9]\d?$/) // 1-99, no leading zero: one spelling per value
+    .transform(Number)
+    .pipe(z.number().int().min(1).max(50))
+    .default(10),
+});
+
+// GET /v1/lessons/latest?limit=: newest published lessons across courses (1-50, default 10).
+export const getLatestLessons = (ctx: AppContext) => async (req: Request, res: Response) => {
+  const { limit } = latestQuery.parse(req.query);
+  sendCacheable(res, { lessons: await latestLessonsQuery(ctx.db.db, limit) });
 };

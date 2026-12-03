@@ -1,0 +1,1 @@
+CREATE INDEX "lessons_published_at" ON "lessons" USING btree ("published_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "lessons"."published_at" is not null;

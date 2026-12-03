@@ -15,6 +15,7 @@ import { sha256Hex } from '../src/utils/tokens.js';
 // The providers' HTTP endpoints are stubbed; nothing leaves the machine.
 const url = process.env.TEST_DATABASE_URL;
 const WEB = 'https://web.test';
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
 interface Identity {
   id: string;
@@ -423,8 +424,8 @@ describe.skipIf(!url)('sign-in (integration)', () => {
       expect(list.body).toEqual({
         course: 'sample-system-design',
         lessons: [
-          { lesson: 'latency-and-throughput', status: 'started', updatedAt: expect.any(String) },
-          { lesson: 'what-system-design-is', status: 'completed', updatedAt: expect.any(String) },
+          { lesson: 'latency-and-throughput', status: 'started', updatedAt: expect.stringMatching(ISO) },
+          { lesson: 'what-system-design-is', status: 'completed', updatedAt: expect.stringMatching(ISO) },
         ],
       });
     });

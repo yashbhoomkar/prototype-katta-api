@@ -72,6 +72,10 @@ export const lessons = pgTable(
       foreignColumns: [modules.id, modules.courseId],
     }).onDelete('cascade'),
     index('lessons_course_published').on(t.courseId, t.publishedAt),
+    // Serves "newest published lessons" (an index scan from the newest end). Drafts are not indexed.
+    index('lessons_published_at')
+      .on(t.publishedAt.desc(), t.id.desc())
+      .where(sql`${t.publishedAt} is not null`),
     index('lessons_search').using('gin', t.searchVector),
     check('lessons_position_positive', sql`${t.position} >= 1`),
     check('lessons_reading_minutes', sql`${t.readingMinutes} >= 0`),
@@ -142,6 +146,27 @@ export async function listLessonRevisions(db: Database, lessonId: number) {
     .where(eq(lessonRevisions.lessonId, lessonId))
     .orderBy(desc(lessonRevisions.createdAt), desc(lessonRevisions.id));
 }
+
+// The newest published lessons across all courses, each with its course. One query, served by the
+// lessons_published_at index: the ORDER BY must match the index exactly (DESC NULLS LAST), or
+// Postgres sorts every published lesson instead of reading `limit` index entries. `id` breaks ties.
+export const latestLessonsQuery = (db: Database, limit: number) =>
+  db
+    .select({
+      course: { slug: courses.slug, title: courses.title },
+      lesson: {
+        slug: lessons.slug,
+        title: lessons.title,
+        summary: lessons.summary,
+        readingMinutes: lessons.readingMinutes,
+        publishedAt: lessons.publishedAt,
+      },
+    })
+    .from(lessons)
+    .innerJoin(courses, eq(lessons.courseId, courses.id))
+    .where(isPublished())
+    .orderBy(sql`${lessons.publishedAt} desc nulls last`, sql`${lessons.id} desc nulls last`)
+    .limit(limit);
 
 export const SEARCH_LIMIT = 20;
 // A snippet is cut from the start of the body only: ts_headline reads all the text it is given, and

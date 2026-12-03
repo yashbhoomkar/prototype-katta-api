@@ -99,3 +99,15 @@ export async function findUserById(db: Database, id: string): Promise<PublicUser
   const [row] = await db.select(publicUserColumns).from(users).where(eq(users.id, id)).limit(1);
   return row;
 }
+
+// Deletes the user in one transaction: sessions, oauth_accounts and lesson_progress go with them
+// through ON DELETE CASCADE. True when a user was deleted.
+// Sessions are deleted first because touchSession locks a session row and then the user row; locking
+// in the same order means a refresh and a delete in parallel wait for each other instead of deadlocking.
+export async function deleteUser(db: Database, id: string) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`delete from sessions where user_id = ${id}`); // sessionModel imports this file
+    const deleted = await tx.delete(users).where(eq(users.id, id)).returning({ id: users.id });
+    return deleted.length > 0;
+  });
+}

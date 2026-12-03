@@ -37,10 +37,13 @@ Checks before a PR: `npm run lint && npm run typecheck && npm test && npm run bu
 
 ## Endpoints so far
 
+The full frontend contract (params, example responses, errors, cache and CORS, cookies) is in [docs/api.md](docs/api.md).
+
 | Route                                     | Meaning                                                                                                                                                                                                                                                                |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /health`                             | The process is up. Returns the version; never touches the database                                                                                                                                                                                                     |
 | `GET /ready`                              | The database answers. 200, or 503 when it does not                                                                                                                                                                                                                     |
+| `GET /v1/lessons/latest?limit=`           | The newest published lessons across courses (limit 1-50, default 10), each with its course                                                                                                                                                                             |
 | `GET /v1/courses`                         | Every course in display order, with its published lesson count                                                                                                                                                                                                         |
 | `GET /v1/courses/:course`                 | The course with its modules and published lessons in order                                                                                                                                                                                                             |
 | `GET /v1/search?q=`                       | Up to 20 published lessons matching `q` (2-100 characters; web-style: `"phrase"`, `-word`, `or`), best first: `courseSlug`, `lessonSlug`, `title`, `snippet`. Cached 60 s                                                                                              |
@@ -84,6 +87,7 @@ Readers sign in with **Google** (OAuth). There are no passwords and no Supabase 
 | `GET /v1/me`                                       | `{ user }`, or 401. Never cached                                                                                    |
 | `GET /v1/me/progress?course=<slug>`                | The reader's progress in one course                                                                                 |
 | `PUT /v1/me/progress/:course/:lesson` `{ status }` | `started` or `completed`; published lessons only                                                                    |
+| `DELETE /v1/me`                                    | Deletes the account; sessions, linked accounts and progress go with it (one transaction). 204, never cached         |
 
 - **Tables** (RLS on, no policies): `users`, `oauth_accounts`, `sessions`, `lesson_progress`. `oauth_accounts` keeps a provider column (text), so another provider can be added without a migration. Only an email Google reports as verified is stored or used to link.
 - **Sessions:** the cookie holds a random token; only its SHA-256 is stored. 30 days, lengthened at most once a day. Expired rows are deleted in batches on login. Cookie: `tk_session`, httpOnly, Secure, SameSite=Lax, host-only.
