@@ -63,6 +63,8 @@ The importer reads and checks the **whole** folder first. If anything is wrong i
 - **It overwrites.** Like a direct import, running it makes the database match the folder for every field it sets, except `published_at` when the front matter leaves it empty. Edit the folder instead of editing those fields in the database.
 - A folder module whose slug is still held by a module that is only in the database (kept as missing) makes the script, or a direct import, fail on the unique slug constraint and roll back (`--dry-run` cannot see it). Rename or delete the old module in the database first.
 
+**From GitHub, with no SQL to paste:** commit the folder to a branch of this repository, then run Actions → **Import content** → Run workflow, on `main`. Give it the branch (`ref`), the folder inside it (`path`, e.g. `content-drafts/foundations`) and a `mode`. `dry-run` prints what would change and writes nothing. `import` takes a fresh database backup first, then imports with `--yes`. `publish_at` is passed on as `--publish-at`. Two imports never run at once.
+
 A direct import prints, per course, how many modules and lessons were created, updated and unchanged, how many revisions were written, and which rows are **missing**.
 
 | Rule          | Behaviour                                                                                                                                                                                                                                                                  |
