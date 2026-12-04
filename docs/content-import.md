@@ -1,6 +1,6 @@
 # Importing lessons
 
-Postgres is the only store for lessons. A Markdown folder is just a temporary way to write them: the importer turns a folder into rows (course → modules → lessons), either directly or as a SQL script you run yourself. Nothing else holds the lessons.
+Postgres is the only store the API serves lessons from. The lessons are written as Markdown in [`content/`](../content/README.md) on `main`, reviewed in pull requests, and the importer turns a folder into rows (course → modules → lessons), either directly or as a SQL script you run yourself.
 
 ## The folder
 
@@ -63,7 +63,7 @@ The importer reads and checks the **whole** folder first. If anything is wrong i
 - **It overwrites.** Like a direct import, running it makes the database match the folder for every field it sets, except `published_at` when the front matter leaves it empty. Edit the folder instead of editing those fields in the database.
 - A folder module whose slug is still held by a module that is only in the database (kept as missing) makes the script, or a direct import, fail on the unique slug constraint and roll back (`--dry-run` cannot see it). Rename or delete the old module in the database first.
 
-**From GitHub, with no SQL to paste:** commit the folder to a branch of this repository, then run Actions → **Import content** → Run workflow, on `main`. Give it the branch (`ref`), the folder inside it (`path`, e.g. `content-drafts/foundations`) and a `mode`. `dry-run` prints what would change and writes nothing. `import` takes a fresh database backup first, then imports with `--yes`. `publish_at` is passed on as `--publish-at`. Two imports never run at once.
+**From GitHub, with no SQL to paste:** merge the folder to `main` (or push it to a branch), then run Actions → **Import content** → Run workflow, on `main`. Give it the branch (`ref`, usually `main`), the folder inside it (`path`, e.g. `content/foundations`) and a `mode`. `dry-run` prints what would change and writes nothing. `import` takes a fresh database backup first, then imports with `--yes`. `publish_at` is passed on as `--publish-at`. Two imports never run at once.
 
 A direct import prints, per course, how many modules and lessons were created, updated and unchanged, how many revisions were written, and which rows are **missing**.
 

@@ -15,7 +15,7 @@ on:
         description: Branch or commit that holds the course folder
         required: true
       path:
-        description: Course folder (or folder of courses) inside that ref, e.g. content-drafts/foundations
+        description: Course folder (or folder of courses) inside that ref, e.g. content/foundations
         required: true
       mode:
         description: dry-run writes nothing; import writes to the database
@@ -60,7 +60,7 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this on main, so the importer is the one on main."; exit 1; }
           # A relative path inside the content checkout: no absolute paths, no "..", no odd characters.
           [[ "$CONTENT_PATH" =~ ^[A-Za-z0-9._/-]+$ && "$CONTENT_PATH" != /* && ! "$CONTENT_PATH" =~ (^|/)\.\.(/|$) ]] \
-            || { echo "::error::path must be a relative folder inside the ref, e.g. content-drafts/foundations"; exit 1; }
+            || { echo "::error::path must be a relative folder inside the ref, e.g. content/foundations"; exit 1; }
 
       - uses: actions/checkout@v4
         with:
