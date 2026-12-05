@@ -7,7 +7,7 @@ name: Deploy prototype API
 #   /opt/tech-katta                                  /opt/prototype-katta
 #   /var/lib/tech-katta/content                      /var/lib/prototype-katta/content
 #   /etc/tech-katta/api.env                          /etc/prototype-katta/api.env
-#   service tech-katta-api, port 5000                service prototype-katta-api, port 5001
+#   service tech-katta-api, port 5000                service prototype-katta-api, port 5200
 #   Nginx site tech-api                              Nginx site prototype-api (prototype-api.katta.cc)
 #   MongoDB database techkatta_app                   MongoDB database techkatta_proto (ACCOUNTS_DB)
 #   accepts sign-in from https://tech.katta.cc       accepts sign-in from https://prototype.katta.cc
@@ -132,7 +132,7 @@ jobs:
             ETC=/etc/prototype-katta
             TLS=$ETC/tls
             SVC=prototype-katta-api
-            PORT=5001
+            PORT=5200
             HOST_NAME=prototype-api.katta.cc
             SITE=/etc/nginx/sites-available/prototype-api
             app() { sudo -u techkatta "$@"; }
@@ -144,6 +144,11 @@ jobs:
             # Never touch production: refuse if any prototype path equals a production one.
             for p in "$APP" "$DATA" "$ETC" "$SVC" "$SITE"; do case "$p" in *tech-katta*|*tech-api*) echo "refusing: $p is a production name"; exit 1;; esac; done
             [ "$PORT" != 5000 ] || { echo 'refusing: port 5000 is production'; exit 1; }
+            # Other sites on this server forward to their own ports (life-api.katta.cc to 5001, api-v2.katta.cc to
+            # 5100): refuse a port any other Nginx site forwards to, even when nothing listens on it right now.
+            if sudo -n nginx -T 2>/dev/null | awk '/server_name/{n=$2} /proxy_pass/{print n, $2}' | grep -v "^$HOST_NAME;" | grep -q "127.0.0.1:$PORT;"; then
+              echo "::error::Another Nginx site forwards to port $PORT:"; sudo -n nginx -T 2>/dev/null | grep -n "127.0.0.1:$PORT" || true; exit 1
+            fi
 
             echo '=== Setup (first run only; every step is skipped when already done) ==='
             id techkatta >/dev/null 2>&1 || { echo 'The user techkatta is missing: this is not the API server.'; exit 1; }
@@ -177,7 +182,7 @@ jobs:
               sudo -n sh -c "umask 077; openssl rand -hex 32 > '$ETC/session.secret'"
             fi
 
-            # Port 5001 must be free, or ours.
+            # The port must be free, or ours.
             if ss -ltnp 2>/dev/null | grep -q "127.0.0.1:$PORT \|:$PORT " && ! sudo -n systemctl is-active --quiet "$SVC"; then
               echo "::error::Port $PORT is already used by something else on this server:"; sudo -n ss -ltnp | grep ":$PORT " || true; exit 1
             fi
