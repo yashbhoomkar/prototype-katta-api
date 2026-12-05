@@ -59,7 +59,7 @@ jobs:
           pg_dump --version
           scripts/backup-database.sh "tech-katta-$(date -u +%Y-%m-%d).dump"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: database-backup-${{ github.run_id }}
           path: tech-katta-*.dump
