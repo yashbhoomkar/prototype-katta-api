@@ -1,6 +1,0 @@
-# /etc/sudoers.d/tk-api — installed by scripts/vps-bootstrap.sh (checked with visudo first).
-# The deploy user may manage only the new API's unit, without a password. The Deploy workflow
-# restarts it; the other two are for looking at it by hand.
-# `status` is pinned to --no-pager: without it systemctl would open `less` as root, and `!sh`
-# inside less is a root shell. Run it as: sudo systemctl --no-pager status tk-api
-deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart tk-api, /usr/bin/systemctl --no-pager status tk-api, /usr/bin/systemctl is-active tk-api
