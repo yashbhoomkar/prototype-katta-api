@@ -288,8 +288,8 @@ test('ground truth v3: the coverage matrix has no repeat and no gap, and held-ou
 test('ground truth v4: the judge reports each fault moved out of the AI set, with its warning on the fault\'s line', async () => {
   const { CASES, JUDGE_REPORTS, CASES_VERSION } = await import('../ai-evals/cases-v3.mjs');
   const { loadProblems } = await import('../ai-evals/ground-truth.mjs');
-  const { compile } = await import('../../frontend/src/tkd/compile.js');
-  const { staticFindings } = await import('../../frontend/src/tkd/checks.js');
+  const { compile } = await import('../../packages/engine/src/tkd/compile.js');
+  const { staticFindings } = await import('../../packages/engine/src/tkd/checks.js');
   assert.equal(CASES_VERSION, 4);
   const problems = new Map(loadProblems().map((p) => [p.slug, p]));
   for (const [id, j] of Object.entries(JUDGE_REPORTS)) {

@@ -4,16 +4,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { buildEvidence, redact } from '../../frontend/src/v3/evidence.js';
+import { buildEvidence, redact } from '../../packages/engine/src/v3/evidence.js';
 import { verifyReview, namesOf, digitFree, plain } from '../src/services/ai/verify.js';
 import { mockReview } from '../src/services/ai/mock.js';
 import { aiConfig, configProblems, createClient } from '../src/services/ai/client.js';
 import { SYSTEM, problemBlock, reviewRequest, reviewSchema, factsFor } from '../src/services/ai/prompt.js';
 import { runReview, reviewKey } from '../src/services/ai/review.service.js';
 import { monthOf, dayOf } from '../src/repositories/ai.repo.js';
-import { judge as judgeCanvas } from '../../frontend/src/judge/judge.js';
-import { cleanDesign } from '../../frontend/src/lab/store.js';
-import { canvasEvidence, canvasProblem } from '../../frontend/src/v3/adapters/eval.js';
+import { judge as judgeCanvas } from '../../packages/engine/src/judge/judge.js';
+import { cleanDesign } from '../../packages/engine/src/lab/store.js';
+import { canvasEvidence, canvasProblem } from '../../packages/engine/src/v3/adapters/eval.js';
 
 const dir = new URL('../../content/problems2/', import.meta.url);
 const problems = readdirSync(dir).filter((f) => /^\d{3}-.*\.json$/.test(f)).map((f) => JSON.parse(readFileSync(new URL(f, dir), 'utf8')));

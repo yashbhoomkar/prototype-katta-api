@@ -19,7 +19,7 @@
 // The overrides below are where a person corrected a case after reading it (ground-truth.md says how to review).
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { buildEvidence, redact } from '../../frontend/src/v3/evidence.js';
+import { buildEvidence, redact } from '../../packages/engine/src/v3/evidence.js';
 import { factsFor } from '../src/services/ai/prompt.js';
 
 export const GROUND_TRUTH_VERSION = 2; // 2: also_accept (facts that state the same cause)

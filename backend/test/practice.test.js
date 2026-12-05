@@ -13,7 +13,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongoClient } from 'mongodb';
 import { practiceRoutes, lru } from '../src/controllers/practice.controller.js';
 import { JudgeError } from '../src/workers/judge-pool.js';
-import { JUDGE_VERSION } from '../../frontend/src/tkd/judge.js';
+import { JUDGE_VERSION } from '../../packages/engine/src/tkd/judge.js';
 const COUNT = JSON.parse(readFileSync(new URL('../../content/problems2/index.json', import.meta.url), 'utf8')).problems.length;
 
 const ORIGIN = 'http://localhost:5411', CLIENT = 'test-client.apps.googleusercontent.com';

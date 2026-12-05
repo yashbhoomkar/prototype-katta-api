@@ -30,7 +30,7 @@
 // A model whose first five calls all fail (403: not on the free credit, 404, 401) is abandoned at no cost.
 // Behind a proxy that injects the key (a cloud session), run Node with NODE_USE_ENV_PROXY=1.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { buildEvidence, redact } from '../../frontend/src/v3/evidence.js';
+import { buildEvidence, redact } from '../../packages/engine/src/v3/evidence.js';
 import { aiConfig, createClient } from '../src/services/ai/client.js';
 import { loadProblems } from './ground-truth.mjs';
 import { loadCases, CLASSES } from './cases-v3.mjs';

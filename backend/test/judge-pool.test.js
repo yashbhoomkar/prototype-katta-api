@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { judgePool, JudgeError } from '../src/workers/judge-pool.js';
 import { loadContent } from '../src/services/content/store.js';
-import { cleanDesign } from '../../frontend/src/lab/store.js';
-import { judge, copyOf } from '../../frontend/src/judge/judge.js';
+import { cleanDesign } from '../../packages/engine/src/lab/store.js';
+import { judge, copyOf } from '../../packages/engine/src/judge/judge.js';
 
 const content = await loadContent(new URL('../../content', import.meta.url).pathname);
 const lab = content.lab;

@@ -10,7 +10,7 @@
 // reason in mutantsAllowedWhy). Exits with 1 when anything is off.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { calibrate } from '../../frontend/src/eval/calibrate.js';
+import { calibrate } from '../../packages/engine/src/eval/calibrate.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (u) => JSON.parse(readFileSync(u, 'utf8'));
@@ -19,7 +19,7 @@ const args = process.argv.slice(2), fast = args.includes('--fast'), files = args
 
 function targets() {
   if (files.length) return files.map((f) => { const j = read(new URL(f, `file://${process.cwd()}/`)); return [f, j.practice || j]; });
-  const out = [['fixture: url-shortener.v2', read(new URL('frontend/src/eval/fixtures/url-shortener.v2.json', root))]];
+  const out = [['fixture: url-shortener.v2', read(new URL('packages/engine/test-fixtures/url-shortener.v2.json', root))]];
   const walk = (u) => { for (const f of readdirSync(u)) { const x = new URL(f, u); if (statSync(x).isDirectory()) walk(new URL(`${f}/`, u)); else if (f.endsWith('.json')) { try { const a = read(x); if (a?.practice?.v === 2) out.push([fileURLToPath(x), a.practice]); } catch { /* not an article */ } } } };
   walk(new URL('content/articles/', root));
   return out;

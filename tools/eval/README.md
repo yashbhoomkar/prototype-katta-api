@@ -25,4 +25,4 @@ A problem is **calibrated** when all of these hold:
   - Give a reason for each allowed mutant in `mutantsAllowedWhy`.
 - The reference with every `count` doubled still passes every check except `cost`.
 
-The tool prints every surviving mutant. For each one, either add a test or a wrong design that fails it, or allow it with a reason. The same checks run in `frontend/src/eval/calibration.test.js`, so CI fails on a problem that is not calibrated.
+The tool prints every surviving mutant. For each one, either add a test or a wrong design that fails it, or allow it with a reason. The same checks run in `Tech-Katta-Org/tech-katta-web` (`frontend/src/eval/calibration.test.js`), so that repo's CI fails on a problem that is not calibrated.

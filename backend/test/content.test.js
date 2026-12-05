@@ -434,38 +434,9 @@ test('subsections and "Try it on the canvas" cards are checked', () => {
   for (const old of ['lab', 'lab/one-server', 'https://evil.example']) assert.match(check(null, (a) => { labBlock(a).to = old; }).join(), /to must be "problems\//);
 });
 
-test('each figure module belongs to a sub-tab or an article, with the same ids in the frontend and the backend', async () => {
-  const { FIGS } = await import('../src/services/content/validate.js');
-  const { readFile, readdir } = await import('node:fs/promises');
-  // frontend/src/figs/<tab>/<name>.jsx exports FIGS, one "id":{C:…} per line; backend/src/content/figs/<tab>/<name>.js
-  // lists the same ids. <name> is a real sub-tab (site.json dashboard.groups) or, for a long article with its own
-  // figures (each Concepts topic), that article's slug. Both folders hold the same files, and both sides gather them all.
-  const fe = new URL('../../frontend/src/figs/', import.meta.url), be = new URL('../src/services/content/figs/', import.meta.url);
-  const site = JSON.parse(await readFile(new URL('../../content/site.json', import.meta.url), 'utf8'));
-  const subTabs = new Set(Object.entries(site.dashboard.groups).flatMap(([tab, gs]) => gs.map(([g]) => `${tab}/${g}`)));
-  const articles = new Set(allArticles.map((a) => `${a.section}/${a.slug}`));
-  const modules = async (dir, ext) => (await Promise.all((await readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory())
-    .map(async (d) => (await readdir(new URL(`${d.name}/`, dir))).filter((f) => f.endsWith(ext)).map((f) => `${d.name}/${f.slice(0, -ext.length)}`)))).flat().sort();
-  const feMods = await modules(fe, '.jsx'), beMods = await modules(be, '.js');
-  assert.deepEqual(feMods, beMods, 'the frontend and backend figure folders must hold the same sub-tabs');
-  const feIndex = await readFile(new URL('index.js', fe), 'utf8'), beIndex = await readFile(new URL('index.js', be), 'utf8');
-  // the frontend loads every module on demand (figs/index.js), found by this pattern, and learns which module
-  // draws which figure from the modules themselves (frontend/figs-manifest.js, by the same rule as below)
-  assert.ok(feIndex.includes('import.meta.glob("./*/*.jsx")'), 'frontend/src/figs/index.js must load every <tab>/<sub-tab>.jsx');
-  const all = [];
-  for (const m of feMods) {
-    assert.ok(subTabs.has(m) || articles.has(m), `${m} is neither a sub-tab in content/site.json nor an article`);
-    assert.ok(beIndex.includes(`from './${m}.js'`), `backend/src/content/figs/index.js must import ${m}.js`);
-    const reg = (await readFile(new URL(`${m}.jsx`, fe), 'utf8')).match(/export const FIGS=\{([\s\S]*?)\n\};/);
-    assert.ok(reg, `${m}.jsx must export FIGS`);
-    const ids = [...reg[1].matchAll(/^"([a-z-]+)":\{C:/gm)].map((x) => x[1]);
-    const { FIGS: listed } = await import(new URL(`${m}.js`, be));
-    assert.deepEqual([...listed].sort(), [...ids].sort(), `${m}: backend ids must match the frontend module`);
-    all.push(...ids);
-  }
-  assert.equal(new Set(all).size, all.length, 'a figure id is defined in two sub-tabs');
-  assert.deepEqual(all.sort(), [...FIGS].sort());
-});
+// The test that the frontend's figure modules and the backend's figure lists hold the same ids moved to
+// Tech-Katta-Org/tech-katta-web (frontend/src/figs/backend-parity.test.js) when the site and the API became two
+// repos: that repo's CI has both sides, as it checks out this repo at the commit it pins.
 
 test('validation checks the Problems "solve" copy the problem page reads', () => {
   const bad = structuredClone(site);
@@ -475,7 +446,7 @@ test('validation checks the Problems "solve" copy the problem page reads', () =>
 });
 
 test('the account sync keeps the problem a saved design was opened for', async () => {
-  const { mergeLab } = await import('../../frontend/src/lab/merge.js');
+  const { mergeLab } = await import('../../packages/engine/src/lab/merge.js');
   const lab = JSON.parse(await readFile(path.join(repoContent, 'lab.json'), 'utf8'));
   const d = { id: 'q-url-shortener', name: 'Design a URL shortener', updated: 5, nodes: [], edges: [], problem: 'url-shortener' };
   const out = mergeLab({ designs: [d] }, { designs: [{ ...d, id: 'q-bad', problem: 'Not a slug!' }] }, lab);
@@ -590,7 +561,7 @@ test('eval.json validation catches every kind of mistake', () => {
 // ---- v2 problems (practice.v === 2; tech-katta-context/evaluator.md §6, §12.2) ----
 test('a v2 problem is validated by its own rules, and every rule catches its mistake', async () => {
   const { validatePractice } = await import('../src/services/content/validate.js');
-  const fixture = JSON.parse(await readFile(path.join(repoContent, '..', 'frontend', 'src', 'eval', 'fixtures', 'url-shortener.v2.json'), 'utf8'));
+  const fixture = JSON.parse(await readFile(path.join(repoContent, '..', 'packages', 'engine', 'test-fixtures', 'url-shortener.v2.json'), 'utf8'));
   const v1 = allArticles.find((a) => a.slug === 'url-shortener').practice;
   const good = { ...fixture, rubric: v1.rubric, hints: v1.hints };
   const check = (change) => { const p = structuredClone(good); change(p); const out = []; validatePractice(p, lab, 'p', out); return out; };
