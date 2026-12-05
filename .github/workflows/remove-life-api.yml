@@ -1,0 +1,79 @@
+name: Remove life-api.katta.cc from the server
+
+# Run by hand (owner, 2026-12-05: "remove the life.katta.cc and life-api.katta.cc"). Their DNS records are already
+# deleted; this removes what was left on the API server for life-api.katta.cc: its Nginx site and its Let's Encrypt
+# certificate. It touches nothing else: not tech-api, not prototype-api, not api-v2.
+# Without "apply" it only lists what it finds. With "apply" it removes, checks Nginx (nginx -t) and reloads; if the
+# check fails, the site is put back and Nginx is not reloaded. A copy of the removed site is kept in
+# /root/removed-life-api/ on the server.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Remove (unticked: only list what would be removed)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        env:
+          APPLY: ${{ inputs.apply }}
+        with:
+          envs: APPLY
+          host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
+          username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          fingerprint: ${{ vars.VPS_FINGERPRINT || secrets.VPS_FINGERPRINT }}
+          port: 22
+          script: |
+            set -eu
+            NAME=life-api.katta.cc
+            echo "=== Nginx files naming $NAME ==="
+            FILES=$(sudo -n grep -rlE "server_name[^;]*\b$NAME\b" /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | sort -u || true)
+            for f in $FILES; do
+              echo "--- $f"; sudo -n ls -l "$f"
+              # a file with other sites in it is left alone
+              others=$(sudo -n grep -oE 'server_name[^;]*' "$f" | grep -vE "\b$NAME\b" || true)
+              [ -z "$others" ] || echo "    also serves: $others  (this file will NOT be removed)"
+            done
+            echo "=== Certificates ==="
+            sudo -n test -d "/etc/letsencrypt/live/$NAME" && echo "Let's Encrypt certificate $NAME" || echo "no Let's Encrypt certificate named $NAME"
+            echo "=== Anything listening on 5001 ==="
+            sudo -n ss -ltnp | grep ':5001 ' || echo 'nothing'
+            echo "=== Containers and services naming life ==="
+            sudo -n docker ps -a --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}' 2>/dev/null | grep -i life || echo 'no container'
+            systemctl list-unit-files --no-pager 2>/dev/null | grep -i life || echo 'no service'
+
+            [ "$APPLY" = true ] || { echo; echo 'Listing only. Run again with "apply" ticked to remove the Nginx site and the certificate.'; exit 0; }
+
+            echo; echo '=== Removing ==='
+            BACK=/root/removed-life-api
+            sudo -n mkdir -p "$BACK"
+            REMOVED=''
+            for f in $FILES; do
+              others=$(sudo -n grep -oE 'server_name[^;]*' "$f" | grep -vE "\b$NAME\b" || true)
+              [ -z "$others" ] || continue
+              sudo -n cp -a "$f" "$BACK/$(echo "$f" | tr / _)"
+              sudo -n rm -f "$f"; REMOVED="$REMOVED $f"; echo "removed $f"
+            done
+            # dangling links in sites-enabled
+            for l in /etc/nginx/sites-enabled/*; do [ -L "$l" ] && [ ! -e "$l" ] && { sudo -n rm -f "$l"; echo "removed dangling link $l"; }; done
+            if sudo -n nginx -t; then
+              sudo -n systemctl reload nginx; echo 'Nginx reloaded.'
+            else
+              echo '::error::Nginx check failed; putting the removed files back and not reloading.'
+              for f in $REMOVED; do sudo -n cp -a "$BACK/$(echo "$f" | tr / _)" "$f"; done
+              exit 1
+            fi
+            if sudo -n test -d "/etc/letsencrypt/live/$NAME" && command -v certbot >/dev/null; then
+              sudo -n certbot delete --non-interactive --cert-name "$NAME" && echo "certificate $NAME deleted"
+            fi
+            echo '=== After ==='
+            sudo -n nginx -T 2>/dev/null | grep -c "$NAME" | sed 's/^/mentions of the name left in Nginx: /'
+            for h in tech-api.katta.cc prototype-api.katta.cc; do curl -s -o /dev/null -w "$h on this server: %{http_code}\n" --insecure --resolve "$h:443:127.0.0.1" "https://$h/health" || true; done
