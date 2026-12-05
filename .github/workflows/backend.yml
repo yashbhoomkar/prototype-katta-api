@@ -1,6 +1,6 @@
 name: Backend
 
-# The backend's tests on every PR, before merge. deploy-backend.yml runs the same tests after merge
+# The backend's tests on every PR, before merge. deploy.yml runs the same tests after merge
 # and refuses to deploy if they fail, but by then main already holds the broken change. The backend
 # also runs the judge in packages/engine, so that path counts too.
 on:
