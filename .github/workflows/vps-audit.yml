@@ -45,3 +45,10 @@ jobs:
             echo
             echo '=== TECH KATTA PROCESS ==='
             systemctl --no-pager status tech-katta-api | head -n 25 || true
+            echo '=== NGINX: VISITOR IP AND SITES (read only) ==='
+            # Whether Nginx takes the visitor's address from Cloudflare (real_ip) and passes it to each API
+            # (X-Real-IP): the API's per-visitor limits (sign-in, submit, events) count by that address.
+            sudo -n nginx -T 2>/dev/null | grep -nE 'server_name|real_ip_header|set_real_ip_from|X-Real-IP|proxy_pass|include ' | grep -v 'set_real_ip_from' | head -n 60 || true
+            echo "set_real_ip_from lines: $(sudo -n nginx -T 2>/dev/null | grep -c set_real_ip_from || true)"
+            echo '=== RUNNING SERVICES (all) ==='
+            systemctl --no-pager --type=service --state=running | grep -vE 'systemd|getty|dbus|cron|ssh|snap|polkit|rsyslog|udisks|unattended|networkd|resolved|journald|udev|multipathd|ModemManager|irqbalance|fwupd|qemu|chrony|user@' || true
