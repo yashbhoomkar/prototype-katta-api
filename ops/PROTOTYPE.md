@@ -14,7 +14,8 @@ every path, port and name of both. The website that uses it is `Tech-Katta-Org/p
 | Secret | `SESSION_SECRET` | Optional: without it the server makes one once and keeps it in `/etc/prototype-katta/session.secret` |
 | Secret | `AI_API_KEY`, `ADMIN_EMAILS` | Optional, as in production |
 | Variable | `VPS_HOST`, `VPS_USER`, `VPS_FINGERPRINT` | Optional: default to the current server |
-| Variable | `GOOGLE_CLIENT_ID`, `ACCOUNTS_DB`, `AI_*`, `JUDGE_WORKERS`, `SIGNIN_REQUIRED` | Optional |
+| Variable | `GOOGLE_CLIENT_ID`, `ACCOUNTS_DB`, `AI_*`, `JUDGE_WORKERS` | Optional |
+| Variable | `SIGNIN_REQUIRED` | Optional. The prototype requires sign-in by default (owner, 2026-12-05); set it to `0` to open every text to everyone, as tech.katta.cc does |
 
 Google sign-in also needs `https://prototype.katta.cc` in the Google client's **Authorized JavaScript origins**
 (Google Cloud console → APIs & Services → Credentials → the web client).

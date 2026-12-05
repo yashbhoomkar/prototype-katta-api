@@ -89,7 +89,8 @@ jobs:
           AI_DAILY_TOKEN_CAP: ${{ vars.AI_DAILY_TOKEN_CAP }}
           AI_ALLOW: ${{ vars.AI_ALLOW }}
           JUDGE_WORKERS: ${{ vars.JUDGE_WORKERS }}
-          SIGNIN_REQUIRED: ${{ vars.SIGNIN_REQUIRED || '0' }}
+          # the prototype requires sign-in (owner, 2026-12-05: "make sign-in required on the prototype"); a variable set to 0 turns it off
+          SIGNIN_REQUIRED: ${{ vars.SIGNIN_REQUIRED || '1' }}
           ACCOUNTS_DB: ${{ vars.ACCOUNTS_DB || 'techkatta_proto' }}
           NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET AI_API_KEY ADMIN_EMAILS AI_ENABLED AI_PROVIDER AI_MODEL AI_BASE_URL AI_JSON_MODE AI_TOKENS_PARAM AI_EXTRA_BODY AI_TIMEOUT_MS AI_MAX_OUTPUT_TOKENS AI_MONTHLY_REVIEWS AI_DAILY_REVIEWS AI_DAILY_TOKEN_CAP AI_ALLOW JUDGE_WORKERS SIGNIN_REQUIRED ACCOUNTS_DB
         run: |
