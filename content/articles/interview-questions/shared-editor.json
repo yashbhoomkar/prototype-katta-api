@@ -1,0 +1,1835 @@
+{
+  "section": "interview-questions",
+  "slug": "shared-editor",
+  "group": "medium",
+  "no": "QUESTION // 18",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design a shared document editor",
+  "dek": "A restaurant's owner, chef and manager edit their Zotato menu together: one adds a dish while another changes a price, each seeing the other's changes as they type. Build editing where nobody's change is lost, and everyone ends up with the same menu.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Several people edit the same document (a menu, a notice) at once and see each other's changes within half a second.",
+        "No change is ever lost, and everyone ends up with exactly the same text.",
+        "Show who else is in the document and where they're typing.",
+        "Out of scope here: rich formatting and images (the same ideas apply), and comments."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Speed",
+          "Your own typing appears instantly; others' within half a second"
+        ],
+        [
+          "No lost edits",
+          "Every edit that was acknowledged is in the document"
+        ],
+        [
+          "Same result",
+          "All editors end with identical text"
+        ],
+        [
+          "Scale",
+          "20,000 documents open at the morning peak, 40,000 people editing"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Documents: 3 lakh restaurants, a menu of about 20 KB each. All of them fit in 6 GB; size isn't the problem.",
+        "Open at once: about 20,000 documents with 40,000 editors at the morning peak, when kitchens update the day's menus.",
+        "Edits: phones send typing in small batches every 200 ms or so. At about 1 batch a second per active editor, that's around 40,000 edits a second at peak.",
+        "Servers: if one server comfortably holds 2,000 open documents with their editors' connections, that's 10 servers, more with room to spare.",
+        "The log: about 100 bytes an edit, 40,000 a second during peak hours, is about 4 MB a second, roughly 15 GB per peak hour. Snapshots let old edits be archived."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Document: `id`, `owner_restaurant`, `latest_seq`, `snapshot_seq`, `snapshot` (text at that number).",
+        "Edit: `doc_id`, `seq` (the server's order), `author`, `client_edit_id`, `base_seq` (the version the author saw), `ops` (insert or delete at a position).",
+        "Access: who may view or edit each document."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "Over the open connection",
+      "x": "← { \"open\": { \"doc\": \"menu_214\", \"seq\": 40, \"text\": \"Tikka ₹220…\" } }\n→ { \"edit\": { \"id\": \"e_77\", \"base\": 40, \"ops\": [ { \"replace\": { \"at\": 7, \"len\": 3, \"with\": \"240\" } } ] } }\n← { \"edit\": { \"seq\": 41, \"by\": \"Ananya\", \"ops\": [ { \"insert\": { \"at\": 0, \"text\": \"Paneer \" } } ] } }\n← { \"ack\": { \"id\": \"e_77\", \"seq\": 42 } }\n→ { \"cursor\": { \"at\": 21 } }",
+      "say": "Open a document and get its text and number. Send an edit with the version you made it on; get back its number. Receive others' edits in order. Share your cursor."
+    },
+    {
+      "t": "p",
+      "x": "The open connection carries the live edits. A phone or laptop also uses plain HTTP calls when it opens a document, to get the latest snapshot and its number, and as a fallback to send an edit when the connection is down."
+    },
+    {
+      "t": "code",
+      "label": "Over HTTP (open and fallback)",
+      "x": "GET  /v1/docs/menu_214            → 200 { \"seq\": 40, \"text\": \"Tikka ₹220…\" }\nPOST /v1/docs/menu_214/edits      { \"id\": \"e_77\", \"base\": 40, \"ops\": [ { \"replace\": { \"at\": 7, \"len\": 3, \"with\": \"240\" } } ] }   → 200 { \"seq\": 41 }",
+      "say": "Two plain calls beside the open connection. Open a document: get its latest snapshot and its number. Send an edit: post it with the number it was based on, and the server answers with the number it gave it."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "doc-flow",
+      "cap": "Everyone editing menu #214 talks to the one doc server that owns it. The server orders each edit, numbers it into the document's log and sends it to the others; every few hundred edits it saves a snapshot."
+    },
+    {
+      "t": "p",
+      "x": "One owner per document makes ordering simple: there's exactly one place deciding which edit came first. A registry (kept with consensus, as in the ZooKeeper article) says which server owns which document, and moves ownership if a server dies."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Two people, one line"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "SAVE THE WHOLE DOCUMENT",
+      "what": "Each editor sends the whole menu when they stop typing; the server keeps the latest.",
+      "use": "Simple, fine when one person edits at a time.",
+      "avoid": "Ananya saves her new dish; a second later Rohit saves his price change, made on the old menu. Ananya's dish is gone, and nobody notices until a customer asks.",
+      "ex": "The chef adds \"Paneer Tikka\"; the manager's price update, saved after, quietly removes it.",
+      "like": "Two people editing copies of the same printout and the last one to hand it in wins."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "SMALL EDITS, ORDERED AND ADJUSTED",
+      "what": "Send each change as a small edit with the version it was made on. The doc server puts edits in one order; if an edit was made on an older version, it adjusts the edit's positions for the edits that came first, then applies and sends it.",
+      "use": "Both changes survive, everyone applies the same edits in the same order, and everyone ends with the same text.",
+      "avoid": "The adjusting rules (operational transforms) are fiddly to get right for every pair of edit types; use a tested library rather than writing your own.",
+      "ex": "Rohit's price change made on #40 is shifted by the 7 characters Ananya added in #41, and both appear.",
+      "like": "A secretary who takes changes from everyone and fixes the line numbers in each before typing it in."
+    },
+    {
+      "t": "fig",
+      "id": "transform",
+      "cap": "\"Tikka ₹220\": Ananya adds \"Paneer \" while Rohit changes 220 to 240. The server takes Ananya's first, shifts Rohit's change right by her 7 characters, and everyone ends with \"Paneer Tikka ₹240\"."
+    },
+    {
+      "t": "p",
+      "x": "The other approach is data types that merge on their own (CRDTs): every character gets a unique id, so edits can be applied in any order and still agree. They suit offline-first apps and peer-to-peer syncing; they cost more memory. With a server always in the middle, ordered and adjusted edits are simpler."
+    },
+    {
+      "t": "h2",
+      "x": "Your own typing feels instant"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Show your edit on your screen at once, and keep it in a \"sent, not yet confirmed\" list.",
+        "When others' edits arrive, adjust each incoming edit past your unconfirmed ones before showing it, and your unconfirmed edits past it, so your screen matches what the server will have.",
+        "When the server confirms your edit with its number, drop it from the list."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Saving and opening"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The edit is saved to the log before it's confirmed; a server crash loses no confirmed edit.",
+        "Every few hundred edits, save a snapshot. Opening a document is the latest snapshot plus the edits after it.",
+        "An editor whose connection drops reconnects with its last number and gets everything after it, then resends its unconfirmed edits with their ids and the version each was made on. The server adjusts each one for the edits it missed; if it already has that id, it just sends back the number it gave it."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When parts fail"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A doc server dies: the registry gives its documents to other servers, which load the snapshot and log. Editors reconnect and resend unconfirmed edits.",
+        "Someone edits offline for an hour: their edits are adjusted against an hour of others' edits when they reconnect. For long offline work, CRDTs or a \"review changes\" step work better.",
+        "Two servers think they own a document (a pause during a handover): the log only accepts writes carrying the current owner's token, a number the registry raises at every handover (fencing), so one of them is refused."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: open connections, sending edits not whole documents, a server that orders them.",
+        "Senior: one owner per document, adjusting concurrent edits, local edits shown at once, snapshots plus a log.",
+        "Lead: the registry and moving ownership, fencing during handover, OT versus CRDTs and when each fits, reconnecting and offline edits."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"See the menu as it was last Tuesday?\" Replay the log from the snapshot before Tuesday up to the last edit of Tuesday.",
+            "\"Undo?\" Undo your own last edit by sending its opposite as a new edit, adjusted like any other; never rewind the shared log.",
+            "\"A document with 500 editors?\" Rare for menus; batch edits more and send cursors less often, or split very large documents.",
+            "\"Permissions change mid-edit?\" The server checks access on every edit, not only when opening.",
+            "\"How do you test it?\" Simulate many editors making random edits at once, in random orders and with dropped connections, and check every copy ends identical."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "Doc servers hold open connections, like chat gateways. The first lesson is the same as any server's: one isn't enough.",
+      "to": "problems/challenge/one-server",
+      "go": "Try the one-server challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends what editors do: open a document (a connection that stays open about 10 minutes, plus the document's recent edits) and send edit batches. Each edit is acknowledged at once, saved within half a minute, and reaches the 3 other people in the document (all of them online). A document's edits must be applied in one order everywhere, and an acknowledged edit must never be lost.",
+    "entities": {
+      "ops": {
+        "rows": 100000000000,
+        "rowBytes": 200,
+        "growthPerDay": 1000000000,
+        "fields": {
+          "doc_id": "string",
+          "version": "int",
+          "op": "json",
+          "author_id": "string",
+          "at": "time"
+        },
+        "sample": [
+          {
+            "doc_id": "d1",
+            "version": 40,
+            "op": {
+              "insert": "Menu",
+              "at": 0
+            },
+            "author_id": "u2",
+            "at": "2026-11-07T09:59:00Z"
+          },
+          {
+            "doc_id": "d1",
+            "version": 41,
+            "op": {
+              "delete": 3,
+              "at": 4
+            },
+            "author_id": "u3",
+            "at": "2026-11-07T09:59:30Z"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "op": [
+        "operation",
+        "change",
+        "edit",
+        "delta"
+      ],
+      "version": [
+        "seq",
+        "rev",
+        "revision"
+      ]
+    },
+    "operations": [
+      {
+        "id": "connect",
+        "name": "Open a document",
+        "kind": "connect",
+        "share": 0.02,
+        "sessionSec": 600,
+        "request": {
+          "method": "GET",
+          "path": "/v1/docs/d1/connect"
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "compute",
+            "cpuMs": 1,
+            "label": "Checking the token"
+          }
+        ],
+        "respond": {
+          "status": 101,
+          "body": {
+            "connected": true
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 500
+        }
+      },
+      {
+        "id": "edit",
+        "name": "Type in a document",
+        "kind": "write",
+        "share": 0.93,
+        "sample": true,
+        "request": {
+          "method": "POST",
+          "path": "/v1/docs/d1/ops",
+          "body": {
+            "version": 42,
+            "op": {
+              "insert": "hi",
+              "at": 10
+            }
+          }
+        },
+        "bytesOut": 50,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "ops",
+            "values": {
+              "doc_id": "d1",
+              "version": 42,
+              "op": {
+                "insert": "hi",
+                "at": 10
+              },
+              "author_id": "u1",
+              "at": "2026-11-07T10:00:00Z"
+            },
+            "timing": "defer",
+            "withinSec": 30,
+            "label": "Saving version 42 (its place in the document's log)"
+          },
+          {
+            "id": "s2",
+            "op": "publish",
+            "audience": {
+              "avg": 3
+            },
+            "online": 1,
+            "label": "Sending it to the others in the document"
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "version": "$s1.version"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 200
+        },
+        "durable": true,
+        "ordered": {
+          "by": "doc_id"
+        }
+      },
+      {
+        "id": "open",
+        "name": "Load the recent edits",
+        "kind": "read",
+        "share": 0.05,
+        "request": {
+          "method": "GET",
+          "path": "/v1/docs/d1/ops?after=0"
+        },
+        "bytesOut": 20000,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "query",
+            "entity": "ops",
+            "where": {
+              "doc_id": "d1"
+            },
+            "order": {
+              "field": "version"
+            },
+            "limit": 200,
+            "matches": 200,
+            "fields": [
+              "version",
+              "op"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "ops": "$s1"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-edit",
+        "name": "Type in a document",
+        "desc": "u1's edit becomes version 42 of document d1. The others in d1 get it at once.",
+        "sample": true,
+        "op": "edit"
+      },
+      {
+        "id": "api-open",
+        "name": "Load d1's recent edits",
+        "desc": "An editor opens d1 and gets the edits since its last snapshot, in order.",
+        "sample": true,
+        "op": "open"
+      },
+      {
+        "id": "api-connect",
+        "name": "Open a document",
+        "desc": "An editor's browser opens a connection to the gateway and keeps it open.",
+        "op": "connect"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "10,000 requests a second.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The morning peak",
+        "desc": "40,000 requests a second at 10 am, when kitchens update the day's menus. Every edit saved within 30 seconds, in order, none lost.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 10,
+        "traffic": {
+          "rps": 40000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "ordered"
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "Menu change day",
+        "desc": "At 8 pm every restaurant changes prices for a festival: 80,000 requests a second for 15 minutes. Edits may take up to 15 minutes to be saved.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 80000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "edit",
+            "availability": 99.9,
+            "p99Ms": 500
+          },
+          {
+            "kind": "completes",
+            "op": "edit",
+            "withinSec": 900
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 10:10 am one availability zone is lost for 15 minutes. Browsers reconnect to the gateways that are left; no edit may be lost.",
+        "hours": 1,
+        "startHour": 10,
+        "traffic": {
+          "rps": 40000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "edit",
+            "availability": 99,
+            "p99Ms": 2000
+          },
+          {
+            "kind": "completes",
+            "op": "edit",
+            "withinSec": 600
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (10,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 59700
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Edit API",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 48,
+            "zones": 3
+          }
+        },
+        {
+          "id": "st",
+          "type": "stream",
+          "x": 720,
+          "y": 0,
+          "name": "Edit log",
+          "config": {
+            "partitions": 19,
+            "keyField": [
+              "doc_id"
+            ]
+          }
+        },
+        {
+          "id": "w",
+          "type": "processor",
+          "x": 960,
+          "y": 0,
+          "name": "Edit saver",
+          "config": {
+            "size": "c5.2xlarge",
+            "parallelism": 3,
+            "checkpointSec": 10
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 1200,
+          "y": 0,
+          "name": "Edits",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "shards": 11,
+            "schema": {
+              "tables": [
+                {
+                  "name": "ops",
+                  "fields": [
+                    {
+                      "name": "doc_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "version",
+                      "type": "int"
+                    },
+                    {
+                      "name": "op",
+                      "type": "json"
+                    },
+                    {
+                      "name": "author_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "doc_id",
+                    "version"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "rt",
+          "type": "realtime",
+          "x": 960,
+          "y": -200,
+          "name": "Document gateways",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 15,
+            "zones": 3
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "lb",
+          "to": "rt"
+        },
+        {
+          "from": "app",
+          "to": "st"
+        },
+        {
+          "from": "st",
+          "to": "w"
+        },
+        {
+          "from": "w",
+          "to": "db"
+        },
+        {
+          "from": "st",
+          "to": "rt"
+        },
+        {
+          "from": "app",
+          "to": "db"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "Edits keyed by a random id",
+        "why": "Each edit is keyed by its author and time, so a document's edits can't be read in order.",
+        "fails": "api-open",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Edit API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 44,
+              "zones": 3
+            }
+          },
+          {
+            "id": "st",
+            "type": "stream",
+            "x": 720,
+            "y": 0,
+            "name": "Edit log",
+            "config": {
+              "partitions": 16,
+              "keyField": [
+                "doc_id"
+              ]
+            }
+          },
+          {
+            "id": "w",
+            "type": "processor",
+            "x": 960,
+            "y": 0,
+            "name": "Edit saver",
+            "config": {
+              "size": "c5.2xlarge",
+              "parallelism": 3,
+              "checkpointSec": 10
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Edits",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 10,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "ops",
+                    "fields": [
+                      {
+                        "name": "doc_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "op",
+                        "type": "json"
+                      },
+                      {
+                        "name": "author_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "author_id",
+                      "at"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "rt",
+            "type": "realtime",
+            "x": 960,
+            "y": -200,
+            "name": "Document gateways",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 15,
+              "zones": 3
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "lb",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "st"
+          },
+          {
+            "from": "st",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "st",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Nobody connected to the gateways",
+        "why": "Browsers never open a connection to the gateways, so nobody sees anyone else's edits.",
+        "fails": "api-edit",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Edit API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 44,
+              "zones": 3
+            }
+          },
+          {
+            "id": "st",
+            "type": "stream",
+            "x": 720,
+            "y": 0,
+            "name": "Edit log",
+            "config": {
+              "partitions": 16,
+              "keyField": [
+                "doc_id"
+              ]
+            }
+          },
+          {
+            "id": "w",
+            "type": "processor",
+            "x": 960,
+            "y": 0,
+            "name": "Edit saver",
+            "config": {
+              "size": "c5.2xlarge",
+              "parallelism": 3,
+              "checkpointSec": 10
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Edits",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 10,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "ops",
+                    "fields": [
+                      {
+                        "name": "doc_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "op",
+                        "type": "json"
+                      },
+                      {
+                        "name": "author_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "doc_id",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "rt",
+            "type": "realtime",
+            "x": 960,
+            "y": -200,
+            "name": "Document gateways",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 15,
+              "zones": 3
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "st"
+          },
+          {
+            "from": "st",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "st",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "A queue instead of an ordered log",
+        "why": "A queue hands edits to whichever worker is free: two edits to one document can be applied the wrong way round.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Edit API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 44,
+              "zones": 3
+            }
+          },
+          {
+            "id": "st",
+            "type": "queue",
+            "x": 720,
+            "y": 0,
+            "name": "Edit queue",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 0,
+            "name": "Save workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Edits",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 10,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "ops",
+                    "fields": [
+                      {
+                        "name": "doc_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "op",
+                        "type": "json"
+                      },
+                      {
+                        "name": "author_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "doc_id",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "rt",
+            "type": "realtime",
+            "x": 960,
+            "y": -200,
+            "name": "Document gateways",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 15,
+              "zones": 3
+            }
+          },
+          {
+            "id": "ps",
+            "type": "pubsub",
+            "x": 720,
+            "y": -200,
+            "name": "Delivery channel",
+            "config": {}
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "lb",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "st"
+          },
+          {
+            "from": "st",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "ps"
+          },
+          {
+            "from": "ps",
+            "to": "rt"
+          }
+        ]
+      },
+      {
+        "name": "The log split by author",
+        "why": "Edits to one document land in different partitions and are applied in whichever order the workers finish.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Edit API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 44,
+              "zones": 3
+            }
+          },
+          {
+            "id": "st",
+            "type": "stream",
+            "x": 720,
+            "y": 0,
+            "name": "Edit log",
+            "config": {
+              "partitions": 16,
+              "keyField": [
+                "author_id"
+              ]
+            }
+          },
+          {
+            "id": "w",
+            "type": "processor",
+            "x": 960,
+            "y": 0,
+            "name": "Edit saver",
+            "config": {
+              "size": "c5.2xlarge",
+              "parallelism": 3,
+              "checkpointSec": 10
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Edits",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 10,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "ops",
+                    "fields": [
+                      {
+                        "name": "doc_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "op",
+                        "type": "json"
+                      },
+                      {
+                        "name": "author_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "doc_id",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "rt",
+            "type": "realtime",
+            "x": 960,
+            "y": -200,
+            "name": "Document gateways",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 15,
+              "zones": 3
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "lb",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "st"
+          },
+          {
+            "from": "st",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "st",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every edit server is in one zone: when it goes dark, nobody can type.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Edit API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 44,
+              "zones": 1
+            }
+          },
+          {
+            "id": "st",
+            "type": "stream",
+            "x": 720,
+            "y": 0,
+            "name": "Edit log",
+            "config": {
+              "partitions": 16,
+              "keyField": [
+                "doc_id"
+              ]
+            }
+          },
+          {
+            "id": "w",
+            "type": "processor",
+            "x": 960,
+            "y": 0,
+            "name": "Edit saver",
+            "config": {
+              "size": "c5.2xlarge",
+              "parallelism": 3,
+              "checkpointSec": 10
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Edits",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 10,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "ops",
+                    "fields": [
+                      {
+                        "name": "doc_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "op",
+                        "type": "json"
+                      },
+                      {
+                        "name": "author_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "doc_id",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "rt",
+            "type": "realtime",
+            "x": 960,
+            "y": -200,
+            "name": "Document gateways",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 15,
+              "zones": 3
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "lb",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "st"
+          },
+          {
+            "from": "st",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "st",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Edit API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "st",
+            "type": "stream",
+            "x": 720,
+            "y": 0,
+            "name": "Edit log",
+            "config": {
+              "partitions": 16,
+              "keyField": [
+                "doc_id"
+              ]
+            }
+          },
+          {
+            "id": "w",
+            "type": "processor",
+            "x": 960,
+            "y": 0,
+            "name": "Edit saver",
+            "config": {
+              "size": "c5.2xlarge",
+              "parallelism": 12,
+              "checkpointSec": 10
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Edits",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 20,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "ops",
+                    "fields": [
+                      {
+                        "name": "doc_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "op",
+                        "type": "json"
+                      },
+                      {
+                        "name": "author_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "doc_id",
+                      "version"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "rt",
+            "type": "realtime",
+            "x": 960,
+            "y": -200,
+            "name": "Document gateways",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "lb",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "st"
+          },
+          {
+            "from": "st",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "st",
+            "to": "rt"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [],
+    "mutantsAllowedWhy": {},
+    "rubric": {
+      "fr": [
+        {
+          "label": "Several people edit the same document at once",
+          "keys": [
+            "same document",
+            "same doc",
+            "several people",
+            "multiple people",
+            "multiple users",
+            "edit together",
+            "work together",
+            "concurrent",
+            "simultaneous",
+            "collaborat",
+            "at the same time"
+          ]
+        },
+        {
+          "label": "See each other's changes within half a second",
+          "keys": [
+            "real time",
+            "real-time",
+            "realtime",
+            "live update",
+            "live cursor",
+            "changes live",
+            "edits live",
+            "half a second",
+            "instantly",
+            "see each other",
+            "others' changes",
+            "other people's changes"
+          ]
+        },
+        {
+          "label": "No edit is ever lost",
+          "keys": [
+            "never lost",
+            "never lose",
+            "no edit is lost",
+            "lost",
+            "lose",
+            "durab",
+            "never disappears",
+            "never disappear",
+            "acknowledged",
+            "not lost",
+            "saved for good"
+          ]
+        },
+        {
+          "label": "Everyone ends with the same text",
+          "keys": [
+            "same text",
+            "converge",
+            "identical",
+            "consistent",
+            "same result",
+            "same final"
+          ]
+        },
+        {
+          "label": "Show who else is there and their cursor",
+          "keys": [
+            "cursor",
+            "presence",
+            "who else",
+            "who is editing",
+            "who's editing"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          50,
+          500
+        ],
+        "consistency": "strong",
+        "readsPerWrite": [
+          0.5,
+          10
+        ]
+      },
+      "est": [
+        {
+          "id": "edits",
+          "label": "Edit batches a second at peak",
+          "unit": "/s",
+          "answer": 40000,
+          "tol": 3,
+          "how": "40,000 editors × 1 batch a second"
+        },
+        {
+          "id": "servers",
+          "label": "Document servers",
+          "unit": "servers",
+          "answer": 10,
+          "tol": 3,
+          "how": "20,000 open documents ÷ 2,000 each"
+        },
+        {
+          "id": "log",
+          "label": "Log written per peak hour",
+          "unit": "GB",
+          "answer": 15,
+          "tol": 3,
+          "how": "40,000 × 100 bytes × 3,600 s"
+        }
+      ],
+      "api": [
+        {
+          "label": "Open a document (snapshot + sequence)",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(docs|documents)/[^/]+"
+        },
+        {
+          "label": "Send an edit",
+          "method": "POST|PATCH",
+          "path": "^/(api/)?(v\\d+/)?(docs|documents)/[^/]+/(edits|ops|operations)"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "merge-2",
+          "q": "Two people type in the same paragraph at once. What happens?",
+          "options": [
+            "The paragraph is locked for whoever started typing first",
+            "OT or CRDTs merge both edits the same way on every copy",
+            "Each save replaces the paragraph; the last save wins"
+          ],
+          "answer": 1,
+          "why": "Locks get in the way of writing together, and \"last save wins\" loses work. Operational transforms or CRDTs make every copy end up the same with both edits kept."
+        },
+        {
+          "id": "store-2",
+          "q": "How is a document stored?",
+          "options": [
+            "The whole document saved again after every change made",
+            "The document saved only when someone presses Save",
+            "Every edit added to a log, with a snapshot now and then"
+          ],
+          "answer": 2,
+          "why": "Small edits are cheap to add and keep history; snapshots mean nobody replays a year of edits to open the document. Saving the whole document per keystroke is heavy, and waiting for Save loses unsaved work."
+        },
+        {
+          "id": "live-2",
+          "q": "How do other people's cursors and edits appear?",
+          "options": [
+            "Pushed over open connections to everyone in the document",
+            "Each app asks the server for any new changes every 10 seconds",
+            "Each app asks for changes whenever its user types"
+          ],
+          "answer": 0,
+          "why": "Writing together only feels live if edits arrive within a fraction of a second, even while you aren't typing. Polling is either slow or wasteful."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "Three properties fight each other: instant typing, no lost edits, identical results. Name all three."
+      },
+      {
+        "step": "estimates",
+        "x": "Editors × batches a second gives edits a second; open documents ÷ documents per server gives servers."
+      },
+      {
+        "step": "api",
+        "x": "Open a document (snapshot and its sequence number), send edits based on the sequence you saw, receive others' edits with theirs."
+      },
+      {
+        "step": "design",
+        "x": "Each document's edits get one order in a log: an event stream partitioned by document keeps them in order, lets a stream processor save them, and feeds the gateways that send them to the others."
+      },
+      {
+        "step": "design",
+        "x": "40,000 edits a second is a lot of writes: split them over several databases by document, each edit keyed by document and version."
+      },
+      {
+        "step": "design",
+        "x": "Edit servers and gateways in three zones; a stream and a multi-zone store keep an acknowledged edit safe."
+      }
+    ]
+  }
+}

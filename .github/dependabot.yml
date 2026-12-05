@@ -1,13 +1,9 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /
+    directory: /backend
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
-    ignore:
-      # The runtime is Node 22, so its type definitions stay on 22.
-      - dependency-name: '@types/node'
-        update-types: ['version-update:semver-major']
     groups:
       dev-tools:
         dependency-type: development

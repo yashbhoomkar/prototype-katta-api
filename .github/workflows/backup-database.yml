@@ -3,11 +3,12 @@ name: Back up database
 # Every night: dump the app's tables from Supabase, restore the dump into a scratch Postgres to
 # prove it works, and keep it as an artifact for 7 days. The nightly connection also keeps the
 # Free-plan Supabase project from being paused for inactivity. See docs/backup-and-restore.md.
+# Supabase is parked since the original lab moved in (2026-12-05): it holds the earlier library's lessons
+# (Software Engineering Foundations). The lab itself uses MongoDB Atlas.
 on:
   schedule:
     - cron: '47 20 * * *' # 02:17 in India
   workflow_dispatch:
-  workflow_call: # the Migrate database workflow takes a backup first
   pull_request:
     paths: ['.github/workflows/backup-database.yml', 'scripts/backup-database.sh']
 
