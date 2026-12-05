@@ -1,0 +1,303 @@
+name: Deploy prototype API
+
+# The prototype API (proto-api.katta.cc): this repo's main, on the same VPS as the production API but fully apart
+# from it (owner, 2026-12-05: "we will do all the experimenting on these two repos").
+#
+#   production (Tech-Katta-Org/tech-katta-api)      prototype (this repo)
+#   /opt/tech-katta                                  /opt/prototype-katta
+#   /var/lib/tech-katta/content                      /var/lib/prototype-katta/content
+#   /etc/tech-katta/api.env                          /etc/prototype-katta/api.env
+#   service tech-katta-api, port 5000                service prototype-katta-api, port 5001
+#   Nginx site tech-api                              Nginx site prototype-api (proto-api.katta.cc)
+#   MongoDB database techkatta_app                   MongoDB database techkatta_proto (ACCOUNTS_DB)
+#   accepts sign-in from https://tech.katta.cc       accepts sign-in from https://proto.katta.cc
+#
+# Nothing here writes to a production path, service or Nginx site. The Nginx configuration is checked
+# (nginx -t) before every reload; if the check fails, the prototype site is taken out again and Nginx is not
+# reloaded, so the production API never sees a broken configuration.
+#
+# The first run sets everything up (checkout, folders, service, Nginx site); every run after that deploys.
+#
+# Secrets and variables (Settings → Secrets and variables → Actions):
+#   VPS_SSH_KEY (secret, required)  the deploy key, the same private key the production deploy uses
+#   VPS_HOST, VPS_USER, VPS_FINGERPRINT (variables, optional)  default to the current server
+#   MONGODB_URI (secret, optional)  sign-in and saved progress; without it the API runs signed out
+#   SESSION_SECRET (secret, optional)  32+ characters; without it the server makes one and keeps it
+#   GOOGLE_CLIENT_ID (variable, optional)  defaults to the production client (it is public)
+#   AI_API_KEY, ADMIN_EMAILS (secrets, optional) and the AI_* / JUDGE_WORKERS variables, as in production
+#
+# TLS: Cloudflare checks the origin's certificate (SSL mode Full (strict)). The private key is made on the server
+# and never leaves it; the run prints a certificate request (public), a Cloudflare Origin certificate is made from
+# it and committed as ops/proto-api-origin.pem (public), and the next run installs it. See ops/PROTOTYPE.md.
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', 'packages/engine/**', 'content/**', 'ops/proto-api-origin.pem', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prototype-api
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: node --check src/server.js
+      - run: node scripts/check-content.mjs ../content
+
+  deploy:
+    name: Deploy to the VPS
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Prepare API settings
+        env:
+          HAS_KEY: ${{ secrets.VPS_SSH_KEY != '' }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID || '1084375438071-8ssv8q2lmh8odjb1vsms7va7bpcjmjn8.apps.googleusercontent.com' }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+          AI_ENABLED: ${{ vars.AI_ENABLED }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          AI_BASE_URL: ${{ vars.AI_BASE_URL }}
+          AI_JSON_MODE: ${{ vars.AI_JSON_MODE }}
+          AI_TOKENS_PARAM: ${{ vars.AI_TOKENS_PARAM }}
+          AI_EXTRA_BODY: ${{ vars.AI_EXTRA_BODY }}
+          AI_TIMEOUT_MS: ${{ vars.AI_TIMEOUT_MS }}
+          AI_MAX_OUTPUT_TOKENS: ${{ vars.AI_MAX_OUTPUT_TOKENS }}
+          AI_MONTHLY_REVIEWS: ${{ vars.AI_MONTHLY_REVIEWS }}
+          AI_DAILY_REVIEWS: ${{ vars.AI_DAILY_REVIEWS }}
+          AI_DAILY_TOKEN_CAP: ${{ vars.AI_DAILY_TOKEN_CAP }}
+          AI_ALLOW: ${{ vars.AI_ALLOW }}
+          JUDGE_WORKERS: ${{ vars.JUDGE_WORKERS }}
+          SIGNIN_REQUIRED: ${{ vars.SIGNIN_REQUIRED || '0' }}
+          ACCOUNTS_DB: ${{ vars.ACCOUNTS_DB || 'techkatta_proto' }}
+          NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET AI_API_KEY ADMIN_EMAILS AI_ENABLED AI_PROVIDER AI_MODEL AI_BASE_URL AI_JSON_MODE AI_TOKENS_PARAM AI_EXTRA_BODY AI_TIMEOUT_MS AI_MAX_OUTPUT_TOKENS AI_MONTHLY_REVIEWS AI_DAILY_REVIEWS AI_DAILY_TOKEN_CAP AI_ALLOW JUDGE_WORKERS SIGNIN_REQUIRED ACCOUNTS_DB
+        run: |
+          set -eu
+          [ "$HAS_KEY" = true ] || { echo "::error::Add the repository secret VPS_SSH_KEY (the deploy key; see the header of this workflow)."; exit 1; }
+          # The settings file (systemd EnvironmentFile lines NAME="value"), from GitHub only. Values travel
+          # base64-encoded and masked; only names are printed.
+          node -e '
+            const lines = [], set = [];
+            for (const n of process.env.NAMES.split(/\s+/).filter(Boolean)) {
+              const v = process.env[n];
+              if (!v) continue;
+              if (/[\r\n]/.test(v)) { console.log("::error::Setting " + n + " has a line break; settings are one line each."); process.exit(1); }
+              lines.push(n + "=\"" + v.replace(/[\\"$]/g, "\\$&") + "\"");
+              set.push(n);
+            }
+            const b64 = Buffer.from(lines.join("\n") + "\n").toString("base64");
+            console.log("::add-mask::" + b64);
+            require("fs").appendFileSync(process.env.GITHUB_ENV, "API_ENV_B64=" + b64 + "\n");
+            console.log("API settings from GitHub (names only): " + set.join(" "));'
+
+      - name: Set up and deploy on the VPS
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          envs: API_ENV_B64
+          host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
+          username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          fingerprint: ${{ vars.VPS_FINGERPRINT || secrets.VPS_FINGERPRINT }}
+          port: 22
+          command_timeout: 12m
+          script_stop: false # the script sets -eu itself and rolls back on any failure
+          script: |
+            set -eu
+            SHA='${{ github.sha }}'
+            REPO='https://github.com/${{ github.repository }}.git'
+            APP=/opt/prototype-katta
+            DATA=/var/lib/prototype-katta
+            BASE=$DATA/content
+            ETC=/etc/prototype-katta
+            TLS=$ETC/tls
+            SVC=prototype-katta-api
+            PORT=5001
+            HOST_NAME=proto-api.katta.cc
+            SITE=/etc/nginx/sites-available/prototype-api
+            app() { sudo -u techkatta "$@"; }
+            point() { app ln -sfn "$1" "$BASE/current.next" && app mv -Tf "$BASE/current.next" "$BASE/current"; }
+            healthy() { for attempt in $(seq 1 30); do
+                if curl --fail --silent --show-error "http://127.0.0.1:$PORT/health" >/tmp/proto-health.json 2>/dev/null && grep -q "\"release\":\"$1\"" /tmp/proto-health.json; then cat /tmp/proto-health.json; echo; return 0; fi
+                sleep 1; done; return 1; }
+
+            # Never touch production: refuse if any prototype path equals a production one.
+            for p in "$APP" "$DATA" "$ETC" "$SVC" "$SITE"; do case "$p" in *tech-katta*|*tech-api*) echo "refusing: $p is a production name"; exit 1;; esac; done
+            [ "$PORT" != 5000 ] || { echo 'refusing: port 5000 is production'; exit 1; }
+
+            echo '=== Setup (first run only; every step is skipped when already done) ==='
+            id techkatta >/dev/null 2>&1 || { echo 'The user techkatta is missing: this is not the API server.'; exit 1; }
+            sudo -n install -d -o techkatta -g techkatta "$DATA" "$BASE" "$BASE/releases"
+            if [ ! -d "$APP/.git" ]; then
+              sudo -n install -d -o techkatta -g techkatta "$APP"
+              app git clone --quiet "$REPO" "$APP"
+              echo "cloned $REPO into $APP"
+            fi
+            sudo -n install -d -m 755 "$ETC"
+            sudo -n install -d -m 700 "$TLS"
+            # The private key is made here and never leaves the server. Until the Cloudflare Origin certificate for
+            # it is in the repo (ops/proto-api-origin.pem), Nginx uses a self-signed stand-in.
+            if ! sudo -n test -s "$TLS/origin.key"; then
+              sudo -n openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$HOST_NAME" -keyout "$TLS/origin.key" -out "$TLS/origin.csr" 2>/dev/null
+              sudo -n openssl req -x509 -days 30 -key "$TLS/origin.key" -in "$TLS/origin.csr" -out "$TLS/origin.pem" 2>/dev/null
+              sudo -n chmod 600 "$TLS/origin.key"
+              echo 'made a new private key and a self-signed stand-in certificate'
+            fi
+            if [ ! -f "/etc/systemd/system/$SVC.service" ]; then
+              printf '%s\n' '[Unit]' 'Description=Tech Katta prototype API' 'After=network-online.target' 'Wants=network-online.target' '' \
+                '[Service]' 'User=techkatta' 'Group=techkatta' "WorkingDirectory=$APP" 'ExecStart=/usr/bin/node backend/src/server.js' \
+                'Restart=always' 'RestartSec=2' 'NoNewPrivileges=true' 'PrivateTmp=true' 'ProtectSystem=full' 'MemoryMax=400M' '' \
+                '[Install]' 'WantedBy=multi-user.target' | sudo -n tee "/etc/systemd/system/$SVC.service" >/dev/null
+              sudo -n systemctl daemon-reload
+              sudo -n systemctl enable "$SVC" >/dev/null 2>&1
+              echo "service $SVC created"
+            fi
+            # A session secret that stays the same across deploys, kept on the server when GitHub has none.
+            if ! sudo -n test -s "$ETC/session.secret"; then
+              sudo -n sh -c "umask 077; openssl rand -hex 32 > '$ETC/session.secret'"
+            fi
+
+            echo '=== Deploy ==='
+            PREV_SHA=$(app git -C "$APP" rev-parse HEAD)
+            PREV_REL=$(app readlink "$BASE/current" || true)
+            echo "previous: code $PREV_SHA, content ${PREV_REL:-none}"
+            STARTED=0; DEPLOYED=0
+            rollback() {
+              rc=$?
+              if [ "$DEPLOYED" = 1 ] || [ "$STARTED" = 0 ]; then exit "$rc"; fi
+              set +e
+              echo "Deploy of $SHA failed. Rolling back to $PREV_SHA."
+              sudo -n systemctl status "$SVC" --no-pager
+              sudo -n journalctl -u "$SVC" -n 80 --no-pager
+              app git -C "$APP" reset --hard "$PREV_SHA"
+              app bash -c "cd $APP/backend && npm ci --omit=dev"
+              if [ -n "$PREV_REL" ]; then point "$PREV_REL"; fi
+              sudo -n systemctl restart "$SVC"
+              if [ -n "$PREV_REL" ] && healthy "$(basename "$PREV_REL")"; then echo "Rolled back to $PREV_SHA."; else echo 'The previous release did not come back either (or there was none).'; fi
+              exit 1
+            }
+            trap rollback EXIT
+
+            app git -C "$APP" fetch --quiet origin main
+            app git -C "$APP" merge-base --is-ancestor "$SHA" origin/main || { echo "$SHA is not on main; refusing to deploy."; exit 1; }
+            STARTED=1
+            app git -C "$APP" reset --hard "$SHA"
+            app bash -c "cd $APP/backend && npm ci --omit=dev --silent"
+
+            NAME="$(date -u +%Y%m%dT%H%M%SZ)-$(printf %.7s "$SHA")"
+            REL="$BASE/releases/$NAME"
+            app mkdir -p "$REL"
+            app cp -a "$APP/content/." "$REL/"
+            app node "$APP/backend/scripts/check-content.mjs" "$REL"
+            point "$REL"
+
+            # Settings: the whole file is rebuilt from GitHub on every deploy, plus the kept session secret when
+            # GitHub has none. Values never reach the log.
+            printf %s "$API_ENV_B64" | base64 -d > /tmp/proto-api.env; chmod 600 /tmp/proto-api.env
+            grep -q '^SESSION_SECRET=' /tmp/proto-api.env || sudo -n sh -c "printf 'SESSION_SECRET=\"%s\"\n' \"\$(cat '$ETC/session.secret')\"" >> /tmp/proto-api.env
+            sudo -n sh -c "umask 077; cat /tmp/proto-api.env > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
+            rm -f /tmp/proto-api.env
+            sudo -n mkdir -p "/etc/systemd/system/$SVC.service.d"
+            printf '%s\n' '[Service]' 'Environment=NODE_ENV=production' 'Environment=HOST=127.0.0.1' "Environment=PORT=$PORT" \
+              'Environment=FRONTEND_ORIGIN=https://proto.katta.cc' "Environment=CONTENT_DIR=$BASE/current" "EnvironmentFile=-$ETC/api.env" \
+              | sudo -n tee "/etc/systemd/system/$SVC.service.d/prototype.conf" >/dev/null
+            sudo -n systemctl daemon-reload
+            sudo -n systemctl restart "$SVC"
+            healthy "$NAME" || { echo "The prototype API did not come back serving $NAME."; exit 1; }
+            DEPLOYED=1
+            app bash -c "ls -1d $BASE/releases/*/ | sort -r | tail -n +6 | xargs -r rm -rf --" || true
+            echo "deployed $SHA, content $NAME"
+
+            echo '=== Certificate ==='
+            if [ -s "$APP/ops/proto-api-origin.pem" ]; then
+              want=$(sudo -n openssl pkey -in "$TLS/origin.key" -pubout | sha256sum)
+              have=$(openssl x509 -in "$APP/ops/proto-api-origin.pem" -noout -pubkey | sha256sum)
+              if [ "$want" = "$have" ]; then
+                if ! sudo -n cmp -s "$APP/ops/proto-api-origin.pem" "$TLS/origin.pem"; then
+                  sudo -n install -m 644 "$APP/ops/proto-api-origin.pem" "$TLS/origin.pem"; CERT_CHANGED=1
+                  echo 'installed the Cloudflare Origin certificate from ops/proto-api-origin.pem'
+                else echo 'Cloudflare Origin certificate in place'; fi
+              else
+                echo '::warning::ops/proto-api-origin.pem was not made for this server key; make a new one from the request below.'
+              fi
+            fi
+            if ! sudo -n openssl x509 -in "$TLS/origin.pem" -noout -issuer | grep -qi cloudflare; then
+              echo 'No Cloudflare Origin certificate yet. Certificate request (public) for ops/PROTOTYPE.md:'
+              sudo -n test -s "$TLS/origin.csr" || sudo -n openssl req -new -key "$TLS/origin.key" -subj "/CN=$HOST_NAME" -out "$TLS/origin.csr"
+              sudo -n cat "$TLS/origin.csr"
+            fi
+
+            echo '=== Nginx site ==='
+            SNIP=''; [ -f /etc/nginx/snippets/cloudflare-real-ip.conf ] && SNIP='  include /etc/nginx/snippets/cloudflare-real-ip.conf;'
+            {
+              echo 'server {'
+              echo '  listen 80;'
+              echo "  server_name $HOST_NAME;"
+              echo '  return 301 https://$host$request_uri;'
+              echo '}'
+              echo 'server {'
+              echo '  listen 443 ssl;'
+              echo "  server_name $HOST_NAME;"
+              echo "  ssl_certificate $TLS/origin.pem;"
+              echo "  ssl_certificate_key $TLS/origin.key;"
+              echo '  ssl_protocols TLSv1.2 TLSv1.3;'
+              [ -z "$SNIP" ] || echo "$SNIP"
+              echo '  client_max_body_size 1m;'
+              echo '  location / {'
+              echo "    proxy_pass http://127.0.0.1:$PORT;"
+              echo '    proxy_http_version 1.1;'
+              echo '    proxy_set_header Host $host;'
+              echo '    proxy_set_header X-Real-IP $remote_addr;'
+              echo '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;'
+              echo '    proxy_set_header X-Forwarded-Proto https;'
+              echo '    proxy_read_timeout 90s;'
+              echo '  }'
+              echo '}'
+            } > /tmp/prototype-api.nginx
+            if ! sudo -n cmp -s /tmp/prototype-api.nginx "$SITE" || [ ! -e /etc/nginx/sites-enabled/prototype-api ] || [ "${CERT_CHANGED:-0}" = 1 ]; then
+              sudo -n cp -a "$SITE" "$SITE.prev" 2>/dev/null || true
+              sudo -n install -m 644 /tmp/prototype-api.nginx "$SITE"
+              sudo -n ln -sfn "$SITE" /etc/nginx/sites-enabled/prototype-api
+              if sudo -n nginx -t; then
+                sudo -n systemctl reload nginx
+                echo 'Nginx site prototype-api in place; Nginx reloaded.'
+              else
+                # Leave Nginx exactly as it was: the production site keeps running on the old configuration.
+                if sudo -n test -e "$SITE.prev"; then sudo -n mv -f "$SITE.prev" "$SITE"; else sudo -n rm -f /etc/nginx/sites-enabled/prototype-api "$SITE"; fi
+                echo '::error::Nginx rejected the prototype site; it was put back and Nginx was not reloaded.'
+                exit 1
+              fi
+            else echo 'Nginx site unchanged.'; fi
+            rm -f /tmp/prototype-api.nginx
+            curl --silent --show-error --insecure --resolve "$HOST_NAME:443:127.0.0.1" -o /dev/null -w "HTTPS on the server: %{http_code}\n" "https://$HOST_NAME/health" || true
+
+      - name: Check the public address
+        run: |
+          for _ in $(seq 1 10); do
+            if curl --fail --silent --show-error https://proto-api.katta.cc/health >/tmp/health.json 2>/tmp/err; then
+              cat /tmp/health.json; echo
+              grep -q "\"release\":\"20[0-9TZ]*-${GITHUB_SHA:0:7}\"" /tmp/health.json && { echo 'proto-api.katta.cc serves this release.'; exit 0; }
+            fi
+            sleep 3
+          done
+          echo "::warning::proto-api.katta.cc does not serve this release yet ($(cat /tmp/err 2>/dev/null)). Before its certificate and DNS record exist, that is expected (ops/PROTOTYPE.md)."
