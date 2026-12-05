@@ -1,12 +1,10 @@
 name: Deploy Tech Katta Backend
 
+# Run by hand only, for now. Pushes to main stop deploying while the lab's code moves here from
+# yashbhoomkar/tech-katta (Tech-Katta-Org/context 06-PLAN.md phase 2). The deploy goes back on at step 5,
+# once the server's checkout fetches from this repo. Then restore the trigger:
+#   push: { branches: [main], paths: ['backend/**', 'packages/engine/**', 'content/**', '.github/workflows/deploy-backend.yml'] }
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'backend/**'
-      - 'content/**'
-      - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
     inputs:
       moving:
