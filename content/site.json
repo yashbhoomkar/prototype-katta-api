@@ -950,6 +950,16 @@
   },
   "changelog": [
     {
+      "date": "5 Dec 2026",
+      "items": [
+        "Pages are simpler: each thing is shown once. Practise from Problems, with Warm-ups as its second tab. Your progress is in the sidebar and in one line on Home.",
+        "Articles open as text by default on every screen. The 3D story is one tap away: Reading, then Story.",
+        "On a problem, Run and Submit stay in view. Bookmark, guided steps, the mock interview, the timer and Reset are under More; Present, Tidy up, shortcuts, Export and Import are under Design.",
+        "Share is at the end of each article.",
+        "The landing shows a glimpse of the design canvas, with the URL shortener's first design to fix."
+      ]
+    },
+    {
       "date": "29 Nov 2026",
       "items": [
         "The 3D scenes follow your scroll closely now, with no lag behind your finger. If your phone is slow for a moment while a page loads, the 3D no longer stays on its lowest setting: it speeds back up by itself.",
