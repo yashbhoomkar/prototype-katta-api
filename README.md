@@ -1,9 +1,9 @@
 # Tech Katta API: the prototype copy
 
 **This repo is for experimenting.** It is a copy of `Tech-Katta-Org/tech-katta-api` at `21216b1` (2026-12-05, with
-its history), deployed on every push to `main` to **https://proto-api.katta.cc**, on the same server as production
+its history), deployed on every push to `main` to **https://prototype-api.katta.cc**, on the same server as production
 but apart from it (own folder, service, port, Nginx site and database: `ops/PROTOTYPE.md`). Its website is
-`Tech-Katta-Org/prototype-katta-web` at `proto.katta.cc`. Production stays `tech-katta-api` → tech-api.katta.cc.
+`Tech-Katta-Org/prototype-katta-web` at `prototype.katta.cc`. Production stays `tech-katta-api` → tech-api.katta.cc.
 
 The API of Tech Katta's system design lab: articles, canvas problems, Practice, drills and guides. It also judges
 submissions on the server, signs readers in with Google and stores their progress.
