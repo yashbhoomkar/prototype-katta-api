@@ -1,0 +1,1291 @@
+{
+  "section": "interview-questions",
+  "slug": "leaderboard",
+  "group": "medium",
+  "no": "QUESTION // 15",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design a live leaderboard",
+  "dek": "During an IPL match, Zotato runs a quiz: a question after every few overs, 20 seconds to answer, points for being right. 50 lakh people play, and each wants the top 100 and their own rank, updated seconds after every question.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Players answer each question within 20 seconds; right answers score points, faster answers score a little more.",
+        "Show the top 100 and each player's own rank and score, updated within a few seconds of each question closing.",
+        "Ties are broken by who reached the score first.",
+        "Out of scope here: friends' leaderboards (a follow-up), prizes, and cheating detection beyond the basics."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Freshness",
+          "Ranks updated within 5 seconds of a question closing"
+        ],
+        [
+          "Correct scores",
+          "Every right answer counted once; ranks can be approximate, scores can't"
+        ],
+        [
+          "Speed",
+          "Top 100 and my rank in under 100 ms"
+        ],
+        [
+          "Scale",
+          "50 lakh players, 40 questions a match, all answering in the same 20 seconds"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Answers: 50 lakh in 20 seconds is 2.5 lakh writes a second for those 20 seconds, then almost nothing until the next question.",
+        "Score updates: if 60% answer correctly, that's 30 lakh point updates per question. Done in 5 seconds, 6 lakh updates a second.",
+        "Plan on about 1 lakh updates a second per shard (pipelined, Redis can do several times that), so 6 to 8 shards finish a question's updates in about 5 seconds.",
+        "Reads: after each question, most players open the leaderboard: 50 lakh reads in a minute is about 80,000 a second. The top 100 is the same for everyone, so cache it.",
+        "Memory: 50 lakh players × about 100 bytes in a sorted set is around 500 MB in total; small for Redis."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Answer: `match_id`, `question_id`, `player_id`, `choice`, `received_at`. One per player per question (a unique key).",
+        "Score: per player and match, `points` and `reached_at` (when they got to those points), in the sorted sets.",
+        "Band counts: per match, how many players are in each score band, updated with the scores."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "POST /matches/m_7/questions/q_12/answer   { \"choice\": \"B\" }   → 202\nGET  /matches/m_7/leaderboard?top=100     → 200 { \"rows\": [ { \"rank\": 1, \"name\": \"…\", \"points\": 460 }, … ] }\nGET  /matches/m_7/me                      → 200 { \"points\": 340, \"rank\": 80412, \"top\": \"2%\" }",
+      "say": "Send an answer (one per question; a resend changes nothing). Read the top 100. Read your own score and rank."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "lb-flow",
+      "cap": "Answers are saved as they arrive. When the question closes, the scorer adds points in batches to sorted sets split across Redis shards. The API serves the top 100, cached for a second, and each player's own rank."
+    },
+    {
+      "t": "p",
+      "x": "Answering and scoring are separated by time: the 20-second window only records answers, and scoring happens once, after the window, when the right answer is known. Recording is still the hardest write in the design: 2.5 lakh answers a second, each unique to a player and a question. Append them to a log partitioned by player (Kafka, or a Cassandra or DynamoDB table keyed by player and question); the key makes a resent answer overwrite itself, so each answer counts once, and the scorer reads the partitions and applies that rule."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Keeping it sorted"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "SORT THE TABLE ON EVERY READ",
+      "what": "Keep scores in a database table and run ORDER BY points DESC LIMIT 100, and COUNT(*) WHERE points > mine for a rank.",
+      "use": "Correct and simple for a few thousand players.",
+      "avoid": "With 50 lakh rows and 80,000 reads a second, each rank query counts lakhs of rows. The database melts right after every question.",
+      "ex": "At the end of the 12th over, every player opens the leaderboard and the page takes 20 seconds.",
+      "like": "Re-sorting the whole class register every time a student asks their position."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "SORTED SETS, SPLIT INTO SHARDS",
+      "what": "Keep scores in Redis sorted sets, players split across shards by a hash of their id. Add points with one command per player, in batches. Top 100: take each shard's top 100 and merge. My rank: add up, over the shards, how many players have more points than me.",
+      "use": "Each operation is fast, and the shards share the burst of updates.",
+      "avoid": "An exact rank asks every shard on every request. Fine for 8 shards; for more, use band counts (below).",
+      "ex": "After the 12th over, 30 lakh scores are updated across 8 shards in about 5 seconds, and the top 100 is cached for everyone.",
+      "like": "Eight house captains each keep their house's list in order; the school's top 10 is the best of their lists."
+    },
+    {
+      "t": "h2",
+      "x": "Your rank, cheaply"
+    },
+    {
+      "t": "fig",
+      "id": "lb-rank",
+      "cap": "Keep how many players have each band of scores. Ananya has 340: everyone in the higher bands is ahead of her, and an estimate of where 340 sits inside her band finishes the job (or keep a count for every score: there are only about 1,000). One small lookup gives a close rank and her top percentage."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Update the band counts in the same batch as the scores: the scorer adds up each batch's band moves and applies them as one update per band.",
+        "For anyone outside the top few thousand, show the band-based rank and a percentage. Nobody can tell 80,412 from 80,399, and \"top 2%\" means more to them.",
+        "For the top few thousand, use exact ranks from the shards; that's where people care about each place."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Ties, fairness and truth"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Ties: whoever reached the score first ranks higher. Pack both into the sorted set's score: points first, then a part that's bigger for earlier times (milliseconds since the match started, so it fits). The scorer sets the whole score with ZADD rather than adding to it.",
+        "One answer per player per question: a unique key on the answers table. A resend from a bad network changes nothing.",
+        "Answers after the 20 seconds are refused by the server's clock, not the phone's.",
+        "If a shard is lost, rebuild it from the saved answers. Scores are never kept only in Redis."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: a sorted set for scores, top-N and rank commands, a cache for the top 100.",
+        "Senior: the 20-second burst and saving answers before scoring, sharding the sets, merging top lists, tie-breaking.",
+        "Lead: band counts for cheap ranks, rebuilding from answers, server-side deadlines, read caching after each question."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"Friends' leaderboard?\" Fetch the scores of your 50 friends by id from the shards and sort them; it's a small list.",
+            "\"Weekly leaderboard across matches?\" A separate sorted set per week, added to after each match; start a new one each Monday.",
+            "\"Someone answers with a script in 50 ms?\" Faster answers earn only a little more, cap the speed bonus, and flag answers faster than a human can read.",
+            "\"Show live score changes as they happen?\" Push the top 10 and the player's own new rank over an open connection after each question, not every update.",
+            "\"How do you test it?\" Simulate 50 lakh answers in 20 seconds against a test copy and check the ranks match a full sort of the saved answers."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "A leaderboard during a match is a spike at moments you know in advance. The IND vs PAK problem is the same night, for video.",
+      "to": "problems/ind-vs-pak",
+      "go": "Try the IND vs PAK problem"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends what a live quiz does: players answer (their points are added a moment later), open the top 100, and check their own rank. Points once given must never be lost. The tests send a slice of the quiz traffic (up to 70,000 a second, against the full 2.5 lakh), so the numbers on the canvas stay small; at full size it is the same design with more nodes.",
+    "entities": {
+      "scores": {
+        "rows": 100000000,
+        "rowBytes": 60,
+        "growthPerDay": 100000,
+        "fields": {
+          "player_id": "string",
+          "score": "int",
+          "updated_at": "time"
+        },
+        "sample": [
+          {
+            "player_id": "p1",
+            "score": 900,
+            "updated_at": "2026-11-07T09:00:00Z"
+          },
+          {
+            "player_id": "p2",
+            "score": 750,
+            "updated_at": "2026-11-07T09:01:00Z"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "player_id": [
+        "user_id",
+        "player",
+        "gamer_id"
+      ],
+      "score": [
+        "points",
+        "total",
+        "rating"
+      ]
+    },
+    "operations": [
+      {
+        "id": "answer",
+        "name": "A right answer scores",
+        "kind": "write",
+        "share": 0.4,
+        "sample": true,
+        "request": {
+          "method": "POST",
+          "path": "/v1/matches/m7/questions/q12/answer",
+          "body": {
+            "player_id": "p1",
+            "choice": "B"
+          }
+        },
+        "bytesOut": 100,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "incr",
+            "entity": "scores",
+            "by": {
+              "player_id": "p1"
+            },
+            "field": "score",
+            "timing": "defer",
+            "withinSec": 10,
+            "label": "Adding the points"
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "accepted": true
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        },
+        "durable": true
+      },
+      {
+        "id": "top",
+        "name": "The top 100",
+        "kind": "read",
+        "share": 0.4,
+        "request": {
+          "method": "GET",
+          "path": "/v1/matches/m7/leaderboard"
+        },
+        "bytesOut": 4000,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "rank",
+            "entity": "scores",
+            "order": {
+              "field": "score",
+              "desc": true
+            },
+            "limit": 100
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "top": "$s1"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      },
+      {
+        "id": "mine",
+        "name": "My rank",
+        "kind": "read",
+        "share": 0.2,
+        "request": {
+          "method": "GET",
+          "path": "/v1/matches/m7/rank?player=p1"
+        },
+        "bytesOut": 200,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "rank",
+            "entity": "scores",
+            "order": {
+              "field": "score",
+              "desc": true
+            },
+            "of": {
+              "player_id": "p1"
+            }
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "rank": "$s1"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-answer",
+        "name": "A right answer scores",
+        "desc": "p1 answers question 12 correctly and earns 50 points. The answer is accepted at once; workers add the points to the board a moment later.",
+        "sample": true,
+        "op": "answer"
+      },
+      {
+        "id": "api-top",
+        "name": "The top 100",
+        "desc": "A player opens the leaderboard: the 100 highest scores, highest first.",
+        "op": "top"
+      },
+      {
+        "id": "api-mine",
+        "name": "My rank",
+        "desc": "p1 checks their own rank.",
+        "op": "mine"
+      },
+      {
+        "id": "normal",
+        "name": "Between questions",
+        "desc": "10,000 requests a second: players checking their rank.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "A question closes",
+        "desc": "40,000 requests a second at 8 pm: scores updating and everyone opening the leaderboard.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 40000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "Everyone answers at once",
+        "desc": "At 8 pm the big quiz round starts: 70,000 answers and reads a second for 15 minutes.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 70000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.9,
+            "p99Ms": 600
+          },
+          {
+            "kind": "completes",
+            "op": "answer",
+            "withinSec": 120
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. The quiz may slow down; no points may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 40000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (10,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 19000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Quiz API",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 44,
+            "zones": 3
+          }
+        },
+        {
+          "id": "board",
+          "type": "cache",
+          "x": 720,
+          "y": 0,
+          "name": "Scoreboard",
+          "config": {
+            "size": "cache.m5.large",
+            "nodes": 3,
+            "ttlSec": 604800,
+            "replica": true,
+            "persistence": "aof",
+            "structures": [
+              {
+                "name": "scores",
+                "fields": [
+                  {
+                    "name": "player_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "score",
+                    "type": "int"
+                  },
+                  {
+                    "name": "updated_at",
+                    "type": "time"
+                  }
+                ],
+                "key": [
+                  "player_id"
+                ],
+                "kind": "zset"
+              }
+            ]
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "board"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "Scores without players",
+        "why": "The sorted set is keyed by score, so a player's points can't be found.",
+        "fails": "api-answer",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Quiz API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 40,
+              "zones": 3
+            }
+          },
+          {
+            "id": "board",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Scoreboard",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 604800,
+              "replica": true,
+              "persistence": "aof",
+              "structures": [
+                {
+                  "name": "scores",
+                  "kind": "zset",
+                  "fields": [
+                    {
+                      "name": "player_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "score",
+                      "type": "int"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "score"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "board"
+          }
+        ]
+      },
+      {
+        "name": "Scores in a database table",
+        "why": "Every leaderboard read sorts the scores in the database: at the peak far more than it takes.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Quiz API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 40,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Scores",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "scores",
+                    "fields": [
+                      {
+                        "name": "player_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "score",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "player_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "score"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Points kept only in memory",
+        "why": "The scoreboard writes nothing to disk: when it restarts, every point given is gone.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Quiz API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 40,
+              "zones": 3
+            }
+          },
+          {
+            "id": "board",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Scoreboard",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 604800,
+              "replica": true,
+              "persistence": "none",
+              "structures": [
+                {
+                  "name": "scores",
+                  "kind": "zset",
+                  "fields": [
+                    {
+                      "name": "player_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "score",
+                      "type": "int"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "player_id"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "board"
+          }
+        ]
+      },
+      {
+        "name": "One scoreboard node",
+        "why": "One node holds every score: when everyone answers at once, more than it takes.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Quiz API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 40,
+              "zones": 3
+            }
+          },
+          {
+            "id": "board",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Scoreboard",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 1,
+              "ttlSec": 604800,
+              "replica": true,
+              "persistence": "aof",
+              "structures": [
+                {
+                  "name": "scores",
+                  "kind": "zset",
+                  "fields": [
+                    {
+                      "name": "player_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "score",
+                      "type": "int"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "player_id"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "board"
+          }
+        ]
+      },
+      {
+        "name": "Scoreboard in one zone",
+        "why": "No replica: when its zone goes dark, the scores are gone for 15 minutes.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Quiz API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 40,
+              "zones": 3
+            }
+          },
+          {
+            "id": "board",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Scoreboard",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 604800,
+              "replica": false,
+              "persistence": "aof",
+              "structures": [
+                {
+                  "name": "scores",
+                  "kind": "zset",
+                  "fields": [
+                    {
+                      "name": "player_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "score",
+                      "type": "int"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "player_id"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "board"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Quiz API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "board",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Scoreboard",
+            "config": {
+              "size": "cache.r5.large",
+              "nodes": 10,
+              "ttlSec": 604800,
+              "replica": true,
+              "persistence": "aof",
+              "structures": [
+                {
+                  "name": "scores",
+                  "kind": "zset",
+                  "fields": [
+                    {
+                      "name": "player_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "score",
+                      "type": "int"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "player_id"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "board"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "ttl:board"
+    ],
+    "mutantsAllowedWhy": {
+      "ttl:board": "Scores kept in a structure of the cache are its data, not copies: how long copies are kept changes nothing here."
+    },
+    "rubric": {
+      "fr": [
+        {
+          "label": "Answer within the time; right and fast answers score",
+          "keys": [
+            "answer",
+            "score",
+            "points",
+            "quiz",
+            "question"
+          ]
+        },
+        {
+          "label": "Show the top 100",
+          "keys": [
+            "top 100",
+            "top players",
+            "top ten",
+            "top 10",
+            "leaderboard",
+            "highest score",
+            "best players",
+            "top scorers",
+            "rank list",
+            "ranking"
+          ]
+        },
+        {
+          "label": "Show my own rank and score",
+          "keys": [
+            "my rank",
+            "own rank",
+            "rank",
+            "position",
+            "where i stand",
+            "percentile"
+          ]
+        },
+        {
+          "label": "Ties broken by who got there first",
+          "keys": [
+            "tie",
+            "first to reach",
+            "earlier",
+            "who got there first",
+            "same score"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          50,
+          500
+        ],
+        "consistency": "eventual",
+        "readsPerWrite": [
+          0.5,
+          10
+        ]
+      },
+      "est": [
+        {
+          "id": "answers",
+          "label": "Answers a second while a question is open",
+          "unit": "/s",
+          "answer": 250000,
+          "tol": 3,
+          "how": "50 lakh in 20 seconds"
+        },
+        {
+          "id": "reads",
+          "label": "Leaderboard reads a second after a question",
+          "unit": "/s",
+          "answer": 80000,
+          "tol": 3,
+          "how": "50 lakh in a minute"
+        },
+        {
+          "id": "mem",
+          "label": "Memory for all scores",
+          "unit": "MB",
+          "answer": 500,
+          "tol": 3,
+          "how": "50 lakh × ~100 bytes in a sorted set"
+        }
+      ],
+      "api": [
+        {
+          "label": "Answer a question",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?(matches/[^/]+/)?(questions/[^/]+/)?answers?"
+        },
+        {
+          "label": "Top of the leaderboard",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(matches/[^/]+/)?leaderboard"
+        },
+        {
+          "label": "My rank",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(matches/[^/]+/)?(me|rank)"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "rank-2",
+          "q": "The top 100, and my rank among 50 lakh players, in under 100 ms. How?",
+          "options": [
+            "ORDER BY score in the database for each request",
+            "A sorted set in memory, ordered by score",
+            "A ranking recomputed every minute by a batch job"
+          ],
+          "answer": 1,
+          "why": "Sorting 50 lakh rows per request is far too slow, and a ranking from a minute ago misses the question that just closed. A sorted set keeps the order as scores change and answers any rank quickly."
+        },
+        {
+          "id": "burst-2",
+          "q": "A question closes and 30 lakh right answers score at once. Then?",
+          "options": [
+            "Each answer request updates the sorted set before it returns",
+            "Turn away answers that arrive after the first few seconds",
+            "Queue the answers; workers add the points at a steady pace"
+          ],
+          "answer": 2,
+          "why": "The queue absorbs the burst; ranks are a few seconds behind for a moment, and nothing falls over. Updating inside every request makes the burst hit the sorted sets all at once; dropping late answers is unfair."
+        },
+        {
+          "id": "restart-2",
+          "q": "The in-memory store restarts. What about the rankings?",
+          "options": [
+            "Rebuilt from the scores kept in the database",
+            "Rebuilt from the players' phones, which keep their own score",
+            "Started again from zero for the rest of the match"
+          ],
+          "answer": 0,
+          "why": "Memory is fast but not the record. The database keeps every score, so the sorted set can be rebuilt; phones can be tampered with, and starting from zero is unfair to everyone."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "Scores must be exact; ranks can be a little approximate. Which requirement does that relax?"
+      },
+      {
+        "step": "estimates",
+        "x": "Everything happens in 20-second bursts: answers, then score updates, then everyone reading the leaderboard."
+      },
+      {
+        "step": "api",
+        "x": "POST an answer (202), GET the top 100, GET my own rank."
+      },
+      {
+        "step": "design",
+        "x": "Answers don't need scoring inside the request. Queue them; workers update the scores."
+      },
+      {
+        "step": "design",
+        "x": "Scores live in a sorted set in memory (a cache with a structure on the canvas), written to disk and copied to another zone, so points are never lost."
+      },
+      {
+        "step": "design",
+        "x": "The burst is 3× the peak: size the API servers for it before 8 pm; two groups everywhere."
+      }
+    ]
+  }
+}

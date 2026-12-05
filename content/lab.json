@@ -1,0 +1,3524 @@
+{
+  "title": "Design canvas",
+  "smallScreen": "The canvas is built for a laptop or tablet. On a phone you can look around, but designing is easier on a bigger screen.",
+  "components": [
+    {
+      "type": "client",
+      "name": "Clients",
+      "group": "Traffic",
+      "desc": "Your users' apps and browsers. Set how many requests per second they send at the busiest moment, and how that changes through the day.",
+      "rps": {
+        "label": "Requests per second (at the busiest moment)",
+        "default": 1000,
+        "min": 1,
+        "max": 10000000
+      },
+      "patterns": [
+        {
+          "id": "steady",
+          "label": "Steady",
+          "desc": "The same rate all day.",
+          "short": "steady",
+          "points": [
+            [
+              0,
+              1
+            ],
+            [
+              24,
+              1
+            ]
+          ]
+        },
+        {
+          "id": "meals",
+          "label": "Lunch and dinner rush",
+          "desc": "The full rate at 8:30 pm, three quarters of it at 1 pm, almost nothing at 4 am.",
+          "short": "lunch and dinner rush",
+          "points": [
+            [
+              0,
+              0.2
+            ],
+            [
+              4,
+              0.05
+            ],
+            [
+              8,
+              0.15
+            ],
+            [
+              11,
+              0.45
+            ],
+            [
+              13,
+              0.75
+            ],
+            [
+              15,
+              0.35
+            ],
+            [
+              18,
+              0.45
+            ],
+            [
+              20.5,
+              1
+            ],
+            [
+              22.5,
+              0.5
+            ],
+            [
+              24,
+              0.2
+            ]
+          ]
+        },
+        {
+          "id": "sale",
+          "label": "Flash sale at 8 pm",
+          "desc": "The full rate for 15 minutes from 8 pm, a fifth of it the rest of the day.",
+          "short": "8 pm flash sale",
+          "points": [
+            [
+              0,
+              0.2
+            ],
+            [
+              20,
+              0.2
+            ],
+            [
+              20,
+              1
+            ],
+            [
+              20.25,
+              1
+            ],
+            [
+              20.25,
+              0.2
+            ],
+            [
+              24,
+              0.2
+            ]
+          ]
+        },
+        {
+          "id": "match",
+          "label": "IND vs PAK match night",
+          "short": "IND vs PAK",
+          "desc": "A model evening match: quiet all day, a jump at a 7 pm toss, a dip at the innings break and the peak in the last over at 10:18 pm.",
+          "points": [
+            [
+              0,
+              0.01
+            ],
+            [
+              18.5,
+              0.03
+            ],
+            [
+              19,
+              0.086
+            ],
+            [
+              19.133,
+              0.114
+            ],
+            [
+              19.167,
+              0.143
+            ],
+            [
+              19.233,
+              0.4
+            ],
+            [
+              19.5,
+              0.429
+            ],
+            [
+              20,
+              0.486
+            ],
+            [
+              20.5,
+              0.571
+            ],
+            [
+              20.667,
+              0.629
+            ],
+            [
+              20.75,
+              0.314
+            ],
+            [
+              20.967,
+              0.314
+            ],
+            [
+              21.033,
+              0.514
+            ],
+            [
+              21.5,
+              0.571
+            ],
+            [
+              22,
+              0.686
+            ],
+            [
+              22.2,
+              0.743
+            ],
+            [
+              22.3,
+              1
+            ],
+            [
+              22.383,
+              0.971
+            ],
+            [
+              22.433,
+              0.343
+            ],
+            [
+              22.583,
+              0.114
+            ],
+            [
+              23.5,
+              0.03
+            ],
+            [
+              24,
+              0.01
+            ]
+          ]
+        },
+        {
+          "id": "monday",
+          "label": "Monday 10 am",
+          "short": "Monday 10 am",
+          "desc": "Quiet at night, the full rate for half an hour from 10 am, then about a sixth of it through the working day.",
+          "points": [
+            [
+              0,
+              0.02
+            ],
+            [
+              9.5,
+              0.05
+            ],
+            [
+              10,
+              1
+            ],
+            [
+              10.5,
+              1
+            ],
+            [
+              11,
+              0.15
+            ],
+            [
+              18,
+              0.15
+            ],
+            [
+              19,
+              0.05
+            ],
+            [
+              24,
+              0.02
+            ]
+          ]
+        },
+        {
+          "id": "rush9",
+          "label": "Rush at 9 pm",
+          "short": "9 pm rush",
+          "desc": "The full rate for 15 minutes from 9 pm, a fifth of it the rest of the day.",
+          "points": [
+            [
+              0,
+              0.2
+            ],
+            [
+              21,
+              0.2
+            ],
+            [
+              21,
+              1
+            ],
+            [
+              21.25,
+              1
+            ],
+            [
+              21.25,
+              0.2
+            ],
+            [
+              24,
+              0.2
+            ]
+          ]
+        },
+        {
+          "id": "noon",
+          "label": "Sale opens at noon",
+          "short": "noon sale",
+          "desc": "The full rate for 15 minutes from 12:00, a fifth of it the rest of the day.",
+          "points": [
+            [
+              0,
+              0.2
+            ],
+            [
+              12,
+              0.2
+            ],
+            [
+              12,
+              1
+            ],
+            [
+              12.25,
+              1
+            ],
+            [
+              12.25,
+              0.2
+            ],
+            [
+              24,
+              0.2
+            ]
+          ]
+        },
+        {
+          "id": "tatkal",
+          "label": "Tatkal opens at 10:00",
+          "short": "10:00 Tatkal",
+          "desc": "The full rate for 15 minutes from 10:00, a fifth of it the rest of the day.",
+          "points": [
+            [
+              0,
+              0.2
+            ],
+            [
+              10,
+              0.2
+            ],
+            [
+              10,
+              1
+            ],
+            [
+              10.25,
+              1
+            ],
+            [
+              10.25,
+              0.2
+            ],
+            [
+              24,
+              0.2
+            ]
+          ]
+        },
+        {
+          "id": "ipl",
+          "label": "IPL match night",
+          "short": "IPL night",
+          "desc": "A model match night: quiet all day, a jump at the 7 pm toss, the match from 7:30, a dip at the innings break and the peak in the last overs just before 11 pm.",
+          "points": [
+            [
+              0,
+              0.01
+            ],
+            [
+              18.5,
+              0.03
+            ],
+            [
+              19,
+              0.2
+            ],
+            [
+              19.5,
+              0.5
+            ],
+            [
+              20.5,
+              0.6
+            ],
+            [
+              21,
+              0.65
+            ],
+            [
+              21.25,
+              0.35
+            ],
+            [
+              21.5,
+              0.6
+            ],
+            [
+              22.5,
+              0.85
+            ],
+            [
+              22.8,
+              1
+            ],
+            [
+              23.1,
+              1
+            ],
+            [
+              23.3,
+              0.1
+            ],
+            [
+              24,
+              0.02
+            ]
+          ]
+        }
+      ],
+      "like": "The crowd at the door: everyone who wants something from you, all at once.",
+      "aliases": [
+        "clients",
+        "client",
+        "users",
+        "user",
+        "browsers",
+        "browser",
+        "mobile app",
+        "apps"
+      ]
+    },
+    {
+      "type": "cdn",
+      "name": "CDN",
+      "group": "Edge",
+      "desc": "CloudFront. Servers in cities near your users keep copies of what they ask for (video chunks, images, menus) and answer from there; only what they don't have reaches your servers. Scales by itself and never crashes. Billed per request; data transfer is not counted here.",
+      "like": "A kirana shop in every lane. Most things people need are already on its shelf; only rare items come all the way from the warehouse.",
+      "aliases": [
+        "cdn",
+        "cloudfront",
+        "edge",
+        "akamai"
+      ],
+      "latencyMs": 5,
+      "limitRps": 20000000,
+      "pricePer10k": 0.009
+    },
+    {
+      "type": "apigw",
+      "name": "API Gateway",
+      "group": "Edge",
+      "desc": "Managed front door: routing, authentication and throttling. Billed per request. Past its limit of about 10,000 requests a second it rejects the extra requests (429) but never crashes.",
+      "latencyMs": 10,
+      "limitRps": 10000,
+      "pricePerMillion": 3.5,
+      "like": "The security desk of an office building. It checks who you are, points you to the right floor, and stops letting people in when the lobby is full.",
+      "aliases": [
+        "api gateway",
+        "gateway",
+        "apigw"
+      ]
+    },
+    {
+      "type": "lb",
+      "name": "Load Balancer",
+      "group": "Edge",
+      "desc": "Application Load Balancer. Spreads requests evenly over the servers it points at and scales by itself. Cheaper than an API Gateway at high traffic, but it does no authentication or throttling. Billed per hour plus per LCU, a unit of load (here about 300 requests a second).",
+      "latencyMs": 2,
+      "limitRps": 100000,
+      "hourly": 0.0239,
+      "lcuHourly": 0.008,
+      "rpsPerLcu": 300,
+      "like": "Booths at a toll plaza. Cars spread across every open booth, so no single lane jams.",
+      "aliases": [
+        "load balancer",
+        "lb",
+        "alb",
+        "elb",
+        "nginx"
+      ]
+    },
+    {
+      "type": "server",
+      "name": "Server",
+      "group": "Compute",
+      "desc": "EC2 instances running your API. More or bigger instances handle more requests a second. Each request makes a few database queries. With autoscaling on, the group adds instances when load rises and removes them when it falls.",
+      "latencyMs": 20,
+      "sizes": [
+        {
+          "id": "t3.medium",
+          "label": "t3.medium · 2 vCPU, 4 GB",
+          "rps": 300,
+          "hourly": 0.0448
+        },
+        {
+          "id": "m5.large",
+          "label": "m5.large · 2 vCPU, 8 GB",
+          "rps": 600,
+          "hourly": 0.101
+        },
+        {
+          "id": "m5.xlarge",
+          "label": "m5.xlarge · 4 vCPU, 16 GB",
+          "rps": 1200,
+          "hourly": 0.202
+        },
+        {
+          "id": "c5.2xlarge",
+          "label": "c5.2xlarge · 8 vCPU, 16 GB",
+          "rps": 2500,
+          "hourly": 0.34
+        }
+      ],
+      "count": {
+        "label": "Instances",
+        "default": 2,
+        "min": 1,
+        "max": 50
+      },
+      "defaultSize": "m5.large",
+      "crash": {
+        "above": 1.5,
+        "minutes": 10,
+        "downMinutes": 5
+      },
+      "autoscaling": {
+        "label": "Autoscaling",
+        "minLabel": "Fewest instances",
+        "targetPct": 60,
+        "warmupMinutes": 4,
+        "scaleInMinutes": 15,
+        "defaultMax": 10,
+        "maxLabel": "Most instances",
+        "note": "Keeps each instance near 60% load. A new instance takes 4 minutes to boot, so a sudden spike still hits the instances already running. Instances are removed after load has stayed low for 15 minutes. You pay for the instances that are running.",
+        "like": "Opening more ticket counters at the station when the rush starts. It helps, but a new clerk takes a few minutes to sit down."
+      },
+      "like": "Cooks in a kitchen. Each one handles a few orders at a time; more cooks, or faster ones, handle a bigger rush.",
+      "aliases": [
+        "server",
+        "servers",
+        "service",
+        "app server",
+        "backend",
+        "api",
+        "worker",
+        "workers",
+        "ec2"
+      ]
+    },
+    {
+      "type": "queue",
+      "name": "Queue",
+      "group": "Messaging",
+      "desc": "SQS standard queue. The sender is done as soon as the message is stored; the workers it points at take messages as fast as they can. If messages arrive faster than the workers handle them, a backlog builds up and drains later. Users never wait for the workers. Billed per request.",
+      "latencyMs": 8,
+      "limitRps": 100000,
+      "pricePerMillion": 0.4,
+      "like": "The token system at a bank. Customers take a token and wait; tellers call the next token when they are free.",
+      "aliases": [
+        "queue",
+        "sqs",
+        "kafka",
+        "rabbitmq",
+        "stream"
+      ]
+    },
+    {
+      "type": "cache",
+      "name": "Cache",
+      "group": "Storage",
+      "desc": "ElastiCache for Redis, placed between your servers and the database (Server → Cache → Database). Reads it already holds come back in about a millisecond; misses go on to the database, and so do writes, at once or later depending on the write policy. Every query touches the cache, so size it for the full query rate. After a restart it is empty and has to warm up again.",
+      "latencyMs": 1,
+      "sizes": [
+        {
+          "id": "cache.t3.medium",
+          "label": "cache.t3.medium · 2 vCPU, 3 GB",
+          "ops": 20000,
+          "hourly": 0.068
+        },
+        {
+          "id": "cache.m5.large",
+          "label": "cache.m5.large · 2 vCPU, 6.4 GB",
+          "ops": 50000,
+          "hourly": 0.156
+        },
+        {
+          "id": "cache.r5.large",
+          "label": "cache.r5.large · 2 vCPU, 13 GB",
+          "ops": 60000,
+          "hourly": 0.216
+        }
+      ],
+      "defaultSize": "cache.t3.medium",
+      "crash": {
+        "above": 1.5,
+        "minutes": 5,
+        "downMinutes": 10
+      },
+      "warmupMinutes": 10,
+      "flushSeconds": 5,
+      "writePolicy": {
+        "label": "Writes",
+        "default": "through",
+        "options": [
+          {
+            "id": "through",
+            "label": "Write-through",
+            "desc": "Each write goes to the cache and the database before the caller gets an answer. Slower writes, nothing lost if the cache crashes."
+          },
+          {
+            "id": "back",
+            "label": "Write-back",
+            "desc": "The cache answers at once and writes to the database later, as fast as the database has room. Fast writes, but if the cache crashes, writes it had not passed on yet are lost."
+          }
+        ]
+      },
+      "onDown": {
+        "label": "When the cache is down",
+        "default": "database",
+        "options": [
+          {
+            "id": "database",
+            "label": "Send queries to the database",
+            "desc": "What most code does when the cache errors: read and write the database directly. Nothing fails, but the database takes every query."
+          },
+          {
+            "id": "fail",
+            "label": "Fail the queries",
+            "desc": "The requests that needed the cache fail until it is back. The database is protected."
+          }
+        ]
+      },
+      "like": "The water bottle on your desk. It is one sip away, so you only walk to the kitchen when it is empty. Write-back is a shopkeeper noting sales in a notebook and copying them into the ledger later: quick, until the notebook is lost.",
+      "aliases": [
+        "cache",
+        "redis",
+        "memcached",
+        "elasticache"
+      ]
+    },
+    {
+      "type": "database",
+      "name": "Database",
+      "group": "Storage",
+      "desc": "A database. Pick its engine: relational (PostgreSQL, MySQL), key-value (DynamoDB), document (MongoDB), wide-column (Cassandra), search (OpenSearch), object storage (S3), time-series (InfluxDB) or graph (Neptune). Each has its own sizes, prices and failure behaviour. Every request that reaches a server makes that server's number of queries.",
+      "latencyMs": 5,
+      "sizes": [
+        {
+          "id": "db.t3.medium",
+          "label": "db.t3.medium · 2 vCPU, 4 GB",
+          "qps": 800,
+          "hourly": 0.087
+        },
+        {
+          "id": "db.m5.large",
+          "label": "db.m5.large · 2 vCPU, 8 GB",
+          "qps": 2500,
+          "hourly": 0.205
+        },
+        {
+          "id": "db.m5.xlarge",
+          "label": "db.m5.xlarge · 4 vCPU, 16 GB",
+          "qps": 5000,
+          "hourly": 0.41
+        },
+        {
+          "id": "db.r5.2xlarge",
+          "label": "db.r5.2xlarge · 8 vCPU, 64 GB",
+          "qps": 12000,
+          "hourly": 1.15
+        }
+      ],
+      "defaultSize": "db.m5.large",
+      "multiAz": {
+        "label": "Multi-AZ standby",
+        "default": false,
+        "priceFactor": 2
+      },
+      "replicas": {
+        "label": "Read replicas",
+        "min": 0,
+        "max": 5,
+        "default": 0
+      },
+      "crash": {
+        "above": 1.2,
+        "minutes": 5,
+        "downMinutes": 30,
+        "failoverMinutes": 2
+      },
+      "like": "The shop's ledger: the one record everyone trusts, so every change has to be written into it carefully.",
+      "aliases": [
+        "database",
+        "db",
+        "datastore",
+        "data store"
+      ],
+      "features": [
+        {
+          "id": "transactions",
+          "label": "transactions across rows"
+        },
+        {
+          "id": "joins",
+          "label": "joins between tables"
+        },
+        {
+          "id": "secondaryIndex",
+          "label": "lookups by fields other than the key"
+        },
+        {
+          "id": "range",
+          "label": "ranges and sorting on an indexed field"
+        },
+        {
+          "id": "geo",
+          "label": "\"near this point\" queries"
+        },
+        {
+          "id": "fullText",
+          "label": "searching by words"
+        },
+        {
+          "id": "aggregate",
+          "label": "sums and counts over many rows"
+        },
+        {
+          "id": "ttl",
+          "label": "rows that expire by themselves"
+        },
+        {
+          "id": "blobs",
+          "label": "big files (photos, video)"
+        },
+        {
+          "id": "graph",
+          "label": "following links between things (friends of friends)"
+        },
+        {
+          "id": "highWrites",
+          "label": "very high write rates"
+        }
+      ],
+      "engineLabel": "Engine",
+      "defaultEngine": "postgres",
+      "engines": [
+        {
+          "id": "postgres",
+          "label": "PostgreSQL",
+          "family": "Relational",
+          "aws": "RDS for PostgreSQL",
+          "desc": "Tables with a fixed set of columns, joins and transactions. The safe default when the data has relationships and must stay correct.",
+          "capacity": "instance",
+          "multiAz": "option",
+          "replicas": true,
+          "crash": true,
+          "features": [
+            "transactions",
+            "joins",
+            "secondaryIndex",
+            "range",
+            "geo",
+            "fullText",
+            "aggregate"
+          ],
+          "aliases": [
+            "postgres",
+            "postgresql",
+            "rds",
+            "aurora",
+            "sql"
+          ],
+          "schema": {
+            "table": "Table",
+            "tables": "tables",
+            "key": "Primary key",
+            "index": "Index",
+            "indexKinds": [
+              "btree",
+              "unique",
+              "geo",
+              "text"
+            ],
+            "ttl": false,
+            "keyRequired": true,
+            "maxIndexFields": 3
+          }
+        },
+        {
+          "id": "mysql",
+          "label": "MySQL",
+          "family": "Relational",
+          "aws": "RDS for MySQL",
+          "desc": "Tables, joins and transactions, like PostgreSQL. Widely used for orders, users and payments.",
+          "capacity": "instance",
+          "multiAz": "option",
+          "replicas": true,
+          "crash": true,
+          "features": [
+            "transactions",
+            "joins",
+            "secondaryIndex",
+            "range",
+            "geo",
+            "fullText",
+            "aggregate"
+          ],
+          "aliases": [
+            "mysql",
+            "mariadb"
+          ],
+          "schema": {
+            "table": "Table",
+            "tables": "tables",
+            "key": "Primary key",
+            "index": "Index",
+            "indexKinds": [
+              "btree",
+              "unique",
+              "geo",
+              "text"
+            ],
+            "ttl": false,
+            "keyRequired": true,
+            "maxIndexFields": 3
+          }
+        },
+        {
+          "id": "dynamodb",
+          "label": "DynamoDB",
+          "family": "Key-value / document",
+          "aws": "DynamoDB on demand",
+          "desc": "Items found by a partition key (and sorted by an optional sort key). Very fast at any size, paid per request, spread over three zones by AWS. Queries must follow the keys and indexes you define.",
+          "capacity": "request",
+          "limitQps": 40000,
+          "readPerMillion": 0.15,
+          "writePerMillion": 0.75,
+          "latencyMs": 4,
+          "multiAz": "builtin",
+          "replicas": false,
+          "crash": false,
+          "features": [
+            "secondaryIndex",
+            "range",
+            "ttl",
+            "highWrites",
+            "transactions"
+          ],
+          "aliases": [
+            "dynamodb",
+            "dynamo",
+            "ddb"
+          ],
+          "schema": {
+            "table": "Table",
+            "tables": "tables",
+            "key": "Partition key",
+            "sortKey": "Sort key",
+            "index": "Global secondary index",
+            "indexKinds": [
+              "btree"
+            ],
+            "ttl": true,
+            "keyRequired": true,
+            "maxIndexFields": 2
+          }
+        },
+        {
+          "id": "mongodb",
+          "label": "MongoDB",
+          "family": "Document",
+          "aws": "DocumentDB (MongoDB-compatible)",
+          "desc": "JSON documents with flexible fields, indexes on any field, and \"near this point\" queries. Good when each record is read as a whole.",
+          "capacity": "instance",
+          "multiAz": "option",
+          "replicas": true,
+          "crash": true,
+          "sizes": [
+            {
+              "id": "docdb.t3.medium",
+              "label": "db.t3.medium · 2 vCPU, 4 GB",
+              "qps": 700,
+              "hourly": 0.09
+            },
+            {
+              "id": "docdb.r6g.large",
+              "label": "db.r6g.large · 2 vCPU, 16 GB",
+              "qps": 2500,
+              "hourly": 0.31
+            },
+            {
+              "id": "docdb.r6g.xlarge",
+              "label": "db.r6g.xlarge · 4 vCPU, 32 GB",
+              "qps": 5000,
+              "hourly": 0.62
+            },
+            {
+              "id": "docdb.r6g.2xlarge",
+              "label": "db.r6g.2xlarge · 8 vCPU, 64 GB",
+              "qps": 10000,
+              "hourly": 1.24
+            }
+          ],
+          "defaultSize": "docdb.r6g.large",
+          "features": [
+            "secondaryIndex",
+            "range",
+            "geo",
+            "fullText",
+            "aggregate",
+            "transactions"
+          ],
+          "aliases": [
+            "mongodb",
+            "mongo",
+            "documentdb",
+            "docdb",
+            "document db"
+          ],
+          "schema": {
+            "table": "Collection",
+            "tables": "collections",
+            "key": "Key (_id)",
+            "index": "Index",
+            "indexKinds": [
+              "btree",
+              "unique",
+              "geo",
+              "text"
+            ],
+            "ttl": true,
+            "keyRequired": true,
+            "maxIndexFields": 3
+          }
+        },
+        {
+          "id": "cassandra",
+          "label": "Cassandra",
+          "family": "Wide-column",
+          "aws": "Keyspaces on demand",
+          "desc": "Rows grouped by a partition key and kept sorted inside it. Built for huge numbers of writes, such as messages or events; queries must follow the partition key.",
+          "capacity": "request",
+          "limitQps": 40000,
+          "readPerMillion": 0.33,
+          "writePerMillion": 1.6,
+          "latencyMs": 6,
+          "multiAz": "builtin",
+          "replicas": false,
+          "crash": false,
+          "features": [
+            "range",
+            "ttl",
+            "highWrites"
+          ],
+          "aliases": [
+            "cassandra",
+            "keyspaces",
+            "scylla",
+            "scylladb",
+            "wide column",
+            "wide-column"
+          ],
+          "schema": {
+            "table": "Table",
+            "tables": "tables",
+            "key": "Partition key",
+            "sortKey": "Clustering column",
+            "index": "Index",
+            "indexKinds": [],
+            "ttl": true,
+            "keyRequired": true,
+            "maxIndexFields": 1
+          }
+        },
+        {
+          "id": "opensearch",
+          "label": "OpenSearch",
+          "family": "Search",
+          "aws": "OpenSearch Service",
+          "desc": "A search engine: finds documents by the words in them, with filters, ranking and \"near this point\". Usually a copy of data whose source of truth lives elsewhere.",
+          "capacity": "instance",
+          "multiAz": "option",
+          "replicas": false,
+          "crash": true,
+          "latencyMs": 15,
+          "sizes": [
+            {
+              "id": "r6g.large.search",
+              "label": "r6g.large.search · 2 vCPU, 16 GB",
+              "qps": 1500,
+              "hourly": 0.19
+            },
+            {
+              "id": "r6g.xlarge.search",
+              "label": "r6g.xlarge.search · 4 vCPU, 32 GB",
+              "qps": 3000,
+              "hourly": 0.38
+            },
+            {
+              "id": "r6g.2xlarge.search",
+              "label": "r6g.2xlarge.search · 8 vCPU, 64 GB",
+              "qps": 6000,
+              "hourly": 0.76
+            }
+          ],
+          "defaultSize": "r6g.large.search",
+          "features": [
+            "fullText",
+            "geo",
+            "range",
+            "aggregate",
+            "secondaryIndex"
+          ],
+          "aliases": [
+            "opensearch",
+            "elasticsearch",
+            "elastic",
+            "search engine",
+            "solr"
+          ],
+          "schema": {
+            "table": "Index",
+            "tables": "indexes",
+            "key": "Document id",
+            "index": "Index",
+            "indexKinds": [],
+            "ttl": false,
+            "keyRequired": false,
+            "maxIndexFields": 1,
+            "allIndexed": true
+          }
+        },
+        {
+          "id": "s3",
+          "label": "S3",
+          "family": "Object storage",
+          "aws": "S3 Standard",
+          "desc": "Files by key: photos, videos, backups, file chunks. Cheap and very durable, paid per request; it can only get and put whole objects by their key, not query them.",
+          "capacity": "request",
+          "limitQps": 50000,
+          "readPerMillion": 0.44,
+          "writePerMillion": 5.5,
+          "latencyMs": 20,
+          "multiAz": "builtin",
+          "replicas": false,
+          "crash": false,
+          "features": [
+            "blobs"
+          ],
+          "aliases": [
+            "s3",
+            "object storage",
+            "object store",
+            "blob storage",
+            "blob store",
+            "gcs"
+          ],
+          "schema": {
+            "table": "Bucket",
+            "tables": "buckets",
+            "key": "Object key (path)",
+            "index": "Index",
+            "indexKinds": [],
+            "ttl": true,
+            "keyRequired": true,
+            "maxIndexFields": 1
+          }
+        },
+        {
+          "id": "timeseries",
+          "label": "InfluxDB",
+          "family": "Time-series",
+          "aws": "Timestream for InfluxDB",
+          "desc": "Measurements with a time: counts per minute, prices over a day. Fast to add to and to sum over a time range.",
+          "capacity": "instance",
+          "multiAz": "option",
+          "replicas": false,
+          "crash": true,
+          "sizes": [
+            {
+              "id": "db.influx.medium",
+              "label": "db.influx.medium · 1 vCPU, 8 GB",
+              "qps": 1500,
+              "hourly": 0.11
+            },
+            {
+              "id": "db.influx.large",
+              "label": "db.influx.large · 2 vCPU, 16 GB",
+              "qps": 3500,
+              "hourly": 0.22
+            },
+            {
+              "id": "db.influx.xlarge",
+              "label": "db.influx.xlarge · 4 vCPU, 32 GB",
+              "qps": 7000,
+              "hourly": 0.44
+            }
+          ],
+          "defaultSize": "db.influx.large",
+          "features": [
+            "range",
+            "aggregate",
+            "ttl",
+            "highWrites"
+          ],
+          "aliases": [
+            "influxdb",
+            "influx",
+            "timestream",
+            "timescale",
+            "timescaledb",
+            "time series",
+            "time-series"
+          ],
+          "schema": {
+            "table": "Measurement",
+            "tables": "measurements",
+            "key": "Tags (indexed)",
+            "sortKey": "Time",
+            "index": "Index",
+            "indexKinds": [],
+            "ttl": true,
+            "keyRequired": true,
+            "maxIndexFields": 1
+          }
+        },
+        {
+          "id": "graph",
+          "label": "Neptune",
+          "family": "Graph",
+          "aws": "Neptune",
+          "desc": "Things and the links between them: who follows whom, friends of friends, recommendations by connections.",
+          "capacity": "instance",
+          "multiAz": "option",
+          "replicas": true,
+          "crash": true,
+          "latencyMs": 8,
+          "sizes": [
+            {
+              "id": "db.r6g.large.graph",
+              "label": "db.r6g.large · 2 vCPU, 16 GB",
+              "qps": 1500,
+              "hourly": 0.39
+            },
+            {
+              "id": "db.r6g.xlarge.graph",
+              "label": "db.r6g.xlarge · 4 vCPU, 32 GB",
+              "qps": 3000,
+              "hourly": 0.78
+            },
+            {
+              "id": "db.r6g.2xlarge.graph",
+              "label": "db.r6g.2xlarge · 8 vCPU, 64 GB",
+              "qps": 6000,
+              "hourly": 1.56
+            }
+          ],
+          "defaultSize": "db.r6g.large.graph",
+          "features": [
+            "graph",
+            "transactions",
+            "secondaryIndex"
+          ],
+          "aliases": [
+            "neptune",
+            "neo4j",
+            "graph",
+            "graph db",
+            "graph database"
+          ],
+          "schema": {
+            "table": "Vertex or edge label",
+            "tables": "labels",
+            "key": "Id",
+            "index": "Index",
+            "indexKinds": [
+              "btree",
+              "unique"
+            ],
+            "ttl": false,
+            "keyRequired": true,
+            "maxIndexFields": 2
+          }
+        }
+      ],
+      "schemaLabel": "Schema"
+    }
+  ],
+  "example": {
+    "name": "Zotato order API",
+    "nodes": [
+      {
+        "id": "clients",
+        "type": "client",
+        "x": 0,
+        "y": 0,
+        "config": {
+          "rps": 1000
+        }
+      },
+      {
+        "id": "gateway",
+        "type": "apigw",
+        "x": 220,
+        "y": 0,
+        "config": {}
+      },
+      {
+        "id": "orders",
+        "type": "server",
+        "x": 440,
+        "y": 0,
+        "config": {
+          "size": "m5.large",
+          "count": 2
+        }
+      },
+      {
+        "id": "db",
+        "type": "database",
+        "x": 660,
+        "y": 0,
+        "config": {
+          "size": "db.m5.large",
+          "multiAz": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "clients",
+        "to": "gateway"
+      },
+      {
+        "from": "gateway",
+        "to": "orders"
+      },
+      {
+        "from": "orders",
+        "to": "db"
+      }
+    ]
+  },
+  "challenges": [
+    {
+      "id": "one-server",
+      "level": "beginner",
+      "title": "Too much for one server",
+      "brief": "Zotato's order API runs on one server, and 2,000 requests a second are arriving. Keep orders flowing for six hours.",
+      "hint": "One server handles about 600 requests a second. Add instances, put a load balancer in front so the calls spread over all of them, and check that the database can take the queries they send.",
+      "v": 2,
+      "hours": 6,
+      "startHour": 12,
+      "traffic": {
+        "rps": 2000,
+        "pattern": "steady"
+      },
+      "entities": {
+        "menus": {
+          "rows": 500000,
+          "rowBytes": 4000,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "name": "string",
+            "items": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "name": "Dosa Corner",
+              "items": [
+                {
+                  "dish": "masala dosa",
+                  "price": 90
+                }
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "name": "Biryani House",
+              "items": [
+                {
+                  "dish": "chicken biryani",
+                  "price": 220
+                }
+              ]
+            }
+          ]
+        },
+        "orders": {
+          "rows": 200000000,
+          "rowBytes": 300,
+          "growthPerDay": 2000000,
+          "fields": {
+            "order_id": "string",
+            "restaurant_id": "string",
+            "user_id": "string",
+            "total": "int",
+            "status": "string"
+          },
+          "sample": [
+            {
+              "order_id": "o1",
+              "restaurant_id": "r1",
+              "user_id": "u1",
+              "total": 180,
+              "status": "placed"
+            },
+            {
+              "order_id": "o2",
+              "restaurant_id": "r2",
+              "user_id": "u2",
+              "total": 220,
+              "status": "delivered"
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "menu",
+          "name": "Open a menu",
+          "kind": "read",
+          "share": 0.8,
+          "request": {
+            "method": "GET",
+            "path": "/v1/menu"
+          },
+          "bytesOut": 500,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "get",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "name",
+                "items"
+              ],
+              "label": "Reading the menu"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "keys": {
+            "entity": "menus",
+            "skew": "zipf",
+            "active": 50000
+          }
+        },
+        {
+          "id": "order",
+          "name": "Place an order",
+          "kind": "write",
+          "share": 0.2,
+          "request": {
+            "method": "POST",
+            "path": "/v1/orders",
+            "body": {
+              "restaurant_id": "r1"
+            }
+          },
+          "bytesOut": 200,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "put",
+              "entity": "orders",
+              "values": {
+                "order_id": "o3",
+                "restaurant_id": "r1",
+                "user_id": "u1",
+                "total": 180,
+                "status": "placed"
+              },
+              "unique": [
+                "order_id"
+              ],
+              "label": "Saving the order"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "durable": true,
+          "effect": "once",
+          "idempotencyField": "order_id"
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.9,
+          "label": "At least 99.9% of orders succeed"
+        },
+        {
+          "kind": "cost",
+          "max": 1500,
+          "label": "Costs at most $1,500 a month"
+        },
+        {
+          "kind": "noCrash",
+          "label": "Nothing crashes"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "api",
+            "type": "server",
+            "x": 240,
+            "y": 0,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 1
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 480,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.large",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "menus",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "items",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "total",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "api"
+          },
+          {
+            "from": "api",
+            "to": "db"
+          }
+        ]
+      }
+    },
+    {
+      "id": "first-rush",
+      "level": "beginner",
+      "title": "Lunch and dinner rush",
+      "brief": "A full day of Zotato traffic: quiet at night, busy at lunch, busiest at 8:30 pm with 3,000 requests a second.",
+      "hint": "Size for the dinner peak, or let autoscaling follow the day. Look at what the API Gateway costs at this traffic.",
+      "v": 2,
+      "hours": 24,
+      "startHour": 0,
+      "traffic": {
+        "rps": 3000,
+        "pattern": "meals"
+      },
+      "entities": {
+        "menus": {
+          "rows": 500000,
+          "rowBytes": 4000,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "name": "string",
+            "items": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "name": "Dosa Corner",
+              "items": [
+                {
+                  "dish": "masala dosa",
+                  "price": 90
+                }
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "name": "Biryani House",
+              "items": [
+                {
+                  "dish": "chicken biryani",
+                  "price": 220
+                }
+              ]
+            }
+          ]
+        },
+        "orders": {
+          "rows": 200000000,
+          "rowBytes": 300,
+          "growthPerDay": 2000000,
+          "fields": {
+            "order_id": "string",
+            "restaurant_id": "string",
+            "user_id": "string",
+            "total": "int",
+            "status": "string"
+          },
+          "sample": [
+            {
+              "order_id": "o1",
+              "restaurant_id": "r1",
+              "user_id": "u1",
+              "total": 180,
+              "status": "placed"
+            },
+            {
+              "order_id": "o2",
+              "restaurant_id": "r2",
+              "user_id": "u2",
+              "total": 220,
+              "status": "delivered"
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "menu",
+          "name": "Open a menu",
+          "kind": "read",
+          "share": 0.9,
+          "request": {
+            "method": "GET",
+            "path": "/v1/menu"
+          },
+          "bytesOut": 500,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "get",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "name",
+                "items"
+              ],
+              "label": "Reading the menu"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "keys": {
+            "entity": "menus",
+            "skew": "zipf",
+            "active": 50000
+          }
+        },
+        {
+          "id": "order",
+          "name": "Place an order",
+          "kind": "write",
+          "share": 0.1,
+          "request": {
+            "method": "POST",
+            "path": "/v1/orders",
+            "body": {
+              "restaurant_id": "r1"
+            }
+          },
+          "bytesOut": 200,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "put",
+              "entity": "orders",
+              "values": {
+                "order_id": "o3",
+                "restaurant_id": "r1",
+                "user_id": "u1",
+                "total": 180,
+                "status": "placed"
+              },
+              "unique": [
+                "order_id"
+              ],
+              "label": "Saving the order"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "durable": true,
+          "effect": "once",
+          "idempotencyField": "order_id"
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.5,
+          "label": "At least 99.5% of requests succeed"
+        },
+        {
+          "kind": "cost",
+          "max": 3000,
+          "label": "Costs at most $3,000 a month"
+        },
+        {
+          "kind": "noCrash",
+          "label": "Nothing crashes"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "gateway",
+            "type": "apigw",
+            "x": 240,
+            "y": 0,
+            "name": "API Gateway",
+            "config": {}
+          },
+          {
+            "id": "api",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Order API",
+            "config": {
+              "size": "t3.medium",
+              "count": 1
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.t3.medium",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "menus",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "items",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "total",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "api"
+          },
+          {
+            "from": "api",
+            "to": "db"
+          }
+        ]
+      }
+    },
+    {
+      "id": "flash-sale",
+      "level": "intermediate",
+      "title": "The 8 pm flash sale",
+      "brief": "At 8 pm Zotato runs a 15-minute flash sale: 8,000 requests a second, five times the usual. Survive it.",
+      "hint": "New instances take 4 minutes to boot and the sale lasts 15. Most requests open a menu; one in five saves an order.",
+      "v": 2,
+      "hours": 3,
+      "startHour": 19,
+      "traffic": {
+        "rps": 8000,
+        "pattern": "sale"
+      },
+      "entities": {
+        "menus": {
+          "rows": 500000,
+          "rowBytes": 4000,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "name": "string",
+            "items": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "name": "Dosa Corner",
+              "items": [
+                {
+                  "dish": "masala dosa",
+                  "price": 90
+                }
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "name": "Biryani House",
+              "items": [
+                {
+                  "dish": "chicken biryani",
+                  "price": 220
+                }
+              ]
+            }
+          ]
+        },
+        "orders": {
+          "rows": 200000000,
+          "rowBytes": 300,
+          "growthPerDay": 2000000,
+          "fields": {
+            "order_id": "string",
+            "restaurant_id": "string",
+            "user_id": "string",
+            "total": "int",
+            "status": "string"
+          },
+          "sample": [
+            {
+              "order_id": "o1",
+              "restaurant_id": "r1",
+              "user_id": "u1",
+              "total": 180,
+              "status": "placed"
+            },
+            {
+              "order_id": "o2",
+              "restaurant_id": "r2",
+              "user_id": "u2",
+              "total": 220,
+              "status": "delivered"
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "menu",
+          "name": "Open a menu",
+          "kind": "read",
+          "share": 0.8,
+          "request": {
+            "method": "GET",
+            "path": "/v1/menu"
+          },
+          "bytesOut": 500,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "get",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "name",
+                "items"
+              ],
+              "label": "Reading the menu"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "keys": {
+            "entity": "menus",
+            "skew": "zipf",
+            "active": 50000
+          }
+        },
+        {
+          "id": "order",
+          "name": "Place an order",
+          "kind": "write",
+          "share": 0.2,
+          "request": {
+            "method": "POST",
+            "path": "/v1/orders",
+            "body": {
+              "restaurant_id": "r1"
+            }
+          },
+          "bytesOut": 200,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "put",
+              "entity": "orders",
+              "values": {
+                "order_id": "o3",
+                "restaurant_id": "r1",
+                "user_id": "u1",
+                "total": 180,
+                "status": "placed"
+              },
+              "unique": [
+                "order_id"
+              ],
+              "label": "Saving the order"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "durable": true,
+          "effect": "once",
+          "idempotencyField": "order_id"
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.9,
+          "label": "At least 99.9% of requests succeed"
+        },
+        {
+          "kind": "noCrash",
+          "label": "Nothing crashes"
+        },
+        {
+          "kind": "cost",
+          "max": 4000,
+          "label": "Costs at most $4,000 a month"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "gateway",
+            "type": "apigw",
+            "x": 240,
+            "y": 0,
+            "name": "API Gateway",
+            "config": {}
+          },
+          {
+            "id": "orders",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.large",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "menus",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "items",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "total",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "gateway"
+          },
+          {
+            "from": "gateway",
+            "to": "orders"
+          },
+          {
+            "from": "orders",
+            "to": "db"
+          }
+        ]
+      }
+    },
+    {
+      "id": "read-heavy",
+      "level": "intermediate",
+      "title": "The menu everyone reads",
+      "brief": "5,000 people a second open restaurant menus. Each menu reads four things (the dishes, the rating, today's offers and whether it is open); one request in twenty changes a dish.",
+      "hint": "No database here takes 20,000 reads a second. A cache in front of it answers most of them; only misses and changes reach the database.",
+      "v": 2,
+      "hours": 4,
+      "startHour": 12,
+      "traffic": {
+        "rps": 5000,
+        "pattern": "steady"
+      },
+      "entities": {
+        "menus": {
+          "rows": 500000,
+          "rowBytes": 4000,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "name": "string",
+            "items": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "name": "Dosa Corner",
+              "items": [
+                {
+                  "dish": "masala dosa",
+                  "price": 90
+                }
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "name": "Biryani House",
+              "items": [
+                {
+                  "dish": "chicken biryani",
+                  "price": 220
+                }
+              ]
+            }
+          ]
+        },
+        "ratings": {
+          "rows": 500000,
+          "rowBytes": 200,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "rating": "float"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "rating": 4.4
+            },
+            {
+              "restaurant_id": "r2",
+              "rating": 4.1
+            }
+          ]
+        },
+        "offers": {
+          "rows": 500000,
+          "rowBytes": 200,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "offers": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "offers": [
+                "20% off"
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "offers": []
+            }
+          ]
+        },
+        "hours": {
+          "rows": 500000,
+          "rowBytes": 200,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "open": "bool"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "open": true
+            },
+            {
+              "restaurant_id": "r2",
+              "open": false
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "menu",
+          "name": "Open a menu",
+          "kind": "read",
+          "share": 0.95,
+          "request": {
+            "method": "GET",
+            "path": "/v1/menu"
+          },
+          "bytesOut": 500,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "get",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "name",
+                "items"
+              ],
+              "label": "Reading the menu"
+            },
+            {
+              "id": "s2",
+              "op": "get",
+              "entity": "ratings",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "rating"
+              ],
+              "label": "Reading the rating"
+            },
+            {
+              "id": "s3",
+              "op": "get",
+              "entity": "offers",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "offers"
+              ],
+              "label": "Reading today's offers"
+            },
+            {
+              "id": "s4",
+              "op": "get",
+              "entity": "hours",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "open"
+              ],
+              "label": "Is it open?"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "keys": {
+            "entity": "menus",
+            "skew": "zipf",
+            "active": 20000
+          },
+          "consistency": {
+            "maxStalenessSec": 300
+          }
+        },
+        {
+          "id": "edit",
+          "name": "Change a dish",
+          "kind": "write",
+          "share": 0.05,
+          "request": {
+            "method": "PUT",
+            "path": "/v1/menus/r1"
+          },
+          "bytesOut": 100,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "update",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "set": {
+                "items": [
+                  {
+                    "dish": "masala dosa",
+                    "price": 95
+                  }
+                ]
+              },
+              "label": "Saving the menu"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          }
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.9,
+          "label": "At least 99.9% of requests succeed"
+        },
+        {
+          "kind": "cost",
+          "max": 2500,
+          "label": "Costs at most $2,500 a month"
+        },
+        {
+          "kind": "noCrash",
+          "label": "Nothing crashes"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "api",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Menu API",
+            "config": {
+              "size": "m5.xlarge",
+              "count": 5
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "menus",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "items",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "ratings",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rating",
+                        "type": "float"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "offers",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "offers",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "hours",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "open",
+                        "type": "bool"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "api"
+          },
+          {
+            "from": "api",
+            "to": "db"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sms-link",
+      "level": "intermediate",
+      "title": "The link in 10 crore SMS",
+      "brief": "At 8 pm Zotato texts a promo link to 10 crore phones. For 15 minutes, 30,000 people a second tap zot.to links, five times the evening's usual. Every tap is one lookup of a short code.",
+      "hint": "No database here answers 30,000 lookups a second, and new servers take 4 minutes to boot. The same few codes are read over and over: almost every lookup can come from a cache.",
+      "v": 2,
+      "hours": 3,
+      "startHour": 19,
+      "traffic": {
+        "rps": 30000,
+        "pattern": "sale"
+      },
+      "entities": {
+        "links": {
+          "rows": 50000000,
+          "rowBytes": 300,
+          "growthPerDay": 100000,
+          "fields": {
+            "code": "string",
+            "url": "string"
+          },
+          "sample": [
+            {
+              "code": "dosa50",
+              "url": "https://zotato.example/offer/dosa"
+            },
+            {
+              "code": "x7k2",
+              "url": "https://zotato.example/r/r2"
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "tap",
+          "name": "Open a short link",
+          "kind": "read",
+          "share": 1,
+          "request": {
+            "method": "GET",
+            "path": "/dosa50"
+          },
+          "bytesOut": 100,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "get",
+              "entity": "links",
+              "by": {
+                "code": "dosa50"
+              },
+              "fields": [
+                "url"
+              ],
+              "label": "Finding where the code points"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "keys": {
+            "entity": "links",
+            "skew": "zipf",
+            "active": 50
+          }
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.9,
+          "label": "At least 99.9% of taps reach the right page"
+        },
+        {
+          "kind": "noCrash",
+          "label": "Nothing crashes"
+        },
+        {
+          "kind": "cost",
+          "max": 5000,
+          "label": "Costs at most $5,000 a month"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "links",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link servers",
+            "config": {
+              "size": "m5.xlarge",
+              "count": 4
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.large",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "url",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "links"
+          },
+          {
+            "from": "links",
+            "to": "db"
+          }
+        ]
+      }
+    },
+    {
+      "id": "monday-sync",
+      "level": "intermediate",
+      "title": "Monday 10 am: every laptop syncs",
+      "brief": "Offices open at 10 on Monday, and 30 lakh laptops sync the weekend's changes at once. For half an hour, 3,000 files a second land in storage; for the rest of the day, about 450. Each file then needs a preview, a virus scan and a search update: three database writes and a little rendering. The file is already safe, so nobody waits for this work.",
+      "hint": "No single database takes 9,000 writes a second, and two big ones blow the budget. But this work can wait: a queue holds the burst, and workers can clear it by evening. Workers back off when the database is busy, so the queue, not the database, takes the rush.",
+      "v": 2,
+      "hours": 12,
+      "startHour": 9,
+      "traffic": {
+        "rps": 3000,
+        "pattern": "monday"
+      },
+      "entities": {
+        "files": {
+          "rows": 2000000000,
+          "rowBytes": 500,
+          "growthPerDay": 20000000,
+          "fields": {
+            "file_id": "string",
+            "owner_id": "string",
+            "preview": "string",
+            "scanned": "bool",
+            "words": "text"
+          },
+          "sample": [
+            {
+              "file_id": "f1",
+              "owner_id": "u1",
+              "preview": "p1.png",
+              "scanned": true,
+              "words": "q3 plan"
+            },
+            {
+              "file_id": "f2",
+              "owner_id": "u2",
+              "preview": null,
+              "scanned": false,
+              "words": ""
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "file",
+          "name": "A file lands",
+          "kind": "write",
+          "share": 1,
+          "request": {
+            "method": "POST",
+            "path": "/v1/files/f1/landed"
+          },
+          "bytesOut": 50,
+          "steps": [
+            {
+              "id": "s2",
+              "op": "update",
+              "entity": "files",
+              "by": {
+                "file_id": "f1"
+              },
+              "set": {
+                "preview": "p1.png"
+              },
+              "timing": "defer",
+              "withinSec": 39600,
+              "label": "Making a preview"
+            },
+            {
+              "id": "s3",
+              "op": "update",
+              "entity": "files",
+              "by": {
+                "file_id": "f1"
+              },
+              "set": {
+                "scanned": true
+              },
+              "timing": "defer",
+              "withinSec": 39600,
+              "label": "Virus scan result"
+            },
+            {
+              "id": "s4",
+              "op": "update",
+              "entity": "files",
+              "by": {
+                "file_id": "f1"
+              },
+              "set": {
+                "words": "q3 plan"
+              },
+              "timing": "defer",
+              "withinSec": 39600,
+              "label": "Search words"
+            },
+            {
+              "id": "s5",
+              "op": "compute",
+              "cpuMs": 20,
+              "timing": "defer",
+              "withinSec": 39600,
+              "label": "Rendering the preview"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "durable": true,
+          "effect": "once",
+          "idempotencyField": "file_id"
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.9,
+          "label": "At least 99.9% of new files are accepted"
+        },
+        {
+          "kind": "completes",
+          "withinSec": 39600,
+          "label": "Every file is processed by 9 pm"
+        },
+        {
+          "kind": "cost",
+          "max": 2000,
+          "label": "Costs at most $2,000 a month"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "work",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "File service",
+            "config": {
+              "size": "m5.large",
+              "count": 4
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.large",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "files",
+                    "fields": [
+                      {
+                        "name": "file_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "owner_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "preview",
+                        "type": "string"
+                      },
+                      {
+                        "name": "scanned",
+                        "type": "bool"
+                      },
+                      {
+                        "name": "words",
+                        "type": "text"
+                      }
+                    ],
+                    "key": [
+                      "file_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "work"
+          },
+          {
+            "from": "work",
+            "to": "db"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cache-restart",
+      "level": "advanced",
+      "title": "The cache restarts at dinner",
+      "brief": "At 8:15 pm, in the middle of the dinner rush, Zotato's cache crashes. When it comes back it is empty. Keep the database standing.",
+      "hint": "While the cache is down, its reads go to the database, and for 10 minutes after it comes back most still do. Size the database for that, or give the cache a replica in another zone (even then, the database takes its reads for the minute the replica takes over).",
+      "v": 2,
+      "hours": 4,
+      "startHour": 19,
+      "traffic": {
+        "rps": 4000,
+        "pattern": "meals"
+      },
+      "faults": [
+        {
+          "minute": 75,
+          "kind": "crash",
+          "type": "cache"
+        }
+      ],
+      "entities": {
+        "menus": {
+          "rows": 500000,
+          "rowBytes": 4000,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "name": "string",
+            "items": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "name": "Dosa Corner",
+              "items": [
+                {
+                  "dish": "masala dosa",
+                  "price": 90
+                }
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "name": "Biryani House",
+              "items": [
+                {
+                  "dish": "chicken biryani",
+                  "price": 220
+                }
+              ]
+            }
+          ]
+        },
+        "ratings": {
+          "rows": 500000,
+          "rowBytes": 200,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "rating": "float"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "rating": 4.4
+            },
+            {
+              "restaurant_id": "r2",
+              "rating": 4.1
+            }
+          ]
+        },
+        "offers": {
+          "rows": 500000,
+          "rowBytes": 200,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "offers": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "offers": [
+                "20% off"
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "offers": []
+            }
+          ]
+        },
+        "hours": {
+          "rows": 500000,
+          "rowBytes": 200,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "open": "bool"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "open": true
+            },
+            {
+              "restaurant_id": "r2",
+              "open": false
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "menu",
+          "name": "Open a menu",
+          "kind": "read",
+          "share": 0.9,
+          "request": {
+            "method": "GET",
+            "path": "/v1/menu"
+          },
+          "bytesOut": 500,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "get",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "name",
+                "items"
+              ],
+              "label": "Reading the menu"
+            },
+            {
+              "id": "s2",
+              "op": "get",
+              "entity": "ratings",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "rating"
+              ],
+              "label": "Reading the rating"
+            },
+            {
+              "id": "s3",
+              "op": "get",
+              "entity": "offers",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "offers"
+              ],
+              "label": "Reading today's offers"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "keys": {
+            "entity": "menus",
+            "skew": "zipf",
+            "active": 20000
+          },
+          "consistency": {
+            "maxStalenessSec": 300
+          }
+        },
+        {
+          "id": "edit",
+          "name": "Change a dish",
+          "kind": "write",
+          "share": 0.1,
+          "request": {
+            "method": "PUT",
+            "path": "/v1/menus/r1"
+          },
+          "bytesOut": 100,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "update",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "set": {
+                "items": [
+                  {
+                    "dish": "masala dosa",
+                    "price": 95
+                  }
+                ]
+              },
+              "label": "Saving the menu"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          }
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.5,
+          "label": "At least 99.5% of requests succeed"
+        },
+        {
+          "kind": "noCrash",
+          "type": "database",
+          "label": "The database never crashes"
+        },
+        {
+          "kind": "cost",
+          "max": 3000,
+          "label": "Costs at most $3,000 a month"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "api",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Menu API",
+            "config": {
+              "size": "m5.large",
+              "count": 8
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Cache",
+            "config": {
+              "size": "cache.t3.medium",
+              "nodes": 1,
+              "ttlSec": 300
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.large",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "menus",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "items",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "ratings",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rating",
+                        "type": "float"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "offers",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "offers",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "hours",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "open",
+                        "type": "bool"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "api"
+          },
+          {
+            "from": "api",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      }
+    },
+    {
+      "id": "lost-orders",
+      "level": "advanced",
+      "title": "Don't lose an order",
+      "brief": "Zotato's cache takes writes too (four calls in ten save an order) and saves them to the database later. Half an hour in, the cache crashes.",
+      "hint": "Write-back is fast until the cache crashes with writes it has not passed on. What does write-through ask of the database?",
+      "v": 2,
+      "hours": 2,
+      "startHour": 13,
+      "traffic": {
+        "rps": 3000,
+        "pattern": "steady"
+      },
+      "faults": [
+        {
+          "minute": 30,
+          "kind": "crash",
+          "type": "cache"
+        }
+      ],
+      "entities": {
+        "menus": {
+          "rows": 500000,
+          "rowBytes": 4000,
+          "growthPerDay": 100,
+          "fields": {
+            "restaurant_id": "string",
+            "name": "string",
+            "items": "json"
+          },
+          "sample": [
+            {
+              "restaurant_id": "r1",
+              "name": "Dosa Corner",
+              "items": [
+                {
+                  "dish": "masala dosa",
+                  "price": 90
+                }
+              ]
+            },
+            {
+              "restaurant_id": "r2",
+              "name": "Biryani House",
+              "items": [
+                {
+                  "dish": "chicken biryani",
+                  "price": 220
+                }
+              ]
+            }
+          ]
+        },
+        "orders": {
+          "rows": 200000000,
+          "rowBytes": 300,
+          "growthPerDay": 2000000,
+          "fields": {
+            "order_id": "string",
+            "restaurant_id": "string",
+            "user_id": "string",
+            "total": "int",
+            "status": "string"
+          },
+          "sample": [
+            {
+              "order_id": "o1",
+              "restaurant_id": "r1",
+              "user_id": "u1",
+              "total": 180,
+              "status": "placed"
+            },
+            {
+              "order_id": "o2",
+              "restaurant_id": "r2",
+              "user_id": "u2",
+              "total": 220,
+              "status": "delivered"
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "id": "menu",
+          "name": "Open a menu",
+          "kind": "read",
+          "share": 0.6,
+          "request": {
+            "method": "GET",
+            "path": "/v1/menu"
+          },
+          "bytesOut": 500,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "get",
+              "entity": "menus",
+              "by": {
+                "restaurant_id": "r1"
+              },
+              "fields": [
+                "name",
+                "items"
+              ],
+              "label": "Reading the menu"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "keys": {
+            "entity": "menus",
+            "skew": "zipf",
+            "active": 50000
+          }
+        },
+        {
+          "id": "order",
+          "name": "Place an order",
+          "kind": "write",
+          "share": 0.4,
+          "request": {
+            "method": "POST",
+            "path": "/v1/orders",
+            "body": {
+              "restaurant_id": "r1"
+            }
+          },
+          "bytesOut": 200,
+          "steps": [
+            {
+              "id": "s1",
+              "op": "put",
+              "entity": "orders",
+              "values": {
+                "order_id": "o3",
+                "restaurant_id": "r1",
+                "user_id": "u1",
+                "total": 180,
+                "status": "placed"
+              },
+              "unique": [
+                "order_id"
+              ],
+              "label": "Saving the order"
+            }
+          ],
+          "respond": {
+            "status": 200,
+            "body": {}
+          },
+          "slo": {
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          "durable": true,
+          "effect": "once",
+          "idempotencyField": "order_id"
+        }
+      ],
+      "stars": [
+        {
+          "kind": "availability",
+          "min": 99.9,
+          "label": "At least 99.9% of requests succeed"
+        },
+        {
+          "kind": "noLostWrites",
+          "label": "No write is lost"
+        },
+        {
+          "kind": "cost",
+          "max": 2000,
+          "label": "Costs at most $2,000 a month"
+        }
+      ],
+      "start": {
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "api",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 6
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Cache",
+            "config": {
+              "size": "cache.t3.medium",
+              "nodes": 1,
+              "ttlSec": 300,
+              "writePolicy": "back"
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Database",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.large",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "menus",
+                    "fields": [
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "name",
+                        "type": "string"
+                      },
+                      {
+                        "name": "items",
+                        "type": "json"
+                      }
+                    ],
+                    "key": [
+                      "restaurant_id"
+                    ]
+                  },
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "total",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "api"
+          },
+          {
+            "from": "api",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      }
+    }
+  ],
+  "levels": [
+    {
+      "id": "beginner",
+      "label": "Beginner"
+    },
+    {
+      "id": "intermediate",
+      "label": "Intermediate"
+    },
+    {
+      "id": "advanced",
+      "label": "Advanced"
+    }
+  ]
+}

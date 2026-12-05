@@ -1,0 +1,1594 @@
+{
+  "section": "interview-questions",
+  "slug": "grocery-delivery",
+  "group": "easy",
+  "no": "QUESTION // 04",
+  "tag": "EASY",
+  "access": "paid",
+  "date": "5 Nov 2026",
+  "title": "Design 10-minute grocery delivery",
+  "dek": "Zotato Minutes promises milk, bread and instant noodles at your door in 10 minutes. That only works if the store is close, the shelf count is right, and nobody sells the last packet twice.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Show what the nearest dark store has in stock, and only what it has.",
+        "Place an order and pay; the items are kept for you until you do.",
+        "Pickers in the store get the order at once; a rider is ready when the bag is.",
+        "Track the order live, and tell the customer early if the promise slips.",
+        "Out of scope here: buying stock from suppliers, pricing, and how a rider's route is drawn."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Promise",
+          "Most orders at the door within 10 minutes of ordering"
+        ],
+        [
+          "Correctness",
+          "Never take money for an item the store doesn't have"
+        ],
+        [
+          "Freshness",
+          "Stock on screen at most a few seconds behind the shelf"
+        ],
+        [
+          "Scale",
+          "500 dark stores, 15 lakh orders a day"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Stock: 500 stores × about 6,000 items is 30 lakh rows. Small; the hard part is keeping them right, not storing them.",
+        "Orders: 15 lakh a day ÷ 86,400 s ≈ 17 a second, about 70 at the evening peak. With about 8 items each, that's some 560 stock updates a second at peak, spread over 500 stores.",
+        "Browsing: 1 crore app opens × 20 products seen is 20 crore stock reads a day, about 2,300 a second and over 10,000 at peak. Reads outnumber writes about 20 to 1.",
+        "One busy store: 3,000 orders a day is 5 a minute at its peak hour. That's the load one store's pickers and riders must keep up with.",
+        "Radius: of the 10 minutes, about 4 go on holding stock, paying and picking, leaving about 6 minutes of riding. At about 20 km/h in city traffic that is a 2 km radius, so each store serves a circle of about 12 square km."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Store: `id`, `location`, `area it serves`, `status` (open, slow, paused).",
+        "Stock: `store_id`, `item_id`, `available` (can still be sold), `held` (kept for orders not yet paid).",
+        "Order: `id`, `store_id`, `items`, `state` (held, paid, picking, packed, on the way, delivered), `promised_at`.",
+        "Rider and picker: `id`, `store_id`, `state` (free, busy)."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "GET  /stores/nearest?lat=19.1176&lng=72.9060\n→ 200 { \"store\": \"s_17\", \"eta_min\": 9 }\n\nGET  /stores/s_17/items?category=dairy\n→ 200 { \"items\": [ { \"id\": \"milk-500\", \"name\": \"Toned milk 500 ml\", \"left\": 3 }, … ] }\n\nPOST /orders   { \"store\": \"s_17\", \"items\": [ { \"id\": \"milk-500\", \"qty\": 2 } ] }\n→ 201 { \"order\": \"o_91\", \"held_until\": \"20:04:30\", \"pay\": \"…\" }\n→ 409 { \"short\": [ { \"id\": \"milk-500\", \"left\": 1 } ] }\n\nPOST /orders/o_91/paid     (from the payment provider)\nGET  /orders/o_91          → state and live position",
+      "say": "Find the nearest store and its delivery time from the customer's location. List that store's items with how many are left. Placing an order holds the items for a few minutes and returns a payment link, or a 409 listing what ran short. The payment provider confirms payment, and the app polls or subscribes for the order's state."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "minutes-flow",
+      "cap": "One order against the 10-minute clock. Holding the stock and paying take about a minute. The picker starts the moment payment lands, and a rider is assigned in the same instant, so the bag and the rider meet at the door of the store around minute 4. The ride is the last 6 minutes."
+    },
+    {
+      "t": "p",
+      "x": "A store service per city owns its stores' stock, pickers and riders, partitioned by store. The app reads stock through a cache; orders go to the store service, which holds stock, takes payment through the provider, and then fans out to the picker app and to dispatch at the same time."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "The last packet of milk"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "CHECK, THEN SUBTRACT",
+      "what": "Read how many are left; if there's enough, take payment and subtract.",
+      "use": "Easy to write, and fine when only one person shops at a time.",
+      "avoid": "Two people read \"1 left\" at the same moment, both pay, and one of them gets a refund and an apology ten minutes later.",
+      "ex": "Andheri store, 9 pm, one packet of toned milk left; two customers tap Pay within a second of each other.",
+      "like": "Two cashiers both selling the last cinema seat because each checked the chart before the other wrote on it."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "ONE CONDITIONAL UPDATE",
+      "what": "Subtract only if enough is left, in one statement: `UPDATE stock SET available = available - 1 WHERE store_id = 's_17' AND item_id = 'milk-500' AND available >= 1`. If no row changed, it ran out.",
+      "use": "The database settles the race: exactly one of the two buyers gets the packet, with no locks held across the network.",
+      "avoid": "If you subtract before payment and the payment fails, the stock has to be put back, and a customer who closes the app leaves it stuck.",
+      "ex": "The second buyer's update changes 0 rows; the app says it's sold out before taking any money.",
+      "like": "Taking the last packet off the shelf yourself instead of asking whether it's there."
+    },
+    {
+      "t": "type",
+      "name": "Best",
+      "kind": "HOLD, THEN CONFIRM OR RELEASE",
+      "what": "At checkout, move the quantity from `available` to `held` with the same conditional update and a 5-minute expiry. Payment confirms the hold; failure or timeout puts it back.",
+      "use": "Nobody pays for missing stock, and stock doesn't leak when people walk away. A sweeper job returns expired holds every few seconds.",
+      "avoid": "Holds hide stock from other buyers for a few minutes. Keep the expiry short and release at once when the customer cancels.",
+      "ex": "Hold placed at 20:00:00, payment arrives at 20:00:40: confirmed. No payment by 20:05: the 2 packets can be sold again.",
+      "like": "A shop keeping your items at the counter while you fetch your wallet, but not all evening."
+    },
+    {
+      "t": "fig",
+      "id": "stock-hold",
+      "cap": "Two customers want the last packet. Both send the same conditional update; the database applies one first. The first holds the packet and pays; the second changes no rows and is told before paying."
+    },
+    {
+      "t": "p",
+      "x": "An order has about eight items, not one. Take the holds for all of them in one transaction (one `UPDATE` per item inside it, all or nothing), always in the same order, for example by item id. Two orders that touch the same items in different orders can each wait for the other's row, and the database ends the deadlock by failing one of them. Give each order attempt its own `hold_id`: if the app retries after a timeout, the same id returns the hold already made instead of taking the stock a second time."
+    },
+    {
+      "t": "h2",
+      "x": "When the shelf and the system disagree"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Packets get dropped, misplaced or expire, so the count drifts. The picker's scan is the moment of truth: an item not found is marked missing.",
+        "Then offer a swap (another brand of the same size) or take it off the bill, before the rider leaves. Never hold the whole order for one missing item.",
+        "Each missing scan corrects the count at once, and a nightly count of a few shelves catches the rest."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Keeping the 10 minutes"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Assign a rider the moment payment lands, while picking starts. Waiting until the bag is packed adds 2 to 3 minutes for nothing.",
+        "Riders wait at the store between trips, so \"assign\" means picking the free rider who came back first, not driving one across town.",
+        "Lay out the store so the most-ordered items are nearest the packing table; the picker's list is sorted in walking order.",
+        "Watch each store's free riders and open orders. When riders run short (rain in Mumbai, a big match), raise the promised time on the app or pause the store, before taking orders it can't keep."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Showing stock while browsing"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Browsing reads come from a cache per store, refreshed every few seconds or when stock changes. 10,000 reads a second never touch the stock table.",
+        "Show \"only 2 left\" from the cache, but trust only the hold at checkout. A slightly old count costs a 409 now and then, never a wrong charge.",
+        "Hide items with nothing on the shelf right away, so people don't fill a cart with things that will bounce."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: dark stores near customers, per-store stock, an order flow, and why checking stock and subtracting separately can oversell.",
+        "Senior: the 10-minute budget worked backwards to a 2 km radius, an atomic conditional update, holds with expiry, partitioning by store, a stock cache for browsing.",
+        "Lead: picking and dispatch in parallel, rider supply setting the promise, what happens when the shelf disagrees with the system, and pausing a store rather than breaking promises."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"The customer is between two stores.\" Pick the one that has every item and a free rider soonest; splitting an order across stores doubles the riders.",
+            "\"Payment is confirmed after the hold expired.\" Try to hold again; if the stock is gone, refund at once and say so. The payment provider's webhook must be safe to receive twice.",
+            "\"Why not lock the row while the customer pays?\" A lock held for a minute blocks every other buyer of that item in the store. A hold is a row update, not a lock.",
+            "\"A store loses its network.\" The picker app queues scans and syncs when it's back; the store is paused on the customer app until it does.",
+            "\"How would you test the race?\" Fire 100 checkouts for the last 10 packets at once and check exactly 10 succeed and the count ends at 0."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "Rain at 8 pm is a flash sale you didn't plan: everyone orders at once. See how a fixed number of servers copes with five times the usual load.",
+      "to": "problems/challenge/flash-sale",
+      "go": "Try the flash sale challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends app traffic: about 20 stock checks for every order. An order takes the stock and records a hold together, and only if enough is left: two people must never get the last packet of milk, and an order retried by the app must not take the stock twice. Stock shown in the app may be up to half a minute old.",
+    "entities": {
+      "stock": {
+        "rows": 5000000,
+        "rowBytes": 60,
+        "growthPerDay": 1000,
+        "fields": {
+          "store_id": "string",
+          "item_id": "string",
+          "qty": "int"
+        },
+        "sample": [
+          {
+            "store_id": "s1",
+            "item_id": "milk",
+            "qty": 12
+          },
+          {
+            "store_id": "s1",
+            "item_id": "bread",
+            "qty": 0
+          }
+        ]
+      },
+      "holds": {
+        "rows": 1000000,
+        "rowBytes": 100,
+        "growthPerDay": 2000000,
+        "fields": {
+          "hold_id": "string",
+          "store_id": "string",
+          "item_id": "string",
+          "qty": "int",
+          "expires_at": "time"
+        },
+        "sample": [
+          {
+            "hold_id": "h0",
+            "store_id": "s1",
+            "item_id": "bread",
+            "qty": 1,
+            "expires_at": "2026-11-07T10:05:00Z"
+          },
+          {
+            "hold_id": "h9",
+            "store_id": "s2",
+            "item_id": "milk",
+            "qty": 1,
+            "expires_at": "2026-11-07T10:06:00Z"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "qty": [
+        "quantity",
+        "stock",
+        "count",
+        "available"
+      ]
+    },
+    "operations": [
+      {
+        "id": "stock",
+        "name": "Is milk in stock?",
+        "kind": "read",
+        "share": 0.95,
+        "sample": true,
+        "request": {
+          "method": "GET",
+          "path": "/v1/stores/s1/items/milk"
+        },
+        "bytesOut": 200,
+        "keys": {
+          "entity": "stock",
+          "skew": "zipf",
+          "active": 500000
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "get",
+            "entity": "stock",
+            "by": {
+              "store_id": "s1",
+              "item_id": "milk"
+            },
+            "fields": [
+              "qty"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "item_id": "milk",
+            "qty": "$s1.qty"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 200
+        },
+        "consistency": {
+          "maxStalenessSec": 30
+        }
+      },
+      {
+        "id": "hold",
+        "name": "Order two milks",
+        "kind": "write",
+        "share": 0.05,
+        "request": {
+          "method": "POST",
+          "path": "/v1/orders",
+          "body": {
+            "store_id": "s1",
+            "items": [
+              {
+                "id": "milk",
+                "qty": 2
+              }
+            ],
+            "hold_id": "h1"
+          }
+        },
+        "bytesOut": 200,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "tx",
+            "steps": [
+              {
+                "id": "a",
+                "op": "update",
+                "entity": "stock",
+                "by": {
+                  "store_id": "s1",
+                  "item_id": "milk"
+                },
+                "add": {
+                  "qty": -2
+                },
+                "cond": {
+                  "qty": {
+                    "gte": 2
+                  }
+                }
+              },
+              {
+                "id": "b",
+                "op": "put",
+                "entity": "holds",
+                "values": {
+                  "hold_id": "h1",
+                  "store_id": "s1",
+                  "item_id": "milk",
+                  "qty": 2,
+                  "expires_at": "2026-11-07T10:10:00Z"
+                },
+                "unique": [
+                  "hold_id"
+                ]
+              }
+            ]
+          }
+        ],
+        "respond": {
+          "status": 201,
+          "body": {
+            "hold_id": "h1",
+            "held": "$s1.ok"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        },
+        "durable": true,
+        "effect": "once",
+        "idempotencyField": "hold_id"
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-stock",
+        "name": "Is milk in stock?",
+        "desc": "The app shows how much milk the nearest store has.",
+        "sample": true,
+        "op": "stock"
+      },
+      {
+        "id": "api-hold",
+        "name": "Order two milks",
+        "desc": "Placing the order holds the stock until it is paid: taking stock and recording the hold must happen together, and only if enough is left.",
+        "sample": true,
+        "op": "hold"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "4,000 requests a second at 3 pm, mostly people browsing what the nearest store has.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 4000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "fresh"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The evening peak",
+        "desc": "10,000 requests a second at 8 pm.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "atomic"
+          },
+          {
+            "kind": "noDuplicates"
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "The 8 pm flash sale",
+        "desc": "A sale on mangoes at 8 pm: 25,000 requests a second for 15 minutes, everyone checking stock and ordering.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 25000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.9,
+            "p99Ms": 500
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. The app may slow down; no order may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the busiest database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 10000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (4,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 4000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 13000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Store API",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 16,
+            "zones": 2
+          }
+        },
+        {
+          "id": "cache",
+          "type": "cache",
+          "x": 720,
+          "y": 0,
+          "name": "Stock cache",
+          "config": {
+            "size": "cache.m5.large",
+            "nodes": 1,
+            "ttlSec": 20,
+            "replica": true
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 960,
+          "y": 0,
+          "name": "Stock and holds",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "shards": 2,
+            "schema": {
+              "tables": [
+                {
+                  "name": "stock",
+                  "fields": [
+                    {
+                      "name": "store_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "item_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "qty",
+                      "type": "int"
+                    }
+                  ],
+                  "key": [
+                    "store_id",
+                    "item_id"
+                  ]
+                },
+                {
+                  "name": "holds",
+                  "fields": [
+                    {
+                      "name": "hold_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "store_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "item_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "qty",
+                      "type": "int"
+                    },
+                    {
+                      "name": "expires_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "hold_id"
+                  ],
+                  "shardKey": [
+                    "store_id"
+                  ]
+                }
+              ]
+            },
+            "replicas": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "cache"
+        },
+        {
+          "from": "cache",
+          "to": "db"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "Stock and holds in different databases",
+        "why": "Taking the stock and recording the hold can't be one transaction across two databases.",
+        "fails": "api-hold",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Store API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 14,
+              "zones": 2
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Stock cache",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 1,
+              "ttlSec": 20,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Stock and holds",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "stock",
+                    "fields": [
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "store_id",
+                      "item_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "db2",
+            "type": "database",
+            "x": 960,
+            "y": 160,
+            "name": "Holds",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "holds",
+                    "fields": [
+                      {
+                        "name": "hold_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "hold_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "db2"
+          }
+        ]
+      },
+      {
+        "name": "No cache",
+        "why": "Every stock check reads the database: in the sale more than it takes.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Store API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 14,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Stock and holds",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "stock",
+                    "fields": [
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "store_id",
+                      "item_id"
+                    ]
+                  },
+                  {
+                    "name": "holds",
+                    "fields": [
+                      {
+                        "name": "hold_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "hold_id"
+                    ],
+                    "shardKey": [
+                      "store_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every API server is in one zone: when it goes dark, nothing answers.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Store API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 14,
+              "zones": 1
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Stock cache",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 1,
+              "ttlSec": 20,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Stock and holds",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "stock",
+                    "fields": [
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "store_id",
+                      "item_id"
+                    ]
+                  },
+                  {
+                    "name": "holds",
+                    "fields": [
+                      {
+                        "name": "hold_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "hold_id"
+                    ],
+                    "shardKey": [
+                      "store_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "No standby: when it crashes, orders fail for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Store API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 14,
+              "zones": 2
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Stock cache",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 1,
+              "ttlSec": 20,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Stock and holds",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": false,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "stock",
+                    "fields": [
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "store_id",
+                      "item_id"
+                    ]
+                  },
+                  {
+                    "name": "holds",
+                    "fields": [
+                      {
+                        "name": "hold_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "hold_id"
+                    ],
+                    "shardKey": [
+                      "store_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Store API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 2
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Stock cache",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 4,
+              "ttlSec": 20,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Stock and holds",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 6,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "stock",
+                    "fields": [
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "store_id",
+                      "item_id"
+                    ]
+                  },
+                  {
+                    "name": "holds",
+                    "fields": [
+                      {
+                        "name": "hold_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "store_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "item_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "qty",
+                        "type": "int"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "hold_id"
+                    ],
+                    "shardKey": [
+                      "store_id"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 1
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "ttl:cache",
+      "onezone:cache",
+      "engine:db:dynamodb",
+      "half:db:shards"
+    ],
+    "mutantsAllowedWhy": {
+      "ttl:cache": "How long an item stays cached only changes how soon a change shows; no test asks for that.",
+      "onezone:cache": "The database can take every stock check for the 15 minutes the cache is gone: the replica only saves warming it up again.",
+      "engine:db:dynamodb": "DynamoDB has transactions and conditional writes too: an equally good store here.",
+      "half:db:shards": "With about a third spare capacity, the stock database still takes the busiest hour on half the shards."
+    },
+    "rubric": {
+      "fr": [
+        {
+          "label": "Show what the nearest store has in stock",
+          "keys": [
+            "stock",
+            "inventory",
+            "in store",
+            "availab",
+            "what the store has",
+            "nearest store",
+            "dark store"
+          ]
+        },
+        {
+          "label": "Place an order and pay",
+          "keys": [
+            "place an order",
+            "place order",
+            "checkout",
+            "check out",
+            "pay",
+            "buy",
+            "purchase",
+            "cart"
+          ]
+        },
+        {
+          "label": "Hold items while paying",
+          "keys": [
+            "hold",
+            "reserve",
+            "reservation",
+            "lock the stock",
+            "keep the items"
+          ]
+        },
+        {
+          "label": "Pickers and riders get the order",
+          "keys": [
+            "picker",
+            "rider",
+            "pack",
+            "delivery partner",
+            "dispatch"
+          ]
+        },
+        {
+          "label": "Track the order live",
+          "keys": [
+            "track",
+            "live status",
+            "order status",
+            "where my order",
+            "eta",
+            "location of the rider",
+            "real time"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          50,
+          500
+        ],
+        "consistency": "strong",
+        "readsPerWrite": [
+          5,
+          100
+        ]
+      },
+      "est": [
+        {
+          "id": "orders",
+          "label": "Orders a second at peak",
+          "unit": "/s",
+          "answer": 70,
+          "tol": 3,
+          "how": "15 lakh a day ÷ 86,400 ≈ 17; ~4× at the evening peak"
+        },
+        {
+          "id": "reads",
+          "label": "Stock reads a second at peak",
+          "unit": "/s",
+          "answer": 10000,
+          "tol": 3,
+          "how": "1 crore opens × 20 products ÷ 86,400 ≈ 2,300; ~4× at peak"
+        },
+        {
+          "id": "rows",
+          "label": "Stock rows (all stores)",
+          "unit": "rows",
+          "answer": 3000000,
+          "tol": 3,
+          "how": "500 stores × 6,000 items"
+        }
+      ],
+      "api": [
+        {
+          "label": "Items in a store",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?stores/[^/]+/items"
+        },
+        {
+          "label": "Place an order",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?orders/?$"
+        },
+        {
+          "label": "Order status",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?orders/[^/]+"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "last-2",
+          "q": "Two people pay for the last packet of milk at the same moment. How do you not sell it twice?",
+          "options": [
+            "Read the stock, check it's above zero, then subtract it",
+            "One atomic step: take it only if stock is still above zero",
+            "Lock the store's whole stock table while each order is placed"
+          ],
+          "answer": 1,
+          "why": "Between a separate read and subtract, the other order can slip in. A conditional update does both in one step, so only one can win; locking the whole table makes every order in the store wait in line."
+        },
+        {
+          "id": "abandon-2",
+          "q": "Someone leaves halfway through paying. What happens to their held items?",
+          "options": [
+            "They stay held until the store's staff clear them",
+            "They stay held until the person comes back to the app to finish",
+            "The hold expires after a few minutes; the stock comes back"
+          ],
+          "answer": 2,
+          "why": "Holds with an expiry free stock by themselves, so abandoned baskets never block other shoppers for long."
+        },
+        {
+          "id": "store-2",
+          "q": "Which store packs an order?",
+          "options": [
+            "The nearest dark store that has every item in the basket",
+            "The store with the most stock of the basket's items",
+            "Whichever store in the city has the fewest open orders"
+          ],
+          "answer": 0,
+          "why": "Ten-minute delivery only works from a store a few kilometres away, and only if it has everything in the basket. A store with more stock or fewer orders can be too far."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "The promise is 10 minutes, and you must never sell milk the store doesn't have. What does that need?"
+      },
+      {
+        "step": "estimates",
+        "x": "Orders are tiny (tens a second); browsing is the load (thousands). Work out both."
+      },
+      {
+        "step": "api",
+        "x": "Find the store, list its items, place an order (which holds the items), and check its status."
+      },
+      {
+        "step": "design",
+        "x": "Stock is read 20 times for every write. Put a Cache between the servers and the database."
+      },
+      {
+        "step": "design",
+        "x": "The flash sale is 2.5× the peak for 15 minutes. Run enough servers before 8 pm; new ones take 4 minutes."
+      },
+      {
+        "step": "design",
+        "x": "Two server groups, and a Multi-AZ database: losing a paid order is the one thing you can't do."
+      }
+    ]
+  }
+}

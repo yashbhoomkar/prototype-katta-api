@@ -1,0 +1,227 @@
+{
+  "v": 2,
+  "about": "The v2 evaluator's catalogue (tech-katta-context/evaluator.md §5.4). It adds to lab.json: sizes, hourly prices, base latencies, crash policies, engines' schema vocabulary and traffic patterns stay in lab.json.",
+  "tickMinutes": 1,
+  "longTickMinutes": 5,
+  "retries": 1,
+  "clientTimeoutMs": 10000,
+  "limits": { "nodes": 200, "hopsPerOperation": 400, "operations": 12, "ticks": 1500 },
+  "work": {
+    "pass": 1, "handle": 1, "enqueue": 1, "consume": 1,
+    "get": 1, "put": 2, "update": 2, "incr": 1, "rank": 2,
+    "indexRead": 2, "indexWrite": 1, "geo": 5, "text": 5,
+    "rowsPerUnit": 100, "scanRowsPerUnit": 1000,
+    "txFactor": 1.5, "casFactorCassandra": 4,
+    "blobPerMB": 1, "cpuMsPerUnit": 10
+  },
+  "scanLimit": 50000,
+  "sortLimit": 10000,
+  "egressPerGb": 0.09,
+  "engines": {
+    "postgres":   { "caps": ["get", "range", "index", "unique", "cas", "tx", "geo", "text", "agg", "scan", "counter", "cdc", "durable"], "storagePerGbMonth": 0.115, "maxStorageGb": 65536, "replicaLagSec": 1 },
+    "mysql":      { "caps": ["get", "range", "index", "unique", "cas", "tx", "geo", "text", "agg", "scan", "counter", "cdc", "durable"], "storagePerGbMonth": 0.115, "maxStorageGb": 65536, "replicaLagSec": 1 },
+    "dynamodb":   { "caps": ["get", "range", "index", "cas", "tx", "ttl", "counter", "cdc", "durable"], "storagePerGbMonth": 0.25, "maxStorageGb": null, "uniqueOnKey": true },
+    "mongodb":    { "caps": ["get", "range", "index", "unique", "cas", "tx", "geo", "text", "agg", "scan", "ttl", "counter", "cdc", "durable"], "storagePerGbMonth": 0.10, "maxStorageGb": 4096, "replicaLagSec": 1 },
+    "cassandra":  { "caps": ["get", "range", "cas", "ttl", "counter", "durable"], "storagePerGbMonth": 0.25, "maxStorageGb": null, "uniqueOnKey": true },
+    "opensearch": { "caps": ["get", "range", "index", "geo", "text", "agg", "scan", "durable"], "storagePerGbMonth": 0.135, "maxStorageGb": 3072, "refreshSec": 1 },
+    "s3":         { "caps": ["get", "blob", "ttl", "durable"], "storagePerGbMonth": 0.023, "maxStorageGb": null },
+    "timeseries": { "caps": ["get", "range", "agg", "ttl", "durable"], "storagePerGbMonth": 0.10, "maxStorageGb": 16384 },
+    "graph":      { "caps": ["get", "index", "tx", "durable"], "storagePerGbMonth": 0.10, "maxStorageGb": 65536 }
+  },
+  "components": [
+    {
+      "type": "client", "group": "Edge", "managed": true,
+      "to": ["cdn", "apigw", "lb", "server", "database", "realtime"],
+      "toIf": { "database": { "engine": ["s3"] } },
+      "settings": []
+    },
+    {
+      "type": "cdn", "group": "Edge", "managed": true, "egressPerGb": 0.08,
+      "to": ["apigw", "lb", "server", "database"],
+      "toIf": { "database": { "engine": ["s3"] } },
+      "settings": []
+    },
+    {
+      "type": "apigw", "group": "Edge", "managed": true,
+      "to": ["lb", "server", "realtime"],
+      "settings": [
+        { "key": "rateLimit", "label": "Rate limit", "kind": "choice", "default": "off", "options": [
+          { "id": "off", "label": "Off", "desc": "Every call goes through." },
+          { "id": "perClient", "label": "Per client", "desc": "Each client may send at most the number below a second; the rest is refused here." } ] },
+        { "key": "perClientRps", "label": "Calls a second per client", "kind": "number", "min": 1, "max": 10000, "default": 100 },
+        { "key": "auth", "label": "Check sign-in here", "kind": "bool", "default": false, "help": "Adds 2 ms to every call." }
+      ]
+    },
+    {
+      "type": "lb", "group": "Edge", "managed": true,
+      "to": ["server", "apigw", "realtime"],
+      "settings": [
+        { "key": "sticky", "label": "Sticky sessions", "kind": "bool", "default": false, "help": "A client keeps going to the same instance. Needed for long-lived connections." }
+      ]
+    },
+    {
+      "type": "server", "group": "Compute", "concurrency": 256,
+      "to": ["server", "cache", "database", "queue", "stream", "pubsub", "realtime", "external"],
+      "settings": [
+        { "key": "size", "label": "Size", "kind": "size" },
+        { "key": "count", "label": "Instances", "kind": "number", "min": 1, "max": 50, "default": 2, "step": 1 },
+        { "key": "autoscale", "label": "Autoscale", "kind": "bool", "default": false },
+        { "key": "maxCount", "label": "At most", "kind": "number", "min": 1, "max": 50, "default": 10, "step": 1 },
+        { "key": "zones", "label": "Availability zones", "kind": "number", "min": 1, "max": 3, "default": 1, "step": 1, "help": "Instances are spread evenly over this many zones. Losing a zone loses its share." },
+        { "key": "timeoutMs", "label": "Timeout for calls it makes (ms)", "kind": "number", "min": 100, "max": 30000, "default": 1000, "step": 1 },
+        { "key": "callRetries", "label": "Retries of a failed call", "kind": "number", "min": 0, "max": 3, "default": 0, "step": 1 },
+        { "key": "breaker", "label": "Circuit breaker", "kind": "bool", "default": false },
+        { "key": "sandbox", "label": "Runs untrusted code (sandboxed)", "kind": "bool", "default": false, "help": "Isolation costs about a fifth of the capacity." }
+      ]
+    },
+    {
+      "type": "database", "group": "Data",
+      "to": ["queue", "stream"],
+      "toCdc": true,
+      "settings": [
+        { "key": "engine", "label": "Engine", "kind": "engine" },
+        { "key": "size", "label": "Size", "kind": "size" },
+        { "key": "multiAz", "label": "Standby in another zone (Multi-AZ)", "kind": "bool", "default": false },
+        { "key": "replicas", "label": "Read replicas", "kind": "number", "min": 0, "max": 5, "default": 0, "step": 1 },
+        { "key": "readFrom", "label": "Reads go to", "kind": "choice", "default": "primary", "options": [
+          { "id": "primary", "label": "The primary (and replicas share reads)", "desc": "Always fresh." },
+          { "id": "replicas", "label": "Only the replicas", "desc": "The primary takes only writes; reads can be a moment behind." } ] },
+        { "key": "replication", "label": "Replication", "kind": "choice", "default": "async", "options": [
+          { "id": "async", "label": "Asynchronous", "desc": "Writes return at once; replicas can lag about a second." },
+          { "id": "sync", "label": "Synchronous", "desc": "Each write waits for a replica (+2 ms); replicas are never behind." } ] },
+        { "key": "shards", "label": "Shards", "kind": "number", "min": 1, "max": 64, "default": 1, "step": 1 },
+        { "key": "schema", "label": "Schema", "kind": "schema" }
+      ]
+    },
+    {
+      "type": "cache", "group": "Data",
+      "to": ["database"],
+      "sizeExtras": { "cache.t3.medium": { "memoryGb": 3 }, "cache.m5.large": { "memoryGb": 6 }, "cache.r5.large": { "memoryGb": 13 } },
+      "settings": [
+        { "key": "size", "label": "Size", "kind": "size" },
+        { "key": "nodes", "label": "Nodes (shards)", "kind": "number", "min": 1, "max": 10, "default": 1, "step": 1 },
+        { "key": "replica", "label": "Replica in another zone", "kind": "bool", "default": false },
+        { "key": "ttlSec", "label": "Keep items for (seconds)", "kind": "number", "min": 1, "max": 604800, "default": 300, "step": 1 },
+        { "key": "onDown", "label": "When it is down", "kind": "choice", "default": "database", "options": [
+          { "id": "database", "label": "Go to the database", "desc": "Callers read the database directly until it is back." },
+          { "id": "fail", "label": "Fail", "desc": "Calls that needed it fail." } ] },
+        { "key": "writePolicy", "label": "Writes", "kind": "choice", "default": "through", "options": [
+          { "id": "through", "label": "Write-through", "desc": "Writes go to the database at once." },
+          { "id": "back", "label": "Write-back", "desc": "The cache answers and saves to the database later; a crash loses what was not saved." } ] },
+        { "key": "persistence", "label": "Persistence", "kind": "choice", "default": "none", "options": [
+          { "id": "none", "label": "None", "desc": "A restart empties it." },
+          { "id": "aof", "label": "Append-only file", "desc": "Survives a restart with what it acknowledged." } ] },
+        { "key": "structures", "label": "Data kept here", "kind": "structures" }
+      ]
+    },
+    {
+      "type": "queue", "group": "Messaging", "managed": true,
+      "to": ["server"],
+      "settings": [
+        { "key": "kind", "label": "Kind", "kind": "choice", "default": "standard", "options": [
+          { "id": "standard", "label": "Standard", "desc": "Any order; a message can arrive twice." },
+          { "id": "fifo", "label": "FIFO", "desc": "In order per group, duplicates removed within 5 minutes; at most 3,000 a second." } ] },
+        { "key": "dlq", "label": "Dead-letter queue", "kind": "bool", "default": false },
+        { "key": "maxReceives", "label": "Tries before the dead-letter queue", "kind": "number", "min": 1, "max": 20, "default": 5, "step": 1 },
+        { "key": "visibilitySec", "label": "Visibility timeout (seconds)", "kind": "number", "min": 1, "max": 43200, "default": 30, "step": 1 }
+      ]
+    },
+    {
+      "type": "external", "v2only": true, "palette": false, "group": "Edge", "managed": true,
+      "name": "External service", "latencyMs": 300, "limitRps": 500,
+      "desc": "A third party you call or that calls you: a payment provider, an SMS or push provider, a partner's system. Slow, rate-limited, sometimes down, and not yours to scale.",
+      "to": ["apigw", "lb", "server"],
+      "settings": [
+        { "key": "preset", "label": "Kind", "kind": "choice", "default": "payments", "options": [
+          { "id": "payments", "label": "Payments", "desc": "A card or UPI provider." },
+          { "id": "push", "label": "Push notifications", "desc": "Apple and Google push." },
+          { "id": "sms", "label": "SMS", "desc": "An SMS gateway." },
+          { "id": "email", "label": "Email", "desc": "An email sending service." },
+          { "id": "partner", "label": "Partner system", "desc": "Another company's API." },
+          { "id": "web", "label": "The web", "desc": "Other people's websites." } ] },
+        { "key": "latencyMs", "label": "Answers in (ms)", "kind": "number", "min": 10, "max": 5000, "default": 300, "step": 1 },
+        { "key": "limitRps", "label": "Calls a second it allows", "kind": "number", "min": 1, "max": 1000000, "default": 500, "step": 1 },
+        { "key": "errorPct", "label": "Calls that fail (%)", "kind": "number", "min": 0, "max": 50, "default": 0.5 },
+        { "key": "pricePerCall", "label": "Price per call ($)", "kind": "number", "min": 0, "max": 1, "default": 0 }
+      ]
+    },
+    {
+      "type": "realtime", "v2only": true, "group": "Compute",
+      "name": "Real-time gateway", "latencyMs": 5, "defaultSize": "m5.large",
+      "desc": "Servers that hold open connections (WebSocket, server-sent events) and push messages down them as soon as something happens.",
+      "crash": { "above": 1.5, "minutes": 10, "downMinutes": 5 },
+      "sizes": [
+        { "id": "t3.medium", "label": "t3.medium · 2 vCPU, 4 GB", "connections": 10000, "messagesPerSec": 5000, "hourly": 0.0448 },
+        { "id": "m5.large", "label": "m5.large · 2 vCPU, 8 GB", "connections": 25000, "messagesPerSec": 12000, "hourly": 0.101 },
+        { "id": "m5.xlarge", "label": "m5.xlarge · 4 vCPU, 16 GB", "connections": 50000, "messagesPerSec": 25000, "hourly": 0.202 },
+        { "id": "c5.2xlarge", "label": "c5.2xlarge · 8 vCPU, 16 GB", "connections": 100000, "messagesPerSec": 50000, "hourly": 0.34 } ],
+      "to": ["server", "cache", "database", "queue", "stream", "pubsub"],
+      "settings": [
+        { "key": "size", "label": "Size", "kind": "size" },
+        { "key": "count", "label": "Instances", "kind": "number", "min": 1, "max": 50, "default": 2, "step": 1 },
+        { "key": "zones", "label": "Availability zones", "kind": "number", "min": 1, "max": 3, "default": 1, "step": 1, "help": "Instances are spread evenly over this many zones. Losing a zone drops its connections; those clients reconnect to the rest." }
+      ]
+    },
+    {
+      "type": "stream", "v2only": true, "group": "Messaging", "managed": true,
+      "name": "Event stream", "latencyMs": 5, "brokerHourly": 0.21, "storagePerGbMonth": 0.10,
+      "desc": "A durable, ordered, partitioned log (Kafka, Kinesis). Every consumer gets every event, in order per key, and can read it again later.",
+      "to": ["server", "realtime", "processor"],
+      "settings": [
+        { "key": "partitions", "label": "Partitions", "kind": "number", "min": 1, "max": 200, "default": 6, "step": 1, "help": "Each takes 10,000 messages a second. A consumer reads with at most one instance per partition." },
+        { "key": "retentionHours", "label": "Keep events for (hours)", "kind": "number", "min": 1, "max": 720, "default": 24, "step": 1 },
+        { "key": "keyField", "label": "Partition by", "kind": "fields", "help": "Events with the same value of this field go to the same partition, so they stay in order." }
+      ]
+    },
+    {
+      "type": "pubsub", "v2only": true, "group": "Messaging", "managed": true,
+      "name": "Pub/sub channel", "latencyMs": 1, "limitRps": 100000, "pricePerMillion": 0.4,
+      "desc": "Fire-and-forget fan-out (Redis pub/sub, SNS): whoever is subscribed right now gets the message; nothing is kept for later.",
+      "to": ["realtime", "server"],
+      "settings": [
+        { "key": "channels", "label": "Channels", "kind": "choice", "default": "perKey", "options": [
+          { "id": "perKey", "label": "One per key", "desc": "Only the subscribers of that key (a chat, a user) get it." },
+          { "id": "global", "label": "One for everything", "desc": "Every subscriber gets every message." } ] }
+      ]
+    },
+    {
+      "type": "scheduler", "v2only": true, "group": "Compute",
+      "name": "Scheduler", "latencyMs": 2, "firesPerSec": 1000, "hourly": 0.05,
+      "desc": "Starts jobs at their time (cron, delayed tasks). Two of them stay up when one fails, but then they need a lock so a job doesn't start twice.",
+      "crash": { "above": 1.5, "minutes": 5, "downMinutes": 5 },
+      "to": ["server", "queue", "stream", "coord", "database", "cache"],
+      "settings": [
+        { "key": "count", "label": "Instances", "kind": "number", "min": 1, "max": 2, "default": 1, "step": 1, "help": "With two, one takes over when the other fails." },
+        { "key": "lock", "label": "Who fires a job", "kind": "choice", "default": "none", "options": [
+          { "id": "none", "label": "Every instance", "desc": "Each instance fires every job it knows about." },
+          { "id": "lease", "label": "The holder of a lock", "desc": "Only the instance holding a lease (in a coordination service, a cache or a database with compare-and-set) fires jobs." } ] }
+      ]
+    },
+    {
+      "type": "processor", "v2only": true, "group": "Compute",
+      "name": "Stream processor", "latencyMs": 5, "defaultSize": "c5.2xlarge",
+      "desc": "Reads an event stream and keeps running results (counts, sums per minute) in a store (Flink, Kafka Streams). After a crash it starts again from its last checkpoint.",
+      "crash": { "above": 1.5, "minutes": 5, "downMinutes": 5 },
+      "sizes": [
+        { "id": "m5.large", "label": "m5.large · 2 vCPU, 8 GB", "eventsPerSec": 10000, "hourly": 0.101 },
+        { "id": "c5.2xlarge", "label": "c5.2xlarge · 8 vCPU, 16 GB", "eventsPerSec": 20000, "hourly": 0.34 } ],
+      "to": ["database", "cache", "stream", "queue"],
+      "settings": [
+        { "key": "size", "label": "Size", "kind": "size" },
+        { "key": "parallelism", "label": "Parallel instances", "kind": "number", "min": 1, "max": 64, "default": 2, "step": 1, "help": "At most as many as the stream has partitions do any work." },
+        { "key": "checkpointSec", "label": "Checkpoint every (seconds)", "kind": "number", "min": 10, "max": 600, "default": 60, "step": 1, "help": "After a crash, events since the last checkpoint are processed again." }
+      ]
+    },
+    {
+      "type": "coord", "v2only": true, "group": "Data", "managed": true,
+      "name": "Coordination service", "latencyMs": 10, "limitRps": 20000, "hourlyPerNode": 0.10,
+      "desc": "A small, strongly consistent store for locks, leases and leader election (ZooKeeper, etcd). Not for your data.",
+      "to": [],
+      "settings": [
+        { "key": "nodes", "label": "Nodes", "kind": "choice", "default": "three", "options": [
+          { "id": "three", "label": "3", "desc": "Survives one lost zone." },
+          { "id": "five", "label": "5", "desc": "Survives two lost nodes." } ] }
+      ]
+    }
+  ]
+}

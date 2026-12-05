@@ -1,0 +1,1004 @@
+{
+  "brand": {
+    "name": "TECH KATTA",
+    "descriptor": "SYSTEMS KNOWLEDGE",
+    "footer": "An engineering knowledge publication for distributed systems and software architecture.",
+    "footerNote": "Written and maintained by one engineer. Corrections welcome."
+  },
+  "nav": [
+    [
+      "Concepts",
+      "/dashboard/concepts/"
+    ],
+    [
+      "Components",
+      "/dashboard/components/"
+    ],
+    [
+      "Interview Questions",
+      "/dashboard/interview-questions/"
+    ],
+    [
+      "Problems",
+      "/dashboard/problems/"
+    ]
+  ],
+  "hero": {
+    "eyebrow": "FIELD NOTES / DISTRIBUTED SYSTEMS",
+    "title": "System design, explained.",
+    "description": "Design it on a canvas. Real traffic, crashed servers and the bill judge it. Built for Indian scale.",
+    "primary": "Start learning",
+    "secondary": "Try IND vs PAK",
+    "figure": "FIG. 01 — KAFKA: PRODUCER, BROKER, CONSUMER GROUP",
+    "status": "2 PARTITIONS · 2 CONSUMERS",
+    "caption": "Each key hashes to one partition, so order holds per key. Each consumer in the group owns one partition and reads it in offset order; records stay in the log after they are read.",
+    "primaryHref": "/dashboard/",
+    "secondaryHref": "#ind-vs-pak",
+    "chip": "New",
+    "chipText": "8 challenges, scored out of 3 stars",
+    "chipHref": "/dashboard/problems/",
+    "judge": {
+      "title": "THE JUDGE · URL SHORTENER",
+      "rows": [["A quiet afternoon", "Passed"], ["Evening peak", "Passed"], ["A server dies at peak", "Passed"], ["Inside ₹1 lakh a month", "Yes"]],
+      "stars": 3,
+      "label": "Example run: the URL shortener's tests, all passed, three stars"
+    },
+    "stats": [["{questions}", "problems with tests"], ["{stars}", "challenge stars to earn"], ["{articles}", "visual notes"], ["3.5 cr", "watching one match: can yours hold?"]]
+  },
+  "topics": {
+    "eyebrow": "LIBRARY",
+    "title": "Concepts · Components · Interview Questions",
+    "index": "INDEX: ARCHITECTURAL FOUNDATIONS",
+    "cards": [
+      {
+        "id": "concepts",
+        "no": "SECTION // 01",
+        "kind": "PARADIGMS",
+        "title": "Concepts",
+        "desc": "The ideas every design rests on (networking, APIs, data models, caching, sharding, CAP, indexing and the numbers to know), the patterns that come up in design after design, and specialised data such as maps, vectors and time series.",
+        "foot": "FOUNDATIONS",
+        "link": "Explore Concepts",
+        "visual": "cap"
+      },
+      {
+        "id": "components",
+        "no": "SECTION // 02",
+        "kind": "INFRASTRUCTURE",
+        "title": "Core Components",
+        "desc": "The named tools interviewers expect, such as Redis, Kafka, PostgreSQL, Cassandra and DynamoDB: what each one does well, how it works inside, and what it costs you when you add it to a system.",
+        "foot": "LB · CACHE · QUEUE · DB",
+        "link": "Explore Components",
+        "visual": "path"
+      },
+      {
+        "id": "problems",
+        "no": "SECTION // 03",
+        "kind": "PRACTICE",
+        "title": "Interview Questions",
+        "desc": "Common system design questions, like a URL shortener, restaurants near me or 10-minute grocery delivery, worked from requirements and rough numbers to a design you can defend.",
+        "foot": "REQUIREMENTS TO DESIGN",
+        "link": "Explore Questions",
+        "visual": "steps"
+      }
+    ]
+  },
+  "notes": {
+    "eyebrow": "QUICK NOTES",
+    "title": "Quick Notes",
+    "desc": "Short notes on one system at a time: how it works, where it breaks, and the trade-off it makes. Each one is a few minutes' read.",
+    "items": [
+      [
+        "01",
+        "Kafka: how a record travels from producer to consumer",
+        "Messaging",
+        "DRAFT"
+      ],
+      [
+        "02",
+        "Raft: leader election and log matching",
+        "Consensus",
+        "PLANNED"
+      ],
+      [
+        "03",
+        "Redis Cluster: hash slots and failover",
+        "Caching",
+        "PLANNED"
+      ],
+      [
+        "04",
+        "Rate limiting: token bucket vs sliding window",
+        "Edge",
+        "PLANNED"
+      ]
+    ],
+    "all": "See all quick notes"
+  },
+  "numbers": {
+    "eyebrow": "NUMBERS WORTH KNOWING",
+    "title": "The numbers behind a design.",
+    "desc": "Rough latencies, and the arithmetic that turns a requirement into requests per second and terabytes. Orders of magnitude, not benchmarks.",
+    "figure": "FIG. 02 — WHERE THE TIME GOES, LOG SCALE",
+    "items": [
+      [
+        "Read from memory",
+        "100 ns",
+        100,
+        "Why an in-memory cache feels instant."
+      ],
+      [
+        "SSD random read, 4 KB",
+        "~100 µs",
+        100000,
+        "About 1,000× slower than memory."
+      ],
+      [
+        "Cache read over the network",
+        "~0.5 ms",
+        500000,
+        "The network hop costs more than the lookup itself."
+      ],
+      [
+        "Indexed database read",
+        "~1 ms",
+        1000000,
+        "Fine once per request; painful 100 times in a loop."
+      ],
+      [
+        "Hard disk seek",
+        "~10 ms",
+        10000000,
+        "Why Kafka appends to a log and reads it sequentially."
+      ],
+      [
+        "Round trip, Mumbai ↔ US East",
+        "~200 ms",
+        200000000,
+        "Why data is replicated close to users."
+      ]
+    ],
+    "ticks": [
+      [
+        "1 µs",
+        1000
+      ],
+      [
+        "1 ms",
+        1000000
+      ],
+      [
+        "1 s",
+        1000000000
+      ]
+    ],
+    "notice": 100000000,
+    "noticeLabel": "Dashed line: about 100 ms, roughly where people start to notice a delay.",
+    "rulesTitle": "ESTIMATION SHORTCUTS",
+    "rules": [
+      [
+        "1 day",
+        "≈ 86,400 s ≈ 10⁵ s"
+      ],
+      [
+        "1M requests / day",
+        "≈ 12 per second"
+      ],
+      [
+        "Peak traffic",
+        "≈ 2–3× the average"
+      ],
+      [
+        "1 KB × 1M",
+        "≈ 1 GB"
+      ],
+      [
+        "1 KB × 1B",
+        "≈ 1 TB"
+      ],
+      [
+        "Reads : writes",
+        "often 10:1 to 100:1"
+      ]
+    ],
+    "exampleTitle": "FIG. 03 — WORKED: THE URL SHORTENER",
+    "example": [
+      [
+        "100M new links / day ÷ 86,400 s",
+        "≈ 1.2K writes/s",
+        "Any single database handles this."
+      ],
+      [
+        "× 100 reads per write",
+        "≈ 116K reads/s",
+        "Too many for one database. Put a cache in front."
+      ],
+      [
+        "× 500 B per link",
+        "≈ 50 GB / day",
+        "About 18 TB a year: one big machine copes for a while, but a few years' worth means archiving old links or sharding."
+      ],
+      [
+        "× 3 at peak",
+        "≈ 3.5K writes/s, 350K reads/s",
+        "Size for the peak, not the average."
+      ]
+    ],
+    "note": "Approximate figures; real hardware varies. Good for estimates, not for benchmarks."
+  },
+  "dashboard": {
+    "label": "SYSTEM DESIGN LIBRARY",
+    "home": {
+      "label": "Home",
+      "greet": ["Good morning", "Good afternoon", "Good evening"],
+      "sub": "Pick up where you left off, or start a problem.",
+      "continue": "Continue reading",
+      "start": "Start here",
+      "resume": "Resume",
+      "begin": "Begin",
+      "read": "read",
+      "solved": "problems solved",
+      "stars": "challenge stars",
+      "progressNote": "Kept in this browser, and in your account when you sign in.",
+      "explore": "Explore",
+      "next": "Up next",
+      "all": "All problems",
+      "solve": "Solve",
+      "levels": {"easy": "Easy", "medium": "Medium", "hard": "Hard", "practice": "Practice"}
+    },
+    "back": "Back to site",
+    "empty": "Nothing published here yet. New pages will be listed here as they are written.",
+    "sections": [
+      [
+        "concepts",
+        "Concepts",
+        "concepts"
+      ],
+      [
+        "components",
+        "Components",
+        "components"
+      ],
+      [
+        "interview-questions",
+        "Interview Questions",
+        "problems"
+      ],
+      [
+        "quick-notes",
+        "Quick Notes",
+        null
+      ],
+      [
+        "real-systems",
+        "Real systems",
+        null
+      ]
+    ],
+    "groups": {
+      "components": [
+        [
+          "tools",
+          "Tools by name",
+          "The technologies interviewers expect you to know: what each does well, how it works inside, and where it breaks."
+        ]
+      ],
+      "concepts": [
+        [
+          "core",
+          "Core concepts",
+          "The ideas every design rests on: networking, APIs, data models, caching, sharding, consistent hashing, CAP, indexing and the numbers to know."
+        ],
+        [
+          "patterns",
+          "Recurring patterns",
+          "Problems that come up in many designs, and the usual ways to solve them."
+        ],
+        [
+          "specialised",
+          "Specialised data",
+          "Where ordinary tables and indexes stop: places on a map, meanings, time series, huge counts and streams of changes."
+        ]
+      ],
+      "interview-questions": [
+        [
+          "start",
+          "Start here",
+          "Seven guides: what the interview tests, how to prepare, how to answer, and the concepts, technologies, patterns and questions, each on one page."
+        ],
+        [
+          "easy",
+          "Easy",
+          "Good first questions: one main flow, a clear bottleneck."
+        ],
+        [
+          "medium",
+          "Medium",
+          "The common interview level: several flows and a real trade-off or two."
+        ],
+        [
+          "hard",
+          "Hard",
+          "Scale, money or real-time constraints that shape the whole design."
+        ],
+        [
+          "practice",
+          "Practice",
+          "Shorter questions to try on your own with the method."
+        ]
+      ],
+      "real-systems": [
+        [
+          "case-studies",
+          "Case studies",
+          "Six hard problems that real engineering teams solved in production, retold in plain words: what broke, what they built, and what to take into an interview."
+        ]
+      ]
+    },
+    "heads": {
+      "real-systems": {
+        "eyebrow": "REAL SYSTEMS",
+        "desc": "How Shopify, Discord, Slack, Figma, Spotify and Meta solved hard problems in production, from their own engineering write-ups: the numbers, the design, how they switched over, and the lessons for your interview."
+      }
+    },
+    "groupEmpty": "Coming soon."
+  },
+  "footer": {
+    "label": "TECH KATTA / SYSTEMS KNOWLEDGE",
+    "updated": "Last updated",
+    "links": [
+      "Concepts",
+      "Components",
+      "Interview Questions",
+      "Problems"
+    ]
+  },
+  "example": "zotato",
+  "tour": {
+    "button": "Tour",
+    "next": "Next",
+    "back": "Back",
+    "skip": "Skip",
+    "done": "Done",
+    "close": "Close",
+    "section": [
+      {
+        "target": ".side-nav",
+        "title": "The library",
+        "text": "Every section is on the left: Concepts and Components teach the ideas and tools, Interview Questions work full answers, Problems is where you practise. The one you are in is marked."
+      },
+      {
+        "target": ".side-sub",
+        "title": "This section's articles",
+        "text": "Every article in this section, in reading order and grouped by topic. Start at the top if you are new; jump to any one if you are revising."
+      },
+      {
+        "target": ".d-list, .qt-start, .d-notes",
+        "title": "Pick an article",
+        "text": "Each card is one article and what it covers. Tap a card to read it."
+      },
+      {
+        "target": ".tabs",
+        "title": "Other sections",
+        "text": "The same sections along the top. Problems is the place to try what you read: design on a canvas, run the tests, get a score."
+      },
+      {
+        "target": ".d-head .theme-btn",
+        "title": "Light or dark",
+        "text": "Switch the colours any time; the site remembers your choice."
+      },
+      {
+        "target": ".d-tour",
+        "title": "A tour on every page",
+        "text": "Open an article and press Tour again: it shows Listen, the contents list and the figures. In a problem, Tour shows how to use the canvas."
+      }
+    ],
+    "article": [
+      {
+        "target": ".reader",
+        "title": "Listen instead",
+        "text": "Press Listen to hear the article in your device's voice; the sentence being read is highlighted. Pick a speed."
+      },
+      {
+        "target": ".a-fig",
+        "title": "Figures that play",
+        "text": "Each figure plays the idea step by step; the line at its top says what is happening. On a phone, swipe it sideways or open it full screen."
+      },
+      {
+        "target": ".d-rail",
+        "title": "On this page",
+        "text": "Jump to any heading; the one you are reading is marked."
+      },
+      {
+        "target": ".a-more",
+        "title": "Go deeper",
+        "text": "Extra detail is folded away so the main path stays short. Tap to open it."
+      },
+      {
+        "target": ".tabs .tab[href=\"#problems\"]",
+        "title": "Then practise",
+        "text": "Try the idea in Problems: build a design, run the tests and get a score.",
+        "cta": {
+          "label": "Go to Problems →",
+          "href": "#problems"
+        }
+      }
+    ],
+    "concepts": [
+      {
+        "target": ".d-desc",
+        "title": "Concepts",
+        "text": "21 articles in three groups. Read the nine Core concepts in order: each one builds on the one before. Recurring patterns and Specialised data are for when a problem needs them."
+      },
+      {
+        "target": ".side-sub",
+        "title": "Your reading list",
+        "text": "Every article in order, grouped as on the page. The one you are reading is marked."
+      },
+      {
+        "target": ".d-list > section:first-of-type li:nth-child(2)",
+        "title": "Inside every article",
+        "text": "Each idea explained with figures that play it step by step, the numbers to quote, the traps interviewers look for and what to say in the interview. Press Listen to hear it instead."
+      },
+      {
+        "target": ".tabs .tab[href=\"#problems\"]",
+        "title": "Then test yourself",
+        "text": "Problems turns these ideas into designs that get judged: real traffic, crashed servers and a monthly bill decide your score."
+      },
+      {
+        "target": ".d-list > section:first-of-type li:first-child",
+        "title": "Start here",
+        "text": "Networking essentials comes first: how one request gets from a phone to a server and back. The articles after it assume it.",
+        "cta": {
+          "label": "Read Networking essentials →",
+          "href": "#concepts/networking-essentials"
+        }
+      }
+    ],
+    "components": [
+      {
+        "target": ".d-desc",
+        "title": "Components",
+        "text": "Ten tools interviewers expect you to name, from Redis and Kafka to PostgreSQL and DynamoDB. You do not need all ten at once: read one when your design needs it."
+      },
+      {
+        "target": ".d-list > section:first-of-type li:nth-child(2)",
+        "title": "What each one covers",
+        "text": "What the tool is good at, where it breaks, the numbers to quote, and what to say when an interviewer asks why not something else."
+      },
+      {
+        "target": ".tabs .tab[href=\"#concepts\"]",
+        "title": "New to the ideas?",
+        "text": "Caching, sharding and consistency are explained in Concepts. These tools are built on them, so read those first if they are new to you."
+      },
+      {
+        "target": ".d-list > section:first-of-type li:first-child",
+        "title": "Start with Redis",
+        "text": "It is the cache in most designs, so it is the tool to know first.",
+        "cta": {
+          "label": "Read Redis →",
+          "href": "#components/redis"
+        }
+      }
+    ],
+    "interview-questions": [
+      {
+        "target": ".d-desc",
+        "title": "Interview Questions",
+        "text": "Seven short guides on how the interview works, then the questions, from Easy to Hard, each answered from requirements and rough numbers to a design you can defend."
+      },
+      {
+        "target": "a.qt-start[href*=\"how-to-answer\"]",
+        "title": "The method",
+        "text": "How to answer gives the order every answer here follows, from requirements to deep dives. Read it before the questions."
+      },
+      {
+        "target": ".qt-table",
+        "title": "The questions",
+        "text": "Each question opens beside its own canvas: read the answer, then build it yourself and run the tests. Easy ones teach the method; Medium and Hard add peaks, crashes and a budget."
+      },
+      {
+        "target": ".qt-levels",
+        "title": "Filter by difficulty",
+        "text": "Show only Easy, Medium or Hard questions."
+      },
+      {
+        "target": "a.qt-start",
+        "title": "Start here",
+        "text": "System design interviews explains what the interview tests and how to use this library.",
+        "cta": {
+          "label": "Read the first guide →",
+          "href": "#interview-questions/system-design-interviews"
+        }
+      }
+    ],
+    "quick-notes": [
+      {
+        "target": ".d-desc",
+        "title": "Quick Notes",
+        "text": "Short notes on one system at a time: how it works, where it breaks and the trade-off it makes. A few minutes each."
+      },
+      {
+        "target": ".d-notes",
+        "title": "The notes",
+        "text": "Each note covers one system. Notes marked Planned are not written yet."
+      },
+      {
+        "target": ".numbers-wrap",
+        "title": "Numbers worth knowing",
+        "text": "Rough latencies, and the arithmetic that turns a requirement into requests per second and storage. Worth a look before any interview."
+      }
+    ],
+    "real-systems": [
+      {
+        "target": ".d-desc",
+        "title": "Real systems",
+        "text": "Six case studies of real teams: the hard problem, what they built and the numbers behind it. Read them after Concepts: they show the same ideas under real load."
+      },
+      {
+        "target": ".d-list > section:first-of-type li:nth-child(2)",
+        "title": "What each one gives you",
+        "text": "Each one ends with what to say in an interview, so a real example can back up your answer."
+      },
+      {
+        "target": ".d-list > section:first-of-type li:first-child",
+        "title": "Start here",
+        "text": "Shopify: holding the last unit at checkout, in MySQL instead of Redis.",
+        "cta": {
+          "label": "Read Shopify →",
+          "href": "#real-systems/shopify-reservations"
+        }
+      }
+    ],
+    "problems": [
+      {
+        "target": ".pb-bar",
+        "title": "Your progress",
+        "text": "Problems solved and challenge stars earned, saved as you go. Choose Not done yet to see only what is left."
+      },
+      {
+        "target": ".qt-levels",
+        "title": "Start with Easy",
+        "text": "The four Easy problems teach the method; the URL shortener is the first. Medium and Hard add traffic peaks, crashed servers and a budget."
+      },
+      {
+        "target": ".qt-table",
+        "title": "How a problem works",
+        "text": "Open a row, read the problem, build your design on the canvas, Run the example tests, then Submit for a score out of 100. Hints and a worked solution are there when you are stuck."
+      },
+      {
+        "target": ".pb-pick",
+        "title": "Not sure where to start?",
+        "text": "Pick one opens a problem you have not solved yet."
+      },
+      {
+        "target": ".pb-group + .pb-group",
+        "title": "Challenges",
+        "text": "Eight shorter puzzles on one idea each, worth up to three stars: keep a server up, stay under budget, lose no orders.",
+        "cta": {
+          "label": "Try the URL shortener →",
+          "href": "#problems/url-shortener"
+        }
+      }
+    ],
+    "dashboard": [
+      {
+        "target": ".lock-card",
+        "title": "Sign in to open everything",
+        "text": "Articles, problems and notes are free with a Google account. Sign in once and they open on every device, with your progress saved."
+      },
+      {
+        "target": ".cards",
+        "title": "Three ways in",
+        "text": "Learn the ideas in Concepts and Components, see full answers in Interview Questions, then practise in Problems, where your design is tested and scored. New here? Go in that order."
+      },
+      {
+        "target": ".tabs .tab[href=\"#concepts\"]",
+        "title": "Start with Concepts",
+        "text": "Nine core articles, read in order: networking, APIs, data models, caching, sharding and the numbers to know. Each one explains the idea with figures you can watch step by step."
+      },
+      {
+        "target": ".tabs .tab[href=\"#problems\"]",
+        "title": "Then practise",
+        "text": "Problems and challenges. Build a design on a canvas, run the tests and get a score out of 100: real traffic, crashed servers and the monthly bill decide it."
+      },
+      {
+        "target": ".d-head .acct",
+        "title": "Your progress",
+        "text": "Signed in, your solved problems, scores and designs follow you to every device."
+      },
+      {
+        "target": ".d-tour",
+        "title": "A tour on every page",
+        "text": "Press Tour on any page and it explains that page.",
+        "cta": {
+          "label": "Start with Networking essentials →",
+          "href": "#concepts/networking-essentials"
+        }
+      }
+    ],
+    "problem": [
+      {
+        "target": ".sv-tabs",
+        "title": "The problem, in tabs",
+        "text": "Description is the brief and its example tests. Your answer, Hints, Solution and Submissions are next to it."
+      },
+      {
+        "target": ".sv-tests",
+        "title": "Example tests",
+        "text": "What Run checks: traffic at the busiest hour, a failure or two, and API calls, each with the request and the response it should get. Submit adds more tests."
+      },
+      {
+        "target": ".sv-lab .lab-pal",
+        "title": "Build your design",
+        "text": "Drag a part onto the canvas, or tap it. Join two parts by dragging from the dot on the right of one to the dot on the left of the other."
+      },
+      {
+        "target": ".sv-lab .lab-ins",
+        "click": ".sv-lab .react-flow__node:last-of-type",
+        "title": "Each part's settings",
+        "text": "Select a part to set it up: a name, \"What it does\" (a geo index, a WebSocket gateway…), its size and how many. A database also gets an engine (PostgreSQL, DynamoDB, S3…) and a Schema: the tables and keys the API calls need."
+      },
+      {
+        "target": ".sv-run",
+        "title": "Run",
+        "text": "Runs the example tests on your design. The results show what failed and why; for an API call, ▶ Watch follows the request from part to part."
+      },
+      {
+        "target": ".sv-submit",
+        "title": "Submit",
+        "text": "Runs every test and grades your written answer, for a score out of 100: half for the design, half for the answer. Each submission is kept under Submissions."
+      },
+      {
+        "target": ".sv-tabs > :nth-child(2)",
+        "title": "Your answer",
+        "text": "Write it like the interview: requirements, rough numbers, the API and the key decisions. It's graded when you Submit."
+      },
+      {
+        "target": ".sv-tabs > :nth-child(3)",
+        "title": "Stuck? Hints",
+        "text": "One at a time, from a nudge to nearly the answer. Each one takes 3 points off."
+      },
+      {
+        "target": ".sv-tabs > :nth-child(4)",
+        "title": "Solution",
+        "text": "The worked answer and a design that passes every test. Copy to my canvas puts it on yours to run and change; submitted unchanged, it doesn't count as solved."
+      },
+      {
+        "target": ".sv-clock",
+        "title": "Timer and Reset",
+        "text": "Time yourself like the real thing, and Reset to start again from the problem's first design."
+      }
+    ],
+    "lab": [
+      {
+        "target": ".lab-pal",
+        "title": "Components",
+        "text": "Drag a component onto the canvas, or tap it. Each has a realistic price and limit."
+      },
+      {
+        "target": ".lab-canvas",
+        "title": "Your design",
+        "text": "Connect two components by dragging from the dot on the right of one to the dot on the left of the other. Click an arrow to remove it."
+      },
+      {
+        "target": ".lab-ins",
+        "click": ".lab .react-flow__node:last-of-type",
+        "title": "Settings",
+        "text": "Select a component to name it, give it a job under \"What it does\", and set its size and count. Databases get an engine and a Schema."
+      },
+      {
+        "target": ".lab-btn.run",
+        "title": "Run traffic",
+        "text": "Send the Clients' requests through your design on a simulated clock. Load, latency and crashes show on every component."
+      },
+      {
+        "target": ".lab-budget",
+        "title": "$200,000 of credit",
+        "text": "Every design starts with virtual AWS credit, spent at its hourly cost while traffic runs."
+      },
+      {
+        "target": ".lab-score-top",
+        "title": "Score it",
+        "text": "Plays the challenge's evening at once and gives up to three stars: staying up first, then no crashes and keeping to the budget."
+      }
+    ]
+  },
+  "problems": {
+    "label": "Problems",
+    "eyebrow": "PRACTISE",
+    "title": "Problems",
+    "desc": "Every problem in one place, LeetCode-style: design it on the canvas, run the tests, submit for a score. Plus eight challenges, with stars.",
+    "summary": "{q} of {qt} problems solved · {s} of {st} challenge stars",
+    "filterLabel": "Show",
+    "all": "All",
+    "todo": "Not done yet",
+    "questions": "Interview Questions",
+    "questionsDesc": "Each problem has a test suite: traffic peaks, spikes, crashes and a budget. Your design passes when every test does.",
+    "challenges": "Challenges",
+    "challengesDesc": "Build a design and run an evening's traffic through it. Stars for staying up, not crashing and keeping to the budget.",
+    "practised": "✓ Practised",
+    "notYet": "Not yet",
+    "starsLabel": "{n} of {max} stars",
+    "allDone": "All done here. Try them again, or come back for new ones.",
+    "labError": "The challenges couldn't load. Refresh to try again.",
+    "lab": "Challenge",
+    "next": "Next problem",
+    "allProblems": "All problems and your progress →",
+    "solve": {
+      "eyebrow": "PROBLEM",
+      "button": "Solve it on the canvas",
+      "how": "Design it on the canvas: add parts from the left, join them with arrows, and give each part its job under \"What it does\" in its settings (a geo index, a WebSocket gateway…), and give each database its engine and tables (\"Schema\" in its settings). Run checks your design against the example tests, including API calls followed through your design (▶ Watch shows the trip); Submit runs every test and checks your written answer and key decisions, for a score out of 100.", "howV2": "Design it on the canvas: add parts from the left and join them with arrows. Give each database its engine and tables (\"Schema\" in its settings): the tests look for the data where your tables say it is. The settings that matter are the real ones: sizes, instances and zones, a cache's memory and how long it keeps items, keys and indexes. Run checks your design against the example tests, including each call followed through your design (▶ Watch shows the trip); Submit runs every test, from a normal afternoon to a zone going dark, and checks your written answer and key decisions, for a score out of 100. After a test, ▶ Replay shows it minute by minute on your canvas.",
+      "answer": "Read the worked answer",
+      "scored": "A related challenge, with stars",
+      "next": "NEXT PROBLEM",
+      "back": "Problems",
+      "hide": "◀ Hide the problem",
+      "show": "▶ Show the problem",
+      "missing": "This problem is no longer available.",
+      "cols": [
+        "Status",
+        "#",
+        "Problem",
+        "Difficulty",
+        "Challenge",
+        "Best score",
+        "Acceptance"
+      ],
+      "designed": "Attempted",
+      "tabQ": "Description",
+      "tabA": "Solution",
+      "tabCanvas": "Canvas",
+      "resize": "Drag to resize the panes",
+      "solved": "Solved"
+    },
+    "backToProblems": "All problems"
+  },
+  "inside": {
+    "eyebrow": "WHAT'S INSIDE",
+    "title": "Practise system design the way interviews test it",
+    "desc": "Problems with tests, scored challenges, and visual notes.",
+    "items": [
+      {
+        "kind": "{questions} QUESTIONS",
+        "title": "Interview Questions",
+        "text": "Real interview problems, worked end to end.",
+        "link": "See the questions",
+        "visual": "mini:steps",
+        "href": "/dashboard/interview-questions/"
+      },
+      {
+        "kind": "{questions} PROBLEMS",
+        "title": "Problems, judged",
+        "text": "Build, run the tests, submit. The judge decides.",
+        "link": "Solve a problem",
+        "visual": "tests",
+        "tests": [["Evening peak", "Passed"], ["The database primary fails", "Passed"], ["The cache restarts", "2 issues"]],
+        "href": "/dashboard/problems/"
+      },
+      {
+        "kind": "{challenges} CHALLENGES",
+        "title": "Challenges",
+        "text": "Score your design out of three stars.",
+        "link": "See the challenges",
+        "visual": "stars",
+        "href": "/dashboard/problems/"
+      },
+      {
+        "kind": "{articles} ARTICLES",
+        "title": "Concepts and Components",
+        "text": "Short, visual notes on the ideas every design uses.",
+        "link": "Start reading",
+        "visual": "mini:cap",
+        "href": "/dashboard/concepts/"
+      }
+    ],
+    "cta": "All problems and your progress",
+    "ctaHref": "/dashboard/problems/"
+  },
+  "landingLab": {
+    "eyebrow": "TRY IT NOW",
+    "title": "Can your design survive IND vs PAK?",
+    "desc": "3.5 crore people watched India play Pakistan on one app. Add what's missing, press Run, see if the stream holds.",
+    "problem": "ind-vs-pak",
+    "loading": "Loading the canvas",
+    "run": "▶ Run the tests",
+    "running": "Running…",
+    "pass": "Both tests pass. That is how the big apps survive match night. The full problem has five more tests, an answer to write and a score out of 100.",
+    "fail": "Not yet. Read why, change the design, and run again.",
+    "open": "Open the full problem",
+    "openHref": "/dashboard/problems/ind-vs-pak/",
+    "note": "Peak of 3.5 crore people watching at once: ICC Men's Cricket World Cup 2023, India vs Pakistan, as reported by the broadcaster (a record at the time). The match night and the app here are made up. Each player fetches a 4-second chunk every 4 seconds; capacities and prices are rules of thumb.",
+    "lite": {
+      "diagram": "Your design, from the viewers down to your servers",
+      "viewers": "3.5 crore viewers",
+      "viewersSub": "87.5 lakh requests a second in the last over",
+      "cdnBox": "CDN",
+      "cdnSub": "answers 99% near the viewers; live video",
+      "lbBox": "Load Balancer",
+      "lbSub": "all 87.5 lakh requests a second reach it",
+      "lbSubCdn": "87,500 requests a second reach it",
+      "serversBox": "Servers",
+      "prewarmShort": "all running before the toss",
+      "autoShort": "autoscaling from 5",
+      "cdn": "Put a CDN in front",
+      "cdnHelp": "Servers in cities near the viewers answer most requests, so yours see only the rest.",
+      "servers": "Servers (c5.2xlarge)",
+      "serversHelp": "Each one sends about 2,500 video chunks a second.",
+      "fewer": "Fewer servers",
+      "more": "More servers",
+      "scaling": "Scaling",
+      "prewarm": "Start them all before the toss",
+      "auto": "Autoscale from 5",
+      "needCdn": "Without a CDN every request lands on your servers. No farm takes 87.5 lakh requests a second: put a CDN in front.",
+      "full": "Build it yourself in the full problem (best on a laptop)",
+      "run": "▶ Play the match"
+    },
+    "lock": {
+      "title": "Sign in to play",
+      "text": "Sign in with Google to try the IND vs PAK problem. It's free, and your designs are saved to your account."
+    }
+  },
+  "account": {
+    "signedIn": "Signed in",
+    "saved": "Your designs and challenge stars are saved to your account, so they are the same on every device.",
+    "syncing": "Saving…",
+    "syncFailed": "Couldn't reach your account just now; your work is safe in this browser and will be saved next time.",
+    "signInFailed": "Sign-in didn't work. Try again.",
+    "signOut": "Sign out",
+    "signOutAll": "Sign out on all devices",
+    "signOutAllConfirm": "Sign out on every phone and computer where you're signed in? Your designs and stars stay in your account.",
+    "delete": "Delete my account",
+    "deleteConfirm": "Delete your account? Your designs and stars are removed from your account for good. This browser keeps its own copy.",
+    "privacy": "Privacy",
+    "menu": "Account",
+    "keepStars": "Sign in to keep your designs and stars on every device.",
+    "googleBlocked": "Your browser blocked Google sign-in. Turn off strict tracking protection for this site, or try another browser.",
+    "termsLink": "Terms and conditions",
+    "privacyLink": "Privacy policy",
+    "agree": "I agree to the",
+    "and": "and the",
+    "agreeFirst": "Tick the box to agree to the Terms and conditions first.",
+    "signIn": "Sign in",
+    "signInDialog": {
+      "title": "Sign in to Tech Katta",
+      "text": "Articles, problems and notes are free with a Google account. Sign in once and your designs, scores and stars follow you to every device.",
+      "close": "Close"
+    },
+    "pageLock": {
+      "title": "Sign in to open this",
+      "text": "Articles, problems and notes are free with a Google account. Sign in once and everything opens, on every device."
+    },
+    "previewLock": {
+      "eyebrow": "FREE WITH A GOOGLE ACCOUNT",
+      "title": "Continue reading",
+      "text": "The rest of this article, its diagrams and read-aloud are free once you sign in. One sign-in opens every article, problem and note, on every device."
+    }
+  },
+  "privacy": {
+    "eyebrow": "PRIVACY",
+    "title": "What is kept when you sign in",
+    "updated": "Last updated 26 November 2026",
+    "sections": [
+      [
+        "Signing in",
+        "The home page, this Privacy policy and the Terms and conditions are open to everyone. The articles, notes and problems ask you to sign in with Google first. Before you sign in, your designs and challenge stars stay in this browser's storage and nowhere else."
+      ],
+      [
+        "What is kept",
+        "When you sign in with Google: your Google account ID, name (first and last), email address, the link to your profile picture, the country you signed in from, and when you signed in. Your designs and challenge stars, so they follow you to other devices. When you accepted the Terms and conditions, which include Tech Katta updates on Facebook and Instagram. Your Google password is never seen by this site."
+      ],
+      [
+        "Where it is kept",
+        "In a MongoDB Atlas database used only by this site. You stay signed in with a random token in a cookie that only the site's API can read; it ends when you sign out, after 30 days without a visit, or 90 days after you signed in. \"Sign out on all devices\" ends it everywhere at once."
+      ],
+      [
+        "Problems you submit",
+        "When you submit a problem while signed in, the API checks your design again and keeps the result: which problem, when, whether it was accepted, the score, its cost and latency, and how many hints you opened. Not the design itself or what you wrote. These results make each problem's acceptance rate and the \"cheaper than\" comparison. They are deleted with your account."
+      ],
+      [
+        "How the site is used",
+        "To learn which articles, problems and challenges help, the site records what you do on it: pages and articles you open, how far you read, components you add, runs, scores, and signing in or out. Each browser gets a random ID kept in its own storage, not a cookie. When you're signed in, these records are linked to your account. They stay in the same database, are never shared, and are deleted after 13 months. If your browser asks sites not to track you (Global Privacy Control or Do Not Track), nothing is recorded."
+      ],
+      [
+        "Ads on Facebook and Instagram",
+        "When you sign in you agree to Tech Katta updates on Facebook and Instagram: your email, name and country are hashed and uploaded to Meta to show you Tech Katta ads. The full details are in the Terms and conditions. To be left out, delete your account from the account menu, or hide Tech Katta ads in your Facebook or Instagram ad settings."
+      ],
+      [
+        "What is not done with it",
+        "No selling your data, no tracking cookies. The only outside analytics is Vercel Web Analytics, run by the company that hosts the site: it counts page views without cookies and without anything that identifies you, and it is skipped when your browser asks not to be tracked. Your email is not used to email you."
+      ],
+      [
+        "Deleting it",
+        "Use Delete my account in the account menu. Your account, designs, stars and the usage records linked to it are removed from the database straight away. The copy in your own browser stays until you clear it."
+      ],
+      [
+        "Feedback",
+        "The Feedback button on every page lets you tell us about a problem or an idea. Quick feedback sends your note. Visual feedback also takes a screenshot of the page when you open that tab, shows it to you first, and sends it with your note. Either way the page address (without anything after a ? or #), your browser, screen size, language, the site's version and the time go with it. It is sent through BugDrop (bugdrop.dev) to a public GitHub repository the owner uses to fix problems, so anyone can read what you send, the screenshot included: leave out anything private. Nothing is sent until you press Send. To turn the button off, open any page with ?feedback=off."
+      ]
+    ]
+  },
+  "terms": {
+    "eyebrow": "TERMS",
+    "title": "Terms and conditions",
+    "updated": "Last updated 13 November 2026",
+    "sections": [
+      [
+        "Using Tech Katta",
+        "Tech Katta is free to use for learning system design. The articles, figures and the design canvas are explanations, not professional advice; the canvas's prices and numbers are estimates. Please don't overload the site, copy it wholesale, or try to break into it."
+      ],
+      [
+        "Your account",
+        "You sign in with Google, and you agree to these terms and the Privacy policy when you do. You can sign out, sign out on all devices, or delete your account at any time from the account menu. An account used to abuse the site can be closed."
+      ],
+      [
+        "Your designs",
+        "Designs you make on the canvas are yours. They are kept in your account only so they show up on every device you use."
+      ],
+      [
+        "Updates on Facebook and Instagram",
+        "By signing in you agree to Tech Katta updates on Facebook and Instagram. Your email address, first and last name and country are turned into codes (SHA-256 hashes) and uploaded to Meta from time to time, so Meta can show Tech Katta ads to you on Facebook and Instagram, and to people with similar interests. Meta matches the codes against its own accounts. It does not get your designs, your stars or what you do on this site. To be left out, delete your account from the account menu: you are then left out of the next upload. You can also hide Tech Katta ads and ask Meta to forget you in your Facebook or Instagram ad settings. If you turned these updates off in the account menu before 13 November 2026, they stay off."
+      ],
+      [
+        "How the site is used",
+        "What the site records about how it is used, and how long it is kept, is in the Privacy policy."
+      ],
+      [
+        "Changes",
+        "If these terms change, the date at the top changes too, and you agree to the new terms the next time you sign in."
+      ]
+    ]
+  },
+  "changelog": [
+    {
+      "date": "29 Nov 2026",
+      "items": [
+        "The 3D scenes follow your scroll closely now, with no lag behind your finger. If your phone is slow for a moment while a page loads, the 3D no longer stays on its lowest setting: it speeds back up by itself.",
+        "3D is now the default everywhere, on every phone. A Try it in 2D button on each 3D scene switches to the flat view, and the choice is remembered on the other pages. If you ask your device for less motion, 3D waits for a tap.",
+        "New test on Tatkal booking, \"Bots at 10:00\": one bot sends 150 times the normal traffic (model figures), and an API gateway with a limit for each client keeps real travellers booking.",
+        "The footer no longer squeezes its text into a narrow column on tablets and small laptops.",
+        "Replay and Watch now open in 3D by default. Phones with little memory still start in 2D, and the 2D | 3D switch remembers your choice.",
+        "The judge now needs a load balancer (or an API gateway) in front of a group of servers, and the results show a normal month's cost against the budget.",
+        "Problem pages no longer crash on phones with little memory: the canvas now starts in 2D there, and you can switch to 3D.",
+        "The blue Report button is now called Feedback, and the Feedback tab shows in the screenshot you send.",
+        "On phones and tablets the top bar keeps Search, the theme button and Sign in together on the right, away from the logo."
+      ]
+    },
+    {
+      "date": "28 Nov 2026",
+      "items": [
+        "The first screen opens faster: the 3D scene now loads only when you press Play in 3D, and every article can be read as plain text.",
+        "Five articles and the URL shortener problem are open in full without signing in.",
+        "Fixed errors found in an audit of the articles, and the canvas problems now say which limits they relax.",
+        "New: Start here, with three learning paths by experience; and a progress panel on Home."
+      ]
+    },
+    {
+      "date": "27 Nov 2026",
+      "items": [
+        "Everything is free while Tech Katta is in beta; sign-in is optional.",
+        "The Report button: send a note or a screenshot you can draw on, from any page.",
+        "The Report screenshot is ready the moment you press it, even on slow phones."
+      ]
+    },
+    {
+      "date": "26 Nov 2026",
+      "items": [
+        "The problem workspace on phones is a focus screen: the brief, the canvas and the results each get the whole screen.",
+        "A part's settings close with Done or Back, and the parts row swipes.",
+        "Home, Learn, Solve and You are the four main places; Solve lists every problem in one place."
+      ]
+    },
+    {
+      "date": "24 Nov 2026",
+      "items": [
+        "Better phone layouts, larger tap targets and steadier page loading across the site."
+      ]
+    },
+    {
+      "date": "23 Nov 2026",
+      "items": [
+        "The 3D site becomes tech.katta.cc: stories you scroll through, a canvas that runs your design, and Replay in 3D."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1995 @@
+{
+  "section": "interview-questions",
+  "slug": "url-shortener",
+  "group": "easy",
+  "no": "QUESTION // 01",
+  "tag": "EASY",
+  "access": "free",
+  "date": "5 Nov 2026",
+  "title": "Design a URL shortener",
+  "dek": "Zotato sends crores of promo SMS, and every link in them is a short one like zot.to/2Bi. Turn long URLs into short codes, send people to the right page in milliseconds, and never hand out the same code twice.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A restaurant's marketing tool turns a long URL into a short one, optionally with a custom name (`zot.to/biryani50`) and an expiry date.",
+        "Anyone who opens the short link is sent to the long URL.",
+        "Out of scope here: user accounts, a dashboard, custom domains, and detailed analytics beyond counting clicks."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Redirect speed",
+          "Under 100 ms for most clicks"
+        ],
+        [
+          "Availability",
+          "99.9% of redirects work; creating links can be slightly less available"
+        ],
+        [
+          "Correctness",
+          "A code always points to the URL it was made for; no two links share a code"
+        ],
+        [
+          "Scale",
+          "10 crore new links a day, about 100 opens per link"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Writes: 10 crore links a day ÷ 86,400 s ≈ 1,200 a second. One database handles that.",
+        "Reads: 100 opens per link ≈ 1.2 lakh redirects a second on average, about 3.5 lakh at peak. That needs a cache in front.",
+        "Storage: about 500 bytes per link is 50 GB a day, roughly 18 TB a year. More than one machine should hold for long, so plan to shard by code.",
+        "Codes: 6 base-62 characters give 5,600 crore codes, gone in about 18 months at this rate. 7 characters give 3.5 lakh crore, enough for decades."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Link: `code`, `long_url`, `created_by`, `created_at`, `expires_at`.",
+        "Click: `code`, `at`, `country`, `device` (written to a stream, counted later)."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "POST /links        { \"url\": \"https://zotato.in/r/42/menu?offer=FIRST50\", \"alias\": \"biryani50\", \"expires\": \"2026-12-31\" }\n→ 201 { \"short\": \"https://zot.to/biryani50\" }\n\nGET /{code}\n→ 302 Location: https://zotato.in/r/42/menu?offer=FIRST50\n→ 404 if the code doesn't exist or has expired",
+      "say": "Two calls. POST to links with the long URL, and optionally a custom alias and an expiry, returns the short link. GET on the code answers with a 302 redirect to the long URL, or 404 if the code doesn't exist or has expired."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "shortener-flow",
+      "cap": "Creating a link: the links API turns its next ID into a code, stores `code → URL` and returns `zot.to/2Bi`. Opening one, a hundred times more often: the redirect service checks Redis, falls back to the database on a miss, answers 302, and drops a click event into a stream for analytics."
+    },
+    {
+      "t": "p",
+      "x": "Creating and opening are separate services because they scale differently: a few servers create links, many more answer redirects. Both use the same database, keyed by the code, so a redirect is one lookup by primary key."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Making short codes"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "HASH THE URL",
+      "what": "Hash the long URL (say MD5) and keep the first 7 characters.",
+      "use": "No coordination: any server can make a code alone, and the same URL always gets the same code.",
+      "avoid": "Two different URLs can share those 7 characters. You must check the database and retry on a clash, and the checks grow as the table fills.",
+      "ex": "Two restaurants' offer pages happen to start with the same hash prefix; the second one silently gets the first one's code unless you check.",
+      "like": "Naming children by the first letters of their surname: fine until two families share one."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "ONE COUNTER",
+      "what": "A single counter gives every new link the next number, written in base 62.",
+      "use": "Codes never clash, and they're as short as possible.",
+      "avoid": "Every create waits on one counter, a single point of failure. And codes are guessable in order: anyone can walk through `zot.to/2Bi`, `2Bj`, `2Bk`.",
+      "ex": "Link number 10,000 becomes `2Bi`.",
+      "like": "Token numbers at a bank counter: never two the same, but one machine prints them all."
+    },
+    {
+      "t": "type",
+      "name": "Best",
+      "kind": "BLOCKS OF IDS",
+      "what": "Each links server reserves a block of 1,000 numbers from the counter and hands them out from memory. If a server dies, the rest of its block is simply skipped.",
+      "use": "No clashes, one counter call per 1,000 links, and servers keep working briefly if the counter is down.",
+      "avoid": "Codes are still in order within a block. If guessable links matter (private documents), scramble the number first with a reversible shuffle, or add random characters.",
+      "ex": "Server A holds 10,000–10,999, server B 11,000–11,999.",
+      "like": "Each bank counter gets its own roll of tokens."
+    },
+    {
+      "t": "fig",
+      "id": "short-codes",
+      "cap": "The counter hands each links server a block of 1,000 IDs; each turns its next ID into base 62. Server A's 10,000 becomes `2Bi`, server B's 11,157 becomes `2TX`. No two servers can produce the same code."
+    },
+    {
+      "t": "p",
+      "x": "Custom aliases (`biryani50`) skip the counter: insert the alias as the code and let the database's unique key reject a duplicate, then ask the user to pick another. Keep aliases out of the counter's way too: if someone takes `2Bj`, the counter will hand out `2Bj` later and hit the same key. Require aliases of 8 characters or more, a length the counter won't reach for decades, or one with a `-`, which base 62 never uses."
+    },
+    {
+      "t": "h2",
+      "x": "Fast redirects at 3.5 lakh a second"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Index: the code is the primary key, so even without a cache a lookup is about a millisecond. Fine for a start, not for 3.5 lakh a second on one database.",
+        "Cache: most clicks are on links made in the last few days. Keeping the hottest 20% of a day's links in Redis is about 10 GB, and most redirects never reach the database. Cache-aside with a TTL, as in the Caching concept.",
+        "Edge: put the redirect behind a CDN that caches the 302 for a short time, so a link blasted in a crore SMS is answered near the customer. You lose per-click counting at the edge unless the CDN reports it."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "301 or 302"
+    },
+    {
+      "t": "p",
+      "x": "A 301 tells the browser the move is permanent, so next time it skips you entirely: less load, but you never see those clicks and can't change or expire the link. A 302 sends every open through you: more load, but accurate click counts and the freedom to change where a link goes. Zotato's marketing team wants the counts, so it's 302, with caching to carry the load."
+    },
+    {
+      "t": "h2",
+      "x": "Scaling the data"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Shard the links table by code (hash of the code), since every redirect looks up exactly one code. See the Sharding concept.",
+        "Replicate each shard; redirects can read from replicas, because a link that's a few hundred milliseconds old is rarely opened that fast. If a replica says a code doesn't exist, ask the primary before answering 404, and cache a 404 for seconds at most, so a brand-new link isn't stuck broken.",
+        "Expired links: don't delete them on the hot path. A nightly job removes them, and the redirect checks `expires_at` before answering."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Abuse"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Rate-limit link creation per account, so nobody makes millions of codes.",
+        "Check long URLs against a list of known malware and phishing sites before creating a link, and let people report bad links.",
+        "Never redirect to `javascript:` or other non-web schemes."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: the two calls, a database keyed by code, a working way to make codes (a counter is fine), and a cache once the read numbers come up.",
+        "Senior: the read-heavy numbers early, blocks of IDs or another clash-free scheme with its trade-offs, 301 vs 302 with a reason, sharding by code.",
+        "Lead: what happens when the counter or a shard is down, guessable codes, abuse, the edge cache vs click counting trade-off, and keeping it simple."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"The same long URL is shortened twice: same code?\" Optional: keep an index on `long_url` per account and return the existing code, at the cost of one more lookup per create.",
+            "\"Can a custom alias clash with a generated code?\" Yes, if they share a format: an alias `2Bj` is a code the counter will reach. Give them separate spaces: aliases of 8 or more characters, or with a `-`.",
+            "\"How do you count clicks without slowing redirects?\" Write a click event to a stream (Kafka) and count in a separate consumer; the redirect never waits for it.",
+            "\"What if Redis goes down?\" Redirects fall through to the database replicas; size them for a cold cache at the busiest hour, as in the \"cache restarts at dinner\" challenge.",
+            "\"Links in two regions?\" Give each region its own range of IDs, so codes stay unique without talking across regions."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "The same flood as a challenge: a promo SMS at 8 pm sends 30,000 taps a second at short links for 15 minutes. Keep redirects up without paying for a database that size.",
+      "to": "problems/challenge/sms-link",
+      "go": "Try the SMS link challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "The tests send one region's share of the traffic: 20,000 requests a second in the afternoon, 35,000 at the evening peak, about 98 opens for every new link. Counting a click is checked by its own request test; the load tests send opens and new links. Popular links are opened far more often than the rest: about 5 crore links get almost all the opens.",
+    "entities": {
+      "links": {
+        "rows": 5000000000,
+        "rowBytes": 500,
+        "growthPerDay": 100000000,
+        "fields": {
+          "code": "string",
+          "long_url": "string",
+          "user_id": "string",
+          "created_at": "time",
+          "expires_at": "time",
+          "clicks": "int"
+        },
+        "sample": [
+          {
+            "code": "ab12x",
+            "long_url": "https://zotato.in/menu/123",
+            "user_id": "u7",
+            "created_at": "2026-11-01T08:00:00Z",
+            "expires_at": null,
+            "clicks": 41
+          },
+          {
+            "code": "q9Lp",
+            "long_url": "https://katta.cc/a",
+            "user_id": "u2",
+            "created_at": "2026-11-02T08:00:00Z",
+            "expires_at": null,
+            "clicks": 3
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "long_url": [
+        "url",
+        "target_url",
+        "destination",
+        "original_url"
+      ],
+      "code": [
+        "short_code",
+        "slug",
+        "short_id"
+      ],
+      "clicks": [
+        "click_count",
+        "visits"
+      ]
+    },
+    "operations": [
+      {
+        "id": "redirect",
+        "name": "Open a short link",
+        "kind": "read",
+        "share": 0.99,
+        "sample": true,
+        "request": {
+          "method": "GET",
+          "path": "/ab12x"
+        },
+        "bytesOut": 500,
+        "keys": {
+          "entity": "links",
+          "skew": "zipf",
+          "active": 50000000
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "get",
+            "entity": "links",
+            "by": {
+              "code": "ab12x"
+            },
+            "fields": [
+              "long_url"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 302,
+          "body": {
+            "location": "$s1.long_url"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 200
+        },
+        "consistency": {
+          "maxStalenessSec": 300
+        }
+      },
+      {
+        "id": "create",
+        "name": "Make a short link",
+        "kind": "write",
+        "share": 0.01,
+        "request": {
+          "method": "POST",
+          "path": "/links",
+          "body": {
+            "long_url": "https://zotato.in/offers"
+          }
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "links",
+            "unique": [
+              "code"
+            ],
+            "values": {
+              "code": "zx81q",
+              "long_url": "https://zotato.in/offers",
+              "user_id": "u7",
+              "created_at": "2026-11-10T10:00:00Z",
+              "expires_at": null,
+              "clicks": 0
+            }
+          }
+        ],
+        "respond": {
+          "status": 201,
+          "body": {
+            "code": "$s1.code"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 500
+        },
+        "durable": true
+      },
+      {
+        "id": "click",
+        "name": "Count the click",
+        "kind": "write",
+        "share": 0,
+        "sample": false,
+        "request": {
+          "method": "POST",
+          "path": "/v1/links/q9Lp/clicks"
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "update",
+            "entity": "links",
+            "by": {
+              "code": "q9Lp"
+            },
+            "add": {
+              "clicks": 1
+            },
+            "timing": "defer",
+            "withinSec": 300
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "counted": true
+          }
+        }
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "tests": [
+      {
+        "id": "api-redirect",
+        "name": "Open a short link",
+        "desc": "A phone opens /ab12x and must be sent to the long address.",
+        "sample": true,
+        "op": "redirect"
+      },
+      {
+        "id": "api-create",
+        "name": "Shorten a link",
+        "desc": "A new link is stored and its code returned.",
+        "sample": true,
+        "op": "create"
+      },
+      {
+        "id": "api-click",
+        "name": "Count the click",
+        "desc": "Each open adds one to the link's clicks; this can happen a moment later.",
+        "op": "click"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "20,000 requests a second for an hour at 3 pm. Redirects must stay fast.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 20000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The evening peak",
+        "desc": "35,000 requests a second for an hour at 8 pm, the busiest hour of the day.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 35000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "promo",
+        "name": "A promo SMS at 8 pm",
+        "desc": "Zotato texts a link to 10 crore phones: for 15 minutes at 8 pm traffic jumps to 60,000 a second, five times the rest of the evening. New servers take 4 minutes to boot.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 60000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "redirect",
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. Links may open more slowly, but they must open, and no new link may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 35000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "redirect",
+            "availability": 99,
+            "p99Ms": 2000
+          },
+          {
+            "kind": "slo",
+            "op": "create",
+            "availability": 95,
+            "p99Ms": 2000
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the evening peak the database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 35000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "redirect",
+            "availability": 99.8,
+            "p99Ms": 2000
+          },
+          {
+            "kind": "slo",
+            "op": "create",
+            "availability": 90,
+            "p99Ms": 2000
+          }
+        ]
+      },
+      {
+        "id": "cold",
+        "name": "The cache restarts at the peak",
+        "desc": "At 8:10 pm the cache is emptied: until it fills again, its misses go to the database.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 35000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "cacheFlush"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.5
+          },
+          {
+            "kind": "noCrash",
+            "type": "database"
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A day of normal traffic (20,000 a second) on your design, storage and data transfer included. Over-buying is a failure too.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 20000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 26000
+          }
+        ]
+      }
+    ],
+    "rubric": {
+      "fr": [
+        {
+          "label": "Create a short link from a long URL",
+          "keys": [
+            "short",
+            "shorten",
+            "tiny url",
+            "tinyurl",
+            "make a link",
+            "create a link",
+            "create link",
+            "generate a code",
+            "long url into",
+            "tiny one",
+            "short code",
+            "short link"
+          ]
+        },
+        {
+          "label": "Redirect: opening the short link sends you to the long URL",
+          "keys": [
+            "redirect",
+            "302",
+            "301",
+            "sent to",
+            "takes you",
+            "goes to",
+            "send them to",
+            "forward"
+          ]
+        },
+        {
+          "label": "Custom alias (a name you choose)",
+          "keys": [
+            "alias",
+            "custom",
+            "vanity",
+            "choose the",
+            "pick the"
+          ]
+        },
+        {
+          "label": "Expiry date on a link",
+          "keys": [
+            "expir",
+            "ttl",
+            "valid until",
+            "valid till",
+            "end date"
+          ]
+        },
+        {
+          "label": "Count clicks",
+          "keys": [
+            "click",
+            "count",
+            "analytic",
+            "track visits",
+            "stats"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          20,
+          200
+        ],
+        "consistency": "eventual",
+        "readsPerWrite": [
+          30,
+          300
+        ]
+      },
+      "est": [
+        {
+          "id": "writes",
+          "label": "New links a second (average)",
+          "unit": "/s",
+          "answer": 1200,
+          "tol": 3,
+          "how": "10 crore a day ÷ 86,400 s ≈ 1,200"
+        },
+        {
+          "id": "reads",
+          "label": "Redirects a second at peak",
+          "unit": "/s",
+          "answer": 350000,
+          "tol": 3,
+          "how": "100 opens per link → 1.2 lakh a second on average, about 3× that at peak"
+        },
+        {
+          "id": "storage",
+          "label": "New storage a day",
+          "unit": "GB",
+          "answer": 50,
+          "tol": 3,
+          "how": "10 crore links × ~500 bytes ≈ 50 GB"
+        }
+      ],
+      "api": [
+        {
+          "label": "Create a link",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?(links|urls|short(en)?(-?urls)?|shortlinks)/?$"
+        },
+        {
+          "label": "Redirect by code",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(links/|r/)?(\\{[a-z_]+\\}|:[a-z_]+|<[a-z_]+>|[a-z0-9_]+)$"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "codes-2",
+          "q": "How do you make short codes that never collide?",
+          "options": [
+            "Hash the long URL and keep the first 7 characters of it",
+            "Pick 7 random characters and retry when the code exists",
+            "A counter handed out in blocks to each server, in base 62",
+            "Use the database row id as the code, exactly as it is"
+          ],
+          "answer": 2,
+          "why": "Blocks of a counter give every server unique numbers without asking anyone per request, and base 62 keeps them short. A hash or random code can collide and needs a check and retry on every create; a raw id is long and shows how many links exist."
+        },
+        {
+          "id": "redirect-2",
+          "q": "Which redirect does the short link send?",
+          "options": [
+            "301 (permanent): browsers remember it and skip asking us the next time",
+            "302 (temporary): every click comes back to us, so we can count it"
+          ],
+          "answer": 1,
+          "why": "A 301 saves traffic, but browsers stop asking, so click counts, edits and expiry stop working. Shorteners that count clicks use 302."
+        },
+        {
+          "id": "reads-2",
+          "q": "Where are most redirects answered?",
+          "options": [
+            "A cache in front of the store, for the popular links",
+            "The database, with an index on the short code",
+            "Read replicas of the database, one in each Indian region"
+          ],
+          "answer": 0,
+          "why": "Clicks follow a steep curve: a small set of links gets most of them, so a cache answers most redirects in memory and the store sees only the misses. An index or replicas still make every redirect a database read."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "Two things people do: make a short link (rare) and open one (constant). Which extras do marketing tools always ask for?"
+      },
+      {
+        "step": "estimates",
+        "x": "Start from 10 crore new links a day. Divide by 86,400 for writes a second, then multiply by opens per link for reads."
+      },
+      {
+        "step": "api",
+        "x": "One call creates a link and returns it. The other is the short link itself: a GET on the code that answers with a redirect."
+      },
+      {
+        "step": "design",
+        "x": "About 99 of every 100 requests are redirects that read the same popular links. What can answer repeated reads without touching the database?"
+      },
+      {
+        "step": "design",
+        "x": "Put a Cache between the Service and the database. Popular links are opened again and again, so a cache that holds only a fraction of the links still answers most opens; how many depends on its memory and how long it keeps each link."
+      },
+      {
+        "step": "design",
+        "x": "For the promo test, new Services arrive too late (4 minutes). Keep enough running before 8 pm, and give the cache enough nodes for 60,000 reads a second."
+      },
+      {
+        "step": "design",
+        "x": "Failures: spread the Service over two or three zones, give the database a Multi-AZ standby and read replicas (they answer reads while it fails over or while the cache refills), and give the cache a replica."
+      }
+    ],
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Link service",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 35,
+            "zones": 3
+          }
+        },
+        {
+          "id": "cache",
+          "type": "cache",
+          "x": 720,
+          "y": -120,
+          "name": "Hot links",
+          "config": {
+            "size": "cache.m5.large",
+            "nodes": 2,
+            "ttlSec": 3600,
+            "replica": true
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 960,
+          "y": 0,
+          "name": "Links DB",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "schema": {
+              "tables": [
+                {
+                  "name": "links",
+                  "fields": [
+                    {
+                      "name": "code",
+                      "type": "string"
+                    },
+                    {
+                      "name": "long_url",
+                      "type": "string"
+                    },
+                    {
+                      "name": "user_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "created_at",
+                      "type": "time"
+                    },
+                    {
+                      "name": "expires_at",
+                      "type": "time"
+                    },
+                    {
+                      "name": "clicks",
+                      "type": "int"
+                    }
+                  ],
+                  "key": [
+                    "code"
+                  ]
+                }
+              ]
+            },
+            "replicas": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "cache"
+        },
+        {
+          "from": "cache",
+          "to": "db"
+        },
+        {
+          "from": "app",
+          "to": "db"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "No database",
+        "why": "The service has nowhere to keep the links.",
+        "fails": "api-redirect",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          }
+        ]
+      },
+      {
+        "name": "Reads behind a queue",
+        "why": "The database is only reached through a queue and a worker; nobody can wait for that to answer a redirect.",
+        "fails": "api-redirect",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "worker",
+            "type": "server",
+            "x": 840,
+            "y": 0,
+            "name": "Worker",
+            "config": {
+              "size": "t3.medium",
+              "count": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "worker"
+          },
+          {
+            "from": "worker",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "The table has no long address",
+        "why": "links keeps codes but not where they lead.",
+        "fails": "api-redirect",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Links keyed by a number",
+        "why": "The table's key is a number, so finding a link by its code reads the whole table.",
+        "fails": "api-redirect",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 32,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": -120,
+            "name": "Hot links",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 2,
+              "ttlSec": 3600,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "id",
+                        "type": "int"
+                      },
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "No cache",
+        "why": "Every open reads the database: 35,000 lookups a second is more than it can take.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 32,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Sized for the average only",
+        "why": "Enough Services for the evening, not for the promo's 60,000 a second; new ones arrive 4 minutes too late.",
+        "fails": "promo",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 16,
+              "zones": 3,
+              "autoscale": true,
+              "maxCount": 40
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": -120,
+            "name": "Hot links",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 2,
+              "ttlSec": 3600,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every Service is in one zone: when it goes dark, nothing answers.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 32,
+              "zones": 1
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": -120,
+            "name": "Hot links",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 2,
+              "ttlSec": 3600,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "The database has no standby: when it crashes, new links can't be stored for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 32,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": -120,
+            "name": "Hot links",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 2,
+              "ttlSec": 3600,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": false,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Write-back cache",
+        "why": "New links are written to the cache, which saves them to the database later; a crash loses them.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 32,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": -120,
+            "name": "Hot links",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 2,
+              "ttlSec": 3600,
+              "replica": true,
+              "writePolicy": "back"
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Link service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": -120,
+            "name": "Hot links",
+            "config": {
+              "size": "cache.r5.large",
+              "nodes": 6,
+              "ttlSec": 3600,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Links DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "links",
+                    "fields": [
+                      {
+                        "name": "code",
+                        "type": "string"
+                      },
+                      {
+                        "name": "long_url",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "expires_at",
+                        "type": "time"
+                      },
+                      {
+                        "name": "clicks",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "code"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 5,
+              "shards": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "ttl:cache",
+      "engine:db:dynamodb",
+      "engine:db:cassandra",
+      "cut:app-db"
+    ],
+    "mutantsAllowedWhy": {
+      "ttl:cache": "Writers clear the cache, so a longer TTL changes nothing.",
+      "engine:db:dynamodb": "DynamoDB is an equally good store for links.",
+      "engine:db:cassandra": "Cassandra is an equally good store for links.",
+      "cut:app-db": "Writes still reach the database through the write-through cache."
+    }
+  }
+}
