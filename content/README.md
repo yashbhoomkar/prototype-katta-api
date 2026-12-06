@@ -32,15 +32,18 @@ A release is validated (`node backend/scripts/check-content.mjs <dir>`) before `
 
 ## Article blocks
 
-What there is (owner, 2026-11-09 and 2026-11-10): the technical articles follow the reference site's system design
-library, no more and no less, in our own words, figures and examples (don't name that site on ours).
+Our own structure (owner, 2026-12-06; this replaces the rule of 2026-11-09 that the articles follow another site's
+library): each article is planned from our own outline, told through our own examples (Zotato) and figures, and cites
+primary sources (standards, official documentation, companies' own engineering posts). It must not follow another
+site's article: not its title, its order of topics or the examples and side remarks it chose, and it doesn't name
+other learning sites. Networking for system design (2026-12-06) is the first article rewritten this way.
 - **Sections** (`site.json` `dashboard.sections`): Concepts (Core concepts, Recurring patterns, Specialised data),
   Components (Tools by name), Interview Questions (Start here: seven guides; then the problems), Quick Notes, Real
   systems (case studies, each retelling one company's public engineering post and citing it). The Problems tab is
   added by the frontend from `site.json` `problems`. **There is no Lab tab** (removed 2026-11-10): the design canvas
   opens inside a problem's workspace, in a challenge opened from Problems (`/dashboard/problems/challenge/<id>/`),
   and in the landing page's IND vs PAK.
-- **Interview Questions**: the reference's 32 problem breakdowns plus IND vs PAK (QUESTION // 22, group `hard`),
+- **Interview Questions**: 32 problem breakdowns plus IND vs PAK (QUESTION // 22, group `hard`),
   each with `practice` (below). On 2026-11-10, 21 of the 32 are written; the other 11 are being added.
 - A section without a library card gets its header from `dashboard.heads[<section>]` = `{eyebrow, desc}`.
 - A topic with several parts keeps them as `h2` parts with `h3` sections. Figures live in one module per sub-tab or,
@@ -49,7 +52,7 @@ library, no more and no less, in our own words, figures and examples (don't name
 `access` is `"free"` or `"paid"`. A **free** article is the free sample: the API serves it in full to anyone, signed out too (and its
 solution and wrong designs, for a problem), the pre-rendered page for search engines carries its full text, and the lists show a small
 "Free" label. Everything else is **paid**: signed out, a reader gets only its public part (`backend/src/content/public.js`), and search
-engines get that part plus paywall markup. The sample (chosen 2026-11-27): How to answer, Networking essentials (Concepts), Redis
+engines get that part plus paywall markup. The sample (chosen 2026-11-27): How to answer, Networking for system design (Concepts), Redis
 (Components), Discord messages (Real systems) and the URL shortener, the one free problem: its canvas, tests, hints and solution open signed
 out (the validator allows at most one free problem). To change the sample, change the `access` fields and the lists in the tests
 (`backend/test/content.test.js`, `gate.test.js`, `frontend/src/seo.test.js`). The challenges and videos are paid.

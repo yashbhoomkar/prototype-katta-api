@@ -447,9 +447,9 @@
       {
         "target": ".d-list > section:first-of-type li:first-child",
         "title": "Start here",
-        "text": "Networking essentials comes first: how one request gets from a phone to a server and back. The articles after it assume it.",
+        "text": "Networking for system design comes first: how one request gets from a phone to a server and back. The articles after it assume it.",
         "cta": {
-          "label": "Read Networking essentials →",
+          "label": "Read Networking for system design →",
           "href": "#concepts/networking-essentials"
         }
       }
@@ -611,7 +611,7 @@
         "title": "A tour on every page",
         "text": "Press Tour on any page and it explains that page.",
         "cta": {
-          "label": "Start with Networking essentials →",
+          "label": "Start with Networking for system design →",
           "href": "#concepts/networking-essentials"
         }
       }

@@ -17,7 +17,7 @@
       ],
       "rows": [
         [
-          "Networking essentials",
+          "Networking for system design",
           "When you draw the first boxes, choose how the client talks to you, or explain why a response is slow."
         ],
         [
@@ -57,7 +57,7 @@
     },
     {
       "t": "h2",
-      "x": "Networking essentials"
+      "x": "Networking for system design"
     },
     {
       "t": "p",
@@ -68,7 +68,7 @@
       "items": [
         "Comes up: When you draw the first boxes, choose how the client talks to you, or explain why a response is slow.",
         "Say: Use HTTP and REST unless a requirement says otherwise; use WebSockets or server-sent events only for live updates; put a load balancer in front of every group of servers.",
-        "Read: 'Networking essentials' in Concepts."
+        "Read: 'Networking for system design' in Concepts."
       ]
     },
     {

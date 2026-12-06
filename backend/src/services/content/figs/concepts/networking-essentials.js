@@ -1,4 +1,4 @@
-// Concepts › Networking essentials: the figure ids this article's frontend module (frontend/src/figs/concepts/networking-essentials.jsx) draws.
+// Concepts › Networking for system design: the figure ids this article's frontend module (frontend/src/figs/concepts/networking-essentials.jsx) draws.
 export const FIGS = [
   'nw-stack',
   'nw-ip',
@@ -15,9 +15,6 @@ export const FIGS = [
   'nw-ws',
   'nw-webrtc',
   'nw-scale',
-  'nw-client-lb',
-  'nw-dns-lb',
-  'nw-lb-choose',
   'nw-dedicated',
   'nw-lb-conn',
   'nw-lb-request',

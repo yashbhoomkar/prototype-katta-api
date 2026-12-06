@@ -88,7 +88,7 @@
     },
     {
       "t": "p",
-      "x": "REST covers the great majority of interview problems. If nothing in the requirements points elsewhere, say 'I'll use a REST API' and start listing resources; nobody will mark you down for it. Live updates are a separate decision: SSE and WebSockets are persistent connections rather than request-and-response APIs, and they are covered under 'Pushing updates' in Networking essentials and 'Live updates at scale' in Recurring patterns."
+      "x": "REST covers the great majority of interview problems. If nothing in the requirements points elsewhere, say 'I'll use a REST API' and start listing resources; nobody will mark you down for it. Live updates are a separate decision: SSE and WebSockets are persistent connections rather than request-and-response APIs, and they are covered under 'When the server speaks first' in Networking for system design and 'Live updates at scale' in Recurring patterns."
     },
     {
       "t": "h3",
@@ -558,7 +558,7 @@
     },
     {
       "t": "p",
-      "x": "A common Zotato shape: the apps talk REST to an API gateway; behind it, Orders, Payments, Dispatch and Menu call each other over gRPC. The figure in 'REST, GraphQL and gRPC' in Networking essentials shows this split."
+      "x": "A common Zotato shape: the apps talk REST to an API gateway; behind it, Orders, Payments, Dispatch and Menu call each other over gRPC. The figure in 'Choosing an API style by who is calling' in Networking for system design shows this split."
     },
     {
       "t": "h3",
@@ -765,7 +765,7 @@
     },
     {
       "t": "p",
-      "x": "The figure 'The same payment, sent twice' under 'When calls fail' in Networking essentials walks through a retried payment step by step."
+      "x": "'Make the retry harmless', under 'When a call fails' in Networking for system design, walks through a retried payment step by step."
     },
     {
       "t": "fig",
