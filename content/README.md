@@ -37,6 +37,12 @@ library): each article is planned from our own outline, told through our own exa
 primary sources (standards, official documentation, companies' own engineering posts). It must not follow another
 site's article: not its title, its order of topics or the examples and side remarks it chose, and it doesn't name
 other learning sites. Networking for system design (2026-12-06) is the first article rewritten this way.
+
+International (owner, 2026-12-06): Tech Katta is for engineers anywhere, so the stories are too. Zotato is an
+international food delivery app: its home region is US East (Virginia), with regions in Europe (Frankfurt) and Asia
+(Mumbai). Use US dollars, names and places from more than one country, and example IP addresses from the ranges
+reserved for documentation (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). Networking for system design is the first
+article told this way; the rest of the library follows.
 - **Sections** (`site.json` `dashboard.sections`): Concepts (Core concepts, Recurring patterns, Specialised data),
   Components (Tools by name), Interview Questions (Start here: seven guides; then the problems), Quick Notes, Real
   systems (case studies, each retelling one company's public engineering post and citing it). The Problems tab is
