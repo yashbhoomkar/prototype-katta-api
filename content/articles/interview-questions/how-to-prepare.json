@@ -20,7 +20,7 @@
     {
       "t": "list",
       "items": [
-        "Networking essentials, API design, Data modelling: how requests travel, what the API looks like, how the data is shaped.",
+        "Networking for system design, API design, Data modelling: how requests travel, what the API looks like, how the data is shaped.",
         "Caching, Sharding, Consistent hashing, CAP theorem, Database indexing: how a design copes with load and with machines that fail.",
         "Numbers to know: what one machine can really do, so you scale only when the numbers say so.",
         "Then the ten Components, at least their 'In an interview' and 'Numbers worth remembering' parts."

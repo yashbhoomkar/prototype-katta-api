@@ -43,7 +43,7 @@
     },
     {
       "t": "p",
-      "x": "The first time Priya's app talks to api.zotato.in, it pays for four round trips: a DNS lookup to turn the name into an address, a TCP handshake to open a connection, a TLS handshake to agree keys, and finally the request itself. On 4G at 60 ms a round trip, that is about 240 ms before the server starts working. Once the connection is open, each further request costs one round trip."
+      "x": "The first time Priya's app talks to api.zotato.in, it pays for four round trips: a DNS lookup to turn the name into an address, a TCP handshake to open a connection, a TLS handshake to agree keys, and finally the request itself. On 4G at 60 ms a round trip, that is about 240 ms of round trips before the answer is back, plus the server's own time. Once the connection is open, each further request costs one round trip."
     },
     {
       "t": "fig",
@@ -218,11 +218,11 @@
     },
     {
       "t": "p",
-      "x": "GET reads, POST creates, PUT replaces, PATCH changes some fields, DELETE removes. GET, PUT and DELETE are safe to repeat; a repeated POST /orders may place a second order, which matters because clients and proxies retry (the last part shows the fix)."
+      "x": "GET reads, POST creates, PUT replaces, PATCH changes some fields, DELETE removes. GET changes nothing; GET, PUT and DELETE are idempotent, so repeating them is harmless; a repeated POST /orders may place a second order, which matters because clients and proxies retry (the last part shows the fix)."
     },
     {
       "t": "p",
-      "x": "The status code's first digit tells the caller what to do: 2xx worked; 3xx look elsewhere; 4xx change the request, because repeating it won't help (400, 401, 403, 404, 429); 5xx the server failed and a later retry might work."
+      "x": "The status code's first digit tells the caller what to do: 2xx worked; 3xx look elsewhere; 4xx change the request, because repeating it won't help (400, 401, 403, 404), except 429, which means wait and then retry; 5xx the server failed and a later retry might work."
     },
     {
       "t": "h3",
@@ -461,6 +461,11 @@
     },
     {
       "t": "fig",
+      "id": "nw-lb-conn",
+      "cap": "Layer 4: one decision per connection; everything inside it goes to the same server, unread."
+    },
+    {
+      "t": "fig",
       "id": "nw-lb-request",
       "cap": "Layer 7 reads each request, so it can route /api and /img to different servers."
     },
@@ -535,7 +540,7 @@
     },
     {
       "t": "p",
-      "x": "A cloud region, such as Mumbai, is split into zones: separate buildings a millisecond apart. Three zones survive a building failing at almost no cost. Zotato's users are in India, so Mumbai serves everyone; Hyderabad adds resilience. A US region would help nobody."
+      "x": "A cloud region, such as Mumbai, is split into zones: separate buildings 1 to 2 ms apart. Running in three zones survives a building failing at almost no cost. Zotato's users are all in India, so it needs no region abroad: a US region would help nobody."
     },
     {
       "t": "h3",
@@ -548,7 +553,7 @@
     {
       "t": "fig",
       "id": "cdn-edge",
-      "cap": "Each city's edge keeps a copy, so the origin is asked once."
+      "cap": "Each city's edge keeps a copy; a miss goes to a shared shield, so Zotato's origin is asked once."
     },
     {
       "t": "h3",
@@ -556,7 +561,7 @@
     },
     {
       "t": "p",
-      "x": "A Pune order never needs a Chennai rider. So the West region can serve Mumbai and Pune with its own services and database, and the South serve Chennai and Bengaluru. Only a little, such as Priya's account, is needed everywhere."
+      "x": "A Pune order never needs a Chennai rider. So Zotato runs two regions, each with its own services and database: West in Mumbai serves Mumbai and Pune, South in Hyderabad serves Chennai and Bengaluru. Each also survives the other failing. Only a little, such as Priya's account, is needed in both."
     },
     {
       "t": "fig",
@@ -576,11 +581,11 @@
     },
     {
       "t": "more",
-      "label": "Go deeper: what a second region costs",
+      "label": "Go deeper: data both regions need",
       "body": [
         {
           "t": "p",
-          "x": "Writes must reach the other region: synchronously, every write pays the distance; in the background, a failover can lose the newest ones. Most designs let one region take writes and keep the other on standby."
+          "x": "Priya's account is written in her home region and copied to the other. Copying synchronously makes every account change pay the distance; copying in the background means the copy can be seconds behind, and a region failing can lose the newest change. For accounts, which change rarely, the background copy is usually fine."
         }
       ]
     },
@@ -606,7 +611,7 @@
     },
     {
       "t": "p",
-      "x": "Brief failures pass, so retry, but wait longer each time (backoff) and randomise the wait (jitter), so a thousand phones don't retry in step. Stop after a few tries, retry only timeouts, 503 and 429, and retry in one layer only: three layers retrying three times turn one failure into 27 calls."
+      "x": "Brief failures pass, so retry, but wait longer each time (backoff) and randomise the wait (jitter), so a thousand phones don't retry in step. Stop after a few tries, retry only timeouts, 503 and 429, and retry in one layer only: three layers each trying three times turn one failure into 27 calls."
     },
     {
       "t": "fig",
