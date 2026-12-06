@@ -18,7 +18,7 @@
     },
     {
       "t": "p",
-      "x": "Priya is in Pune. She opens the Zotato app and taps Track on order 9101. Before Zotato's server spends a single millisecond on her order, her phone and that server have to find each other, agree to talk and agree on encryption keys. Each of those steps is a round trip: a message goes out and the reply comes back. Most of what networking means in a system design is counting these round trips and knowing what each one costs."
+      "x": "Priya is in New York. She opens the Zotato app and taps Track on order 9101. Before Zotato's server spends a single millisecond on her order, her phone and that server have to find each other, agree to talk and agree on encryption keys. Each of those steps is a round trip: a message goes out and the reply comes back. Most of what networking means in a system design is counting these round trips and knowing what each one costs."
     },
     {
       "t": "h3",
@@ -31,11 +31,11 @@
     {
       "t": "fig",
       "id": "nw-light",
-      "cap": "The floor set by physics, and the round trips a real network gives, from Zotato's servers in Mumbai. Code can't buy back distance."
+      "cap": "The floor set by physics, and the round trips a real network gives, from Zotato's servers in Virginia. Code can't buy back distance."
     },
     {
       "t": "p",
-      "x": "Worth remembering: under a millisecond inside a data centre, 1 to 2 ms between zones of one region, 40 to 80 ms from a phone on 4G, about 200 ms between India and the US east coast."
+      "x": "Worth remembering: under a millisecond inside a data centre, 1 to 2 ms between zones of one region, 40 to 80 ms from a phone on 4G, about 80 ms across the Atlantic, and about 200 ms between the US east coast and India."
     },
     {
       "t": "h3",
@@ -43,7 +43,7 @@
     },
     {
       "t": "p",
-      "x": "The first time Priya's app talks to api.zotato.in, it pays for four round trips: a DNS lookup to turn the name into an address, a TCP handshake to open a connection, a TLS handshake to agree keys, and finally the request itself. On 4G at 60 ms a round trip, that is about 240 ms of round trips before the answer is back, plus the server's own time. Once the connection is open, each further request costs one round trip."
+      "x": "The first time Priya's app talks to api.zotato.com, it pays for four round trips: a DNS lookup to turn the name into an address, a TCP handshake to open a connection, a TLS handshake to agree keys, and finally the request itself. On 4G at 60 ms a round trip, that is about 240 ms of round trips before the answer is back, plus the server's own time. Once the connection is open, each further request costs one round trip."
     },
     {
       "t": "fig",
@@ -99,7 +99,7 @@
     },
     {
       "t": "p",
-      "x": "Priya's phone knows a name, api.zotato.in. DNS turns it into an address, such as 13.235.4.20, with a time to live, say 60 seconds. The phone and its resolver keep the answer that long, so most lookups are free, and a changed record reaches everyone only as old copies expire."
+      "x": "Priya's phone knows a name, api.zotato.com. DNS turns it into an address, such as 203.0.113.20, with a time to live, say 60 seconds. The phone and its resolver keep the answer that long, so most lookups are free, and a changed record reaches everyone only as old copies expire."
     },
     {
       "t": "h3",
@@ -169,7 +169,7 @@
     },
     {
       "t": "p",
-      "x": "HTTPS is HTTP inside TLS: nobody on the way can read or change the request, and the certificate proves the phone reached the real api.zotato.in."
+      "x": "HTTPS is HTTP inside TLS: nobody on the way can read or change the request, and the certificate proves the phone reached the real api.zotato.com."
     },
     {
       "t": "h3",
@@ -289,13 +289,13 @@
     {
       "t": "code",
       "label": "orders.proto",
-      "x": "message Order {\n  string id = 1;\n  int64 amount_paise = 2;\n  string city = 3;\n}\nservice Orders {\n  rpc GetOrder(GetOrderRequest) returns (Order);\n  rpc WatchOrder(GetOrderRequest) returns (stream OrderEvent);\n}",
-      "say": "An Order message has an id, an amount in paise and a city, numbered one to three. The Orders service has two calls: GetOrder returns one order, and WatchOrder returns a stream of order events."
+      "x": "message Order {\n  string id = 1;\n  int64 amount_cents = 2;\n  string city = 3;\n}\nservice Orders {\n  rpc GetOrder(GetOrderRequest) returns (Order);\n  rpc WatchOrder(GetOrderRequest) returns (stream OrderEvent);\n}",
+      "say": "An Order message has an id, an amount in cents and a city, numbered one to three. The Orders service has two calls: GetOrder returns one order, and WatchOrder returns a stream of order events."
     },
     {
       "t": "fig",
       "id": "nw-grpc",
-      "cap": "REST at the edge; gRPC inside, where the order is 18 bytes instead of 49."
+      "cap": "REST at the edge; gRPC inside, where the order is 19 bytes instead of 51."
     },
     {
       "t": "h3",
@@ -376,8 +376,8 @@
     {
       "t": "code",
       "label": "An event stream",
-      "x": "HTTP/1.1 200 OK\nContent-Type: text/event-stream\n\nid: 1\ndata: {\"status\":\"accepted\"}\n\nid: 2\ndata: {\"status\":\"cooking\"}\n\nid: 3\ndata: {\"status\":\"picked_up\",\"rider\":\"Ravi\"}\n",
-      "say": "One response that stays open. Event 1: accepted. Event 2: cooking. Event 3: picked up, with Ravi as the rider."
+      "x": "HTTP/1.1 200 OK\nContent-Type: text/event-stream\n\nid: 1\ndata: {\"status\":\"accepted\"}\n\nid: 2\ndata: {\"status\":\"cooking\"}\n\nid: 3\ndata: {\"status\":\"picked_up\",\"rider\":\"Leo\"}\n",
+      "say": "One response that stays open. Event 1: accepted. Event 2: cooking. Event 3: picked up, with Leo as the rider."
     },
     {
       "t": "fig",
@@ -390,7 +390,7 @@
     },
     {
       "t": "p",
-      "x": "Priya and Ravi message both ways. A WebSocket starts as an HTTP request to switch protocols; after that, either side sends whenever it likes. A message for Ravi must reach whichever chat server holds his connection, usually through pub/sub such as Redis."
+      "x": "Priya and Leo, her rider, message both ways. A WebSocket starts as an HTTP request to switch protocols; after that, either side sends whenever it likes. A message for Leo must reach whichever chat server holds his connection, usually through pub/sub such as Redis."
     },
     {
       "t": "fig",
@@ -540,7 +540,7 @@
     },
     {
       "t": "p",
-      "x": "A cloud region, such as Mumbai, is split into zones: separate buildings 1 to 2 ms apart. Running in three zones survives a building failing at almost no cost. Zotato's users are all in India, so it needs no region abroad: a US region would help nobody."
+      "x": "A cloud region, such as Virginia, is split into zones: separate buildings 1 to 2 ms apart. Running in three zones survives a building failing at almost no cost. Zotato's users are in North America, Europe and India, so one region can't serve them all quickly: from Virginia, every round trip to Mumbai costs about 200 ms."
     },
     {
       "t": "h3",
@@ -548,7 +548,7 @@
     },
     {
       "t": "p",
-      "x": "A CDN keeps copies in hundreds of cities: Delhi's first request for a photo goes to Zotato, and the rest of Delhi gets it locally in milliseconds. It suits whatever many people read and may be slightly stale; it does nothing for Priya's own order."
+      "x": "A CDN keeps copies in hundreds of cities: Chicago's first request for a photo goes to Zotato, and the rest of Chicago gets it locally in milliseconds. It suits whatever many people read and may be slightly stale; it does nothing for Priya's own order."
     },
     {
       "t": "fig",
@@ -561,7 +561,7 @@
     },
     {
       "t": "p",
-      "x": "A Pune order never needs a Chennai rider. So Zotato runs two regions, each with its own services and database: West in Mumbai serves Mumbai and Pune, South in Hyderabad serves Chennai and Bengaluru. Each also survives the other failing. Only a little, such as Priya's account, is needed in both."
+      "x": "A New York order never needs a London rider. So Zotato runs a region on each continent it serves, each with its own services and database: US East in Virginia serves New York and Toronto, Europe in Frankfurt serves London and Paris, Asia in Mumbai serves Mumbai and Bengaluru. Each also survives the others failing. Only a little, such as Priya's account, is needed in more than one."
     },
     {
       "t": "fig",
@@ -581,11 +581,11 @@
     },
     {
       "t": "more",
-      "label": "Go deeper: data both regions need",
+      "label": "Go deeper: data more than one region needs",
       "body": [
         {
           "t": "p",
-          "x": "Priya's account is written in her home region and copied to the other. Copying synchronously makes every account change pay the distance; copying in the background means the copy can be seconds behind, and a region failing can lose the newest change. For accounts, which change rarely, the background copy is usually fine."
+          "x": "Priya's account is written in her home region and copied to the others. Copying synchronously makes every account change pay the distance; copying in the background means the copy can be seconds behind, and a region failing can lose the newest change. For accounts, which change rarely, the background copy is usually fine."
         }
       ]
     },
@@ -595,7 +595,7 @@
     },
     {
       "t": "p",
-      "x": "Priya pays ₹349. Payments calls the provider, and the call can be lost, slow, refused, or succeed with the reply lost. The last looks exactly like the first, which is what makes it dangerous."
+      "x": "Priya pays $24.90. Payments calls the provider, and the call can be lost, slow, refused, or succeed with the reply lost. The last looks exactly like the first, which is what makes it dangerous."
     },
     {
       "t": "h3",
@@ -624,7 +624,7 @@
     },
     {
       "t": "p",
-      "x": "Retrying 'charge ₹349' after a lost reply charges Priya twice. So the app names the payment with an idempotency key, sends the same key with every retry, and Payments stores each key with its result: a repeat gets the stored result. Payment providers accept these keys too."
+      "x": "Retrying 'charge $24.90' after a lost reply charges Priya twice. So the app names the payment with an idempotency key, sends the same key with every retry, and Payments stores each key with its result: a repeat gets the stored result. Payment providers accept these keys too."
     },
     {
       "t": "fig",
