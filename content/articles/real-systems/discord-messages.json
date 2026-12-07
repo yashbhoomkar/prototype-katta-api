@@ -23,7 +23,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-timeline",
+      "id": "discord-timeline",
       "cap": "From 12 Cassandra nodes in 2017 to 177 in 2022, then to 72 ScyllaDB nodes after a nine-day copy."
     },
     {
@@ -55,7 +55,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-snowflake",
+      "id": "discord-snowflake",
       "cap": "A Snowflake's top bits are a timestamp, so a bigger ID is a later message."
     },
     {
@@ -78,7 +78,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-partition",
+      "id": "discord-partition",
       "cap": "Channel 42's messages, one partition per time window, each partition kept on three nodes."
     },
     {
@@ -106,7 +106,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-lsm",
+      "id": "discord-lsm",
       "cap": "A write touches the log and memory once; a read may open several files until compaction merges them."
     },
     {
@@ -142,7 +142,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-hot",
+      "id": "discord-hot",
       "cap": "A burst on channel 42 slows its nodes, and every quorum query that needs those nodes waits too."
     },
     {
@@ -195,7 +195,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-route",
+      "id": "discord-route",
       "cap": "Consistent hashing gives each channel one data service instance, so its duplicates meet there."
     },
     {
@@ -223,7 +223,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-shards",
+      "id": "discord-shards",
       "cap": "One shared heap pauses for garbage collection; one shard per core keeps each core's work apart."
     },
     {
@@ -251,7 +251,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-superdisk",
+      "id": "discord-superdisk",
       "cap": "Reads from local SSDs, writes to both: the speed of local disks with the durability of a persistent disk."
     },
     {
@@ -287,7 +287,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-migrate",
+      "id": "discord-migrate",
       "cap": "Token ranges are copied in parallel, and each finished range is checkpointed so the copy can resume."
     },
     {
@@ -308,7 +308,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-shadow",
+      "id": "discord-shadow",
       "cap": "A small share of reads goes to both databases and the answers are compared before the switch."
     },
     {
@@ -359,7 +359,7 @@
     },
     {
       "t": "fig",
-      "id": "dm-results",
+      "id": "discord-results",
       "cap": "Fewer, bigger nodes, and a p99 that is low and steady instead of wide."
     },
     {
