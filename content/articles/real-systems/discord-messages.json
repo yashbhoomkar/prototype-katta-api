@@ -378,18 +378,8 @@
       ]
     },
     {
-      "t": "h2",
-      "x": "In an interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Choose a partition key that spreads the load, and bound each partition with a time bucket. Then say what happens when one channel is far busier than the rest.",
-        "For many identical reads at once, coalesce them, and route by key so the duplicates reach the same coalescer.",
-        "With quorum reads, one slow replica slows every query that needs it, so a hot spot spreads.",
-        "For a big migration: copy old data with checkpoints so the copy can resume, compare reads between old and new, then switch.",
-        "Related: 'Cassandra' in Components, 'Sharding' and 'Consistent hashing' in Concepts, and 'Design a chat app' in Interview Questions."
-      ]
+      "t": "p",
+      "x": "Related: 'Cassandra' in Components, 'Sharding' and 'Consistent hashing' in Concepts, and 'Design a chat app' in Interview Questions."
     },
     {
       "t": "p",
