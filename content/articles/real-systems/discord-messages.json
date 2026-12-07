@@ -5,41 +5,180 @@
   "no": "CASE // 02",
   "tag": "MESSAGE STORAGE",
   "access": "free",
-  "date": "9 Nov 2026",
-  "title": "Discord: trillions of messages, from Cassandra to ScyllaDB",
-  "dek": "Discord's message store had grown to 177 Cassandra nodes that kept paging the on-call team. The fix was a service in front of the database that merges identical reads, a move to ScyllaDB, and a copy of trillions of messages that took nine days.",
+  "date": "7 Dec 2026",
+  "title": "Discord's message store: from Cassandra to ScyllaDB, trillions of messages later",
+  "dek": "How Discord stores a message, why one busy channel slowed everyone, the data services that merge identical reads, why ScyllaDB, the disks under it, and a copy of trillions of messages in nine days. Told with Discord's own numbers.",
   "body": [
     {
       "t": "h2",
-      "x": "How messages were stored"
+      "x": "Where things stood in 2022"
     },
     {
       "t": "p",
-      "x": "Every ID at Discord is a Snowflake, which sorts by time. Messages are partitioned by channel ID plus a bucket, a fixed window of time, so one partition holds one channel's messages for one window, kept on three replicas. The cluster grew from 12 nodes holding billions of messages in 2017 to 177 nodes holding trillions at the start of 2022."
+      "x": "Discord keeps every message anyone has sent, and people scroll back years. In 2017 its messages lived on 12 Cassandra nodes and numbered in the billions. By the start of 2022 the same cluster had 177 nodes and held trillions of messages."
     },
     {
-      "t": "code",
-      "label": "THE MESSAGES TABLE, SIMPLIFIED (OUR SKETCH)",
-      "x": "CREATE TABLE messages (\n  channel_id bigint,\n  bucket     int,      -- a fixed window of time\n  message_id bigint,   -- a Snowflake: sorts by time\n  author_id  bigint,\n  content    text,\n  PRIMARY KEY ((channel_id, bucket), message_id)\n);",
-      "say": "A simplified messages table. The partition key is the channel ID and a time bucket together. Inside a partition, rows are sorted by message ID, which sorts by time. Each message also has its author and its text."
+      "t": "p",
+      "x": "The size wasn't the trouble; the running was. Discord's engineers called it a high-toil system: the on-call team was paged often, latency was hard to predict, and some maintenance had been cut back because it had become too expensive to do."
     },
     {
-      "t": "h2",
-      "x": "Why it became hard to run"
+      "t": "fig",
+      "id": "dm-timeline",
+      "cap": "From 12 Cassandra nodes in 2017 to 177 in 2022, then to 72 ScyllaDB nodes after a nine-day copy."
+    },
+    {
+      "t": "p",
+      "x": "The fix took three steps, and their order is the lesson: first a service in front of the database to calm the traffic, then a new database, then one fast copy of everything."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Channels are uneven. A server for a few friends sends a tiny fraction of the messages a server with hundreds of thousands of members does, and when thousands of people open one busy channel at once, they all read the same partition.",
-        "Reads cost more than writes. In Cassandra a write goes to a commit log and an in-memory table; a read may have to check that table and several files on disk (SSTables).",
-        "One hot partition hurt everyone. Reads and writes used quorum consistency, so every query that touched the nodes holding the hot partition waited behind it.",
-        "Maintenance fell behind. Compaction, which merges the disk files so reads stay cheap, lagged; the team took nodes out of service to let them compact and brought them back, again and again.",
-        "Garbage collection. Cassandra runs on the JVM, and long GC pauses caused latency spikes, sometimes bad enough that someone had to restart a node and nurse it back by hand."
+        "Before proposing a new database, say what hurts: paging, latency spikes, or maintenance that no longer fits.",
+        "Separate what the data needs (its shape and access pattern) from what running it costs (people, toil)."
       ]
     },
     {
       "t": "h2",
-      "x": "A service that merges identical reads"
+      "x": "How a message is stored"
+    },
+    {
+      "t": "h3",
+      "x": "An ID that sorts by time"
+    },
+    {
+      "t": "p",
+      "x": "Every ID at Discord is a Snowflake: a 64-bit number whose top 42 bits are the milliseconds since the start of 2015. The rest says which worker made it and a counter. So sorting messages by ID sorts them by time, and the ID alone says when a message was sent."
+    },
+    {
+      "t": "fig",
+      "id": "dm-snowflake",
+      "cap": "A Snowflake's top bits are a timestamp, so a bigger ID is a later message."
+    },
+    {
+      "t": "h3",
+      "x": "A partition per channel, per time window"
+    },
+    {
+      "t": "p",
+      "x": "Cassandra stores rows in partitions, and the partition key decides which nodes hold them. Discord's key is the channel ID plus a bucket, a fixed window of time; in 2017 a bucket was about 10 days, sized so that a busy channel's partition stays under about 100 MB. Inside a partition, messages are sorted by their Snowflake."
+    },
+    {
+      "t": "code",
+      "label": "THE MESSAGES TABLE, SIMPLIFIED (OUR SKETCH)",
+      "x": "CREATE TABLE messages (\n  channel_id bigint,\n  bucket     int,      -- a fixed window of time\n  message_id bigint,   -- a Snowflake: sorts by time\n  author_id  bigint,\n  content    text,\n  PRIMARY KEY ((channel_id, bucket), message_id)\n) WITH CLUSTERING ORDER BY (message_id DESC);",
+      "say": "A simplified messages table. The partition key is the channel ID and a time bucket together. Inside a partition, rows are sorted by message ID, newest first. Each message also has its author and its text."
+    },
+    {
+      "t": "p",
+      "x": "Opening a channel asks for its newest messages: one partition, read from the top. Scrolling up walks back into older buckets, one partition at a time. Each partition is copied to three nodes, the replication factor."
+    },
+    {
+      "t": "fig",
+      "id": "dm-partition",
+      "cap": "Channel 42's messages, one partition per time window, each partition kept on three nodes."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Name the partition key and say how it bounds a partition's size.",
+        "Say which query each table serves; here, the newest messages of one channel."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Why reads cost more than writes"
+    },
+    {
+      "t": "p",
+      "x": "Cassandra is built so writes are cheap. A write is appended to a commit log on disk and added to a sorted table in memory, the memtable, and that's it. When the memtable fills, it is written out as a new, never-changed file, an SSTable."
+    },
+    {
+      "t": "p",
+      "x": "A read has more to do. The rows it wants may be in the memtable and in several SSTables, so it checks them all and merges what it finds. Compaction, a background job, keeps this cheap by merging SSTables into fewer, bigger ones; until it runs, every read pays for the extra files. A delete is a write too: it leaves a marker, a tombstone, that reads must step over until compaction removes it."
+    },
+    {
+      "t": "fig",
+      "id": "dm-lsm",
+      "cap": "A write touches the log and memory once; a read may open several files until compaction merges them."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "For a write-heavy store, say what reads pay for it, and what keeps that cost down.",
+        "Mention tombstones whenever data is deleted often: they slow reads until they're compacted away."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "One busy channel slows everyone"
+    },
+    {
+      "t": "h3",
+      "x": "Hot partitions"
+    },
+    {
+      "t": "p",
+      "x": "Channels are uneven. A server for a few friends is quiet; a server with hundreds of thousands of members can have thousands of people open the same channel at once. They all read the same partition, so the three nodes holding it get far more work than the rest. Discord called this a hot partition."
+    },
+    {
+      "t": "h3",
+      "x": "How quorum spreads the damage"
+    },
+    {
+      "t": "p",
+      "x": "Discord read and wrote at quorum: with three copies, two must answer. So any query that needs one of the nodes behind the hot partition waits for it, including queries for quiet channels that just happen to live there. One busy channel became slow reads for many."
+    },
+    {
+      "t": "fig",
+      "id": "dm-hot",
+      "cap": "A burst on channel 42 slows its nodes, and every quorum query that needs those nodes waits too."
+    },
+    {
+      "t": "h3",
+      "x": "Maintenance that fell behind"
+    },
+    {
+      "t": "p",
+      "x": "Busy nodes fell behind on compaction, which made their reads slower still. The team took such nodes out of rotation to compact, brought them back, and repeated. And Cassandra runs on the Java virtual machine: long garbage-collection pauses caused latency spikes, sometimes bad enough that someone had to restart a node by hand."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "After choosing a partition key, ask what happens when one key is a thousand times busier than the rest.",
+        "Say how many replicas a read needs, and what one slow replica does to it."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "A layer in front: data services"
+    },
+    {
+      "t": "p",
+      "x": "Discord expected hot partitions to be possible in ScyllaDB too, so before moving it built data services: small services in Rust between its API and the database, with roughly one gRPC endpoint per query and no business logic."
+    },
+    {
+      "t": "h3",
+      "x": "Many identical reads, one query"
+    },
+    {
+      "t": "p",
+      "x": "When many users ask for the same row at the same moment, the first request starts a task that queries the database, and the rest subscribe to that task. One answer comes back and goes to all of them. This is request coalescing."
     },
     {
       "t": "fig",
@@ -47,20 +186,32 @@
       "cap": "Routing by channel sends every request for channel 42 to the same data service instance. There the first request starts one database query and the rest wait for its answer, so a burst of identical reads becomes one query."
     },
     {
+      "t": "h3",
+      "x": "Send duplicates to the same place"
+    },
+    {
       "t": "p",
-      "x": "Discord suspected that a new database alone wouldn't fix hot partitions, which can happen in ScyllaDB too. So first it built data services between its API and the database: small Rust services with roughly one gRPC endpoint per query and no business logic."
+      "x": "Coalescing only works if the duplicates meet. Each request carries a routing key, the channel ID, and consistent hashing maps it to one data service instance. Every request for channel 42 goes to the same instance, and adding an instance moves only a small share of channels."
+    },
+    {
+      "t": "fig",
+      "id": "dm-route",
+      "cap": "Consistent hashing gives each channel one data service instance, so its duplicates meet there."
+    },
+    {
+      "t": "p",
+      "x": "The case it was built for: an @everyone ping in a huge server. Everyone opens the app and reads the same new messages at once. Without coalescing that is a hot partition; with it, mostly one query. It didn't cure Cassandra, but hot partitions became less frequent, which bought time to build the new cluster."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Request coalescing: when many users ask for the same row at the same moment, the first request starts a task that queries the database, and the others subscribe to that task and get the same answer.",
-        "Routing by channel: each request carries a routing key, the channel ID, and consistent hashing sends every request for a channel to the same data service instance, so identical requests meet in one place.",
-        "The case it was built for: an @everyone announcement in a huge server. Everyone opens the app and reads the same new message at once. Without coalescing that is a hot partition; with it, mostly one query."
+        "For a burst of identical reads, coalesce them, and route by key so the duplicates reach the same coalescer.",
+        "Keep this layer thin: one endpoint per query, no business logic, so it can sit in front of any database."
       ]
-    },
-    {
-      "t": "p",
-      "x": "It didn't cure Cassandra, but hot partitions became less frequent, which bought time to prepare the new cluster."
     },
     {
       "t": "h2",
@@ -68,20 +219,107 @@
     },
     {
       "t": "p",
-      "x": "ScyllaDB speaks the same query language as Cassandra but is written in C++, so there is no garbage collector, and it runs one shard per CPU core, which keeps work better isolated. Discord had moved every other database to it by 2020. The messages cluster went last because it was the biggest, and because the team wanted production experience first. One blocker was reverse queries, reading a partition in the opposite order to how it's sorted, which were too slow for them; the ScyllaDB team made them fast before the move."
+      "x": "ScyllaDB speaks Cassandra's query language, so the data model and most code could stay. It is written in C++, so there is no garbage collector to pause, and it splits each node into one shard per CPU core: each core owns its slice of the data and its own memory, so one busy shard doesn't stall the others."
+    },
+    {
+      "t": "fig",
+      "id": "dm-shards",
+      "cap": "One shared heap pauses for garbage collection; one shard per core keeps each core's work apart."
+    },
+    {
+      "t": "p",
+      "x": "By 2020 Discord had moved every other database to ScyllaDB. Messages went last because it was the biggest cluster, and because the team wanted production experience first. One blocker remained: reverse queries, reading a partition in the opposite order to how it is sorted, were too slow for them. ScyllaDB made them fast, and the move could start."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "When proposing a new database, say what stays the same (the data model, the queries) and what changes (pauses, isolation).",
+        "Test the queries you actually run, in both directions, before you commit to a move."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Disks that are fast and safe"
+    },
+    {
+      "t": "p",
+      "x": "Discord runs on Google Cloud. Local SSDs answer in about half a millisecond but are lost if the host fails; network persistent disks survive anything but take a couple of milliseconds. Discord built what it calls a super-disk: local SSDs joined with RAID 0 for speed, mirrored with RAID 1 onto a persistent disk marked write-mostly. Reads come from the local SSDs; every write also lands on the persistent disk."
+    },
+    {
+      "t": "fig",
+      "id": "dm-superdisk",
+      "cap": "Reads from local SSDs, writes to both: the speed of local disks with the durability of a persistent disk."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say where reads are served from and where a write must land before it counts.",
+        "If you use local disks for speed, say what happens when a host dies."
+      ]
     },
     {
       "t": "h2",
       "x": "Moving trillions of messages"
     },
     {
+      "t": "h3",
+      "x": "The first plan: three months"
+    },
+    {
+      "t": "p",
+      "x": "The plan was the usual one: from a chosen moment, write new messages to both databases, then copy older messages behind that moment with ScyllaDB's Spark migrator. It needed a lot of tuning, and the estimate was three months."
+    },
+    {
+      "t": "h3",
+      "x": "The plan they ran: nine days"
+    },
+    {
+      "t": "p",
+      "x": "Instead the team extended its Rust data-service library into a migrator in an afternoon. It read Cassandra's data token range by token range, recorded each finished range in a local SQLite file so it could stop and resume, and wrote into ScyllaDB at up to 3.2 million messages a second. The estimate fell to nine days, fast enough to drop the two-database plan and copy everything at once."
+    },
+    {
+      "t": "fig",
+      "id": "dm-migrate",
+      "cap": "Token ranges are copied in parallel, and each finished range is checkpointed so the copy can resume."
+    },
+    {
+      "t": "h3",
+      "x": "The last 0.0001%"
+    },
+    {
+      "t": "p",
+      "x": "The copy stalled at 99.9999%. The last token ranges held huge runs of tombstones that Cassandra had never compacted away, and reading them timed out. Compacting that range let the copy finish in seconds."
+    },
+    {
+      "t": "h3",
+      "x": "Checking before switching"
+    },
+    {
+      "t": "p",
+      "x": "To check the copy, a small share of reads went to both databases and the answers were compared. They matched, and in May 2022 ScyllaDB became the primary."
+    },
+    {
+      "t": "fig",
+      "id": "dm-shadow",
+      "cap": "A small share of reads goes to both databases and the answers are compared before the switch."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
       "t": "list",
       "items": [
-        "The new cluster used local SSDs for speed, mirrored with RAID to persistent disks for durability.",
-        "First plan: write new messages to both databases from a cut-over time, and copy the old ones behind it with ScyllaDB's Spark migrator. Estimate: three months.",
-        "Instead, they extended their Rust data-service library into a migrator in an afternoon. It read token ranges from Cassandra, recorded progress in a local SQLite file so it could resume, and wrote up to 3.2 million messages a second. New estimate: nine days, fast enough to drop the cut-over plan and move everything at once.",
-        "It stalled at 99.9999%: the last token ranges held huge runs of tombstones, deleted data never compacted away. Compacting that range let it finish within seconds.",
-        "To check the copy, a small share of reads went to both databases and the answers were compared. In May 2022 ScyllaDB became the primary."
+        "For a big migration: copy with checkpoints so the copy can resume, and compare reads between old and new before switching.",
+        "Estimate the copy's time from rows per second; if it is short enough, a simpler plan may do."
       ]
     },
     {
@@ -120,8 +358,24 @@
       ]
     },
     {
+      "t": "fig",
+      "id": "dm-results",
+      "cap": "Fewer, bigger nodes, and a p99 that is low and steady instead of wide."
+    },
+    {
       "t": "p",
-      "x": "During the 2022 World Cup final, every goal showed up as a spike in messages sent, and the database took each one without trouble."
+      "x": "The on-call load fell too: no more weekend firefights, and no more juggling nodes to keep the cluster up. During the 2022 World Cup final, every goal showed up as a spike in messages sent, and the new cluster took each one without trouble."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Quote the tail, not the average: p99 is what users feel.",
+        "Fewer, bigger nodes can be cheaper to run, if no single node's failure hurts too much."
+      ]
     },
     {
       "t": "h2",
@@ -133,19 +387,51 @@
         "Choose a partition key that spreads the load, and bound each partition with a time bucket. Then say what happens when one channel is far busier than the rest.",
         "For many identical reads at once, coalesce them, and route by key so the duplicates reach the same coalescer.",
         "With quorum reads, one slow replica slows every query that needs it, so a hot spot spreads.",
-        "For a big migration: write new data to both, copy old data with checkpoints so the copy can resume, compare reads between old and new, then switch.",
-        "Related: 'Cassandra' in Components, 'Sharding' and 'When reads outnumber writes' in Concepts, and 'Design a chat app' in Interview Questions."
+        "For a big migration: copy old data with checkpoints so the copy can resume, compare reads between old and new, then switch.",
+        "Related: 'Cassandra' in Components, 'Sharding' and 'Consistent hashing' in Concepts, and 'Design a chat app' in Interview Questions."
       ]
     },
     {
       "t": "p",
-      "x": "Based on Discord's engineering post 'How Discord Stores Trillions of Messages' (March 2023). The numbers are Discord's; the explanations and the diagram are ours."
+      "x": "Based on Discord's engineering posts, chiefly 'How Discord Stores Trillions of Messages' (March 2023). The numbers are Discord's; the explanations and the figures are ours."
     }
   ],
   "sources": [
     {
       "label": "Discord: How Discord Stores Trillions of Messages (2023)",
       "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages"
+    },
+    {
+      "label": "Discord: How Discord Stores Billions of Messages (2017)",
+      "url": "https://discord.com/blog/how-discord-stores-billions-of-messages"
+    },
+    {
+      "label": "Discord: How Discord Supercharges Network Disks for Extreme Low Latency (2022)",
+      "url": "https://discord.com/blog/how-discord-supercharges-network-disks-for-extreme-low-latency"
+    },
+    {
+      "label": "Discord developer documentation: Snowflakes",
+      "url": "https://discord.com/developers/docs/reference#snowflakes"
+    },
+    {
+      "label": "Apache Cassandra documentation: storage engine",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/architecture/storage-engine.html"
+    },
+    {
+      "label": "Apache Cassandra documentation: compaction",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/index.html"
+    },
+    {
+      "label": "Apache Cassandra documentation: tombstones",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/tombstones.html"
+    },
+    {
+      "label": "Apache Cassandra documentation: Dynamo (replication, consistency levels)",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html"
+    },
+    {
+      "label": "ScyllaDB documentation: architecture",
+      "url": "https://docs.scylladb.com/manual/stable/architecture/index.html"
     }
   ]
 }
