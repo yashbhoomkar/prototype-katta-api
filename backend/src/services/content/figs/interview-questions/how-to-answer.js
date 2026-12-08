@@ -10,5 +10,5 @@ export const FIGS = [
   'hta-regions',
   'hta-checkpoint',
   'hta-land',
-  'hta-clock',
+  'hta-notes',
 ];
