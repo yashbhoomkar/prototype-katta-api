@@ -478,7 +478,7 @@
     {
       "t": "fig",
       "id": "us-cache",
-      "cap": "Read once, then from memory: the first open misses, reads the table (about 6 ms) and keeps the row in Redis for an hour; the next opens are answered from memory in about 1 ms, so a popular link is read from the table once. Redis drops the least recently used links when it is full."
+      "cap": "Read about once an hour, then from memory: the first open misses, reads the table (about 6 ms) and keeps the row in Redis for an hour; the next opens are answered from memory in about 1 ms, so a popular link is read from the table about once an hour. Redis drops the least recently used links when it is full."
     },
     {
       "t": "h3",
@@ -490,7 +490,7 @@
     },
     {
       "t": "p",
-      "x": "Two details keep the cache honest. When a link is changed or deleted, the links service deletes its key from Redis in every region, so the next open reads the new row; the few seconds in a server's memory and the minute at the CDN, below, are the most a change can lag. And the redirect service checks `expires_at` on every open, cached or not, so an expired link answers 410 even from the cache."
+      "x": "Two details keep the cache honest. When a link is changed or deleted, the links service deletes its key from Redis in every region, so the next open reads the new row; the few seconds in a server's memory and the minute at the CDN, below, are the most a change can lag. And the redirect service checks `expires_at` on every open, cached or not, so an expired link answers 410 even from the cache. A promo redirect held at the CDN can outlive its expiry by up to that minute too; to stop that, cap `s-maxage` at the time left before `expires_at`."
     },
     {
       "t": "h3",
@@ -676,7 +676,7 @@
   ],
   "practice": {
     "v": 2,
-    "brief": "The tests send one region's share of the traffic: 20,000 requests a second in the afternoon, 35,000 at the evening peak, about 98 opens for every new link. Counting a click is checked by its own request test; the load tests send opens and new links. Popular links are opened far more often than the rest: about 50 million links get almost all the opens.",
+    "brief": "The tests send a scaled-down load, so the canvas stays small: 20,000 requests a second in the afternoon, 35,000 at the evening peak, about 98 opens for every new link. Counting a click is checked by its own request test; the load tests send opens and new links. Popular links are opened far more often than the rest: a small share of the links, the live promos and tracking links, gets almost all the opens.",
     "entities": {
       "links": {
         "rows": 5000000000,
@@ -945,7 +945,7 @@
       {
         "id": "promo",
         "name": "A promo SMS at 8 pm",
-        "desc": "Zotato texts a link to 100 million phones: for 15 minutes at 8 pm traffic jumps to 60,000 a second, five times the rest of the evening. New servers take 4 minutes to boot.",
+        "desc": "Zotato texts a link to 100 million phones: for 15 minutes at 8 pm traffic jumps to 60,000 a second, five times the 12,000 a second of the hours around it. New servers take 4 minutes to boot.",
         "hours": 3,
         "startHour": 19,
         "traffic": {
