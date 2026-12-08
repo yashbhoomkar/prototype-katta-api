@@ -5,223 +5,678 @@
   "no": "QUESTION // 01",
   "tag": "EASY",
   "access": "free",
-  "date": "5 Nov 2026",
+  "date": "8 Dec 2026",
   "title": "Design a URL shortener",
-  "dek": "Zotato sends crores of promo SMS, and every link in them is a short one like zot.to/2Bi. Turn long URLs into short codes, send people to the right page in milliseconds, and never hand out the same code twice.",
+  "dek": "Two kinds of short link, the numbers, the API and the table, codes that never clash, 301 or 302, a cache and a CDN in front, three regions, and counting clicks off the redirect path. Told through one Zotato tracking link and one promo link.",
+  "sources": [
+    {
+      "label": "RFC 9110: HTTP Semantics (201, 301, 302, 307, 308, 404, 409 and 410)",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110"
+    },
+    {
+      "label": "RFC 9111: HTTP Caching (heuristic freshness, private, no-store, s-maxage)",
+      "url": "https://www.rfc-editor.org/rfc/rfc9111"
+    },
+    {
+      "label": "RFC 3986: Uniform Resource Identifier (URI): Generic Syntax",
+      "url": "https://www.rfc-editor.org/rfc/rfc3986"
+    },
+    {
+      "label": "RFC 8446: The Transport Layer Security (TLS) Protocol Version 1.3",
+      "url": "https://www.rfc-editor.org/rfc/rfc8446"
+    },
+    {
+      "label": "PostgreSQL documentation: CREATE SEQUENCE (nextval never hands out the same number twice)",
+      "url": "https://www.postgresql.org/docs/current/sql-createsequence.html"
+    },
+    {
+      "label": "PostgreSQL documentation: INSERT (ON CONFLICT DO NOTHING)",
+      "url": "https://www.postgresql.org/docs/current/sql-insert.html"
+    },
+    {
+      "label": "Amazon DynamoDB documentation: condition expressions (attribute_not_exists)",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.ConditionExpressions.html"
+    },
+    {
+      "label": "NIST SP 800-38G: format-preserving encryption",
+      "url": "https://csrc.nist.gov/pubs/sp/800/38/g/upd1/final"
+    },
+    {
+      "label": "Redis documentation: SET (with EX, a key that expires)",
+      "url": "https://redis.io/docs/latest/commands/set/"
+    },
+    {
+      "label": "Redis documentation: key eviction (maxmemory and allkeys-lru)",
+      "url": "https://redis.io/docs/latest/develop/reference/eviction/"
+    },
+    {
+      "label": "Apache Kafka documentation",
+      "url": "https://kafka.apache.org/documentation/"
+    },
+    {
+      "label": "Google Safe Browsing",
+      "url": "https://developers.google.com/safe-browsing"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "1. Requirements"
+      "x": "Two kinds of short link"
+    },
+    {
+      "t": "p",
+      "x": "Priya is in New York, and order 9101 is on its way. Her phone buzzes with a text: \"Leo is on his way. Track your order: zot.to/4fRk2QxT9mb\". She taps the link, and less than a second later the tracking page is open. Behind that tap is a URL shortener: a service that turns a long address into a short one, and sends anyone who opens the short one to the long one."
+    },
+    {
+      "t": "p",
+      "x": "The idea fits in one sentence, yet it touches most of system design: estimates, an API, ids that must never repeat, HTTP, caching, regions and analytics. This article designs Zotato's shortener, `zot.to`, in the order you would in a 45-minute interview."
+    },
+    {
+      "t": "h3",
+      "x": "Two links, very different traffic"
+    },
+    {
+      "t": "p",
+      "x": "Zotato makes two kinds of short link, and they behave nothing alike."
     },
     {
       "t": "list",
       "items": [
-        "A restaurant's marketing tool turns a long URL into a short one, optionally with a custom name (`zot.to/biryani50`) and an expiry date.",
-        "Anyone who opens the short link is sent to the long URL.",
-        "Out of scope here: user accounts, a dashboard, custom domains, and detailed analytics beyond counting clicks."
+        "A tracking link, such as `zot.to/4fRk2QxT9mb`, is made for every order. It is opened a few times, by one person, and it must stay private, because it shows where the rider is.",
+        "A promo link, such as `zot.to/pizza-friday`, is made once, for a campaign. It is opened by millions of people in New York, London and Mumbai, and it is meant to be shared."
       ]
     },
     {
+      "t": "p",
+      "x": "On average a link is opened about 100 times, but almost no link is average. A tracking link gets about three opens; a promo link gets millions. Most opens go to a few links, and most links are opened only a few times. The codes, the cache and the counting all have to serve both."
+    },
+    {
+      "t": "fig",
+      "id": "us-two-links",
+      "cap": "Zotato's two kinds of short link: a tracking link, made for every order, opened a few times by one person and private; a promo link, made once, opened by millions and public. The average of 100 opens a link hides both, so the design serves each."
+    },
+    {
+      "t": "h3",
+      "x": "What it must do"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Make a short link from a long URL, with an optional custom name (`pizza-friday`) and an optional expiry date.",
+        "Open: send anyone who opens a short link to its long URL, fast.",
+        "Count the clicks, per link, per hour and per country, for the marketing team."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "And what must hold while it does that. Opening a link is fast wherever Zotato has customers. Two links never share a code, so a link never opens someone else's page. A private link can't be found by guessing. Links keep opening when a server or a whole zone fails. The click counts may be a minute late."
+    },
+    {
+      "t": "p",
+      "x": "Left out, and said so: accounts and billing for the people who make links, a page for managing them, and QR codes."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Split the problem early: making links is rare, and opening them is constant.",
+        "Name the two or three extras you will support, such as a custom name and an expiry date, and the ones you leave out."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The numbers"
+    },
+    {
+      "t": "p",
+      "x": "Start from one number, agreed with the interviewer: Zotato makes about 100 million new links a day. Everything else follows from that and from the 100 opens a link on average."
+    },
+    {
       "t": "table",
-      "label": "Qualities to aim for",
+      "label": "Zotato's short links, estimated",
       "head": [
-        "Quality",
-        "Target"
+        "What",
+        "The sum",
+        "Result"
       ],
       "rows": [
         [
-          "Redirect speed",
-          "Under 100 ms for most clicks"
+          "New links (writes)",
+          "100 million a day ÷ 86,400 s",
+          "About 1,200 a second"
         ],
         [
-          "Availability",
-          "99.9% of redirects work; creating links can be slightly less available"
+          "Opens (reads)",
+          "1,200 a second × 100 opens a link",
+          "About 120,000 a second; about 350,000 at the evening peak"
         ],
         [
-          "Correctness",
-          "A code always points to the URL it was made for; no two links share a code"
+          "Storage",
+          "100 million links × 500 bytes",
+          "50 GB a day, about 18 TB a year"
         ],
         [
-          "Scale",
-          "10 crore new links a day, about 100 opens per link"
+          "Codes of 6 characters",
+          "62⁶",
+          "56.8 billion: gone in about 19 months"
+        ],
+        [
+          "Codes of 7 characters",
+          "62⁷",
+          "3.5 trillion: about 96 years"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "2. The numbers that matter"
+      "t": "p",
+      "x": "Each number decides something. About 1,200 new links a second is a load one database can take. About 120,000 opens a second, and 350,000 at the evening peak, is not: the reads need a cache in front of the table. The peak at about three times the average is an assumption too; say it. And 18 TB a year is more than one machine should hold, so the table will be split."
+    },
+    {
+      "t": "fig",
+      "id": "us-numbers",
+      "cap": "From 100 million links a day to the design: about 1,200 writes a second, about 120,000 reads a second on average and 350,000 at the peak, 50 GB a day and 18 TB a year, and codes of 7 base-62 characters, which last about 96 years where 6 would run out in about 19 months."
+    },
+    {
+      "t": "h3",
+      "x": "How long is a code?"
+    },
+    {
+      "t": "p",
+      "x": "A code is written in base 62: the digits 0–9, the letters a–z and the letters A–Z. Six characters give 62⁶, about 56.8 billion codes. At 100 million a day they are used up in 568 days, about 19 months. Seven characters give 62⁷, about 3.5 trillion codes: about 96 years. One more character buys 62 times the room, so public codes have 7. Private links get 4 more, for a different reason, later in this article."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Writes: 10 crore links a day ÷ 86,400 s ≈ 1,200 a second. One database handles that.",
-        "Reads: 100 opens per link ≈ 1.2 lakh redirects a second on average, about 3.5 lakh at peak. That needs a cache in front.",
-        "Storage: about 500 bytes per link is 50 GB a day, roughly 18 TB a year. More than one machine should hold for long, so plan to shard by code.",
-        "Codes: 6 base-62 characters give 5,600 crore codes, gone in about 18 months at this rate. 7 characters give 3.5 lakh crore, enough for decades."
+        "Say the ratio out loud: about 100 reads for every write, so the design is built around reads.",
+        "Do each sum once, round it, and say what it decides. A number that decides nothing can be left out."
       ]
     },
     {
       "t": "h2",
-      "x": "3. Entities and API"
+      "x": "The API and the table"
     },
     {
-      "t": "list",
-      "items": [
-        "Link: `code`, `long_url`, `created_by`, `created_at`, `expires_at`.",
-        "Click: `code`, `at`, `country`, `device` (written to a stream, counted later)."
-      ]
+      "t": "p",
+      "x": "The API has two calls. The first makes a link. The second is the short link itself."
     },
     {
       "t": "code",
-      "label": "API",
-      "x": "POST /links        { \"url\": \"https://zotato.in/r/42/menu?offer=FIRST50\", \"alias\": \"biryani50\", \"expires\": \"2026-12-31\" }\n→ 201 { \"short\": \"https://zot.to/biryani50\" }\n\nGET /{code}\n→ 302 Location: https://zotato.in/r/42/menu?offer=FIRST50\n→ 404 if the code doesn't exist or has expired",
-      "say": "Two calls. POST to links with the long URL, and optionally a custom alias and an expiry, returns the short link. GET on the code answers with a 302 redirect to the long URL, or 404 if the code doesn't exist or has expired."
+      "label": "ZOT.TO'S TWO CALLS",
+      "x": "POST /links\n{ \"url\": \"https://www.zotato.com/offers/pizza-friday\",\n  \"alias\": \"pizza-friday\", \"expires\": \"2026-12-31\", \"private\": false }\n→ 201 Created    { \"short\": \"zot.to/pizza-friday\" }\n→ 409 Conflict   the alias is taken\n\nGET /pizza-friday\n→ 302 Found      Location: https://www.zotato.com/offers/pizza-friday\n→ 404 Not Found  the code never existed\n→ 410 Gone       the link has expired",
+      "say": "POST to slash links with the long URL and, optionally, a custom name, an expiry date and whether the link is private. It answers 201 Created with the short link, or 409 Conflict if the custom name is taken. Then GET slash pizza-friday, the short link itself. It answers 302 Found with the long URL in the Location header, 404 Not Found if the code never existed, or 410 Gone if the link has expired."
     },
     {
-      "t": "h2",
-      "x": "4. High-level design"
+      "t": "p",
+      "x": "All of these are standard HTTP status codes. 410 Gone says the link existed and won't come back; 404 Not Found says the server knows nothing about it. Which redirect to send, 301 or 302, gets its own section below."
+    },
+    {
+      "t": "h3",
+      "x": "One table, read by its key"
+    },
+    {
+      "t": "p",
+      "x": "The data is one table, keyed by the code: `code`, `long_url`, `expires_at`, `private`, who made it and when. A row is about 500 bytes, most of it the long URL. Three rows as an example: the tracking link `4fRk2QxT9mb` points to order 9101's tracking page and expires on 8 Dec 2026; `pizza-friday` points to the offer until 31 Dec 2026; `2Bi81Kq` points to the menu of restaurant 42 and never expires."
+    },
+    {
+      "t": "p",
+      "x": "Every open is one lookup by that key: no joins, no ranges, no second index on the hot path. So a key-value store such as DynamoDB or Cassandra works, and so does a relational table such as PostgreSQL with the code as its primary key. The access pattern doesn't choose between them; choose the one the team already runs well, and say that is the reason."
     },
     {
       "t": "fig",
-      "id": "shortener-flow",
-      "cap": "Creating a link: the links API turns its next ID into a code, stores `code → URL` and returns `zot.to/2Bi`. Opening one, a hundred times more often: the redirect service checks Redis, falls back to the database on a miss, answers 302, and drops a click event into a stream for analytics."
+      "id": "us-row",
+      "cap": "Every open is one lookup by key: GET /pizza-friday names one code, the key finds its row with no joins and no ranges, the expiry date (31 Dec 2026) is checked, and the answer is 302 Found with the long URL."
+    },
+    {
+      "t": "h3",
+      "x": "Guard the front door"
     },
     {
       "t": "p",
-      "x": "Creating and opening are separate services because they scale differently: a few servers create links, many more answer redirects. Both use the same database, keyed by the code, so a redirect is one lookup by primary key."
+      "x": "A short link hides where it goes, which makes a shortener useful to people sending phishing links. Making a link needs three guards:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Accept only web addresses: `http` and `https`. A `javascript:` or `data:` URL behind a trusted short domain is an attack.",
+        "Check every long URL against lists of known phishing and malware sites, such as Google Safe Browsing, when the link is made, and again from time to time: a page can turn bad later.",
+        "Limit how many links an account can make in a minute and in a day, so nobody can fill the table or spray links."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Name the status codes: 201 for a new link, 302 to open one, 404 for a code that never existed, 410 for an expired one.",
+        "Say the table is only ever read by its key, so a key-value store and a relational table both fit; choose one and give the reason."
+      ]
     },
     {
       "t": "h2",
-      "x": "5. Deep dives"
+      "x": "The whole design, in two paths"
     },
     {
-      "t": "h2",
-      "x": "Making short codes"
+      "t": "p",
+      "x": "Draw the design as two paths, because they have almost nothing in common."
     },
     {
-      "t": "type",
-      "name": "First try",
-      "kind": "HASH THE URL",
-      "what": "Hash the long URL (say MD5) and keep the first 7 characters.",
-      "use": "No coordination: any server can make a code alone, and the same URL always gets the same code.",
-      "avoid": "Two different URLs can share those 7 characters. You must check the database and retry on a clash, and the checks grow as the table fills.",
-      "ex": "Two restaurants' offer pages happen to start with the same hash prefix; the second one silently gets the first one's code unless you check.",
-      "like": "Naming children by the first letters of their surname: fine until two families share one."
-    },
-    {
-      "t": "type",
-      "name": "Better",
-      "kind": "ONE COUNTER",
-      "what": "A single counter gives every new link the next number, written in base 62.",
-      "use": "Codes never clash, and they're as short as possible.",
-      "avoid": "Every create waits on one counter, a single point of failure. And codes are guessable in order: anyone can walk through `zot.to/2Bi`, `2Bj`, `2Bk`.",
-      "ex": "Link number 10,000 becomes `2Bi`.",
-      "like": "Token numbers at a bank counter: never two the same, but one machine prints them all."
-    },
-    {
-      "t": "type",
-      "name": "Best",
-      "kind": "BLOCKS OF IDS",
-      "what": "Each links server reserves a block of 1,000 numbers from the counter and hands them out from memory. If a server dies, the rest of its block is simply skipped.",
-      "use": "No clashes, one counter call per 1,000 links, and servers keep working briefly if the counter is down.",
-      "avoid": "Codes are still in order within a block. If guessable links matter (private documents), scramble the number first with a reversible shuffle, or add random characters.",
-      "ex": "Server A holds 10,000–10,999, server B 11,000–11,999.",
-      "like": "Each bank counter gets its own roll of tokens."
+      "t": "list",
+      "items": [
+        "Make, about 1,200 times a second. The marketing tool, or the Orders service for a tracking link, calls `POST /links` on the links service. It picks a code and stores the row with insert only if absent: if a row with that code already exists, the insert fails instead of overwriting it. PostgreSQL writes this as `INSERT … ON CONFLICT DO NOTHING`; DynamoDB as a put with the condition `attribute_not_exists(code)`.",
+        "Open, up to 350,000 times a second. Priya's phone calls the redirect service. It asks the cache first, about 1 ms on a hit, and goes to the table only on a miss. It answers with a 302, and only then drops a click event (the code, the time, the country) into a stream, without waiting for it to be counted."
+      ]
     },
     {
       "t": "fig",
-      "id": "short-codes",
-      "cap": "The counter hands each links server a block of 1,000 IDs; each turns its next ID into base 62. Server A's 10,000 becomes `2Bi`, server B's 11,157 becomes `2TX`. No two servers can produce the same code."
+      "id": "us-flow",
+      "cap": "The whole design in two paths: the links service picks a code and stores the row once; the redirect service asks the cache first and the table only on a miss, answers 302 so the page opens, and drops a click event into a stream that is counted later, so the redirect never waits."
     },
     {
       "t": "p",
-      "x": "Custom aliases (`biryani50`) skip the counter: insert the alias as the code and let the database's unique key reject a duplicate, then ask the user to pick another. Keep aliases out of the counter's way too: if someone takes `2Bj`, the counter will hand out `2Bj` later and hit the same key. Require aliases of 8 characters or more, a length the counter won't reach for decades, or one with a `-`, which base 62 never uses."
+      "x": "The two are separate services because they grow differently. A few links servers make every new link; many more redirect servers answer the opens. Kept apart, each can be scaled and deployed on its own, and a bug in making links can't stop links from opening."
     },
     {
-      "t": "h2",
-      "x": "Fast redirects at 3.5 lakh a second"
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Index: the code is the primary key, so even without a cache a lookup is about a millisecond. Fine for a start, not for 3.5 lakh a second on one database.",
-        "Cache: most clicks are on links made in the last few days. Keeping the hottest 20% of a day's links in Redis is about 10 GB, and most redirects never reach the database. Cache-aside with a TTL, as in the Caching concept.",
-        "Edge: put the redirect behind a CDN that caches the 302 for a short time, so a link blasted in a crore SMS is answered near the customer. You lose per-click counting at the edge unless the CDN reports it."
+        "Draw the write path and the read path first, then go deeper into each.",
+        "Keep the read path short: cache, the table on a miss, answer. Everything else happens after the answer."
       ]
     },
     {
       "t": "h2",
-      "x": "301 or 302"
+      "x": "Making codes that never clash"
     },
     {
       "t": "p",
-      "x": "A 301 tells the browser the move is permanent, so next time it skips you entirely: less load, but you never see those clicks and can't change or expire the link. A 302 sends every open through you: more load, but accurate click counts and the freedom to change where a link goes. Zotato's marketing team wants the counts, so it's 302, with caching to carry the load."
+      "x": "Every new link needs a code that no other link has. There are three common ways to get one. Compare them, then choose."
     },
     {
-      "t": "h2",
-      "x": "Scaling the data"
+      "t": "h3",
+      "x": "Hash the long URL"
+    },
+    {
+      "t": "p",
+      "x": "The first idea is to hash the long URL, write the hash in base 62 and keep the first 7 characters. No server has to ask anyone. But two different URLs can share those 7 characters. The pizza-friday offer hashes to a value starting `a3F9kQ2`, and the menu of restaurant 42 happens to start with the same seven. Without a check, the second link would silently open the pizza offer."
+    },
+    {
+      "t": "fig",
+      "id": "us-hash-clash",
+      "cap": "Two URLs, one hash prefix: a different URL can hash to the same first 7 characters, so without a check the second link would silently open the first one's page. Every create must check and retry, and clashes grow as the table fills."
+    },
+    {
+      "t": "p",
+      "x": "So every create must check the table and try again on a clash, and clashes grow as the table fills. After a year Zotato holds about 36.5 billion codes, about 1% of 3.5 trillion, so about one new code in a hundred clashes. After ten years it is about one in ten. A hash also gives the same URL the same code, which is wrong when two campaigns send people to the same page with different expiry dates."
+    },
+    {
+      "t": "p",
+      "x": "Seven random characters have the same problem: a check on every create, and more retries as the table fills. Random characters are still useful, for a different job, below."
+    },
+    {
+      "t": "h3",
+      "x": "A counter, handed out in blocks"
+    },
+    {
+      "t": "p",
+      "x": "A better way is a counter. Each number is used once, so codes never clash and nothing has to be checked. The counter lives in Virginia. A PostgreSQL sequence is enough: `nextval` never hands the same number to two callers, even at the same moment."
+    },
+    {
+      "t": "p",
+      "x": "To keep the counter off the hot path, each links server takes a block of 10,000 numbers and hands them out from memory. The sequence counts in steps of 10,000, so one call returns the start of a whole block. With Zotato's links servers in all three regions, Virginia's takes `1000000` to `10002Bh` (base 62, starting at the smallest 7-character number, so every code has 7), Frankfurt's takes the next block, `10002Bi` to `10005cz`, and Mumbai's the next, `10005cA` to `10007NR`. At 1,200 links a second the counter is asked about once every 8 seconds. A server that crashes loses the rest of its block: a few thousand numbers out of trillions."
+    },
+    {
+      "t": "fig",
+      "id": "us-blocks",
+      "cap": "A counter, handed out in blocks: the counter in Virginia gives each region's links server its own block of 10,000 numbers, the blocks never overlap, and each server writes its next number in base 62 as a 7-character code. The counter is asked once per 10,000 links."
+    },
+    {
+      "t": "h3",
+      "x": "Codes nobody can guess"
+    },
+    {
+      "t": "p",
+      "x": "There is a catch: counter codes come out in order. `100000G`, `100000H`, `100000I`, `100000J` are all live links, so anyone could walk from one link to the next, and anyone could count how many links Zotato makes."
+    },
+    {
+      "t": "p",
+      "x": "So shuffle the number with a secret key before writing it in base 62. The shuffle is a keyed permutation of the 7-character range: every number maps to exactly one code and back, so codes still never clash, but neighbouring numbers become unrelated codes such as `4fRk2Qx` and `Zp09aLm`. Format-preserving encryption, standardised by NIST, is one way to build it."
+    },
+    {
+      "t": "p",
+      "x": "Shuffled codes still fill the space: after a year, about one random 7-character guess in a hundred finds a live link. That is fine for a promo link, which is public anyway. It is not fine for a tracking link, which shows where Leo is. So private links add 4 random characters: `4fRk2Qx` plus `T9mb` is `4fRk2QxT9mb`. A guess at the tail has one chance in 62⁴, about 14.8 million, and the redirect service limits how often one client may miss. Nobody types a tracking link; they tap it, so 11 characters cost nothing."
+    },
+    {
+      "t": "fig",
+      "id": "us-guess",
+      "cap": "Codes nobody can guess: counter codes in order let a guesser walk from one live link to the next; shuffled with a secret key, neighbours look unrelated; private links add 4 random characters, so each guess has one chance in 14.8 million. Public links stay 7 characters, private ones are 11."
+    },
+    {
+      "t": "h3",
+      "x": "Custom names"
+    },
+    {
+      "t": "p",
+      "x": "`pizza-friday` is chosen by a person, so it goes through the same insert only if absent: if another campaign already has it, the answer is 409 Conflict. Generated codes are only letters and digits, so Zotato requires a custom name to contain a hyphen. A person can then never take a code the counter will hand out later."
+    },
+    {
+      "t": "table",
+      "label": "Three ways to make codes",
+      "head": [
+        "Compared",
+        "Hash of the URL",
+        "Random",
+        "Counter in blocks"
+      ],
+      "rows": [
+        [
+          "Clashes",
+          "Yes: check and retry",
+          "Yes: check and retry",
+          "Never"
+        ],
+        [
+          "Coordination",
+          "None",
+          "None",
+          "One call per 10,000 links"
+        ],
+        [
+          "Guessable",
+          "No",
+          "No",
+          "In order, unless shuffled"
+        ],
+        [
+          "The same URL twice",
+          "The same code",
+          "A new code",
+          "A new code"
+        ]
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Shard the links table by code (hash of the code), since every redirect looks up exactly one code. See the Sharding concept.",
-        "Replicate each shard; redirects can read from replicas, because a link that's a few hundred milliseconds old is rarely opened that fast. If a replica says a code doesn't exist, ask the primary before answering 404, and cache a 404 for seconds at most, so a brand-new link isn't stuck broken.",
-        "Expired links: don't delete them on the hot path. A nightly job removes them, and the redirect checks `expires_at` before answering."
+        "Compare hashing, a counter and random codes, choose one, and say why.",
+        "Say how private links stay private: a shuffled code plus a random tail, and a limit on misses."
       ]
     },
     {
       "t": "h2",
-      "x": "Abuse"
+      "x": "The redirect: 301 or 302"
+    },
+    {
+      "t": "p",
+      "x": "Which redirect should the short link send? HTTP offers two. 301 Moved Permanently says the long URL is the link's new, permanent home. 302 Found says the long URL is right for now, and the short link should keep being used. (307 and 308 are the same pair with one difference, they keep the request's method; a tap is always a GET, so here they behave like 302 and 301.)"
+    },
+    {
+      "t": "p",
+      "x": "Priya taps the promo link twice. With a 301, the first tap goes through `zot.to` and is counted. Her browser may remember the permanent redirect, and the second tap goes straight to zotato.com without asking Zotato: one click counted. Worse, that link can no longer be changed or expired for her browser. With a 302, the browser asks every time, so both taps come back through `zot.to`: two clicks counted."
+    },
+    {
+      "t": "fig",
+      "id": "us-301-302",
+      "cap": "The same two taps, 301 and 302: with 301 the browser remembers the redirect and the second tap goes straight to zotato.com, so only one click is counted; with 302 every tap comes back through zot.to, so both are counted, and the link can still be changed or expired."
+    },
+    {
+      "t": "h3",
+      "x": "Who may keep the answer"
+    },
+    {
+      "t": "p",
+      "x": "The rule behind this is in the HTTP standard. A 301 may be cached by default, with nothing in the response saying so. A 302 is cached only when the response says so, in its `Cache-Control` header. That gives Zotato the control, link by link:"
     },
     {
       "t": "list",
       "items": [
-        "Rate-limit link creation per account, so nobody makes millions of codes.",
-        "Check long URLs against a list of known malware and phishing sites before creating a link, and let people report bad links.",
-        "Never redirect to `javascript:` or other non-web schemes."
+        "Tracking links: a 302 with `Cache-Control: private, no-store`. No cache keeps it, not the browser and not the CDN.",
+        "Promo links: a 302 with `Cache-Control: max-age=0, s-maxage=60`. `s-maxage` applies only to shared caches such as the CDN, so the CDN may keep the redirect for a minute, while Priya's browser still asks each time. A plain `max-age=60` would let her browser keep it for a minute too, and her second tap would not be counted."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "What a 301 buys is one saved trip for a browser that opens the same link again. What it costs is the counts, the expiry and the freedom to change where a link goes."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Choose 302, and say why: counts, expiry, and the freedom to change where a link goes.",
+        "Say who may cache each kind of link, and for how long, in the Cache-Control header."
       ]
     },
     {
       "t": "h2",
-      "x": "What's expected at each level"
+      "x": "Answering from memory"
+    },
+    {
+      "t": "p",
+      "x": "At 350,000 opens a second, reading the table for every open is wasted work, because most opens go to the same few links. So put Redis in front of the table. The first open of a link misses: the redirect service reads the table, about 6 ms, and keeps the row in Redis for an hour (`SET` with `EX 3600`). Every open after that is answered from memory in about 1 ms, and the table never sees it."
+    },
+    {
+      "t": "fig",
+      "id": "us-cache",
+      "cap": "Read once, then from memory: the first open misses, reads the table (about 6 ms) and keeps the row in Redis for an hour; the next opens are answered from memory in about 1 ms, so a popular link is read from the table once. Redis drops the least recently used links when it is full."
+    },
+    {
+      "t": "h3",
+      "x": "How big a cache"
+    },
+    {
+      "t": "p",
+      "x": "Size it from the numbers. Keeping the hottest fifth of a day's links is 20 million rows; at 500 bytes a row that is about 10 GB, plus Redis's own overhead for each key. That fits in one machine's memory; spread it over a few Redis nodes anyway, to share the reads, each with a replica. With `maxmemory-policy allkeys-lru`, Redis drops the least recently used links when memory is full, so the cache keeps the hot ones by itself."
+    },
+    {
+      "t": "p",
+      "x": "Two details keep the cache honest. When a link is changed or deleted, the links service deletes its key from Redis in every region, so the next open reads the new row; the few seconds in a server's memory and the minute at the CDN, below, are the most a change can lag. And the redirect service checks `expires_at` on every open, cached or not, so an expired link answers 410 even from the cache."
+    },
+    {
+      "t": "h3",
+      "x": "One very hot link"
+    },
+    {
+      "t": "p",
+      "x": "Then the promo email lands, and `pizza-friday` gets tens of thousands of opens a second. All of them want one Redis key, and one key lives on one Redis node. Two more layers spread it. Each redirect server keeps that link in its own memory for a few seconds, so the Redis node sees one read per server every few seconds instead of every open. And the CDN keeps the redirect for 60 seconds, near each customer."
+    },
+    {
+      "t": "p",
+      "x": "Customers in New York, London and Mumbai open the promo link through a CDN edge in their city. The first open at each edge goes on to the redirect service, which answers 302 with `s-maxage=60`. For the next 60 seconds each edge answers the promo link itself. Tracking links are private, so the edges pass them through every time. Opens answered at the edge never reach Zotato's servers, so they are counted from the CDN's logs."
+    },
+    {
+      "t": "fig",
+      "id": "us-edge",
+      "cap": "The promo link, answered nearby: the first open at each CDN edge goes to the redirect service, the edge keeps the 302 for 60 seconds and answers the rest itself, a private tracking link is always passed through, and the edges' logs feed the same click counts."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Junior / mid: the two calls, a database keyed by code, a working way to make codes (a counter is fine), and a cache once the read numbers come up.",
-        "Senior: the read-heavy numbers early, blocks of IDs or another clash-free scheme with its trade-offs, 301 vs 302 with a reason, sharding by code.",
-        "Lead: what happens when the counter or a shard is down, guessable codes, abuse, the edge cache vs click counting trade-off, and keeping it simple."
+        "Size the cache from your numbers: the hottest fifth of a day's links is 20 million rows, about 10 GB.",
+        "Say how you spread the one hot link: a few seconds in each server's memory, and a minute at the CDN."
       ]
+    },
+    {
+      "t": "h2",
+      "x": "Three regions"
+    },
+    {
+      "t": "p",
+      "x": "Zotato's customers are in New York, London and Mumbai. Tapping a short link usually opens a new connection: a DNS lookup, a TCP handshake, a TLS handshake (one round trip with TLS 1.3), and then the request. That is four round trips before the redirect even arrives."
+    },
+    {
+      "t": "p",
+      "x": "If `zot.to` were served only from Virginia, Arjun in Mumbai would send three of them, the TCP handshake, the TLS handshake and the request, to Virginia and back: about 200 ms each between India and the US east coast, plus his phone network's own delay. With the DNS lookup on top, that is about 800 ms, almost a second, before the tracking page even starts to load."
+    },
+    {
+      "t": "p",
+      "x": "So serve redirects from all three regions, Virginia, Frankfurt and Mumbai, each with its own redirect service, its own cache and its own copy of the table. DNS that answers by the caller's location, or one anycast address, sends each phone to the nearest region. Priya's taps in New York are answered in Virginia, Amara's in London are answered in Frankfurt, and Arjun's are answered in Mumbai: four round trips of about 60 to 70 ms each on a phone."
+    },
+    {
+      "t": "fig",
+      "id": "us-regions",
+      "cap": "Each region answers its own cities: Priya's taps in New York are answered in Virginia, Amara's in London in Frankfurt, and Arjun's in Mumbai in Mumbai; from Virginia, Arjun's would cost about 800 ms. New links are written once, in Virginia, and copied to the other two."
+    },
+    {
+      "t": "h3",
+      "x": "Written once, copied everywhere"
+    },
+    {
+      "t": "p",
+      "x": "New links are written in one place, Virginia, and copied to Frankfurt and Mumbai in the background, a fraction of a second later. About 1,200 new links a second is easy to copy. A link made in London pays one trip to Virginia, which is fine for something done once."
+    },
+    {
+      "t": "p",
+      "x": "The copy makes a race. A link is made and the text is sent at once; Arjun taps it 100 ms later, and Mumbai's copy doesn't have it yet. Answering 404 would be wrong: the link exists. So if Mumbai can't find a code, it asks Virginia once before answering 404. Virginia has the row, Mumbai answers 302, and once the copy arrives every later tap is answered in Mumbai. A code that really doesn't exist now costs one trip to Virginia, so cache a 404 for a few seconds at most: long enough to absorb a burst of bad codes, short enough not to hide a new link."
+    },
+    {
+      "t": "fig",
+      "id": "us-new-link",
+      "cap": "A link opened before its copy arrives: Arjun taps it 100 ms after it is made, Mumbai's copy doesn't have it yet, so Mumbai asks Virginia once, gets the long URL and answers 302; when the copy arrives, later taps are answered locally."
+    },
+    {
+      "t": "h3",
+      "x": "Splitting the table"
+    },
+    {
+      "t": "p",
+      "x": "At 18 TB a year, the table is too big for one machine, so it is split into shards by a hash of the code. Every open names exactly one code, so every lookup touches exactly one shard, and hashing spreads new links evenly across the shards. Each shard has a standby in another zone, which takes over if its machine fails. When more shards are needed, consistent hashing, or many small partitions moved between machines, keeps the move to a fraction of the rows."
+    },
+    {
+      "t": "fig",
+      "id": "us-shards",
+      "cap": "The code picks the shard: pizza-friday hashes to shard 2, 4fRk2QxT9mb to shard 0 and 2Bi81Kq to shard 3, so new links spread evenly and every lookup touches exactly one shard, each with a standby in another zone."
     },
     {
       "t": "more",
-      "label": "Follow-ups an interviewer may ask",
+      "label": "Go deeper: when Virginia is down",
       "body": [
         {
-          "t": "list",
-          "items": [
-            "\"The same long URL is shortened twice: same code?\" Optional: keep an index on `long_url` per account and return the existing code, at the cost of one more lookup per create.",
-            "\"Can a custom alias clash with a generated code?\" Yes, if they share a format: an alias `2Bj` is a code the counter will reach. Give them separate spaces: aliases of 8 or more characters, or with a `-`.",
-            "\"How do you count clicks without slowing redirects?\" Write a click event to a stream (Kafka) and count in a separate consumer; the redirect never waits for it.",
-            "\"What if Redis goes down?\" Redirects fall through to the database replicas; size them for a cold cache at the busiest hour, as in the \"cache restarts at dinner\" challenge.",
-            "\"Links in two regions?\" Give each region its own range of IDs, so codes stay unique without talking across regions."
-          ]
+          "t": "p",
+          "x": "Opening links keeps working everywhere: each region has its own copy and its own cache. Making links is what stops, and tracking links can't wait, because every order needs one. Zotato has two ways out. It can promote Frankfurt's copy, counter and all, to be the new home, accepting that links made in the last fraction of a second before the failure may be lost. Or each region's links service can write to its own copy for a while, using blocks it took in advance (an hour of one region's links is about 150 blocks): counter blocks never overlap, so rows written in different regions never clash and can be merged when Virginia is back. Custom names are the exception, because two regions could hand out the same name; they wait until Virginia returns."
         }
       ]
     },
     {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Serve redirects near the user, and count the round trips that distance costs.",
+        "Say what happens when a copy is behind: ask the home region before answering 404."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Counting clicks"
+    },
+    {
+      "t": "p",
+      "x": "The marketing team wants clicks per link, per hour and per country. But the redirect must never wait for that. So the redirect service answers first, then drops a small click event, with the code, the time, the country and the device, into a stream such as Kafka. A counter reads the stream and adds up clicks per link, per minute and per country into a counts table: for example, `pizza-friday` at 18:01, 4,210 from the US, 1,980 from the UK and 3,305 from India. Hourly numbers are sums of the minutes. The dashboard reads the counts, about a minute behind."
+    },
+    {
+      "t": "p",
+      "x": "The CDN's logs feed the same stream, so opens answered at the edge are counted with the rest."
+    },
+    {
+      "t": "fig",
+      "id": "us-clicks",
+      "cap": "Counted later, never in the way: the redirect answers Priya at once, then drops a click event into a stream; a counter adds up clicks per link, per minute and per country, and the dashboard reads the counts about a minute behind."
+    },
+    {
+      "t": "h3",
+      "x": "Why not add one to the row?"
+    },
+    {
+      "t": "p",
+      "x": "The direct alternative, `UPDATE links SET clicks = clicks + 1` on every open, turns every read into a write. At 350,000 opens a second that is far more writes than the table was sized for, and every open of the hot promo link would wait for the same row. The stream turns those writes into one batch a minute per link, and the redirect never waits for it. If the counter crashes, it reads the stream again from the last position it saved."
+    },
+    {
+      "t": "h3",
+      "x": "Clicks that aren't people"
+    },
+    {
+      "t": "p",
+      "x": "Messaging apps and social networks open a link to draw its preview, and search engines follow links too. Most of them say what they are in the `User-Agent` header. Count those opens separately, or the promo looks better than it is."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Keep analytics off the redirect path: answer first, then send the event.",
+        "Say the counts are about a minute late, and why that is fine for a marketing dashboard."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Recap"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Split making links (about 1,200 a second) from opening them (about 120,000 a second, 350,000 at the peak).",
+        "Do the numbers: 50 GB a day, 18 TB a year, and codes of 7 base-62 characters.",
+        "One table, read only by its key; 201, 302, 404 and 410.",
+        "Codes from a counter handed out in blocks of 10,000, shuffled with a secret key, with 4 random characters for private links.",
+        "Answer with a 302, and say in `Cache-Control` who may keep it, and for how long.",
+        "Redis in front of the table, and for the one hot link, each server's memory and the CDN in front of that.",
+        "Three regions, each with its own copy; ask Virginia before answering 404.",
+        "Count clicks from a stream, off the redirect path, about a minute late."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Ways to lose points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Designing for the average link: 100 opens a link hides a tracking link's three and a promo link's millions.",
+        "Hashing the long URL with no plan for clashes.",
+        "Sending a 301 without saying what it does to counts and expiry.",
+        "Counting clicks by updating the row on every open.",
+        "One region for customers on three continents."
+      ]
+    },
+    {
       "t": "lab",
-      "x": "The same flood as a challenge: a promo SMS at 8 pm sends 30,000 taps a second at short links for 15 minutes. Keep redirects up without paying for a database that size.",
+      "x": "Try it on the canvas: a promo text at 8 pm sends 30,000 taps a second to zot.to links for 15 minutes. Keep redirects up without paying for a database that size.",
       "to": "problems/challenge/sms-link",
-      "go": "Try the SMS link challenge"
+      "go": "Try the promo link challenge"
     }
   ],
   "practice": {
     "v": 2,
-    "brief": "The tests send one region's share of the traffic: 20,000 requests a second in the afternoon, 35,000 at the evening peak, about 98 opens for every new link. Counting a click is checked by its own request test; the load tests send opens and new links. Popular links are opened far more often than the rest: about 5 crore links get almost all the opens.",
+    "brief": "The tests send one region's share of the traffic: 20,000 requests a second in the afternoon, 35,000 at the evening peak, about 98 opens for every new link. Counting a click is checked by its own request test; the load tests send opens and new links. Popular links are opened far more often than the rest: about 50 million links get almost all the opens.",
     "entities": {
       "links": {
         "rows": 5000000000,
@@ -490,7 +945,7 @@
       {
         "id": "promo",
         "name": "A promo SMS at 8 pm",
-        "desc": "Zotato texts a link to 10 crore phones: for 15 minutes at 8 pm traffic jumps to 60,000 a second, five times the rest of the evening. New servers take 4 minutes to boot.",
+        "desc": "Zotato texts a link to 100 million phones: for 15 minutes at 8 pm traffic jumps to 60,000 a second, five times the rest of the evening. New servers take 4 minutes to boot.",
         "hours": 3,
         "startHour": 19,
         "traffic": {
@@ -709,7 +1164,7 @@
           "unit": "/s",
           "answer": 1200,
           "tol": 3,
-          "how": "10 crore a day ÷ 86,400 s ≈ 1,200"
+          "how": "100 million a day ÷ 86,400 s ≈ 1,200"
         },
         {
           "id": "reads",
@@ -717,7 +1172,7 @@
           "unit": "/s",
           "answer": 350000,
           "tol": 3,
-          "how": "100 opens per link → 1.2 lakh a second on average, about 3× that at peak"
+          "how": "100 opens per link → 120,000 a second on average, about 3× that at peak"
         },
         {
           "id": "storage",
@@ -725,7 +1180,7 @@
           "unit": "GB",
           "answer": 50,
           "tol": 3,
-          "how": "10 crore links × ~500 bytes ≈ 50 GB"
+          "how": "100 million links × ~500 bytes ≈ 50 GB"
         }
       ],
       "api": [
@@ -769,7 +1224,7 @@
           "options": [
             "A cache in front of the store, for the popular links",
             "The database, with an index on the short code",
-            "Read replicas of the database, one in each Indian region"
+            "Read replicas of the database, one in each region"
           ],
           "answer": 0,
           "why": "Clicks follow a steep curve: a small set of links gets most of them, so a cache answers most redirects in memory and the store sees only the misses. An index or replicas still make every redirect a database read."
@@ -783,7 +1238,7 @@
       },
       {
         "step": "estimates",
-        "x": "Start from 10 crore new links a day. Divide by 86,400 for writes a second, then multiply by opens per link for reads."
+        "x": "Start from 100 million new links a day. Divide by 86,400 for writes a second, then multiply by opens per link for reads."
       },
       {
         "step": "api",
