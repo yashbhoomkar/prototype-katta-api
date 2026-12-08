@@ -102,7 +102,7 @@
     },
     {
       "t": "p",
-      "x": "A read has more to do. The rows it wants may be in the memtable and in several SSTables, so it checks them all and merges what it finds. Compaction, a background job, keeps this cheap by merging SSTables into fewer, bigger ones; until it runs, every read pays for the extra files. A delete is a write too: it leaves a marker, a tombstone, that reads must step over until compaction removes it."
+      "x": "A read has more to do. The rows it wants may be in the memtable and in several SSTables, so it checks them all and merges what it finds. Compaction, a background job, keeps this cheap by merging SSTables into fewer, bigger ones; until it runs, every read pays for the extra files. A delete is a write too: it leaves a marker, a tombstone, that reads must step over until compaction removes it, and compaction only does that once a grace period has passed (10 days by default)."
     },
     {
       "t": "fig",
