@@ -1,7 +1,5 @@
 // Components › Tools by name: the figure ids this sub-tab's frontend module (frontend/src/figs/components/tools.jsx) draws.
 export const FIGS = [
-  'redis-types',
-  'redis-slots',
   'es-inverted',
   'es-sync',
   'kafka-group',

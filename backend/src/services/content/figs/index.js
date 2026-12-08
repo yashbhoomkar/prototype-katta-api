@@ -13,6 +13,7 @@ import { FIGS as concepts_database_indexing } from './concepts/database-indexing
 import { FIGS as concepts_numbers_to_know } from './concepts/numbers-to-know.js';
 import { FIGS as concepts_real_time_updates } from './concepts/real-time-updates.js';
 import { FIGS as components_tools } from './components/tools.js';
+import { FIGS as components_redis } from './components/redis.js';
 import { FIGS as interview_questions_start } from './interview-questions/start.js';
 import { FIGS as interview_questions_easy } from './interview-questions/easy.js';
 import { FIGS as interview_questions_medium } from './interview-questions/medium.js';
@@ -33,6 +34,7 @@ export const FIGS = new Set([
   ...concepts_numbers_to_know,
   ...concepts_real_time_updates,
   ...components_tools,
+  ...components_redis,
   ...interview_questions_start,
   ...interview_questions_easy,
   ...interview_questions_medium,

@@ -5,56 +5,366 @@
   "no": "COMPONENT // 01",
   "tag": "IN-MEMORY STORE",
   "access": "free",
-  "date": "8 Nov 2026",
+  "date": "7 Dec 2026",
   "title": "Redis: one fast server, many data structures",
-  "dek": "Most people meet Redis as a cache, but it is a server of data structures kept in memory: strings, hashes, sorted sets, streams. Here is what each is for, why one command never interrupts another, how it keeps data across a restart, and how a cluster splits keys over machines.",
+  "dek": "Why Redis is fast, five data structures and their jobs, Redis as a cache, expiry and eviction, keeping data across a restart, replicas and failover, Redis Cluster, and one Redis per region. Told through one Zotato evening.",
+  "sources": [
+    {
+      "label": "Redis documentation: diagnosing latency (the single-threaded design)",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/"
+    },
+    {
+      "label": "Redis documentation: transactions",
+      "url": "https://redis.io/docs/latest/develop/using-commands/transactions/"
+    },
+    {
+      "label": "Redis documentation: strings",
+      "url": "https://redis.io/docs/latest/develop/data-types/strings/"
+    },
+    {
+      "label": "Redis documentation: hashes",
+      "url": "https://redis.io/docs/latest/develop/data-types/hashes/"
+    },
+    {
+      "label": "Redis documentation: sorted sets",
+      "url": "https://redis.io/docs/latest/develop/data-types/sorted-sets/"
+    },
+    {
+      "label": "Redis documentation: streams",
+      "url": "https://redis.io/docs/latest/develop/data-types/streams/"
+    },
+    {
+      "label": "Redis documentation: geospatial",
+      "url": "https://redis.io/docs/latest/develop/data-types/geospatial/"
+    },
+    {
+      "label": "Redis documentation: EXPIRE (how keys expire)",
+      "url": "https://redis.io/docs/latest/commands/expire/"
+    },
+    {
+      "label": "Redis documentation: key eviction",
+      "url": "https://redis.io/docs/latest/develop/reference/eviction/"
+    },
+    {
+      "label": "Redis documentation: persistence",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/"
+    },
+    {
+      "label": "Redis documentation: replication",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/replication/"
+    },
+    {
+      "label": "Redis documentation: high availability with Sentinel",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/"
+    },
+    {
+      "label": "Redis Cluster specification",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/"
+    },
+    {
+      "label": "Redis documentation: benchmarks and pipelining",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/"
+    },
+    {
+      "label": "Redis documentation: distributed locks",
+      "url": "https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/"
+    },
+    {
+      "label": "Redis licences",
+      "url": "https://redis.io/legal/licenses/"
+    },
+    {
+      "label": "Valkey",
+      "url": "https://valkey.io/"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Five structures, five jobs"
+      "x": "What Redis is, and why it is fast"
     },
     {
-      "t": "fig",
-      "id": "redis-types",
-      "cap": "Every command changes one structure on the server, in one step. That is why a cart, a ranking or a rate limit needs no locks in your code."
+      "t": "p",
+      "x": "It is Friday, 7 pm in New York. Priya opens the Zotato app. Before her home screen appears, Zotato's API servers in Virginia read her session, her cart and tonight's top restaurants. None of those reads goes to the database. They go to Redis, and each one takes well under a millisecond."
     },
     {
-      "t": "list",
-      "items": [
-        "Strings hold any value up to 512 MB, usually a serialised object, with an optional expiry (`EX 300`).",
-        "Hashes hold fields inside one key, so a cart can change one dish without rewriting the whole cart.",
-        "Sorted sets keep members ordered by a score; `ZRANGE top:pune 0 9 REV` returns the top 10 at once, which is why leaderboards use them.",
-        "Streams are append-only logs with consumer groups, like a small Kafka inside Redis. Plain pub/sub, by contrast, delivers only to whoever is listening at that moment and keeps nothing.",
-        "Geo commands keep points in a sorted set, scored by geohash, and find members within a radius: one quick way to answer \"restaurants near me\". The concept 'Finding what's nearby' compares the other ways."
-      ]
+      "t": "h3",
+      "x": "A server of data structures, in memory"
     },
     {
-      "t": "code",
-      "label": "ZOTATO · THREE JOBS IN REDIS",
-      "x": "# today's top restaurants in Pune\nZINCRBY top:pune:2026-11-08 1 r42\nZRANGE top:pune:2026-11-08 0 9 REV WITHSCORES\n\n# at most 5 OTPs per phone per hour\nINCR otp:9800000001                 # returns the count so far\nEXPIRE otp:9800000001 3600 NX       # start the hour on the first request only\n\n# restaurants within 3 km, nearest first\nGEOADD rest:pune 73.8567 18.5204 r42\nGEOSEARCH rest:pune FROMLONLAT 73.85 18.52 BYRADIUS 3 km ASC COUNT 20",
-      "say": "Three jobs. A daily sorted set per city: add one to a restaurant's score per order and read the top ten with their scores. An OTP counter per phone: increment it, and set a one-hour expiry only on the first request; refuse when the count passes five. A geo set of restaurants: add each by longitude and latitude, and search within 3 kilometres of the customer, nearest first, 20 results."
+      "t": "p",
+      "x": "Redis is a server that keeps its data in memory and answers commands over the network. A database stores rows; Redis stores data structures: strings, hashes, lists, sets, sorted sets and streams. Each command changes one of them on the server: `INCR` adds one to a counter, `ZINCRBY` raises a score in a ranking, `HSET` changes one field of a hash. The app never reads a value, changes it and writes it back."
     },
     {
-      "t": "h2",
+      "t": "p",
+      "x": "Memory makes Redis fast, and it makes Redis expensive. Reading memory takes nanoseconds, so nearly all of a Redis call's time is the network round trip: under a millisecond inside one data centre. But memory costs far more per gigabyte than disk, and one server holds only as much data as it has RAM."
+    },
+    {
+      "t": "h3",
       "x": "One command at a time"
     },
     {
       "t": "p",
-      "x": "Redis runs commands on a single thread (newer versions use extra threads for network reads and writes, not for commands). Two clients incrementing the same counter can't interleave, so `INCR` is safe without a lock. Several commands can run as one unit with `MULTI`/`EXEC`, or as a Lua script, which also runs without interruption."
+      "x": "Redis runs commands one after another, on a single thread. Newer versions use extra threads for network reads and writes and for freeing memory, never for running commands. So when two API servers both send `INCR orders:today`, the commands can't interleave: each sees the other's result, and Zotato's code needs no lock."
+    },
+    {
+      "t": "fig",
+      "id": "redis-onethread",
+      "cap": "Commands from every client wait in one line and run one at a time, each in microseconds. One slow command, such as KEYS over millions of keys, makes every client behind it wait."
+    },
+    {
+      "t": "p",
+      "x": "Several commands can also run as one unit. `MULTI` … `EXEC` queues them and runs them together; a Lua script runs from start to end with nothing in between."
+    },
+    {
+      "t": "h3",
+      "x": "The flip side: one slow command stalls everyone"
+    },
+    {
+      "t": "p",
+      "x": "While one command runs, every other client waits. Most commands touch one key and finish in microseconds. A few walk the whole dataset or one huge key: `KEYS *` over millions of keys, `DEL` on a set with a million members, a long Lua script. Use `SCAN` to walk keys a few at a time, and `UNLINK` to delete a big key, which frees its memory on another thread."
+    },
+    {
+      "t": "p",
+      "x": "One thread also sets a ceiling: a node runs commands on one CPU core. To go past it, add nodes (Redis Cluster, below), not a bigger machine."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "The flip side: one slow command stalls everyone. `KEYS *` on lakhs of keys, deleting a huge set, or a long Lua script blocks the server for every other client. Use `SCAN` to walk keys and `UNLINK` to delete big ones in the background.",
-        "One CPU core per node is the ceiling for commands, so scale out with more nodes, not a bigger machine."
+        "Say why Redis is fast: data in memory, simple commands, and no locks, because commands run one at a time.",
+        "Say that one slow command blocks every client, and name `SCAN` and `UNLINK`."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Five structures, five jobs"
+    },
+    {
+      "t": "p",
+      "x": "Pick the structure that answers the question in one command. Zotato uses five."
+    },
+    {
+      "t": "fig",
+      "id": "redis-types",
+      "cap": "Each structure does one Zotato job in one command, on the server. That is why a cart, a ranking or a rate limit needs no locks in the app."
+    },
+    {
+      "t": "h3",
+      "x": "Strings: a value, often with an expiry"
+    },
+    {
+      "t": "p",
+      "x": "A string holds any value up to 512 MB, usually a serialised object. `SET menu:42 '{…}' EX 300` caches restaurant 42's menu for five minutes. A string that holds a number is also a counter: `INCR` adds one and returns the new value."
+    },
+    {
+      "t": "h3",
+      "x": "Hashes: fields inside one key"
+    },
+    {
+      "t": "p",
+      "x": "A hash holds fields inside one key. Priya is user 77, so her cart is `cart:77`, one field per dish. Adding a second taco is `HINCRBY cart:77 dish:9 1`; nothing else in the cart is read or rewritten."
+    },
+    {
+      "t": "h3",
+      "x": "Sorted sets: a ranking that stays sorted"
+    },
+    {
+      "t": "p",
+      "x": "A sorted set keeps each member with a score, in score order. Adding a member or changing its score costs O(log N), and the top ten come back in one command. Tonight's top restaurants in New York are one sorted set: every order adds one to its restaurant's score."
+    },
+    {
+      "t": "lab",
+      "x": "Rank players live with a sorted set in the Leaderboard problem.",
+      "to": "problems/leaderboard",
+      "go": "Open the problem"
+    },
+    {
+      "t": "h3",
+      "x": "Streams: a log that many readers share"
+    },
+    {
+      "t": "p",
+      "x": "A stream is an append-only log. Leo, Priya's rider, sends his location every few seconds, and his app adds it to a stream. The tracking screen and the arrival-time estimate each read the stream at their own pace. With a consumer group, several workers share the reading and acknowledge each entry they have handled. Plain pub/sub is different: it delivers a message only to whoever is listening at that moment, and keeps nothing."
+    },
+    {
+      "t": "h3",
+      "x": "Geo: what is nearby"
+    },
+    {
+      "t": "p",
+      "x": "Geo commands keep points in a sorted set, scored by a geohash of their position, and find the members within a radius. One `GEOSEARCH` answers \"restaurants within 3 km of Priya, nearest first\"."
+    },
+    {
+      "t": "code",
+      "label": "ZOTATO · THREE JOBS IN REDIS",
+      "x": "# tonight's top restaurants in New York\nZINCRBY top:nyc:2026-12-04 1 r42\nZRANGE top:nyc:2026-12-04 0 9 REV WITHSCORES\n\n# at most 5 sign-in codes per account per hour\nINCR otp:user:77                  # returns the count so far\nEXPIRE otp:user:77 3600 NX        # start the hour on the first request only\n\n# restaurants within 3 km of Priya, nearest first\nGEOADD rest:nyc -73.9857 40.7484 r42\nGEOSEARCH rest:nyc FROMLONLAT -73.99 40.75 BYRADIUS 3 km ASC COUNT 20",
+      "say": "Three jobs. A daily sorted set for New York: add one to a restaurant's score for each order, and read the top ten with their scores. A sign-in code counter per account: increment it, and set a one-hour expiry only on the first request; refuse when the count passes five. A geo set of restaurants: add each by longitude and latitude, and search within 3 kilometres of Priya, nearest first, 20 results."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Name the structure, not just \"Redis\": a hash for the cart, a sorted set for the ranking, `INCR` with `EXPIRE` for the rate limit.",
+        "If a reader must not miss messages, say streams with consumer groups, not pub/sub."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Redis as a cache"
+    },
+    {
+      "t": "p",
+      "x": "Restaurant 42's menu lives in Zotato's database, the source of truth. Building it takes a few joins and several milliseconds; reading a copy from Redis takes well under one. On a Friday evening thousands of people open that menu, and almost all of them can read the copy."
+    },
+    {
+      "t": "h3",
+      "x": "Read through the cache"
+    },
+    {
+      "t": "p",
+      "x": "The usual pattern is cache-aside, and the app does the work. It asks Redis for `menu:42`. On a hit, it is done. On a miss, it reads the database, stores the result in Redis with an expiry, and answers. Redis never talks to the database itself."
+    },
+    {
+      "t": "fig",
+      "id": "redis-cache",
+      "cap": "The first reader misses, reads the database once and fills the cache; the readers after it hit Redis. When the restaurant changes its menu, the API deletes the key."
+    },
+    {
+      "t": "h3",
+      "x": "Keeping the copy fresh"
+    },
+    {
+      "t": "p",
+      "x": "Every cached value is a copy that can go stale. Two tools keep it close. An expiry (`EX 300`) limits how stale it can get. Deleting the key when the data changes makes the next read fetch the new version: when restaurant 42 raises a price, the Menu service updates the database, then runs `DEL menu:42`. Delete rather than overwrite, because two writers racing to overwrite can leave the older value in the cache."
+    },
+    {
+      "t": "h3",
+      "x": "Many misses at once"
+    },
+    {
+      "t": "p",
+      "x": "When a popular key expires, hundreds of requests can miss at the same moment and all go to the database. Add a little randomness to expiries, so keys filled together don't expire together, and let one request refill a key while the others wait for it or keep serving the old copy."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say cache-aside: read Redis, fall back to the database, fill with an expiry.",
+        "Say how a change reaches the cache (delete on write) and how stale a read may be (the expiry)."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Expiry, and running out of memory"
+    },
+    {
+      "t": "h3",
+      "x": "Keys that delete themselves"
+    },
+    {
+      "t": "p",
+      "x": "Any key can have an expiry: `EX 300` on `SET`, or `EXPIRE` later. Redis removes expired keys in two ways: when a client touches one, and in a background task that tests a few random keys with an expiry, many times a second, and deletes those that have expired. An expired key is never returned, though it may hold memory for a short while."
+    },
+    {
+      "t": "h3",
+      "x": "When memory is full"
+    },
+    {
+      "t": "p",
+      "x": "`maxmemory` caps how much memory Redis may use, and the eviction policy decides what happens at the cap. The default, `noeviction`, removes nothing: writes fail with an out-of-memory error, while reads still work. That is right for data that must not vanish, and wrong for a cache."
+    },
+    {
+      "t": "fig",
+      "id": "redis-evict",
+      "cap": "At maxmemory, allkeys-lru removes the key nobody has read for longest, and the new write goes through. With noeviction the write is refused instead."
+    },
+    {
+      "t": "table",
+      "label": "Eviction policies",
+      "head": [
+        "Policy",
+        "What it removes",
+        "Use it for"
+      ],
+      "rows": [
+        [
+          "`noeviction` (the default)",
+          "Nothing: writes fail when memory is full",
+          "Data that must not disappear"
+        ],
+        [
+          "`allkeys-lru`",
+          "Any key, least recently used first",
+          "A cache; the usual choice"
+        ],
+        [
+          "`allkeys-lfu`",
+          "Any key, least often used first",
+          "A cache whose popular keys stay popular"
+        ],
+        [
+          "`volatile-lru`, `volatile-ttl` …",
+          "Only keys that have an expiry",
+          "A cache and lasting data on one server"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Redis's LRU and LFU are approximations. Redis samples a few keys (5 by default, `maxmemory-samples`) and removes the best candidate among them. The result is close to exact and costs almost no memory."
+    },
+    {
+      "t": "h3",
+      "x": "Memory is the bill"
+    },
+    {
+      "t": "p",
+      "x": "Every key costs its data plus some tens of bytes of overhead. Estimate early: 2 million carts of 2 KB each is about 4 GB before overhead, and each replica doubles it."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "For a cache, set `maxmemory` and `allkeys-lru`, and say what happens at the limit.",
+        "Estimate memory: the number of keys times their size, plus overhead and replicas."
       ]
     },
     {
       "t": "h2",
       "x": "Keeping data across a restart"
+    },
+    {
+      "t": "p",
+      "x": "Memory empties when the process stops. For a cache that is fine: it refills from the database. For Priya's cart or a rate limit, Zotato wants Redis to come back with its data."
+    },
+    {
+      "t": "h3",
+      "x": "Snapshots and the append-only file"
+    },
+    {
+      "t": "p",
+      "x": "Redis can write to disk in two ways. A snapshot (RDB) writes the whole dataset to one compact file, for example every 60 seconds if at least 1,000 keys changed. It loads fast, but a crash loses every write since the last snapshot. The append-only file (AOF) logs every write. With the usual `appendfsync everysec`, the log is flushed to disk once a second, so a crash loses about the last second. Both can run together."
+    },
+    {
+      "t": "fig",
+      "id": "redis-persist",
+      "cap": "The same crash under three settings: a snapshot every minute loses up to a minute of writes, the append-only file about one second, and no persistence everything."
     },
     {
       "t": "table",
@@ -67,7 +377,7 @@
       "rows": [
         [
           "None",
-          "Pure memory",
+          "Memory only",
           "Everything; fine for a cache that can refill"
         ],
         [
@@ -76,24 +386,91 @@
           "Everything since the last snapshot"
         ],
         [
-          "Append-only file, every second",
+          "Append-only file, `everysec`",
           "Logs each write and flushes the log once a second",
           "About the last second of writes"
         ],
         [
-          "Append-only file, always",
-          "Flushes before answering each write",
+          "Append-only file, `always`",
+          "Flushes the log before answering each write",
           "Nothing, at a large cost in speed"
         ]
       ]
     },
     {
+      "t": "h3",
+      "x": "Snapshots need a fork"
+    },
+    {
       "t": "p",
-      "x": "Replication to a replica is asynchronous, so a failover can also lose the last writes the replica hadn't received. Sentinel watches a primary and its replicas and promotes one when the primary dies; managed services do the same for you."
+      "x": "To write a snapshot, Redis forks a child process that writes while the parent keeps serving. With a large dataset the fork itself can pause Redis for milliseconds, up to a second on slow hardware. Pages the parent changes meanwhile are copied, so leave memory to spare."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say what a crash loses: nothing that matters for a cache, about one second with `appendfsync everysec`.",
+        "Keep data you can't lose in a database; Redis holds a copy or short-lived state."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Replicas and failover"
+    },
+    {
+      "t": "p",
+      "x": "A file on disk brings data back after a restart, but the server is down until then. A replica keeps a second copy running."
+    },
+    {
+      "t": "h3",
+      "x": "A copy, a moment behind"
+    },
+    {
+      "t": "p",
+      "x": "A replica connects to the primary and receives every write. Replication is asynchronous: the primary answers Zotato's API first and sends the write on afterwards, so a replica is usually a few milliseconds behind. Replicas can serve reads that tolerate that lag."
+    },
+    {
+      "t": "h3",
+      "x": "Failover can lose the last writes"
+    },
+    {
+      "t": "p",
+      "x": "If the primary dies, a replica is promoted. For a single primary, Sentinel does this: a few small watcher processes agree that the primary is down, promote a replica and tell clients the new address. Redis Cluster does the same by itself, and managed services do it for you. A write the primary acknowledged but had not yet sent is lost. `WAIT 1 100` makes the client wait until one replica has the write, which makes a loss much less likely, but not impossible."
+    },
+    {
+      "t": "fig",
+      "id": "redis-failover",
+      "cap": "The primary acknowledges a write and dies before sending it on. The promoted replica never had it: the price of asynchronous replication."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say that replicas are asynchronous, so a failover can lose the last acknowledged writes.",
+        "Name what promotes the replica: Sentinel, Redis Cluster or the managed service."
+      ]
     },
     {
       "t": "h2",
       "x": "Redis Cluster: splitting keys"
+    },
+    {
+      "t": "p",
+      "x": "One primary holds what fits in one machine's memory and runs commands on one core. When Zotato's Virginia region outgrows that, Redis Cluster splits the keys over several primaries."
+    },
+    {
+      "t": "h3",
+      "x": "16,384 slots"
+    },
+    {
+      "t": "p",
+      "x": "Every key belongs to one of 16,384 hash slots: CRC16 of the key, modulo 16,384. Each primary owns a range of slots and has a replica. Clients keep a map of which node owns which slot, so a command goes straight to the right node in one hop. If a slot has moved, the old owner answers `MOVED` with the new address, and the client updates its map."
     },
     {
       "t": "fig",
@@ -101,11 +478,70 @@
       "cap": "The client does the routing: it knows which node owns each slot, so a request takes one hop, and MOVED corrects it after slots change hands."
     },
     {
+      "t": "h3",
+      "x": "Keys that must stay together"
+    },
+    {
+      "t": "p",
+      "x": "A command or transaction that touches several keys works only when they are all in one slot; otherwise Redis refuses it with a `CROSSSLOT` error. A hash tag fixes this: only the part in braces is hashed, so `{user:77}:cart` and `{user:77}:profile` land in the same slot. Use tags for small groups, such as one user's keys. A tag that everyone shares puts a whole feature on one node."
+    },
+    {
+      "t": "h3",
+      "x": "Hot keys and big keys"
+    },
+    {
+      "t": "p",
+      "x": "Splitting by key spreads the keys, not the traffic. If restaurant 42's menu is read 50,000 times a second, every one of those reads goes to one node. Keep a short in-process copy in the API servers, or store the menu under a few names and pick one at random. A big key, such as a sorted set with millions of members, is slow to move between nodes and slow to delete: split it by day or by city."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
       "t": "list",
       "items": [
-        "Commands that touch several keys work only when all the keys are in the same slot. Put the shared part in braces, a hash tag: `{user:77}:cart` and `{user:77}:profile` land in the same slot.",
-        "A hash tag that everyone shares puts all of it on one node, so use it for small groups of keys, not for a whole feature.",
-        "Replicas can serve reads, but they lag a little behind, as replicas always do."
+        "Say Redis Cluster: 16,384 slots, clients route by slot, `MOVED` after a change.",
+        "Use hash tags for keys read together, and say how you would handle a hot key."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "One Redis per region"
+    },
+    {
+      "t": "p",
+      "x": "Zotato runs in three regions: Virginia for the US, Frankfurt for Europe and Mumbai for Asia. Each region runs its own Redis, next to its own API servers."
+    },
+    {
+      "t": "h3",
+      "x": "A cache must be close"
+    },
+    {
+      "t": "p",
+      "x": "A Redis call inside a region takes under a millisecond. The same call from Frankfurt to Virginia crosses the Atlantic: about 90 ms, more than the database query the cache was meant to save. So a cache lives in the region that reads it. A customer in London reads Frankfurt's Redis, filled from Frankfurt's database."
+    },
+    {
+      "t": "fig",
+      "id": "redis-regions",
+      "cap": "Each region reads its own Redis in under a millisecond. Reading Virginia's Redis from Frankfurt would cost about 90 ms a call, so a change every region needs is published, and each region deletes its own copy."
+    },
+    {
+      "t": "h3",
+      "x": "What crosses regions"
+    },
+    {
+      "t": "p",
+      "x": "Open-source Redis replicates inside a region, from one primary to its replicas; it doesn't merge writes from several regions. Zotato rarely needs that: a London order never needs a New York cart. When a change must reach every region, such as switching a feature off everywhere, publish the change and let each region delete its own copy, or let the copy expire. Some managed services copy data between regions; if two regions can write the same key, check how they settle the conflict."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Put Redis in each region, next to the servers that read it.",
+        "Say how a change reaches every region's cache: delete it on change, or let it expire."
       ]
     },
     {
@@ -113,16 +549,39 @@
       "x": "Where it fits, and where it doesn't"
     },
     {
+      "t": "h3",
+      "x": "Good fits"
+    },
+    {
       "t": "list",
       "items": [
-        "Good: caching, sessions, rate limits, leaderboards, counters, short-lived locks with an expiry, deduplicating recent events, small queues.",
-        "Careful: anything that must survive a crash with no loss, data bigger than memory, and queries you can't express as a key lookup.",
-        "Memory is the bill. Set `maxmemory` and an eviction policy (`allkeys-lru` for a cache) so a full server evicts instead of refusing writes.",
-        "In 2024 Redis moved to a more restrictive licence and the Linux Foundation started Valkey, a compatible open-source fork; in 2025 Redis added an open-source (AGPL) option again. Managed clouds offer one or both; the commands are the same."
+        "Caching, sessions, rate limits, leaderboards and counters.",
+        "Short-lived locks with an expiry, and remembering recent events to drop duplicates.",
+        "Small queues and streams, and live data such as a rider's last position."
       ]
     },
     {
-      "t": "h2",
+      "t": "h3",
+      "x": "Poor fits"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Data that must survive any crash with no loss.",
+        "Data much bigger than memory: memory costs far more than disk.",
+        "Questions that are not key lookups, such as \"every order over $50 last month\": that is a database's job."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Redis, Valkey and managed services"
+    },
+    {
+      "t": "p",
+      "x": "In 2024 Redis moved to licences that are not open source, and the Linux Foundation started Valkey, a compatible open-source fork. In 2025 Redis added an open-source licence (AGPL) as an option again. Cloud providers offer one or both as managed services; the commands and the ideas in this article are the same."
+    },
+    {
+      "t": "h3",
       "x": "Numbers worth remembering"
     },
     {
@@ -138,39 +597,40 @@
           "well under a millisecond"
         ],
         [
-          "Simple operations per node",
-          "around a lakh a second; more with pipelining"
+          "Simple commands per node",
+          "100,000 or more a second; several times more with pipelining"
         ],
         [
           "Largest value",
-          "512 MB, but keep values to a few hundred KB"
+          "512 MB; keep values to a few KB"
         ],
         [
           "Memory per key",
-          "your data plus tens of bytes of overhead"
+          "your data plus some tens of bytes"
         ],
         [
-          "Slots in Redis Cluster",
+          "Hash slots in Redis Cluster",
           "16,384"
         ],
         [
-          "Lost on a crash with appendfsync everysec",
+          "Lost on a crash with `appendfsync everysec`",
           "about the last second of writes"
+        ],
+        [
+          "A call from Frankfurt to Virginia",
+          "about 90 ms"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "In an interview"
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Name the structure, not just 'Redis': a sorted set for the leaderboard, a hash for the cart, `INCR` plus `EXPIRE` for the rate limit.",
-        "Say what happens if Redis restarts: a cache refills from the database; anything else needs a source of truth elsewhere.",
-        "Mention hot keys and big keys, and that one slow command blocks all others.",
-        "For more than one node, say Redis Cluster with 16,384 slots, or client-side sharding.",
-        "Where it appears here: the Leaderboard problem ranks players with sorted sets, and Restaurants near me keeps live open/closed status in Redis."
+        "Every time you put data in Redis, say what happens when it restarts or fails over.",
+        "Keep the source of truth in a database unless losing the last second is acceptable."
       ]
     },
     {
@@ -179,27 +639,13 @@
       "body": [
         {
           "t": "p",
-          "x": "`SET lock:payout:42 owner-17 NX PX 30000` takes a lock only if nobody holds it, with a 30-second expiry. Release it only if you still own it, with a short Lua script that checks the value before deleting. This is fine to stop two workers doing the same harmless job at once."
+          "x": "`SET lock:refund:9101 worker-17 NX PX 30000` takes a lock only if nobody holds it, with a 30-second expiry. Release it only if you still hold it, with a short Lua script that checks the value before deleting the key. This is fine for stopping two workers doing the same harmless job at once."
         },
         {
           "t": "p",
-          "x": "It is not safe for correctness on its own: a worker can pause past the expiry while another takes the lock. When a duplicate would do damage, add a fencing token checked by the system you write to, as the Contention concept explains."
+          "x": "It is not safe for correctness on its own: a worker can pause past the expiry while another takes the lock. When a duplicate would do damage, such as refunding order 9101 twice, add a fencing token that the system you write to checks."
         }
       ]
-    }
-  ],
-  "sources": [
-    {
-      "label": "Redis documentation: persistence",
-      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/"
-    },
-    {
-      "label": "Redis documentation: key eviction",
-      "url": "https://redis.io/docs/latest/develop/reference/eviction/"
-    },
-    {
-      "label": "Redis documentation: sorted sets",
-      "url": "https://redis.io/docs/latest/develop/data-types/sorted-sets/"
     }
   ]
 }
