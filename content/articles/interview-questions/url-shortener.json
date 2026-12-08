@@ -212,8 +212,8 @@
     {
       "t": "code",
       "label": "ZOT.TO'S TWO CALLS",
-      "x": "POST /links\n{ \"url\": \"https://www.zotato.com/offers/pizza-friday\",\n  \"alias\": \"pizza-friday\", \"expires\": \"2026-12-31\", \"private\": false }\n→ 201 Created    { \"short\": \"zot.to/pizza-friday\" }\n→ 409 Conflict   the alias is taken\n\nGET /pizza-friday\n→ 302 Found      Location: https://www.zotato.com/offers/pizza-friday\n→ 404 Not Found  the code never existed\n→ 410 Gone       the link has expired",
-      "say": "POST to slash links with the long URL and, optionally, a custom name, an expiry date and whether the link is private. It answers 201 Created with the short link, or 409 Conflict if the custom name is taken. Then GET slash pizza-friday, the short link itself. It answers 302 Found with the long URL in the Location header, 404 Not Found if the code never existed, or 410 Gone if the link has expired."
+      "x": "POST /links\n{ \"url\": \"https://www.zotato.com/offers/pizza-friday\",\n  \"alias\": \"pizza-friday\", \"expires\": \"2026-12-31\", \"private\": false }\n→ 201 Created    { \"short\": \"zot.to/pizza-friday\" }\n→ 409 Conflict   the alias is taken\n\nGET /{code}      e.g. GET /pizza-friday\n→ 302 Found      Location: https://www.zotato.com/offers/pizza-friday\n→ 404 Not Found  the code never existed\n→ 410 Gone       the link has expired",
+      "say": "POST to slash links with the long URL and, optionally, a custom name, an expiry date and whether the link is private. It answers 201 Created with the short link, or 409 Conflict if the custom name is taken. Then GET slash the code, for example slash pizza-friday: the short link itself. It answers 302 Found with the long URL in the Location header, 404 Not Found if the code never existed, or 410 Gone if the link has expired."
     },
     {
       "t": "p",
