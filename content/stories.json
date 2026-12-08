@@ -182,10 +182,10 @@
   },
   {
    "words": [
-    "When one database isn’t enough",
-    "A key-value store for hot reads"
+    "When one database isn't enough",
+    "Regions first, then a shard key"
    ],
-   "text": "The relational database stays the source of truth; a key-value store in front of it serves the hot reads. A change updates the database and removes the cached copy."
+   "text": "Use indexes, a cache, replicas and partitions first. Zotato splits by region; inside a region it shards orders by restaurant_id and keeps a copy keyed by customer for order history."
   }
  ],
  "database-indexing": [

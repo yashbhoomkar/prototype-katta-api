@@ -5,102 +5,242 @@
   "no": "CONCEPT // 03",
   "tag": "DATA MODELLING",
   "access": "paid",
-  "date": "9 Nov 2026",
-  "title": "Data modelling: from requirements to tables",
-  "dek": "What to decide in an interview and when, choosing a database model, keys and relationships, indexes and normalisation, and how to split the data when one database isn't enough.",
+  "date": "8 Dec 2026",
+  "title": "Data modelling: from the app's questions to tables, keys and shards",
+  "dek": "What to decide in an interview and when, choosing a database model, from requirements to tables, keys and relationships, indexes and normalisation, and splitting the data when one database isn't enough. Told through one Zotato order.",
+  "sources": [
+    {
+      "label": "PostgreSQL documentation: transactions",
+      "url": "https://www.postgresql.org/docs/current/tutorial-transactions.html"
+    },
+    {
+      "label": "PostgreSQL documentation: constraints (CHECK, NOT NULL, UNIQUE, primary and foreign keys)",
+      "url": "https://www.postgresql.org/docs/current/ddl-constraints.html"
+    },
+    {
+      "label": "PostgreSQL documentation: identity columns",
+      "url": "https://www.postgresql.org/docs/current/ddl-identity-columns.html"
+    },
+    {
+      "label": "PostgreSQL documentation: UUID functions",
+      "url": "https://www.postgresql.org/docs/current/functions-uuid.html"
+    },
+    {
+      "label": "PostgreSQL documentation: numeric types",
+      "url": "https://www.postgresql.org/docs/current/datatype-numeric.html"
+    },
+    {
+      "label": "PostgreSQL documentation: indexes",
+      "url": "https://www.postgresql.org/docs/current/indexes-intro.html"
+    },
+    {
+      "label": "PostgreSQL documentation: multicolumn indexes",
+      "url": "https://www.postgresql.org/docs/current/indexes-multicolumn.html"
+    },
+    {
+      "label": "PostgreSQL documentation: indexes and ORDER BY",
+      "url": "https://www.postgresql.org/docs/current/indexes-ordering.html"
+    },
+    {
+      "label": "PostgreSQL documentation: table partitioning",
+      "url": "https://www.postgresql.org/docs/current/ddl-partitioning.html"
+    },
+    {
+      "label": "MongoDB documentation: data modeling",
+      "url": "https://www.mongodb.com/docs/manual/data-modeling/"
+    },
+    {
+      "label": "MongoDB documentation: embedded data",
+      "url": "https://www.mongodb.com/docs/manual/data-modeling/embedding/"
+    },
+    {
+      "label": "MongoDB documentation: limits and thresholds",
+      "url": "https://www.mongodb.com/docs/manual/reference/limits/"
+    },
+    {
+      "label": "Redis documentation: data structure store",
+      "url": "https://redis.io/docs/latest/develop/get-started/data-store/"
+    },
+    {
+      "label": "Redis documentation: data types",
+      "url": "https://redis.io/docs/latest/develop/data-types/"
+    },
+    {
+      "label": "Apache Cassandra documentation: data modeling",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/intro.html"
+    },
+    {
+      "label": "Apache Cassandra documentation: CQL data definition (partition keys and clustering columns)",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/developing/cql/ddl.html"
+    },
+    {
+      "label": "Neo4j documentation: what is a graph database",
+      "url": "https://neo4j.com/docs/getting-started/graph-database/"
+    },
+    {
+      "label": "Amazon DynamoDB documentation: designing partition keys",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html"
+    },
+    {
+      "label": "Amazon DynamoDB documentation: write sharding",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-sharding.html"
+    },
+    {
+      "label": "Citus documentation: choosing the distribution column",
+      "url": "https://docs.citusdata.com/en/stable/sharding/data_modeling.html"
+    },
+    {
+      "label": "Citus documentation: creating and modifying distributed objects (DDL)",
+      "url": "https://docs.citusdata.com/en/stable/develop/reference_ddl.html"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Data modelling in an interview"
+      "x": "The data outlives the code"
+    },
+    {
+      "t": "p",
+      "x": "Priya is in New York. At 7:30 pm she orders dinner on Zotato from Casa Verde, restaurant 42: two Margherita pizzas and a tiramisu, $24.90, order 9101. Four people read and write that one order: three in the next forty minutes, and one a week later. Sofia's tablet at Casa Verde shows it and marks it ready. Leo's rider app picks it up and reports where he is every few seconds. Priya's app shows its status. A week later Kenji, in support, opens it to refund the tiramisu."
+    },
+    {
+      "t": "p",
+      "x": "The code behind those screens will be rewritten many times. The data stays: order 9101 has to read the same in five years, after three rewrites of the Orders service. That is why an interviewer cares about the data model. It decides which screens are one fast query, which changes are safe, and how the system can grow. A weak model shows up later as slow pages, totals that don't add up and a painful migration."
     },
     {
       "t": "h3",
-      "x": "Two moments in the interview"
+      "x": "What to decide, and when"
+    },
+    {
+      "t": "p",
+      "x": "Data modelling is not one step of the interview. It comes back four times, each time in more detail."
+    },
+    {
+      "t": "fig",
+      "id": "dm-when",
+      "cap": "The data model grows through the interview: the entities with the requirements, the access patterns with the API, the database and its main tables in the high-level design, and indexes, copies and splitting in the deep dives."
     },
     {
       "t": "list",
       "items": [
-        "Right after the requirements, list the core entities: for Zotato, users, restaurants, dishes, orders, riders and deliveries. Nouns only, no columns yet. They become the API's resources and, later, the tables.",
-        "During the high-level design, when you draw a database, give it a schema: the columns that matter, the keys that link entities, and the indexes the main queries need. Partitioning comes up if the data or traffic outgrows one machine."
+        "With the requirements: name the entities, nouns only: customers, restaurants, dishes, orders, riders, deliveries. Add the two or three questions the app asks most.",
+        "With the API: each endpoint names the data it reads or writes. That list is your access patterns.",
+        "In the high-level design: when you draw a database, say which kind and why in one sentence, then sketch the main tables with their keys.",
+        "In the deep dives: the indexes for the busy queries, the copies you keep on purpose, and how the data splits when one machine isn't enough."
       ]
     },
     {
       "t": "p",
-      "x": "A careful model pays off through the rest of the interview: it decides what can be fetched in one query, what must stay consistent together, what can be traced afterwards (who changed an order, what was charged), and how the data can be split later. A careless one turns the deep dives into repairs. But 'good enough' is the target; stop once the model clearly serves the requirements."
+      "x": "Stop when the model clearly serves the requirements. Nobody needs every column; they need the ones that carry a decision."
     },
     {
       "t": "fig",
       "id": "dm-whiteboard",
-      "cap": "What the data model on the whiteboard should look like by the end: the tables, their keys and links, the indexes that serve the main screens, and one line on how it would be split if it grows."
+      "cap": "What the data model on the whiteboard looks like by the end: the main tables with their keys and links, the indexes the busy screens need, and one line on how the orders would split."
     },
     {
       "t": "h3",
-      "x": "Six steps"
-    },
-    {
-      "t": "table",
-      "label": "Data modelling in six steps",
-      "head": [
-        "Step",
-        "Decide",
-        "Zotato"
-      ],
-      "rows": [
-        [
-          "1. Database type",
-          "Relational unless there is a reason not to",
-          "PostgreSQL for orders, payments and menus"
-        ],
-        [
-          "2. Columns",
-          "What each entity needs for the functional requirements",
-          "orders: user, restaurant, status, total, created_at"
-        ],
-        [
-          "3. Keys",
-          "A primary key per table; foreign keys for every link",
-          "order_items points at orders and dishes"
-        ],
-        [
-          "4. Indexes",
-          "One for each important query",
-          "orders by (user_id, created_at) for order history"
-        ],
-        [
-          "5. Denormalise?",
-          "Only where a hot read needs it",
-          "Keep a rating count on restaurants for the list screen"
-        ],
-        [
-          "6. Shard?",
-          "Only if one machine can't hold it; key on the main access pattern",
-          "Orders by city and zone if they outgrow one primary (a city alone is too lumpy)"
-        ]
-      ]
-    },
-    {
-      "t": "code",
-      "label": "Zotato's core schema",
-      "x": "users        id PK · name · phone UNIQUE · created_at\nrestaurants  id PK · owner_id FK→users · name · city\ndishes       id PK · restaurant_id FK→restaurants · name · price_paise CHECK > 0\norders       id PK · user_id FK→users · restaurant_id FK→restaurants · status · total_paise · created_at\norder_items  (order_id FK→orders, dish_id FK→dishes) PK · qty CHECK > 0 · price_paise\nratings      order_id PK, FK→orders · stars CHECK 1–5 · comment\ndeliveries   order_id PK, FK→orders · rider_id FK→riders · picked_at · delivered_at\nriders       id PK · name · phone UNIQUE · city",
-      "say": "Zotato's core schema: users with a unique phone; restaurants owned by a user; dishes belonging to a restaurant with a positive price; orders linking a user and a restaurant with a status, total and time; order items keyed by order and dish with a positive quantity and the price paid; ratings keyed by order with one to five stars; deliveries keyed by order with a rider and pickup and delivery times; and riders with a name, a unique phone and a city."
-    },
-    {
-      "t": "p",
-      "x": "The parts below go through each step: choosing a database model, keys and relationships, indexes and normalisation, and sharding."
-    },
-    {
-      "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "List entities early, and keep them to the nouns the requirements need.",
-        "When you add a database, write the schema in two minutes: columns that matter, keys, indexes, and say why each index exists.",
-        "Say the database choice in one sentence with a reason, and move on. Most of the interview's points are in the design and deep dives, not in the column list."
+        "Name the entities with the requirements, and the busiest questions with the API.",
+        "Give the database choice one sentence and one reason, then sketch only the tables that matter.",
+        "Keep indexes, copies and sharding for the deep dives, once the design is on the board."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Start from the questions the app asks"
+    },
+    {
+      "t": "p",
+      "x": "A schema is an answer, so start with the questions. Every screen and every background job asks the data something, at some rate, and needs the answer to be more or less fresh. Write those questions down before drawing a table: they decide the database, the keys and the indexes."
+    },
+    {
+      "t": "table",
+      "label": "Zotato's access patterns in Virginia",
+      "head": [
+        "Who asks",
+        "Question",
+        "How often",
+        "Needs"
+      ],
+      "rows": [
+        [
+          "Priya's app",
+          "Place order 9101 with its items and payment",
+          "About 12 orders a second on average, a few times that at dinner",
+          "All or nothing"
+        ],
+        [
+          "Priya's app",
+          "Where is my order?",
+          "Every few seconds while it is on the way",
+          "Fresh"
+        ],
+        [
+          "Priya's app",
+          "My past orders, newest first",
+          "When she opens the screen",
+          "Can be seconds behind"
+        ],
+        [
+          "Casa Verde's tablet",
+          "Live orders for restaurant 42",
+          "Every few seconds, all evening",
+          "Fresh"
+        ],
+        [
+          "Every app",
+          "Casa Verde's menu",
+          "The busiest read of all",
+          "Can be a minute old"
+        ],
+        [
+          "Leo's app",
+          "Here is my location",
+          "Every 4 seconds, for every rider on shift",
+          "Losing one is fine"
+        ],
+        [
+          "Kenji (support)",
+          "Order 9101, by its number",
+          "A few times a minute",
+          "Fresh"
+        ]
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Three things in that table do the deciding:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Reads against writes. The menu is read thousands of times for each change, so it can be cached. Location pings are written far more often than they are read, so they need a store built for writes.",
+        "What must change together. An order, its items and its payment are one fact about money, so they belong in one database that can change them in one transaction. Casa Verde's average rating can lag by a minute, so it can be updated afterwards.",
+        "Size and growth. Virginia takes about a million orders a day, around 1 KB each with their items: about 1 GB a day, a few hundred GB a year. One database server holds that for years. Leo and 50,000 other riders on shift, one ping every 4 seconds, make 12,500 writes a second: a different problem, and a different store."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Say these numbers out loud. They turn \"I'd use PostgreSQL\" from a habit into a reason."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "List the main questions: who asks, how often, and how fresh the answer must be.",
+        "Point out which data must change together; that decides what shares a database.",
+        "Do one size estimate (rows a day times bytes a row) before anyone mentions sharding."
       ]
     },
     {
@@ -108,133 +248,119 @@
       "x": "Choosing a database model"
     },
     {
-      "t": "h3",
-      "x": "Don't show off"
-    },
-    {
       "t": "p",
-      "x": "The database type is the first modelling decision, because tables, documents and partitions each lead to a different schema. Knowing the alternatives still matters: it lets you say why relational fits, and spot the one part of a design that is better served by something else. This article spends most of its time on relational and covers the others briefly."
-    },
-    {
-      "t": "p",
-      "x": "Reaching for an unusual database to sound clever is a common way to lose points: it invites questions you then have to defend, about consistency, operations and why the usual choice wasn't enough. Pick relational unless the requirements give a clear reason, and if you have deep production experience with something else, say so and use it."
-    },
-    {
-      "t": "h3",
-      "x": "Relational (SQL)"
-    },
-    {
-      "t": "p",
-      "x": "Data lives in tables with a fixed set of columns; each row is one thing, and foreign keys link rows across tables. Transactions make several changes happen all together or not at all (ACID)."
-    },
-    {
-      "t": "code",
-      "label": "Three Zotato tables, a few rows each",
-      "x": "users        id │ name   │ phone       │ created_at\n             1  │ Priya  │ 98200 00001 │ 2026-11-01 09:00\n             2  │ Arjun  │ 98200 00002 │ 2026-11-01 09:05\n\norders       id   │ user_id → users │ restaurant_id │ status    │ created_at\n             9101 │ 1               │ 42            │ delivered │ 2026-11-08 12:10\n             9102 │ 1               │ 17            │ preparing │ 2026-11-08 19:40\n             9103 │ 2               │ 42            │ placed    │ 2026-11-08 19:45\n\norder_items  order_id → orders │ dish_id → dishes │ qty │ price_paise\n             9101              │ 9                │ 2   │ 24000\n             9101              │ 10               │ 1   │ 9000\n             9103              │ 9                │ 1   │ 24000",
-      "say": "Three tables with a few rows each. Users: Priya, id 1, and Arjun, id 2, with phone numbers and sign-up times. Orders: 9101 and 9102 belong to user 1, from restaurants 42 and 17; 9103 belongs to user 2, from restaurant 42; each has a status and a time. Order items: order 9101 has two of dish 9 and one of dish 10, and order 9103 has one of dish 9, each with the price paid. Every link is an id pointing at a row in another table."
-    },
-    {
-      "t": "list",
-      "items": [
-        "It maps naturally onto most products: Zotato's users, restaurants, dishes, orders and payments, or a social app's users, posts, comments and likes.",
-        "Joins answer rich questions in one query: 'orders from restaurants in Pune this week, with their dishes, newest first'. But a query joining many large tables can become slow at scale, and reporting-style queries over everything are a warning sign: answer them from a precomputed table, a cache or a separate analytics store.",
-        "Transactions are the reason to stay relational for money and stock: an order and its payment, or the last plate of biryani, must never be counted twice.",
-        "'Relational doesn't scale' is mostly a myth: read replicas, connection pooling, caching and sharding take a relational database a very long way, and many of the largest sites run on MySQL or PostgreSQL.",
-        "Choices: PostgreSQL, MySQL; SQLite inside a single app or device."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Document databases"
-    },
-    {
-      "t": "p",
-      "x": "Each record is a JSON-like document with its own shape. Instead of spreading data over tables and joining, you nest related data inside one document."
+      "x": "The kind of database comes first because it changes everything after it: tables, documents and partitions each lead to a different design. For most products the answer is relational, with one or two other stores for specific jobs. Knowing the other models is how you spot those jobs."
     },
     {
       "t": "fig",
       "id": "model-shapes",
-      "cap": "The same restaurant and menu as rows in tables, as one nested document, and as a wide row. The shape you choose decides which reads are one lookup and which writes touch many places."
+      "cap": "Order 9101 three ways: as rows in tables linked by keys, as one document holding its items, and as one value under a key. Each shape makes a different read cheap and a different change expensive."
+    },
+    {
+      "t": "h3",
+      "x": "Relational: tables, joins and transactions"
+    },
+    {
+      "t": "p",
+      "x": "A relational database such as PostgreSQL or MySQL keeps data in tables of rows with a fixed set of columns. Rows point at each other by key, a query can join tables, and a transaction groups several changes so that they all happen or none does: PostgreSQL's documentation describes a transaction as several steps bundled into one all-or-nothing operation."
     },
     {
       "t": "code",
-      "label": "A restaurant as one document",
-      "x": "{\n  \"_id\": 42,\n  \"name\": \"Spice Route\",\n  \"city\": \"Mumbai\",\n  \"menu\": [\n    { \"dish_id\": 9,  \"name\": \"Chicken biryani\", \"price_paise\": 24000 },\n    { \"dish_id\": 10, \"name\": \"Raita\",           \"price_paise\": 9000 }\n  ],\n  \"created_at\": \"2026-01-15\"\n}",
-      "say": "Restaurant 42 as a single JSON document: its id, name and city, with its menu embedded as an array of dishes, each with an id, a name and a price, and a creation date. One read returns the restaurant and its whole menu; there is no separate dishes table to join."
+      "label": "Order 9101 in three tables",
+      "x": "orders       id   │ customer_id │ restaurant_id │ status  │ total_cents │ created_at (UTC)\n             9101 │ 77          │ 42            │ cooking │ 2490        │ 2026-12-04 00:30\n\norder_items  order_id │ dish_id │ qty │ price_cents\n             9101     │ 9       │ 2   │ 1090         Margherita\n             9101     │ 14      │ 1   │ 310          Tiramisu\n\npayments     id  │ order_id │ kind    │ provider_ref │ amount_cents │ status\n             501 │ 9101     │ capture │ pay_8Kq2…    │ 2490         │ captured\n             877 │ 9101     │ refund  │ re_3Tz9…     │ 310          │ refunded     a week later, Kenji",
+      "say": "Order 9101 in three tables. The orders row: id 9101, customer 77, restaurant 42, status cooking, a total of 2,490 cents, placed at half past midnight UTC, which is 7:30 pm in New York. Two order item rows: dish 9, the Margherita, quantity 2 at 1,090 cents, and dish 14, the tiramisu, quantity 1 at 310 cents. And payment rows, each with its own id: the capture of 2,490 cents with the payment provider's reference and, a week later, Kenji's refund of 310 cents for the tiramisu as a new row, so the capture is never overwritten."
     },
     {
       "t": "list",
       "items": [
-        "Embedding the menu inside the restaurant document means one read fetches both, with no join. But changing one dish means rewriting part of a large document, and data embedded in two places has to be updated in both.",
-        "Worth it when records genuinely vary (a rider's documents differ by city and vehicle; a restaurant's licences differ by state), when data is deeply nested and always read together, or when the schema changes faster than migrations can keep up.",
-        "In interviews the requirements are narrow and fixed, so 'the schema will change a lot' rarely applies; propose a document store only if the interviewer stresses changing or varied structure.",
-        "Model for the reads: embed what is read together, accept more storage and more complex updates.",
-        "Choices: MongoDB, Firestore, CouchDB."
+        "Placing order 9101 writes one order row, two item rows and one payment row. In one transaction, a crash halfway leaves none of them: never an order without its items, never a payment without its order.",
+        "Joins answer questions nobody planned for: Kenji's support screen joins orders, deliveries and riders without a new table.",
+        "Constraints keep bad data out, whichever service writes it (more below).",
+        "It goes a long way before it has to be split: indexes, a cache in front, read replicas, and partitions for old data."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Choose it for anything with money, stock or many links between things. That is most of Zotato: customers, restaurants, menus, orders and payments."
+    },
+    {
+      "t": "h3",
+      "x": "Documents: one record, read whole"
+    },
+    {
+      "t": "p",
+      "x": "A document database such as MongoDB stores each record as a JSON-like document, and related data can be nested inside it. MongoDB's own guidance is that data accessed together should be stored together, and the documents in one collection don't have to share the same fields. Each document has a size limit: 16 MiB in MongoDB."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Restaurant 42 with its whole menu in one document is one read for the menu page, with no join.",
+        "The cost is in the writes. Data copied into many documents has to be changed in all of them, and an array that keeps growing (every order a restaurant ever took) runs into the size limit.",
+        "It fits records that really differ in shape. Zotato's rider sign-up papers differ by country and vehicle: a scooter licence in Mumbai, nothing for a bicycle in Paris.",
+        "In an interview the requirements are fixed, so \"the schema might change\" is a weak reason. Name the shape that varies."
       ]
     },
     {
       "t": "h3",
-      "x": "Key-value stores"
+      "x": "Key-value: one key, one value, very fast"
     },
     {
       "t": "p",
-      "x": "A key-value store finds a value by its exact key, very quickly, and does little else: no joins, few or no secondary lookups."
+      "x": "A key-value store finds a value by its exact key and does little else. Redis, an in-memory data structure store, is the usual one: a value can be a string, a hash, a list, a set, a sorted set or a stream."
     },
     {
       "t": "fig",
       "id": "dm-kv-cache",
-      "cap": "The common pattern: the relational database stays the source of truth, and a key-value store in front of it serves the hot reads. A change updates the database and removes the cached copy."
+      "cap": "The relational database stays the source of truth, and Redis in front of it answers the busiest read by key. When Sofia changes a price, the database is updated and the cached menu is deleted, so the next read fills it again."
     },
     {
       "t": "list",
       "items": [
-        "Good for caches, sessions, feature flags, rate-limit counters, and anything always fetched by one id at very high rates.",
-        "'Key-value instead of SQL' is usually the wrong framing; 'SQL as the source of truth, with Redis in front for hot data' is what most designs need.",
-        "Modelling is flat: you choose keys per access pattern (menu:42, cart:77) and copy data into each, which makes reads trivial and consistency your job.",
-        "Choices: Redis, Memcached, DynamoDB (which also offers more, see its Components article)."
+        "Zotato keeps Casa Verde's menu page in Redis under `menu:42`, and carts by customer (`cart:77`).",
+        "The database stays the source of truth. When Sofia raises the Margherita's price, the database is updated and `menu:42` is deleted; the next read fills it again.",
+        "Model by key: choose the keys from the reads, and accept that nothing can be found except by its key."
       ]
     },
     {
       "t": "h3",
-      "x": "Wide-column databases"
+      "x": "Wide-column: huge write rates, read in order"
     },
     {
       "t": "p",
-      "x": "Data is grouped into column families, and rows in the same table don't need the same columns. Rows are grouped by a partition key and sorted within it by a clustering key, so all of one partition's rows sit together on disk in order. Writes append; reads scan a slice of one partition."
+      "x": "A wide-column database such as Apache Cassandra groups rows into partitions by a partition key and keeps the rows inside a partition in the order of their clustering columns. All rows of one partition are stored on the same replica nodes. Cassandra has no joins; its documentation calls modelling query-driven, with a table for each query and data copied between tables."
     },
     {
       "t": "fig",
       "id": "dm-wide",
-      "cap": "Each rider's locations live together, sorted by time. A new ping is an append to the end of that rider's partition; 'the last ten minutes for rider 9' is one ordered slice."
+      "cap": "Leo's location pings, one partition per rider and UTC day, sorted by time. A new ping is written at the end of today's partition, and \"Leo's last ten minutes\" is one slice of it, already in order, unless the ten minutes cross midnight UTC."
     },
     {
       "t": "list",
       "items": [
-        "Good for very high write rates and data that arrives in time order: rider location pings, app events, sensor readings, logs.",
-        "Model around the query, not the entity: the table for 'a rider's recent locations' is keyed (rider_id, time), and a different question gets a different table with the data copied in.",
-        "Time is part of the model: how far back you keep data, and how partitions are bounded so none grows forever.",
-        "Choices: Cassandra, ScyllaDB, HBase."
+        "Leo's location pings: the partition key is (rider_id, day) and the clustering column is the time. A new ping goes at the end of Leo's partition for today; \"Leo's last ten minutes\" is one slice, already in order.",
+        "Choose the bucket with the busy hours in mind. The day is a UTC day, and midnight UTC is 7 pm in New York, the dinner peak, so a ten-minute window then spans two partitions and the query reads both. Bucketing by hour has the same edge every hour, but each partition stays smaller; either way, a window that crosses a bucket boundary reads two.",
+        "The day in the key keeps every partition bounded. A rider who works for years never grows one partition without end.",
+        "12,500 pings a second suits it. Orders, which need transactions and many ways in, don't."
       ]
     },
     {
       "t": "h3",
-      "x": "Graph databases"
+      "x": "Graph: walking relationships"
     },
     {
       "t": "p",
-      "x": "A graph database stores nodes and the edges between them, and is built for walking those edges: 'friends of friends who ordered from this restaurant'."
+      "x": "A graph database such as Neo4j stores nodes, the relationships between them and their properties, and follows relationships without joins. It is built for questions many hops deep."
     },
     {
       "t": "fig",
       "id": "dm-graph",
-      "cap": "Relationships as a graph and as a table of edges. For the one- or two-hop questions most products ask, the edge table with an index answers just as well."
+      "cap": "\"Customers who order from Casa Verde also order from…\" drawn as a graph and as a table of edges. Two hops are two index lookups in the table; only questions many hops deep need a graph database."
     },
     {
       "t": "list",
       "items": [
-        "Almost never the right call in an interview. Social networks and recommendations are the classic examples, yet the biggest social graphs are stored in sharded relational databases, as rows of edges with indexes.",
-        "Proposing one is a common mistake: it adds a new system to run and defend for queries an indexed edges table already answers.",
-        "Choices, if you truly need deep traversals: Neo4j, Amazon Neptune."
+        "\"Customers who order from Casa Verde also order from…\" is two hops: from the restaurant to its customers, then to their other restaurants. A table of edges with an index on each end answers it well.",
+        "Propose a graph database only when the questions go many hops deep and are central to the product. Zotato has none, and every new database is one more system to run and keep in step."
       ]
     },
     {
@@ -246,159 +372,187 @@
       "label": "Database models",
       "head": [
         "Model",
-        "Best at",
-        "Watch out for",
-        "Zotato"
+        "Good at",
+        "Costs",
+        "At Zotato"
       ],
       "rows": [
         [
           "Relational",
-          "Most products; joins; transactions",
-          "Huge joins and reports at scale",
-          "Orders, payments, menus"
+          "Transactions, joins, constraints",
+          "Splitting it takes work",
+          "Customers, restaurants, menus, orders, payments"
         ],
         [
           "Document",
-          "Varied or deeply nested records read whole",
-          "Updates to embedded copies",
-          "Rider onboarding documents"
+          "Records read whole; shapes that vary",
+          "Copies to update; a size limit per document",
+          "Rider sign-up papers"
         ],
         [
           "Key-value",
-          "Lookups by one key, very fast",
-          "No queries beyond the key",
-          "Cache of menus, sessions, OTP counters"
+          "Lookups by key in under a millisecond",
+          "Nothing but the key; memory costs more than disk",
+          "Menu cache, carts"
         ],
         [
           "Wide-column",
-          "Huge write rates, time-ordered data",
-          "One table per question; copies",
+          "Huge write rates; reads in key order",
+          "A table per query; no joins",
           "Rider location history"
         ],
         [
           "Graph",
-          "Deep relationship traversals",
-          "Rarely needed; another system to run",
-          "Nothing at Zotato's scale"
+          "Walks many hops deep",
+          "One more system to run",
+          "Nothing yet"
         ]
       ]
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Say 'PostgreSQL' (or MySQL) and give one reason tied to the requirements: transactions for orders and payments, joins for the screens.",
-        "Add another model only for a specific part, and say why: Redis in front for hot menus, Cassandra for location history.",
-        "If someone asks whether relational will scale, name the tools: replicas, pooling, caching, and sharding by the main access pattern."
+        "Say \"PostgreSQL\" with one reason from the requirements: an order and its payment change together, in one transaction.",
+        "Add another store only for a named job: Redis for the menu page, Cassandra for location pings.",
+        "If asked whether relational scales, name the steps in order: indexes, a cache, read replicas, then sharding."
       ]
     },
     {
       "t": "h2",
-      "x": "From requirements to tables"
+      "x": "From entities to tables"
     },
     {
-      "t": "h3",
-      "x": "Start from the requirements"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Volume: Zotato's orders grow by lakhs a day, menus barely at all. Data that outgrows one machine may end up in a different system from the rest, so its schema must refer to other data by id rather than by join.",
-        "Access patterns matter most. List the queries each API endpoint needs: order history by user and time, today's orders for a restaurant, a menu by restaurant. Every one should be fast with the model and its indexes.",
-        "Consistency decides what lives together. An order, its items and its payment record must change together, so they belong in one database with transactions. Ratings or a 'popular near you' list can lag by seconds, so they can live elsewhere and be updated asynchronously.",
-        "Say these out loud as reasons: 'orders and payments share one Postgres so placing an order is one transaction; the rating count on restaurants is denormalised so the list loads in one read'.",
-        "Everything that follows (tables, keys, indexes, copies, sharding) is a tool for meeting these three. When you make a choice, name which of them it serves."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Entities become tables"
+      "t": "p",
+      "x": "Each entity becomes a table, and each table gets the columns its screens and rules need, and no more. Zotato's core tables, as they go on the whiteboard:"
     },
     {
       "t": "code",
-      "label": "Zotato's schema",
-      "x": "users        id PK · name · phone UNIQUE · created_at\nrestaurants  id PK · owner_id FK→users · name · city\ndishes       id PK · restaurant_id FK→restaurants · name · price_paise CHECK > 0\norders       id PK · user_id FK→users · restaurant_id FK→restaurants · status · total_paise · created_at\norder_items  (order_id FK→orders, dish_id FK→dishes) PK · qty CHECK > 0 · price_paise\nratings      order_id PK, FK→orders · stars CHECK 1–5 · comment\ndeliveries   order_id PK, FK→orders · rider_id FK→riders · picked_at · delivered_at\nriders       id PK · name · phone UNIQUE · city",
-      "say": "Zotato's schema: users, restaurants, dishes, orders, order items, ratings, deliveries and riders, with their keys, links and checks."
+      "label": "Zotato's core tables",
+      "x": "customers    id PK · name · email UNIQUE · home_region · created_at\nrestaurants  id PK · name · city\ndishes       id PK · restaurant_id FK · name · price_cents CHECK > 0\norders       id PK · customer_id FK · restaurant_id FK · status · total_cents · created_at\norder_items  (order_id FK, dish_id FK) PK · qty CHECK >= 1 · price_cents\npayments     id PK · order_id FK · kind (capture, refund) · provider_ref UNIQUE · amount_cents · status\nriders       id PK · name · city\ndeliveries   order_id PK, FK · rider_id FK · picked_up_at · delivered_at",
+      "say": "Zotato's core tables. Customers, with an id, a name, a unique email, a home region and a sign-up time. Restaurants, with an id, a name and a city. Dishes, each belonging to a restaurant, with a name and a price in cents above zero. Orders, linking a customer and a restaurant, with a status, a total in cents and a time. Order items, keyed by the order and the dish, with a quantity of at least one and the price paid. Payments, each with its own id, pointing at the order, saying whether it is a capture or a refund, with the provider's unique reference, an amount and a status. Riders, with an id, a name and a city. And deliveries, keyed by the order, with the rider and the pickup and delivery times."
+    },
+    {
+      "t": "h3",
+      "x": "Columns: only what a screen or a rule needs"
     },
     {
       "t": "list",
       "items": [
-        "Use a system-generated id as the primary key: a number from a sequence, or a UUID or similar when ids are created on many machines. Business values change: a user changes their phone number, a restaurant changes its name, and every reference would have to change with them.",
-        "Keep business values as ordinary columns with a UNIQUE constraint where they must not repeat (a phone number per user).",
-        "In an interview, name the primary key and why it matters: 'orders.id, which order_items, ratings and deliveries refer to'.",
-        "Name tables after the domain's nouns, the same ones as your core entities and API resources. A reader should recognise the product from the table list."
+        "Money as whole cents (`price_cents` 1090 for $10.90) or an exact decimal type. PostgreSQL's documentation recommends `numeric` for money and warns that floating-point values are stored as approximations.",
+        "Times in one zone, UTC, converted for display. Zotato's three regions must agree on when order 9101 was placed: 00:30 UTC, which is 7:30 pm in New York.",
+        "A status with a fixed set of values, checked by the database: placed, cooking, ready, picked up, on the way and delivered, the six steps of an order, or cancelled.",
+        "A payment is a row of its own, not a column of the order: Kenji's $3.10 refund is a new payments row next to the $24.90 capture, so the history of the money stays.",
+        "The price paid, on the order item. When Sofia later raises the Margherita from $10.90 to $11.50, order 9101 must still say $10.90."
       ]
     },
     {
       "t": "h3",
-      "x": "Relationships"
+      "x": "Primary keys: made up, never borrowed"
+    },
+    {
+      "t": "p",
+      "x": "Every table needs a primary key: a value that names one row and never changes. Use a value the system makes up, not a business value. A customer changes her email and a restaurant changes its name, and every row that points at them would have to change too."
+    },
+    {
+      "t": "list",
+      "items": [
+        "A number from a sequence (an identity column in PostgreSQL) is small and grows in the order rows are created. Order numbers like 9101 are easy to read out on a support call.",
+        "A UUID can be made on any machine without asking the database (PostgreSQL makes random ones with `gen_random_uuid()`), which helps when ids are created in three regions at once. It takes 16 bytes instead of 8, and nobody reads one out on the phone.",
+        "Keep business values as ordinary columns, with UNIQUE where they must not repeat: one account per email.",
+        "A table that links two others can use both ids together as its key: order_items is keyed by (order_id, dish_id)."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Write the tables that matter, with their keys; leave out columns no decision depends on.",
+        "Say how money is stored, and that order items keep the price paid.",
+        "Use made-up ids as primary keys, and UNIQUE for business values that must not repeat."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Relationships and constraints"
+    },
+    {
+      "t": "h3",
+      "x": "Three kinds of link"
     },
     {
       "t": "fig",
       "id": "dm-relations",
-      "cap": "One-to-many is a foreign key on the 'many' side. Many-to-many needs a table of its own, here order_items, whose rows each link one order to one dish. One-to-one is rare and worth questioning."
+      "cap": "One-to-many puts the key on the many side. Many-to-many needs a table of its own, order_items, with one row for each order and dish. One-to-one is rare: deliveries are kept apart from orders because another service writes them."
     },
     {
       "t": "list",
       "items": [
-        "One-to-many: a restaurant has many dishes; a user has many orders. The 'many' side carries the foreign key (dishes.restaurant_id).",
-        "Many-to-many: an order contains many dishes and a dish appears in many orders. A join table, order_items, holds one row per pair, often with data about the pair (quantity, price paid).",
-        "One-to-one: an order has at most one delivery. Often two such tables should simply be one; keep them apart only for a reason, as here: deliveries are written by another service at another time, and many orders (pickups) have none."
+        "One-to-many: Casa Verde has many dishes, and Priya has many orders. The key goes on the many side: `dishes.restaurant_id`.",
+        "Many-to-many: an order holds many dishes, and a dish is in many orders. That needs a table of its own, order_items, with one row for each pair and the facts about that pair: the quantity and the price paid.",
+        "One-to-one: an order has at most one delivery. Ask whether it should simply be columns of orders. Zotato keeps deliveries apart because the Dispatch service writes them, at another time, and pickup orders have none."
       ]
     },
     {
       "t": "h3",
-      "x": "Foreign keys and constraints"
+      "x": "Rules the database keeps"
     },
     {
-      "t": "list",
-      "items": [
-        "A foreign key makes the database refuse an order for a restaurant that doesn't exist, or the deletion of a dish that past orders refer to. It prevents orphaned rows.",
-        "Each insert and update has to check the referenced row, which costs a little. Some very large systems drop foreign keys, especially across shards where the database can't check them, and enforce the rules in application code instead.",
-        "NOT NULL, UNIQUE and CHECK put simple rules in the database: every order has a user, a phone number belongs to one account, a price is positive, a rating is 1 to 5. Bugs in any service can't break them. Like foreign keys, each one is checked on every write, a small cost that is almost always worth paying.",
-        "In an interview, mention the one or two constraints that protect money or identity; nobody needs every column annotated."
-      ]
+      "t": "p",
+      "x": "A constraint is a rule the database checks on every write, whichever service sent it, so a bug in one service can't break it."
     },
     {
       "t": "fig",
       "id": "dm-constraints",
-      "cap": "Constraints reject bad writes at the database, whatever service sent them: an order for a restaurant that doesn't exist, a second account with the same phone, a dish with a negative price."
-    },
-    {
-      "t": "h3",
-      "x": "In an interview"
+      "cap": "Constraints stop bad writes at the database, whichever service sends them: an order for a restaurant that doesn't exist, the same payment recorded twice, a dish with a negative price. A write that keeps every rule goes through."
     },
     {
       "t": "list",
       "items": [
-        "Ground the schema in the requirements: say which query or consistency rule each choice serves.",
-        "Use surrogate ids, show the foreign keys, and use a join table for many-to-many.",
-        "Mention foreign keys and the key constraints, and the trade-off if the data is later sharded."
+        "A foreign key: no order for a customer or a restaurant that doesn't exist, and no deleting a dish that past orders point at (`ON DELETE RESTRICT` in PostgreSQL).",
+        "UNIQUE: one account per email, and one payment per provider reference, even when the payment provider's notice arrives twice.",
+        "CHECK: a price above zero, a quantity of at least one. In PostgreSQL a CHECK sees only the row being written, so a rule across rows needs UNIQUE, a foreign key or a trigger.",
+        "NOT NULL: every order has a customer and a restaurant."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Constraints have two costs. Each rule is checked on every write: a small cost, and nearly always worth paying. And PostgreSQL does not index the referencing columns of a foreign key for you. Without an index on `order_items.dish_id`, deleting a dish means scanning all of order_items to check that nothing points at it."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say where each link's key lives, and draw a table for every many-to-many.",
+        "Name the one or two constraints that protect money or identity, such as UNIQUE on the payment reference.",
+        "If the data will be split later, say that foreign keys and transactions stop at the boundary."
       ]
     },
     {
       "t": "h2",
-      "x": "Indexes and normalisation"
-    },
-    {
-      "t": "h3",
       "x": "Indexes follow the endpoints"
     },
     {
       "t": "p",
-      "x": "Without an index the database reads every row to find the ones you want, like searching a phone's contacts by scrolling through all of them instead of typing the first letters. An index is a sorted structure that jumps straight to the rows (the Database indexing concept explains B-trees and their costs)."
+      "x": "Without an index, a database finds rows by reading the whole table, row by row. Casa Verde's tablet asks for its live orders every few seconds; with a few hundred million orders in the table, reading them all each time would sink the database. An index is a sorted structure the database keeps next to the table, so it can jump straight to the rows a query wants."
     },
     {
       "t": "fig",
       "id": "dm-endpoint-index",
-      "cap": "Each endpoint's query names the index it needs. Order history filters by user and sorts by time, so one composite index serves both the filter and the order."
+      "cap": "Each endpoint's query names the index it needs. Priya's order history filters by customer and sorts by time, so one index on (customer_id, created_at) does both: her orders sit together, already newest first."
     },
     {
       "t": "table",
-      "label": "Zotato's indexes",
+      "label": "Zotato's endpoints and their indexes",
       "head": [
         "Endpoint",
         "Query",
@@ -406,73 +560,99 @@
       ],
       "rows": [
         [
-          "GET /users/{id}/orders",
-          "orders of one user, newest first",
-          "orders (user_id, created_at)"
+          "GET /v1/customers/77/orders",
+          "Priya's orders, newest first",
+          "orders (customer_id, created_at)"
         ],
         [
-          "GET /restaurants/{id}/orders?status=preparing",
-          "a restaurant's live orders",
+          "GET /v1/restaurants/42/orders?status=live",
+          "Casa Verde's live orders: status IN ('placed', 'cooking', 'ready')",
           "orders (restaurant_id, status)"
         ],
         [
-          "GET /restaurants/{id}/menu",
-          "dishes of one restaurant",
+          "GET /v1/restaurants/42/menu",
+          "Casa Verde's dishes",
           "dishes (restaurant_id)"
         ],
         [
-          "GET /orders/recent (support tool)",
-          "latest orders everywhere",
-          "orders (created_at)"
+          "GET /v1/orders/9101",
+          "One order by its number",
+          "The primary key (already indexed)"
+        ],
+        [
+          "DELETE /v1/dishes/9",
+          "Does any order item point at dish 9?",
+          "order_items (dish_id)"
         ]
       ]
     },
     {
       "t": "list",
       "items": [
-        "A composite index on (user_id, created_at) serves 'orders of user 77' and 'newest first' together; an index on user_id alone would still have to sort.",
-        "Every index makes writes slower and takes space, so add the ones the endpoints need, not one per column.",
-        "In an interview, name the indexes next to the schema and say which query each one serves."
+        "Column order matters. PostgreSQL uses an index on several columns best when the query constrains its leading (leftmost) columns. (customer_id, created_at) serves \"Priya's orders, newest first\"; it does nothing for \"every order placed today\".",
+        "The same index returns the rows already sorted, so \"her latest 20\" reads 20 entries and stops, with no sort step. PostgreSQL can read a B-tree index backwards, which gives newest first.",
+        "Primary keys and UNIQUE constraints come with an index of their own.",
+        "Every index has to be kept in step with the table on every write, and takes space. PostgreSQL's documentation says to remove indexes that queries seldom use. Add the ones the endpoints need, not one per column."
       ]
     },
     {
+      "t": "p",
+      "x": "The Database indexing concept explains how B-trees work, and the other kinds of index."
+    },
+    {
       "t": "h3",
-      "x": "Normalised: each fact once"
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Next to each busy endpoint, write the index it needs.",
+        "For an index on several columns, say why the columns are in that order.",
+        "Mention the write cost once, and don't index every column."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Each fact once, and the copies worth keeping"
+    },
+    {
+      "t": "h3",
+      "x": "Normalised: one place to change"
     },
     {
       "t": "p",
-      "x": "In a normalised schema, a restaurant's name is stored once, in restaurants, and orders refer to it by id. A denormalised schema copies the name into every order row, so the order list can be shown without a join."
+      "x": "A schema is normalised when each fact is stored once. Casa Verde's name lives in one row of restaurants, and orders point at it by id. A denormalised schema copies the name into every order, so the order list needs no join."
     },
     {
       "t": "fig",
       "id": "dm-anomaly",
-      "cap": "A restaurant renames itself. Normalised, that is one update. Denormalised, every order row carrying the old name must change, and any row missed now disagrees with the rest."
+      "cap": "Casa Verde renames itself. Normalised, one row changes and every order shows the new name. Denormalised, every copy has to change; miss one and the same restaurant has two names."
     },
     {
-      "t": "list",
-      "items": [
-        "The danger of copies is drift: an update that misses one copy leaves the data contradicting itself, and nothing tells you.",
-        "So in interviews, start normalised and copy data only when a specific read needs it. Repeated data usually causes harder problems than the join it saves.",
-        "When you do copy, say how copies stay in step: in the same transaction, from a change stream, or by accepting that they lag."
-      ]
+      "t": "p",
+      "x": "Copies drift. When Casa Verde becomes Casa Verde Pizzeria, every copy has to change, and an update that misses one leaves two names for one restaurant, with nothing to say which is right. So start normalised, and copy a fact only where a specific read needs it."
     },
     {
       "t": "h3",
-      "x": "When copying is right"
+      "x": "Copies worth keeping"
     },
     {
       "t": "list",
       "items": [
-        "Point-in-time records: order_items stores the price paid, deliberately, because the order must show what was charged even after the menu price changes. Audit trails and event logs are snapshots by design.",
-        "Analytics and reports: daily sales per restaurant are computed from orders and stored, because they're read often and change once a day.",
-        "Read-optimised copies: a search index of dishes and restaurants (Elasticsearch) is a denormalised copy built for one kind of read, kept in sync from the database.",
-        "Hot counters: a ratings_count and average on restaurants saves counting ratings on every list view; updated when a rating arrives."
+        "A snapshot that must not change. order_items keeps the price paid, and an order keeps the delivery address as it was. These copies don't drift; they are history.",
+        "A number read far more often than it changes. Casa Verde's average rating shows on every restaurant card and changes only when a review arrives.",
+        "A read model for one kind of query: a search index of restaurants and dishes, rebuilt from the database.",
+        "A copy keyed another way, after the data is split (the next section)."
       ]
     },
     {
       "t": "fig",
       "id": "model-copy",
-      "cap": "Copying a fact into the place it's read saves a join or a lookup on every read, at the cost of updating every copy on every write."
+      "cap": "Working out Casa Verde's rating on every view reads all its reviews every time. Keeping the rating on the restaurant's row reads one row per view, and costs one extra update, in the same transaction, per review."
+    },
+    {
+      "t": "p",
+      "x": "For each copy, say how it stays in step: in the same transaction as the write (the rating, updated with each review), from a stream of changes (the search index, seconds behind), or not at all (the price paid, frozen on purpose)."
     },
     {
       "t": "h3",
@@ -480,18 +660,18 @@
     },
     {
       "t": "p",
-      "x": "Often you can have the fast read without denormalising the source of truth: keep the tables normalised and put the joined or aggregated result in a cache (a restaurant card with its rating and delivery time, cached for a minute). The database stays simple and correct; the cache absorbs the read traffic and can be rebuilt at any time."
+      "x": "Often the fast read doesn't need a copy inside the database at all. Keep the tables normalised and put the joined result in a cache: the restaurant card, with its name, rating and delivery time, under `card:42` for a minute. The database stays simple and correct; the cache can be thrown away and rebuilt at any time."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Tie every index to an endpoint.",
-        "Say 'normalised, except…' and name each exception with its reason.",
-        "Prefer a cache or a separate read model to copying data inside the source of truth."
+        "Say \"normalised, except…\" and name each exception with its reason.",
+        "For each copy, say how it stays in step, or why it is frozen.",
+        "Prefer a cache or a separate read model to copies inside the source of truth."
       ]
     },
     {
@@ -499,51 +679,92 @@
       "x": "When one database isn't enough"
     },
     {
-      "t": "h3",
-      "x": "Keep together what is read together"
-    },
-    {
       "t": "p",
-      "x": "A sharded table is split by the value of one column, the shard key: rows with the same key value live on the same shard. Any query that includes the shard key goes to one shard; a query without it must ask every shard and merge the answers."
-    },
-    {
-      "t": "fig",
-      "id": "shard-key",
-      "cap": "The shard key decides where each row lives. Queries that include it go to one shard; queries that don't must ask them all."
+      "x": "Splitting a database is expensive: queries that cross the pieces get slower, and transactions and foreign keys stop at the boundaries. So use the cheaper steps first, roughly in this order:"
     },
     {
       "t": "list",
       "items": [
-        "Zotato's busiest queries are local: a restaurant's live orders, a rider's assignments, a customer's current order, all within one city. Sharding orders by city keeps each of those on one shard.",
-        "A user's full history across cities is the exception; it's rarer, can be slower, and can be served from a separate copy keyed by user.",
-        "For a social feed sharded by user_id, 'a user's own posts' is one shard, but 'posts from everyone I follow' touches many: that's why feeds are usually precomputed per user rather than assembled from shards at read time."
+        "Indexes for the busy queries.",
+        "A cache for reads that can be a little old, like the menu page.",
+        "Read replicas: copies of the database that serve reads a moment behind the primary.",
+        "Partitions for old data. PostgreSQL can split one large table into partitions, for example by month, and dropping an old month's partition is far faster than deleting its rows.",
+        "A store built for a different workload: Leo's location pings in Cassandra, not in the orders database."
       ]
+    },
+    {
+      "t": "p",
+      "x": "Sharding comes when the writes or the data outgrow the largest machine you are willing to run. Each table is then split by the value of one column, the shard key: rows with the same value live on the same shard."
+    },
+    {
+      "t": "h3",
+      "x": "The first split: regions"
+    },
+    {
+      "t": "p",
+      "x": "Zotato is already split once, by region. Each region has its own database for the restaurants it serves: Casa Verde and its orders live in Virginia, and a London restaurant's orders live in Frankfurt. An order is written and read near its restaurant, its rider and usually its customer. Reading across the Atlantic costs about 80 ms a round trip, so nothing on an order's busy path crosses regions."
+    },
+    {
+      "t": "fig",
+      "id": "dm-regions",
+      "cap": "Each region holds the orders of the restaurants it serves. Priya's account lives in Virginia; on a trip to London, her order from a London restaurant lives in Frankfurt, and only a copy for her history crosses the Atlantic, afterwards."
+    },
+    {
+      "t": "p",
+      "x": "A customer has a home region too. Priya's account lives in Virginia. When she orders from a London restaurant on a work trip, that order lives in Frankfurt, with the restaurant and the rider, and her app reads it there. A copy goes to Virginia afterwards, for her order history."
+    },
+    {
+      "t": "h3",
+      "x": "Choosing a shard key inside a region"
+    },
+    {
+      "t": "p",
+      "x": "Now suppose Virginia's orders outgrow one primary. A good shard key appears in the busiest queries, keeps together what changes together, and spreads the load evenly."
+    },
+    {
+      "t": "fig",
+      "id": "dm-shard-key",
+      "cap": "Virginia's orders sharded by restaurant_id. Casa Verde's live orders, and an order with its items and payment, all sit on one shard; a query that names the restaurant goes to one shard, and a query that doesn't has to ask them all."
+    },
+    {
+      "t": "list",
+      "items": [
+        "restaurant_id: Casa Verde's live orders, the tablet's constant question, are on one shard. To keep an order, its items and its payments on that shard, each of those tables needs a restaurant_id column of its own, and their keys must include it: orders keyed by (restaurant_id, id), order_items by (restaurant_id, order_id, dish_id), payments by (restaurant_id, id), and the provider reference unique per restaurant. Then placing an order is still one transaction on one shard.",
+        "customer_id: Priya's history is on one shard, but every restaurant's live orders are spread across all of them, and the tablets ask every few seconds.",
+        "Zotato picks restaurant_id, and keeps a smaller copy of each order keyed by customer for the history screen, filled from the stream of changes a few seconds behind. The tracking screen reads the order itself, so the delay never shows.",
+        "Order numbers need a route too: Kenji types 9101 with no restaurant. Either the order id carries its shard number, or a small table maps each order id to its shard."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "So the schema changes when you split this way, and it is worth saying so in the interview. The tables in the whiteboard sketch had no restaurant_id on order_items or payments; sharded by restaurant, they need it. Citus, which shards PostgreSQL, puts it as a rule: primary keys and UNIQUE constraints must include the distribution column."
+    },
+    {
+      "t": "p",
+      "x": "Foreign keys change too. Citus supports a foreign key between two distributed tables only when they are co-located and the key includes the distribution column, or from a distributed table to a reference table, which is copied to every node. Restaurants and dishes can be sharded by the same restaurant id, so the keys from orders and order_items to them stay. orders.customer_id cannot point at a customers table sharded another way. Either customers becomes a reference table, copied to every node, which suits a table read often and written rarely, or the foreign key is dropped after the split and the Orders service checks that the customer exists when it places an order. Zotato does the second, and never deletes a customer, only closes the account, so every order still points at a real customer."
     },
     {
       "t": "fig",
       "id": "dm-cross-shard",
-      "cap": "Sharded by city, a restaurant's orders are on one shard. A question across every city, such as one user's history over the years, has to ask every shard and merge the results."
-    },
-    {
-      "t": "p",
-      "x": "City is one defensible key for Zotato's orders, not the only one. Keyed by customer_id instead, a customer's whole history and receipts sit on one shard, and a restaurant's live orders become the query that needs a second copy. Which is right depends on which queries dominate: live operations favour city, order history favours the customer. Say which you're optimising for, and keep a second, smaller copy keyed the other way. The Sharding concept works through the customer_id version."
+      "cap": "Priya's history has orders on several shards, so without help every shard is asked and the answers merged. A copy keyed by customer, kept a few seconds behind, answers it from one place."
     },
     {
       "t": "h3",
       "x": "Keys to avoid"
     },
     {
-      "t": "list",
-      "items": [
-        "Time (the month, the day) as the shard key for write-heavy data: every new order goes to the current period's shard, which runs hot while the others sit idle. Time-based splitting suits archives and analytics, where old periods are read rarely and written never.",
-        "A key with a few huge values: one city or one celebrity account can outgrow its shard. Split those further, for example by city and zone.",
-        "A key no common query includes: every query becomes a scatter across all shards."
-      ]
+      "t": "fig",
+      "id": "dm-hot-key",
+      "cap": "Sharded by city, New York's shard does most of Virginia's work while the others idle. A hash of restaurant_id spreads the restaurants, and their orders, evenly."
     },
     {
-      "t": "fig",
-      "id": "hot-shard",
-      "cap": "One very busy key concentrates the load on one shard while the others sit idle; splitting that key spreads it."
+      "t": "list",
+      "items": [
+        "Time, for new writes. Every order placed today lands on today's shard, which runs hot while the rest sit idle. Time suits partitions of old data, not shards for new writes.",
+        "A key with a few huge values. By city, New York's shard carries most of Virginia's load. A hash of restaurant_id spreads the restaurants evenly.",
+        "One very busy value. DynamoDB's documentation puts numbers on it: each partition serves at most 3,000 read units and 1,000 write units a second (a read unit is one strongly consistent read of up to 4 KB a second, a write unit one write of up to 1 KB a second), so a design must spread activity across many keys. A cache takes a hot read; a hot write key can be split with a suffix, at the cost of reading every part and merging.",
+        "A key that none of the busy queries contains. Then every query asks every shard."
+      ]
     },
     {
       "t": "h3",
@@ -551,18 +772,19 @@
     },
     {
       "t": "p",
-      "x": "Moving to a new shard key means rewriting and moving every row while the system keeps running, so it is chosen once, from the access patterns, and checked against the queries in the requirements. Foreign keys and transactions across shards also stop working, so the data that must change together has to share a shard key (an order and its items both keyed by city, through the order)."
+      "x": "Changing the shard key means moving every row while the system keeps running, so choose it once, from the access patterns, and check it against every busy query. Citus builds on the same idea: tables sharded on the same column are co-located, so rows with the same value sit on the same machine and can be joined, with foreign keys, there. Small tables that every shard needs, such as the list of cities, are copied to every node."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Only shard when the numbers say one machine isn't enough, and say which numbers.",
-        "Name the shard key, the queries it keeps on one shard, and the one query it makes expensive, with your answer for it.",
-        "Point to the Sharding and Consistent hashing concepts for strategies, resharding and hot spots if the interviewer goes deeper."
+        "Before sharding, show the numbers that say one machine isn't enough, and the cheaper steps already taken.",
+        "Name the shard key, the busy queries it keeps on one shard, and the query it makes expensive, with your fix.",
+        "Keep data that changes together on the same shard: transactions and foreign keys stop at the boundary.",
+        "The Sharding and Consistent hashing concepts cover moving data when shards are added."
       ]
     }
   ]

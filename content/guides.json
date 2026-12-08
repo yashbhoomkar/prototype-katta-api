@@ -146,7 +146,7 @@
       "articles": [
         {
           "article": "concepts/data-modelling",
-          "why": "The six steps, and the models side by side"
+          "why": "From the app's questions to tables, keys and shards"
         },
         {
           "article": "components/postgresql",
