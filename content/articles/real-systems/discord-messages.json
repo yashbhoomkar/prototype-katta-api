@@ -7,7 +7,7 @@
   "access": "free",
   "date": "7 Dec 2026",
   "title": "Discord's message store: from Cassandra to ScyllaDB, trillions of messages later",
-  "dek": "How Discord stores a message, why one busy channel slowed everyone, the data services that merge identical reads, why ScyllaDB, the disks under it, and a copy of trillions of messages in nine days. Told with Discord's own numbers.",
+  "dek": "How Discord stores a message, why one busy channel slowed everyone, the data services that merge identical reads, why ScyllaDB, the disks under it, and a copy of trillions of messages planned to take nine days. Told with Discord's own numbers.",
   "body": [
     {
       "t": "h2",
@@ -24,7 +24,7 @@
     {
       "t": "fig",
       "id": "discord-timeline",
-      "cap": "From 12 Cassandra nodes in 2017 to 177 in 2022, then to 72 ScyllaDB nodes after a nine-day copy."
+      "cap": "From 12 Cassandra nodes in 2017 to 177 in 2022, then to 72 ScyllaDB nodes after a copy estimated at nine days."
     },
     {
       "t": "p",
@@ -247,7 +247,7 @@
     },
     {
       "t": "p",
-      "x": "Discord runs on Google Cloud. Local SSDs answer in about half a millisecond but are lost if the host fails; network persistent disks survive anything but take a couple of milliseconds. Discord built what it calls a super-disk: local SSDs joined with RAID 0 for speed, mirrored with RAID 1 onto a persistent disk marked write-mostly. Reads come from the local SSDs; every write also lands on the persistent disk."
+      "x": "Discord runs on Google Cloud. Local SSDs answer in about half a millisecond but are lost if the host fails; network persistent disks survive a host failure but take a couple of milliseconds. Discord built what it calls a super-disk: local SSDs joined with RAID 0 for speed, mirrored with RAID 1 onto a persistent disk marked write-mostly. Reads come from the local SSDs; every write also lands on the persistent disk."
     },
     {
       "t": "fig",
@@ -401,7 +401,7 @@
     },
     {
       "label": "Discord developer documentation: Snowflakes",
-      "url": "https://discord.com/developers/docs/reference#snowflakes"
+      "url": "https://docs.discord.com/developers/reference#snowflakes"
     },
     {
       "label": "Apache Cassandra documentation: storage engine",
