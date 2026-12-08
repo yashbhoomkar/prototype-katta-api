@@ -175,12 +175,12 @@
     {
       "t": "code",
       "label": "AMARA'S BOARD · THE CALLS",
-      "x": "# Leo's phone, every 4 seconds while delivering\nPOST /riders/me/location        {lat, lng, at}\n\n# the restaurant's tablet or Leo's phone\nPOST /orders/9101/status        {status: \"picked_up\", from_version: 7}\n\n# Priya's phone\nGET  /orders/9101/track         -> {status, version, rider: {lat, lng, at}}\n\n# orders database: order_id, customer_id, rider_id, region, status, version, updated_at\n# latest position per rider: rider -> {lat, lng, at}   where? (the sum decides)",
+      "x": "# Leo's phone, every 4 seconds while delivering\nPOST /riders/me/location        {lat, lng, at}\n\n# the restaurant's tablet or Leo's phone\nPOST /orders/9101/status        {status: \"picked_up\", from_version: 7}\n\n# Priya's phone\nGET  /orders/9101/track         -> {status, version, rider: {lat, lng, at}}\n\n# orders database: order_id, customer_id, rider_id, region, status, version, updated_at\n# latest position per rider: rider -> {lat, lng, at, received_at}   where? (the sum decides)",
       "say": "Three calls. Leo's phone posts its position every four seconds. A status change is posted with the version it expects. Priya's phone reads the order's status and Leo's last position. The orders database keeps the order, its status and a version number; where the latest positions live is still open."
     },
     {
       "t": "p",
-      "x": "Two details show care. The rider comes from Leo's login token (`/riders/me`), never from the request body, so one rider can't post as another. And the track call checks that order 9101 belongs to the signed-in customer, Priya, so nobody can follow someone else's rider: one of the contract's \"never\" clauses, kept at the first box."
+      "x": "Two details show care. The rider comes from Leo's login token (`/riders/me`), never from the request body, so one rider can't post as another. And the track call (and, later, the stream) checks that order 9101 belongs to the signed-in customer, Priya, so nobody can follow someone else's rider: one of the contract's \"never\" clauses, kept at the first box."
     },
     {
       "t": "h3",
@@ -319,7 +319,7 @@
     },
     {
       "t": "p",
-      "x": "So the server should speak first. Priya's phone opens one connection and keeps it open. The Tracking service sends each status the moment it changes, and forwards each of Leo's positions the moment it arrives, with no timer of its own, so the dot is never older than Leo's 4-second gap plus the trip. The phone only listens, so server-sent events are enough: one long HTTP response that carries many small events. A WebSocket, which lets both sides send, would suit a chat with the rider, which is out of scope."
+      "x": "So the server should speak first. Priya's phone opens one connection and keeps it open. The Tracking service sends each status the moment it changes, and forwards each of Leo's positions the moment it arrives, with no timer of its own, so the dot is never older than Leo's 4-second gap plus the trip. Something has to tell it: the Orders service publishes each committed status with its version, the Location service publishes each position as it stores it, and each Tracking server subscribes to the orders whose phones are connected to it. The phone only listens, so server-sent events are enough: one long HTTP response that carries many small events. A WebSocket, which lets both sides send, would suit a chat with the rider, which is out of scope."
     },
     {
       "t": "fig",
@@ -336,7 +336,7 @@
     },
     {
       "t": "p",
-      "x": "When one Tracking server dies, its 20,000 phones lose their connection at the same moment. If they all reconnect at once, they land on the remaining servers in one burst and can knock over the next one. Each phone waits a random time before it reconnects, and waits longer after each failed try: backoff with jitter. The reconnects spread out over a few seconds instead of arriving together."
+      "x": "At the evening peak each region's two busy servers hold up to 20,000 phones each, with the spare standing by. When one of them dies, its 20,000 phones lose their connection at the same moment. If they all reconnect at once, they land on the remaining servers in one burst and can knock over the next one. Each phone waits a random time before it reconnects, and waits longer after each failed try: backoff with jitter. The reconnects spread out over a few seconds instead of arriving together."
     },
     {
       "t": "fig",
@@ -345,7 +345,7 @@
     },
     {
       "t": "p",
-      "x": "A phone that was away may have missed a status. So on every reconnect the app reads the current status and version first, then opens the stream again from that version: `GET /orders/9101/stream?after_version=8`. The app passes the version itself. A browser's EventSource does reconnect on its own, after the `retry` delay the server sets, and only that automatic reconnect sends a `Last-Event-ID` header; Zotato's app picks its own random wait instead and opens a new stream, so nothing is sent unless the app sends it. The source of truth is the orders database; the open connection only carries news."
+      "x": "A phone that was away may have missed a status. So on every reconnect the app reads the current status and version first, then opens the stream again from that version: `GET /orders/9101/stream?after_version=8`. The app passes the version itself. A browser's EventSource does reconnect on its own, after the `retry` delay the server sets, and only that automatic reconnect sends a `Last-Event-ID` header; Zotato's app turns that off: on an error it closes the EventSource, waits its own random time and opens a new stream, so only one stream is ever open and nothing is sent unless the app sends it. The stream, like the track call, checks that the order belongs to the signed-in customer. The source of truth is the orders database; the open connection only carries news."
     },
     {
       "t": "h3",
@@ -460,11 +460,11 @@
       "t": "list",
       "items": [
         "Each new status within 2 seconds: pushed over an open connection the moment it changes.",
-        "The rider's dot never more than 5 seconds old: Leo sends every 4 seconds, and each position is forwarded the moment it arrives, so the dot is at most about 4 seconds plus the trip.",
+        "The rider's dot never more than 5 seconds old: Leo sends every 4 seconds, and each position is forwarded the moment it arrives, so the dot is at most about 4 seconds plus the trip while nothing is lost; the next paragraph is how she would know when something is.",
         "Never lost: statuses in the orders database, and every phone rereads the status when it reconnects.",
         "Never backwards: a version on every order; a change that expects an old version changes nothing.",
         "All three regions: each order tracked in the region where it's delivered.",
-        "Nobody follows someone else's rider: the track call checks the order belongs to the signed-in customer."
+        "Nobody follows someone else's rider: the track call and the stream both check that the order belongs to the signed-in customer."
       ]
     },
     {
@@ -478,7 +478,7 @@
     },
     {
       "t": "p",
-      "x": "Then she says which clause she would worry about in production: the 5 seconds for Leo's dot, because it has the least slack. Every position carries the time the Location service received it, and Priya's app reports how old the dot was just before the next one replaced it: Leo's gap between sends plus the trip to her screen. Amara would alert when more than 1% of dots get older than 5 seconds, because that number is the clause. A position lost on the way would make one dot 8 seconds old, and this is how she'd see it."
+      "x": "Then she says which clause she would worry about in production: the 5 seconds for Leo's dot, because it has the least slack. Phone clocks can be seconds off, so she never subtracts one machine's time from another's. The Location service stamps each position `received_at`, and the Tracking server adds how long it held it before sending; both are server clocks. Priya's app adds the trip, which it knows from its own connection, and then times on its own clock how long that dot has stayed on screen. It reports the dot's age every few seconds while the map is open, not only when a new dot replaces it, so a dot frozen by a tunnel or a lost position is counted while it is frozen. Amara would alert when more than 1% of those reports show a dot older than 5 seconds, because that number is the clause."
     },
     {
       "t": "h3",
@@ -538,13 +538,13 @@
     {
       "t": "list",
       "items": [
-        "Drawing before there is a promise: a global system when Kenji wanted one city.",
-        "Numbers with no decision attached: a page of estimates that changes nothing.",
-        "A product name instead of a reason. \"Redis\" is a name; \"only the latest position, in memory, gone after a minute\" is a reason.",
+        "No contract: drawing before the promise has numbers, so there is nothing to settle at the end.",
+        "A sum that decides nothing: a page of estimates the trace never asked for.",
+        "A product name where the trace needed a reason. \"Redis\" is a name; \"only the latest position, in memory, gone after a minute\" is a reason.",
         "A box that the trace never passes through.",
-        "Pushing everything a little and nothing properly.",
-        "Long silences. Kenji can't grade what he can't hear.",
-        "Running out of time in the middle of a push, with the contract never settled."
+        "Skipping a push, most often far: the design quietly lives in one region.",
+        "Changing direction without a checkpoint, so Kenji is still on the last push while you're on the next.",
+        "Running out of time before settling, so no clause is ever checked against the design."
       ]
     },
     {
