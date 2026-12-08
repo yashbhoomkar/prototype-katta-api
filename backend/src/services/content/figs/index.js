@@ -18,6 +18,7 @@ import { FIGS as interview_questions_start } from './interview-questions/start.j
 import { FIGS as interview_questions_easy } from './interview-questions/easy.js';
 import { FIGS as interview_questions_medium } from './interview-questions/medium.js';
 import { FIGS as interview_questions_hard } from './interview-questions/hard.js';
+import { FIGS as interview_questions_how_to_answer } from './interview-questions/how-to-answer.js';
 import { FIGS as real_systems_case_studies } from './real-systems/case-studies.js';
 import { FIGS as real_systems_discord_messages } from './real-systems/discord-messages.js';
 
@@ -40,6 +41,7 @@ export const FIGS = new Set([
   ...interview_questions_easy,
   ...interview_questions_medium,
   ...interview_questions_hard,
+  ...interview_questions_how_to_answer,
   ...real_systems_case_studies,
   ...real_systems_discord_messages,
 ]);

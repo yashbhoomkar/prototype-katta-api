@@ -5,177 +5,564 @@
   "no": "GUIDE // 03",
   "tag": "METHOD",
   "access": "free",
-  "date": "5 Nov 2026",
+  "date": "8 Dec 2026",
   "title": "How to answer a system design question",
-  "dek": "The same five steps for every question, how long to spend on each, and what the interviewer is listening for at each level. Every question in this section follows them.",
+  "dek": "Write the promise as a contract, trace one order through, do a sum where the trace has to choose, push on your own design four ways, keep the interviewer with you, and settle the contract clause by clause. Told through one Zotato interview, answered end to end.",
+  "sources": [
+    {
+      "label": "Google SRE book: Service Level Objectives (a target you can measure)",
+      "url": "https://sre.google/sre-book/service-level-objectives/"
+    },
+    {
+      "label": "HTML Standard: server-sent events (the retry field, automatic reconnection and Last-Event-ID)",
+      "url": "https://html.spec.whatwg.org/multipage/server-sent-events.html"
+    },
+    {
+      "label": "RFC 6455: The WebSocket Protocol",
+      "url": "https://www.rfc-editor.org/rfc/rfc6455"
+    },
+    {
+      "label": "Amazon Builders' Library: Timeouts, retries, and backoff with jitter",
+      "url": "https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/"
+    },
+    {
+      "label": "RFC 9110: HTTP Semantics (idempotent methods, conditional requests)",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110"
+    },
+    {
+      "label": "Redis documentation: EXPIRE (keys that delete themselves)",
+      "url": "https://redis.io/docs/latest/commands/expire/"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "The clock"
+      "x": "What the interviewer is listening for"
+    },
+    {
+      "t": "p",
+      "x": "Amara is interviewing for a backend role at Zotato. Kenji, one of Zotato's engineers, starts the clock and says one line: \"Design order tracking for Zotato.\" She has 45 minutes, a whiteboard and Kenji."
+    },
+    {
+      "t": "p",
+      "x": "There is no single right design, and Kenji doesn't have one in mind. He is listening to how Amara gets to a design. By the end he wants to write down four things: she turned a vague question into a clear goal; she made choices and said why; she found where her design breaks before he did; and he could follow her thinking the whole time."
+    },
+    {
+      "t": "h3",
+      "x": "The method: a promise you keep"
+    },
+    {
+      "t": "p",
+      "x": "This guide treats the answer as a contract. Amara writes a promise at the top of the board: one sentence with numbers, saying what the system must do and what must never happen. She traces one real order through the system and draws only what the trace touches. She pushes on her own design four ways: more, broken, racing and far. She checks in with Kenji whenever she changes direction. And at the end she settles the contract: she reads each clause again and points to the part of the design that keeps it."
     },
     {
       "t": "fig",
-      "id": "interview-clock",
-      "cap": "A 45-minute interview, roughly: requirements 5 minutes, the numbers 2, entities and API 5, a high-level design 15, deep dives 13, and the last 5 for your questions. Spending 20 minutes on requirements or skipping straight to sharding are the two most common ways to run out of time."
+      "id": "hta-method",
+      "cap": "The method in one picture: the promise is written first and checked last. Between the two, one order is traced through the system and the design is pushed four ways, with a short checkpoint with the interviewer at each change of direction."
+    },
+    {
+      "t": "h3",
+      "x": "Why a promise, and not a list"
+    },
+    {
+      "t": "p",
+      "x": "A promise gives every later choice a reason (\"I push instead of poll because of the 2 seconds\"), and it gives the ending a test. Kenji can't check \"a scalable, reliable design\", but he can watch Amara check \"within 2 seconds\" against the part of her design that delivers it. The same contract works for every question in this section, from a URL shortener to a payment system."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Treat the 45 minutes as a working session with a colleague, not a test with one answer.",
+        "Say which move you are making: \"Before I draw anything, I'd like to write down what we promise.\""
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Write the promise as a contract"
+    },
+    {
+      "t": "p",
+      "x": "\"Design order tracking\" is vague on purpose. Amara doesn't fire off a list of questions. She writes a draft promise with her own guesses, then asks Kenji to correct the numbers. A draft is faster to fix than a blank to fill, and it shows Kenji what she would assume if nobody told her."
+    },
+    {
+      "t": "h3",
+      "x": "Draft, then let the interviewer edit"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Her draft speed clauses: \"A new status, such as picked up, reaches the customer within 1 second. The rider's dot on her map is never more than 5 seconds old. One city to start.\"",
+        "Kenji's edits: \"2 seconds is fine for a status, and 5 seconds is right for the dot. But Zotato runs three regions, Virginia, Frankfurt and Mumbai: 2 million orders a day, and up to 100,000 riders on the road at the evening peak, each sending a position every 4 seconds.\"",
+        "Her \"never\" clauses: \"A status is never lost, and an order never goes backwards (picked up, then cooking again).\" Kenji adds one: \"And nobody can follow someone else's rider.\"",
+        "Her scope line: \"I'm leaving out payments, the delivery-time estimate, and chat with the rider.\" Saying it takes ten seconds and tells Kenji she chose, rather than forgot."
+      ]
+    },
+    {
+      "t": "fig",
+      "id": "hta-promise",
+      "cap": "Draft, then edit. Amara writes her own guesses as clauses; Kenji corrects the numbers and adds a \"never\" clause; what's left is a contract with numbers, nevers and a scope line."
+    },
+    {
+      "t": "h3",
+      "x": "The contract"
+    },
+    {
+      "t": "p",
+      "x": "Amara writes the result at the top of the board: a customer sees each new status within 2 seconds, and her rider's dot is never more than 5 seconds old, in all three regions; a status is never lost and never goes backwards; nobody follows someone else's rider. Everything she draws later must keep a clause of that sentence, and at the end she will check every clause."
+    },
+    {
+      "t": "p",
+      "x": "Each clause has a number you could measure on the live system, the way a team writes a service level objective: \"99% of status changes reach the customer within 2 seconds\" can be checked every day. \"Fast and reliable\" can't."
     },
     {
       "t": "analogy",
-      "x": "Building a house for a client. You ask how many people will live there and what they need, sketch the rooms, check the plumbing reaches every one, and only then argue about the brand of tiles."
+      "x": "A taxi driver repeats the address before pulling away. Ten seconds of checking saves a ride to the wrong street."
     },
     {
-      "t": "h2",
-      "x": "1. Requirements"
+      "t": "h3",
+      "x": "Find the clause that splits the design"
     },
     {
       "t": "p",
-      "x": "Ask questions like a product manager would. Settle on about three features the system must do and say a few things it won't do in this interview. Then name three to five qualities, each with a number where you can: how fast, how many, how available, how consistent."
+      "x": "While she writes, Amara notices that two clauses talk about very different data. A status changes six or so times per order, and each change matters forever. A position changes every 4 seconds, and each one is worthless a few seconds later. Most systems have one fact like this that drives the design. Find it early and say it."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Features as user actions: \"a restaurant creates a short link\", \"a customer opens it\". Not technology.",
-        "Out of scope, said out loud: \"I'll leave out user accounts and custom domains\". It shows judgement and saves time.",
-        "Qualities with numbers: \"redirects in under 100 ms\", \"links never point to the wrong page\", \"99.9% of redirects work\".",
-        "Note what's unusual about the system. A URL shortener is read a hundred times more than it's written; a payment system must never charge twice. That one fact drives most of the design."
+        "Write a draft promise with your own numbers, and ask the interviewer to correct them.",
+        "Give it speed clauses, \"never\" clauses and a scope line. Each clause should be something you could measure."
       ]
     },
     {
       "t": "h2",
-      "x": "2. The numbers that matter"
+      "x": "Trace one order through"
     },
     {
       "t": "p",
-      "x": "Don't fill a page with estimates up front. Do a calculation when its answer changes a choice: whether one database can take the writes, whether the hot data fits in memory, whether you need to shard. Say why you're doing it: \"let me check whether one machine can hold this\"."
+      "x": "Now Amara draws, but not a list of boxes. She picks one order and follows it: order 9101, Priya's dinner in New York, $24.90, from restaurant 42, ridden by Leo. Two things travel for that order: Leo's position, from his phone to Priya's map, and each status change, from a tap to Priya's screen."
+    },
+    {
+      "t": "h3",
+      "x": "Draw only what the trace touches"
     },
     {
       "t": "p",
-      "x": "Keep the handful of conversions in your head: a day is about 10⁵ seconds, 10 lakh requests a day is about 12 a second, peaks are 2–3 times the average. The numbers panel on the Quick Notes page has the rest."
+      "x": "Leo's phone sends his position to a Location service, which keeps only his latest position. Where that latest position lives, Amara leaves open for now: she has a question to answer first. The restaurant's tablet, or Leo's phone, sends each status change to the Orders service, which writes it to the orders database. Priya's phone asks a Tracking service, which reads the order's status and Leo's latest position, and answers with both. Every box is there because the trace passes through it."
     },
     {
-      "t": "h2",
-      "x": "3. Entities and API"
+      "t": "fig",
+      "id": "hta-path",
+      "cap": "The trace of order 9101: Leo's position goes to a Location service (where it is stored is still open), a status change is written to the orders database, and Priya's phone reads both through the Tracking service. Nothing is drawn that the trace doesn't touch."
     },
     {
-      "t": "list",
-      "items": [
-        "List the nouns the system stores, as a rough first pass: link, click, user. Fields can wait until the design needs them.",
-        "Write one API call per feature. REST is the default: `POST /links`, `GET /{code}`. Use another style only when you can say why.",
-        "Take the user from their login token, not from the request body, so nobody can act as someone else.",
-        "For pipelines with many steps (upload, process, publish), list the steps in order before drawing; it keeps the design honest."
-      ]
-    },
-    {
-      "t": "h2",
-      "x": "4. High-level design"
+      "t": "h3",
+      "x": "Write each call where the trace crosses a box"
     },
     {
       "t": "p",
-      "x": "Draw the simplest set of boxes that serves every API call, then walk through each call in turn: where the request enters, what it reads and writes, what it returns. Write the key fields next to each data store as you go. If you see where a cache or a queue will be needed, say so and leave it for the deep dives."
+      "x": "As the trace crosses each box, Amara writes the call next to it and the fields it reads or writes. That is her API and her data model, written where Kenji can see why each field exists."
+    },
+    {
+      "t": "code",
+      "label": "AMARA'S BOARD · THE CALLS",
+      "x": "# Leo's phone, every 4 seconds while delivering\nPOST /riders/me/location        {lat, lng, at}\n\n# the restaurant's tablet or Leo's phone\nPOST /orders/9101/status        {status: \"picked_up\", from_version: 7}\n\n# Priya's phone\nGET  /orders/9101/track         -> {status, version, rider: {lat, lng, at}}\n\n# orders database: order_id, customer_id, rider_id, region, status, version, updated_at\n# latest position per rider: rider -> {lat, lng, at, received_at}   where? (the sum decides)",
+      "say": "Three calls. Leo's phone posts its position every four seconds. A status change is posted with the version it expects. Priya's phone reads the order's status and Leo's last position. The orders database keeps the order, its status and a version number; where the latest positions live is still open."
     },
     {
       "t": "p",
-      "x": "The goal at the end of this step is a design that works. A complete, simple design beats a half-finished clever one."
+      "x": "Two details show care. The rider comes from Leo's login token (`/riders/me`), never from the request body, so one rider can't post as another. And the track call (and, later, the stream) checks that order 9101 belongs to the signed-in customer, Priya, so nobody can follow someone else's rider: one of the contract's \"never\" clauses, kept at the first box."
     },
     {
-      "t": "h2",
-      "x": "5. Deep dives"
+      "t": "h3",
+      "x": "A sum where the trace has to choose"
     },
     {
       "t": "p",
-      "x": "Now make the design meet its numbers and survive failures. Pick the two or three hardest parts, often the ones the qualities point to, and improve each. A useful way to talk through each one is three steps:"
+      "x": "The trace left one question open: can positions live in the orders database with the statuses? Amara doesn't open with a page of estimates. She does a sum now, because a choice depends on it, and she says the choice first."
     },
     {
-      "t": "type",
-      "name": "First try",
-      "kind": "THE OBVIOUS ANSWER",
-      "what": "What most people would do first, and where it breaks.",
-      "use": "Showing you see the problem, not just the fix.",
-      "avoid": "Stopping here.",
-      "ex": "\"Hash the URL and take the first 7 characters\", then: \"but two URLs can share a prefix\".",
-      "like": "The first draft of an essay."
+      "t": "p",
+      "x": "Positions: 100,000 riders, one position every 4 seconds, is 25,000 writes a second at the peak. A position is about 100 bytes, so that is 2.5 MB a second, and because only the latest one per rider matters, all of them together fit in about 10 MB."
     },
     {
-      "t": "type",
-      "name": "Better",
-      "kind": "FIXES THE MAIN PROBLEM",
-      "what": "A change that removes the first try's flaw, with its own cost.",
-      "use": "Most interviews: this is often enough at mid level.",
-      "avoid": "Hiding the new cost.",
-      "ex": "\"Use a counter so codes never clash\", then: \"but one counter is a bottleneck\".",
-      "like": "The second draft."
+      "t": "p",
+      "x": "Statuses: 2 million orders a day over 86,400 seconds is about 23 orders a second. With six status changes each, that is about 140 writes a second, and about 400 at a peak three times the average."
     },
     {
-      "t": "type",
-      "name": "Best",
-      "kind": "WHAT YOU'D SHIP",
-      "what": "The choice that meets the numbers, and why its trade-offs are acceptable here.",
-      "use": "Senior answers: say what you'd build and what you'd watch.",
-      "avoid": "Over-building past what the requirements need.",
-      "ex": "\"Each server takes blocks of 1,000 IDs from the counter\".",
-      "like": "The version you hand in."
+      "t": "fig",
+      "id": "hta-numbers",
+      "cap": "The same sum for the two streams: 25,000 position writes a second, each worthless within seconds, against about 400 status writes a second, each kept for good. About 60 times apart, so the open question is answered: they are kept apart."
     },
     {
-      "t": "h2",
-      "x": "What's expected at each level"
+      "t": "p",
+      "x": "Sixty times more writes, for data that is thrown away within seconds: the positions don't belong in the orders database. Now Amara fills in the open box: each rider's latest position goes in memory, in a key-value store such as Redis, overwritten every 4 seconds and deleted after a minute without updates. The statuses stay in the orders database, where they are durable and in order. One sum, one decision, said out loud."
     },
     {
       "t": "table",
-      "label": "Roughly what interviewers look for",
+      "label": "Amara's sums",
       "head": [
-        "Level",
-        "Leads",
-        "Expected"
+        "What",
+        "The sum",
+        "What it decides"
       ],
       "rows": [
         [
-          "Junior / mid",
-          "Requirements and a working design",
-          "A clear end-to-end design; deep dives can follow the interviewer's prompts"
+          "Position writes",
+          "100,000 riders ÷ 4 s = 25,000 a second",
+          "Not in the orders database"
         ],
         [
-          "Senior",
-          "Most of the interview",
-          "Spots the hard parts unprompted, compares options with numbers, explains trade-offs"
+          "Position memory",
+          "100,000 × 100 bytes = 10 MB",
+          "Memory is enough: latest only"
         ],
         [
-          "Lead / staff",
-          "The whole interview",
-          "Picks the few decisions that matter most, covers failure and operations, keeps it simple"
+          "Status writes",
+          "2 million × 6 ÷ 86,400 ≈ 140 a second, about 400 at peak",
+          "One database takes them easily"
+        ],
+        [
+          "Watching customers",
+          "about 100,000 at peak, one per order on the road",
+          "Polling or pushing (the first push)"
         ]
       ]
     },
     {
-      "t": "h2",
-      "x": "Common mistakes"
+      "t": "list",
+      "items": [
+        "A day is 86,400 seconds, about 10⁵: a million a day is about 12 a second.",
+        "Assume a peak two to three times the average, and say which you chose.",
+        "Round hard. 23 or 25 a second doesn't change a decision; 400 or 25,000 does."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "First a plain version that works"
+    },
+    {
+      "t": "p",
+      "x": "In this first version Priya's phone asks for the order every few seconds. Amara says so, and says she will come back to it: \"This works end to end. I'll push on the polling next.\" A complete, plain trace is worth more than a clever half of one."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Designing before asking: building a global system when the interviewer wanted one city.",
-        "Naming technologies instead of reasons: \"Kafka\" is not an answer; \"a log several services can read at their own pace\" is.",
-        "Adding every component you know. Each box needs a requirement that asks for it.",
-        "Going quiet. The interviewer can only grade what they hear.",
-        "Never saying what could go wrong. Every design has a weak point; name it before you're asked."
+        "Pick one concrete request and trace it from end to end, saying each step as you draw it.",
+        "Leave a box open when you don't know yet, and close it with a sum when the choice comes up."
       ]
     },
     {
       "t": "h2",
+      "x": "Push on it: more, broken, racing, far"
+    },
+    {
+      "t": "p",
+      "x": "The plain version works. Amara checks in (\"I have a design that works end to end. I'd like to push on it now. Is there a part you want me to start with?\") and Kenji lets her choose. She pushes four ways, starting with the push her contract cares about most."
+    },
+    {
+      "t": "type",
+      "name": "More",
+      "kind": "LOAD",
+      "what": "More users, or everyone at the same moment. Find what runs out first: connections, writes, memory or money.",
+      "use": "Promises with a speed or a size in them.",
+      "avoid": "Adding servers before you know which part runs out.",
+      "ex": "Polling fast enough to keep a 2-second promise: 100,000 requests a second, nearly all answered \"no change\"."
+    },
+    {
+      "t": "type",
+      "name": "Broken",
+      "kind": "FAILURE",
+      "what": "One part stops: a server, a database, a whole zone. Say what the user sees and how the system recovers.",
+      "use": "Every design. Say it before you're asked.",
+      "avoid": "\"We'll add a replica\" with no word on what happens during the switch.",
+      "ex": "A Tracking server dies and 20,000 phones reconnect at the same moment."
+    },
+    {
+      "t": "type",
+      "name": "Racing",
+      "kind": "TWO AT ONCE",
+      "what": "Two changes to the same thing arrive together, or out of order, or twice.",
+      "use": "Promises that say \"never\": never lost, never twice, never backwards.",
+      "avoid": "Hoping the network keeps messages in order. It doesn't.",
+      "ex": "A late retry of \"ready\" arrives after \"picked up\" and would move order 9101 backwards."
+    },
+    {
+      "t": "type",
+      "name": "Far",
+      "kind": "DISTANCE",
+      "what": "Users, data or servers in different places. Every round trip across an ocean costs tens to hundreds of milliseconds.",
+      "use": "Promises that name regions, or a time that distance alone could break.",
+      "avoid": "One global database for data that is only ever used in one city.",
+      "ex": "An order in London must not wait on a round trip to Virginia."
+    },
+    {
+      "t": "h3",
+      "x": "More: 100,000 phones asking"
+    },
+    {
+      "t": "p",
+      "x": "Polling breaks the contract first. To show a new status within 2 seconds, each phone must ask about once a second: 100,000 requests a second at the peak, and almost every answer is \"nothing new\". Asking less often saves requests but makes the status late."
+    },
+    {
+      "t": "p",
+      "x": "So the server should speak first. Priya's phone opens one connection and keeps it open. The Tracking service sends each status the moment it changes, and forwards each of Leo's positions the moment it arrives, with no timer of its own, so the dot is never older than Leo's 4-second gap plus the trip. Something has to tell it: the Orders service publishes each committed status with its version, the Location service publishes each position as it stores it, and each Tracking server subscribes to the orders whose phones are connected to it. The phone only listens, so server-sent events are enough: one long HTTP response that carries many small events. A WebSocket, which lets both sides send, would suit a chat with the rider, which is out of scope."
+    },
+    {
+      "t": "fig",
+      "id": "hta-push",
+      "cap": "Polling against pushing for the same 2-second clause. Polling every second sends 100,000 requests a second, nearly all with no news. With one open connection per phone, the server sends each status and each position the moment it has it."
+    },
+    {
+      "t": "p",
+      "x": "The new cost is open connections. 100,000 is the busiest moment across all three regions, but each region needs its own Tracking servers, sized for its own evening peak. Amara assumes no region has more than 40,000 phones connected at once, and that one server holds 20,000 (a number she would check in a load test): two servers per region plus a spare, so three per region and nine in all, spread over each region's zones."
+    },
+    {
+      "t": "h3",
+      "x": "Broken: a Tracking server dies"
+    },
+    {
+      "t": "p",
+      "x": "At the evening peak each region's two busy servers hold up to 20,000 phones each, with the spare standing by. When one of them dies, its 20,000 phones lose their connection at the same moment. If they all reconnect at once, they land on the remaining servers in one burst and can knock over the next one. Each phone waits a random time before it reconnects, and waits longer after each failed try: backoff with jitter. The reconnects spread out over a few seconds instead of arriving together."
+    },
+    {
+      "t": "fig",
+      "id": "hta-reconnect",
+      "cap": "A Tracking server dies and 20,000 phones reconnect. Without jitter they all arrive in the same instant; with a random wait that grows after each failure, they arrive spread over a few seconds, and each phone reads the current status before it listens again."
+    },
+    {
+      "t": "p",
+      "x": "A phone that was away may have missed a status. So on every reconnect the app reads the current status and version first, then opens the stream again from that version: `GET /orders/9101/stream?after_version=8`. The app passes the version itself. A browser's EventSource does reconnect on its own, after the `retry` delay the server sets, and only that automatic reconnect sends a `Last-Event-ID` header; Zotato's app turns that off: on an error it closes the EventSource, waits its own random time and opens a new stream, so only one stream is ever open and nothing is sent unless the app sends it. The stream, like the track call, checks that the order belongs to the signed-in customer. The source of truth is the orders database; the open connection only carries news."
+    },
+    {
+      "t": "h3",
+      "x": "Racing: two updates at once"
+    },
+    {
+      "t": "p",
+      "x": "The restaurant's tablet marked order 9101 \"ready\", but its request timed out, so it sent \"ready\" again. Meanwhile Leo tapped \"picked up\". If the late retry is applied after Leo's tap, Priya's order goes backwards, which the contract forbids."
+    },
+    {
+      "t": "p",
+      "x": "Each order carries a version number, and every change says which version it expects. \"Picked up\" says `from_version: 7` and makes it 8. The late \"ready\" says `from_version: 6`, finds 8, and changes nothing. In SQL that is `UPDATE orders SET status = 'picked_up', version = 8 WHERE order_id = 9101 AND version = 7`: one row changed, or none. A retry of a change that was already applied does nothing, so retrying is safe. HTTP has the same idea for documents, in its conditional requests."
+    },
+    {
+      "t": "fig",
+      "id": "hta-race",
+      "cap": "Two updates to order 9101 race. \"Picked up\" expects version 7 and makes it 8; a late retry of \"ready\" expects version 6, finds 8 and is refused. The status only moves forward, and a retry can't apply twice."
+    },
+    {
+      "t": "h3",
+      "x": "Far: three regions"
+    },
+    {
+      "t": "p",
+      "x": "Priya, restaurant 42 and Leo are all in New York. A customer in London has her restaurant and rider in London. Tracking never needs another continent, so Amara keeps each order, its statuses and its rider's positions in the region where it is delivered: Virginia, Frankfurt or Mumbai. Each phone talks to its own region, and nothing on the tracking path crosses the Atlantic, which would add about 80 ms a round trip, or about 200 ms to India."
+    },
+    {
+      "t": "fig",
+      "id": "hta-regions",
+      "cap": "Each region tracks its own orders: New York's in Virginia, London's in Frankfurt, Mumbai's in Mumbai. The phones, the Tracking servers and the data are in the same region, so no tracking request crosses an ocean."
+    },
+    {
+      "t": "p",
+      "x": "What does cross regions is rare and can wait a moment: a support agent in another country reads the order from its home region, and the daily reports copy finished orders to one place."
+    },
+    {
+      "t": "h3",
+      "x": "Pick the pushes that matter"
+    },
+    {
+      "t": "p",
+      "x": "There isn't time to push everything to the bottom, and Kenji doesn't expect it. Amara pushes hardest on the strictest clauses (the 2 seconds and the \"never backwards\") and covers the others in a sentence or two each. When Kenji asks about something else, she follows him: his question is usually a hint about what he wants to see."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Push your own design before the interviewer does: more, broken, racing, far.",
+        "For each push, say what gives way first, the fix, and what the fix costs."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Keep the interviewer with you"
+    },
+    {
+      "t": "p",
+      "x": "Kenji can only grade what he hears and sees. A good design built in silence scores less than a slightly weaker one he watched being chosen."
+    },
+    {
+      "t": "h3",
+      "x": "Say the choice, then the reason"
+    },
+    {
+      "t": "p",
+      "x": "Amara says what she is deciding before she decides it, names two options, and picks one with a reason from the contract: \"Polling or pushing? Polling would need a request every second for the 2-second clause, so I'll push.\" When a choice could go either way, she says so and says what would change her mind."
+    },
+    {
+      "t": "h3",
+      "x": "Checkpoints"
+    },
+    {
+      "t": "p",
+      "x": "Whenever she changes direction (after the contract, after the plain trace, before settling), Amara stops for a few seconds: what she has, what she will do next, and whether that matches what Kenji wants. Three checkpoints cost about a minute in all and keep her from spending ten minutes on something he didn't care about."
+    },
+    {
+      "t": "fig",
+      "id": "hta-checkpoint",
+      "cap": "A checkpoint, in three lines: what Amara has so far, what she will do next, and a question for Kenji. If he steers her elsewhere, she follows; if not, she goes on."
+    },
+    {
+      "t": "h3",
+      "x": "When you're stuck"
+    },
+    {
+      "t": "p",
+      "x": "Say the plain version that works, then improve it: \"The simple way is one database for everything. That breaks at 25,000 writes a second, so...\". Kenji grades the step from the plain version to the better one, so let him see both."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Name two options and choose one, with a reason from the promise.",
+        "Check in whenever you change direction: where you are, where you're going, whether that's what they want."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Settle the contract"
+    },
+    {
+      "t": "p",
+      "x": "With time to spare, Amara stops adding things. She points to the promise at the top of the board and reads it clause by clause, pointing at the part of the design that keeps each one."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Each new status within 2 seconds: pushed over an open connection the moment it changes.",
+        "The rider's dot never more than 5 seconds old: Leo sends every 4 seconds, and each position is forwarded the moment it arrives, so the dot is at most about 4 seconds plus the trip while nothing is lost; the next paragraph is how she would know when something is.",
+        "Never lost: statuses in the orders database, and every phone rereads the status when it reconnects.",
+        "Never backwards: a version on every order; a change that expects an old version changes nothing.",
+        "All three regions: each order tracked in the region where it's delivered.",
+        "Nobody follows someone else's rider: the track call and the stream both check that the order belongs to the signed-in customer."
+      ]
+    },
+    {
+      "t": "fig",
+      "id": "hta-land",
+      "cap": "Settling the contract: each clause is ticked against the part of the design that keeps it, then Amara names the clause most likely to break and how she would know."
+    },
+    {
+      "t": "h3",
+      "x": "Name the clause most likely to break, and how you'd know"
+    },
+    {
+      "t": "p",
+      "x": "Then she says which clause she would worry about in production: the 5 seconds for Leo's dot, because it has the least slack. Phone clocks can be seconds off, so she never subtracts a phone's time from a server's. Zotato's servers keep their clocks in step (NTP, within a few milliseconds), so the Location service stamps each position `received_at` and the Tracking server, as it sends, works out the age so far: the publish hop and its own hold included. Leo's upload comes first and isn't in `received_at`, so Leo's app times each send on its own clock, from taking the position to the server's reply, and sends that with the next one; the slow uploads of a weak signal are counted too. Priya's app adds the trip, which it knows from its own connection, and then times on its own clock how long that dot has stayed on screen. It reports the dot's age every few seconds while the map is open, not only when a new dot replaces it, so a dot frozen by a tunnel or a lost position is counted while it is frozen. Amara would alert when more than 1% of those reports show a dot older than 5 seconds, because that number is the clause."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Leave time at the end to check the design against the promise, clause by clause.",
+        "Name the clause most likely to break and the number you would watch on the live system."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Spending the time"
+    },
+    {
+      "t": "p",
+      "x": "There is no fixed timetable. A question with a harder promise spends longer on it, and Kenji may cut a push short by asking about something else. Three moments matter more than the minutes."
+    },
+    {
+      "t": "list",
+      "items": [
+        "The contract is on the board before the first box. Drafting it is quick; drawing without it costs more later.",
+        "A plain trace works end to end before anything clever. Push on a design that exists.",
+        "The settling happens. If time is short, drop a push, not the ending."
+      ]
+    },
+    {
+      "t": "fig",
+      "id": "hta-notes",
+      "cap": "What Kenji wrote down, one note for each moment of Amara's answer: the contract, the trace, the sum, two of the pushes, and the settling. Checkpoints sit where she changed direction."
+    },
+    {
+      "t": "h3",
+      "x": "What Kenji wrote down"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The contract: \"Wrote a draft promise and let me fix the numbers. Left out payments and the delivery-time estimate on purpose.\"",
+        "The trace: \"Followed order 9101 from Leo's phone to Priya's screen. Every box earned its place.\"",
+        "The sum: \"One sum, one decision: positions and statuses kept apart.\"",
+        "More: \"Found the polling cost herself; chose server-sent events and said why.\"",
+        "Racing: \"Versions, so a status can't go backwards; retries are safe.\"",
+        "The settling: \"Checked the design against every clause. Named what she'd measure.\""
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Practising the method"
+    },
+    {
+      "t": "h3",
+      "x": "Ways to lose points"
+    },
+    {
+      "t": "list",
+      "items": [
+        "No contract: drawing before the promise has numbers, so there is nothing to settle at the end.",
+        "A sum that decides nothing: a page of estimates the trace never asked for.",
+        "A product name where the trace needed a reason. \"Redis\" is a name; \"only the latest position, in memory, gone after a minute\" is a reason.",
+        "A box that the trace never passes through.",
+        "Skipping a push, most often far: the design quietly lives in one region.",
+        "Changing direction without a checkpoint, so Kenji is still on the last push while you're on the next.",
+        "Running out of time before settling, so no clause is ever checked against the design."
+      ]
+    },
+    {
+      "t": "h3",
       "x": "How to practise"
     },
     {
       "t": "list",
       "items": [
-        "Take a question from this section, set a 45-minute timer, and say your answer out loud or on paper before reading ours.",
-        "Compare: which requirements did you miss, which deep dive did you skip?",
-        "Build the design on the canvas and run the tests: you'll see which box gives out first."
+        "Take a question from this section, set a 45-minute timer and answer it out loud, on paper, before you read ours.",
+        "Write the draft promise first. At the end, check each clause against your design: which part keeps it?",
+        "Use the four pushes as a checklist: more, broken, racing, far. Which one did you skip?",
+        "Record yourself once. Count the silences, and the choices you made without saying why."
       ]
     },
     {
       "t": "lab",
-      "x": "Before your first question, try one on the canvas: the high-level design and deep-dive steps with numbers attached, judged by tests.",
+      "x": "Try the method on the canvas: write the promise, trace one request through your design, then let the tests push on it with load and failures.",
       "to": "problems/url-shortener",
       "go": "Try the first problem"
     }
