@@ -5,395 +5,688 @@
   "no": "CONCEPT // 06",
   "tag": "CONSISTENT HASHING",
   "access": "paid",
-  "date": "9 Nov 2026",
-  "title": "Consistent hashing: adding a server without moving everything",
-  "dek": "When to name it and when to explain it, the hash ring step by step, and rings in practice: hot keys, replication and fixed slots.",
+  "date": "9 Dec 2026",
+  "title": "Consistent hashing: adding a cache node without a miss storm",
+  "dek": "Why hash % N moves almost everything, the hash ring, virtual nodes, copies on the next nodes, hot keys, and Redis Cluster's hash slots against Cassandra's ring. Told through one Uber Eats dinner rush.",
+  "sources": [
+    {
+      "label": "Karger et al., Consistent Hashing and Random Trees (STOC 1997)",
+      "url": "https://doi.org/10.1145/258533.258660"
+    },
+    {
+      "label": "Karger et al. 1997, open PDF copy",
+      "url": "https://cs.brown.edu/courses/csci2950-u/f09/papers/chash97stoc.pdf"
+    },
+    {
+      "label": "DeCandia et al., Dynamo: Amazon's Highly Available Key-value Store (SOSP 2007)",
+      "url": "https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf"
+    },
+    {
+      "label": "Lamping and Veach, A Fast, Minimal Memory, Consistent Hash Algorithm (2014)",
+      "url": "https://arxiv.org/abs/1406.2294"
+    },
+    {
+      "label": "Redis Cluster specification",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/"
+    },
+    {
+      "label": "Scale with Redis Cluster (Redis docs)",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/scaling/"
+    },
+    {
+      "label": "Apache Cassandra docs: Dynamo (token ring and vnodes)",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html"
+    },
+    {
+      "label": "Apache Cassandra docs: cassandra.yaml (num_tokens, partitioner)",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/managing/configuration/cass_yaml_file.html"
+    },
+    {
+      "label": "Apache Cassandra NEWS.txt (num_tokens default 256 to 16)",
+      "url": "https://github.com/apache/cassandra/blob/trunk/NEWS.txt"
+    },
+    {
+      "label": "Thaler and Ravishankar, Using Name-Based Mappings to Increase Hit Rates (1998)",
+      "url": "https://doi.org/10.1109/90.663936"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Consistent hashing in an interview"
-    },
-    {
-      "t": "h3",
-      "x": "The problem, in one picture"
+      "x": "17:00, and the cache needs a fifth node"
     },
     {
       "t": "p",
-      "x": "Once data is split across several servers, every request must work out which server holds its key. The obvious rule is hash(key) % N, where N is the number of servers. It spreads keys evenly, until N changes. Add a fifth server to four and the rule becomes % 5: almost every key now maps to a different server, so almost all the data has to move at once, and the databases spend the next hours copying instead of serving. Losing a server causes the same reshuffle."
+      "x": "Priya is in New York. It is 17:00 on a Friday, and in one hour Uber Eats starts a dinner promo in her city. Her order 9101, $24.90 from Casa Verde (restaurant 42), will be one of very many. The numbers and design here are our own estimates, not Uber's."
+    },
+    {
+      "t": "p",
+      "x": "Between the app servers and the database sits a cache: a fast store that keeps recent answers, so the database is not asked the same question twice. In Virginia, Uber Eats' home region, the cache is four Redis nodes, called A, B, C and D. A node is one cache server. Redis is an in-memory store of key-value pairs. The cache holds restaurant menus under keys such as `menu:42` and order statuses under keys such as `order:9101`: 40 million keys in all, about 10 million on each node."
+    },
+    {
+      "t": "h3",
+      "x": "What the cache saves"
+    },
+    {
+      "t": "p",
+      "x": "When a read finds its key in the cache, that is a hit. It takes about 1 ms, because the cache is in the same data centre as the app server. When the key is not there, that is a miss, and the read goes on to the database. That takes about 10 ms, and the database can take only about 20,000 reads a second. The cache exists to keep reads away from it."
     },
     {
       "t": "fig",
-      "id": "hash-move",
-      "cap": "Twenty keys on four servers, then five. With % N most keys change server; on a ring, only the keys the new server takes over move."
-    },
-    {
-      "t": "p",
-      "x": "Consistent hashing fixes this by placing servers and keys on a circle and giving each key to the next server clockwise. Adding a server takes over a slice of one neighbour's keys; removing one hands its keys to its neighbour; everything else stays put. The next part, 'The hash ring', walks through it step by step."
+      "id": "ch-tier",
+      "cap": "The tier in Virginia: app servers read from four Redis nodes (A to D, 10 million keys each); a hit takes about 1 ms, and a miss goes to the database, which takes about 10 ms and can serve about 20,000 reads a second."
     },
     {
       "t": "h3",
-      "x": "Most interviews: name it and move on"
-    },
-    {
-      "t": "p",
-      "x": "Most modern databases and caches spread data for you. When the design uses DynamoDB, Cassandra or a managed Redis cluster, you don't need to explain the algorithm; say that the system uses consistent hashing, or something like it, under the hood, so it can add capacity and survive failures without reshuffling all the data. Then spend your time on the shard key and the queries."
-    },
-    {
-      "t": "h3",
-      "x": "Infrastructure interviews: go deep"
-    },
-    {
-      "t": "p",
-      "x": "It becomes central when the question is to build the distributed part yourself:"
+      "x": "The numbers for tonight"
     },
     {
       "t": "list",
       "items": [
-        "Design a distributed database or key-value store.",
-        "Design a distributed cache.",
-        "Design a distributed message broker or log."
+        "At 17:00 the tier serves 50,000 reads a second.",
+        "The promo starts at 18:00. At the peak the tier serves 200,000 reads a second.",
+        "The database can take about 20,000 reads a second. So at the peak, at least 9 reads in 10 must be hits.",
+        "Four nodes would each carry 50,000 reads a second at the peak. Five would carry 40,000."
       ]
     },
     {
       "t": "p",
-      "x": "In those, be ready to explain:"
+      "x": "The team decides to add a fifth node, E, at 17:00, an hour before the peak. The adding itself is easy. The hard part is what happens to the 40 million keys when the number of nodes changes, because every app server must still find each key on the right node."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Why consistent hashing beats hash % N: how much data moves when a server joins or leaves.",
-        "How virtual nodes even out the load and spread a failed server's keys across all the others.",
-        "What happens when a server fails, and when one is added.",
-        "How hot keys arise even when keys are spread evenly, and how replication and key salting deal with them.",
-        "How replication works on the ring, so a failure doesn't mean moving data at all."
-      ]
-    },
-    {
-      "t": "p",
-      "x": "The parts 'The hash ring' and 'Rings in practice' below cover each of these."
-    },
-    {
-      "t": "h3",
-      "x": "The name is used loosely"
-    },
-    {
-      "t": "p",
-      "x": "Many systems said to use consistent hashing actually use a close cousin: a fixed number of hash slots or buckets, assigned to servers and moved between them in whole units. Redis Cluster's 16,384 slots and DynamoDB's internal partitions work this way. 'Designing Data-Intensive Applications' points out the same confusion. What matters is the principle they share: when servers come and go, only a bounded share of the data moves."
-    },
-    {
-      "t": "h3",
-      "x": "In an interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "For most designs: one sentence, naming the database that does it.",
-        "For infrastructure designs: the ring, virtual nodes, failures, hot keys and replication, in that order.",
-        "Know the alternative: fixed slots or buckets, as Redis Cluster does, and when you'd choose them."
+        "Start with the numbers: how many keys, how many reads a second, and how many misses the database can take.",
+        "Say why the cache changes size at all: a peak is coming, or a node failed. That is the moment consistent hashing matters.",
+        "Name the real risk early: not the new node, but the misses that follow it."
       ]
     },
     {
       "t": "h2",
+      "x": "Why `hash % N` moves almost everything"
+    },
+    {
+      "t": "p",
+      "x": "The plainest way to choose a node is a hash function and a remainder. A hash function turns a key into a number. The same key always gives the same number, and different keys give numbers spread evenly. With four nodes, the rule is `hash(key) % 4`, where `%` means the remainder after dividing by 4. Remainder 0 means node A, 1 means B, 2 means C and 3 means D."
+    },
+    {
+      "t": "p",
+      "x": "This rule has a real strength. Every app server can work out the right node alone, with no lookup and no coordination. It works well for as long as the number of nodes never changes."
+    },
+    {
+      "t": "h3",
+      "x": "What happens at five"
+    },
+    {
+      "t": "p",
+      "x": "Add E, and the rule becomes `hash(key) % 5`. A key stays on its node only if the two remainders give the same node. Take the hash values 0 to 19. Only 0, 1, 2 and 3 get the same answer under both rules. The other 16 move. The pattern repeats every 20 values, so 4 keys in 20 stay and 80% move. Of Uber Eats' 40 million keys, 32 million change node."
+    },
+    {
+      "t": "fig",
+      "id": "ch-mod-move",
+      "cap": "Twenty keys under `% 4` and then `% 5`: 16 of them change node (80%) and only 4 stay."
+    },
+    {
+      "t": "h3",
+      "x": "What the database sees"
+    },
+    {
+      "t": "p",
+      "x": "A key that moved is still in memory on its old node, but nobody asks that node any more. The new node does not have it, so the read is a miss. At 17:00 the tier serves 50,000 reads a second. If reads are spread evenly over the keys, 80% of them miss: up to 40,000 misses a second land on a database that can take 20,000."
+    },
+    {
+      "t": "p",
+      "x": "That is a miss storm. The database slows down, reads queue up, app servers wait and retry, and the retries add load. The storm shrinks only as the new nodes fill up, and the database must survive until then. Do the same resize at the 18:00 peak and the number is 160,000 misses a second."
+    },
+    {
+      "t": "fig",
+      "id": "ch-miss-storm",
+      "cap": "At 17:00 with 50,000 reads a second: `% N` sends up to 40,000 misses a second to the database, over its 20,000 limit (red); a ring sends about 10,000 (green)."
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: the 80% arithmetic",
+      "body": [
+        {
+          "t": "p",
+          "x": "A key's hash is a very large number, but only its remainders matter. Write `h` for the hash. The key stays when `h % 4` and `h % 5` name the same node, which means they are the same number from 0 to 3."
+        },
+        {
+          "t": "p",
+          "x": "The remainders repeat in a cycle of 20, because 20 is the smallest number that both 4 and 5 divide. Inside one cycle, the values 0, 1, 2 and 3 give the same remainder under both rules. The values 4 to 19 do not. So 4 of 20 stay, 16 of 20 move, and 16 / 20 = 80%."
+        },
+        {
+          "t": "p",
+          "x": "The general rule: going from N to N + 1 nodes, a key stays in only about 1 case in N + 1. With 100 nodes, adding one still moves about 99% of the keys. A bigger tier does not make `hash % N` safer."
+        }
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say the failure in numbers: going from 4 to 5 nodes moves 80% of the keys, and up to 40,000 misses a second hit a database that takes 20,000.",
+        "Do not say the cache \"warms up\". Say how long it takes and what the database does meanwhile.",
+        "Say `hash % N` is fine when N never changes. The problem is only the change."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The ring: keys and nodes on one circle"
+    },
+    {
+      "t": "p",
+      "x": "Consistent hashing is the answer to one question: when the number of nodes changes, can only a small share of the keys move? It comes from a 1997 paper by Karger and colleagues, written for web caches. Its idea is that a change of nodes should move only the keys that need to move, and clients with a slightly different list of nodes should still agree where a key lives."
+    },
+    {
+      "t": "h3",
       "x": "The hash ring"
     },
     {
-      "t": "h3",
-      "x": "From one database to several"
+      "t": "p",
+      "x": "Take the whole range of hash values, from 0 up to the largest value, and bend it into a circle. After the largest value, the next one is 0 again. This is the hash ring. Walking in the direction of growing numbers is called clockwise."
     },
     {
       "t": "p",
-      "x": "Picture the ticketing side of a cricket app. At first it is simple: one database holds every match, its seats and its bookings, and the app servers read from it. It works well, until the app gets popular, hosts every league and tour, and one database can't keep up. The data has to be split across several databases, which is sharding, and that raises one question: which database holds which match?"
-    },
-    {
-      "t": "fig",
-      "id": "ch-shard-events",
-      "cap": "One database for every match works until it doesn't. Split across three, every request first needs to know which database holds its match."
-    },
-    {
-      "t": "h3",
-      "x": "First try: hash % N"
-    },
-    {
-      "t": "p",
-      "x": "The obvious rule: hash the match id to a number, take it modulo the number of databases, and the result is the database."
-    },
-    {
-      "t": "code",
-      "label": "Modulo hashing over three databases",
-      "x": "database = hash(match_id) % 3\n\nmatch 1234 → hash(1234) % 3 = 1 → database 1\nmatch 5678 → hash(5678) % 3 = 0 → database 0\nmatch 9012 → hash(9012) % 3 = 2 → database 2",
-      "say": "The database is the hash of the match id modulo three. Match 1234 goes to database 1, match 5678 to database 0, and match 9012 to database 2."
-    },
-    {
-      "t": "fig",
-      "id": "ch-modulo",
-      "cap": "Each match id is hashed to a number, and the number modulo three picks one of the three databases."
-    },
-    {
-      "t": "p",
-      "x": "It spreads matches evenly and needs no lookup table. The trouble starts when the number of databases changes."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Adding a fourth database: the code changes to % 4, and suddenly load rises on every database, not just the new one. Match 1234, which hashed to database 1 under % 3, now hashes to database 0 under % 4, and so do most other matches: almost all the data has to move. While it moves, reads are slow or fail.",
-        "Losing a database: if database 2 dies, the rule becomes % 2, and the same thing happens in reverse: almost every match changes home, not only the ones that lived on the failed database."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "ch-mod-change",
-      "cap": "Six matches on three databases. Going to % 4, or down to % 2 after a failure, moves most of them, not just the ones the change concerns."
-    },
-    {
-      "t": "h3",
-      "x": "The ring"
-    },
-    {
-      "t": "p",
-      "x": "Consistent hashing arranges both the databases and the keys on a circle of hash values, the hash ring. To keep the numbers small, imagine the ring has 100 positions, 0 to 99; real systems use the whole range of a 32-bit or 64-bit hash, 0 to 2³² − 1 or more, but the idea is the same."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Place the databases on the ring. With four databases, put them at 0, 25, 50 and 75.",
-        "To find a match's database, hash its id to a position and walk clockwise until you reach a database. A match at 30 belongs to the database at 50; one at 80 walks past 99 and wraps round to the database at 0.",
-        "Each database owns the arc of the ring just before it."
-      ]
+      "x": "Place each node on the ring at the hash of its name. Place each key on the ring at the hash of the key. To find a key's node, start at the key and walk clockwise until you meet a node. That node owns the key."
     },
     {
       "t": "fig",
       "id": "ch-ring",
-      "cap": "Four databases at 0, 25, 50 and 75. Each match walks clockwise from its hash to the first database it meets."
-    },
-    {
-      "t": "h3",
-      "x": "Adding a database"
+      "cap": "The ring with nodes A to D: `order:9101` and `menu:42` each sit at the hash of their name and walk clockwise to the first node they meet."
     },
     {
       "t": "p",
-      "x": "Add a fifth database at position 90. Only matches whose hash falls between 75 and 90 change home: they used to walk on to the database at 0 and now stop at 90. Every other match stays exactly where it was."
+      "x": "A node owns the stretch of ring just before it, back to the previous node. That stretch is its arc. Every app server can compute the ring itself from the list of nodes, so the lookup is still local, as with `hash % 4`. The only data it needs is that list."
+    },
+    {
+      "t": "h3",
+      "x": "Adding E"
+    },
+    {
+      "t": "p",
+      "x": "Now node E joins Uber Eats' cache at 17:00. It lands on the ring at the hash of its name, somewhere between two existing nodes. The keys in the stretch just before E used to walk on to the next node. Now they stop at E. Those keys, and only those, move. Every other key still walks to the same node as before."
     },
     {
       "t": "fig",
       "id": "ch-ring-add",
-      "cap": "A fifth database at 90 takes over 75–90 from the database at 0. That is 15 of its 25 positions, about 15% of all matches; nothing else moves."
+      "cap": "Node E joins the ring between two nodes: only the arc it takes over changes owner, about a fifth of the keys."
     },
     {
       "t": "p",
-      "x": "The database at 0 owned 25 positions (75 to 99) and hands over 15 of them, 60% of its matches, which is about 15% of all matches. With % N, adding the fifth database would have moved about 80%."
-    },
-    {
-      "t": "h3",
-      "x": "Removing a database"
+      "x": "On average that arc holds a fifth of the keys: about 8 million of the 40 million. At 17:00, with 50,000 reads a second, about 10,000 reads a second miss. That is half of what the database can take, where `% 5` would send 40,000. The Karger paper calls this smoothness: when a cache is added or removed, only the fraction of the objects that is needed to keep the load balanced has to move. The paper also defines monotonicity: when a node is added, keys move only to the new node, never between old nodes."
     },
     {
       "t": "p",
-      "x": "Now database 2, at position 25, fails. Only the matches it held, those hashing between 0 and 25, need a new home, and walking clockwise they now reach database 3 at 50. Everything else stays put."
-    },
-    {
-      "t": "fig",
-      "id": "ch-ring-remove",
-      "cap": "When the database at 25 fails, only its matches move, all to the next database clockwise, which now owns twice as much as the others."
-    },
-    {
-      "t": "p",
-      "x": "But look at the result: database 3 now owns 0 to 50, twice as much as databases 1 and 4. All of the failed database's load landed on one neighbour."
-    },
-    {
-      "t": "h3",
-      "x": "Virtual nodes"
-    },
-    {
-      "t": "p",
-      "x": "The fix is to give every database many points on the ring instead of one. Hash 'DB1-vn1', 'DB1-vn2', 'DB1-vn3' and so on to get DB1's positions, and do the same for every database. The points of different databases end up mixed all around the ring."
-    },
-    {
-      "t": "fig",
-      "id": "hash-vnodes",
-      "cap": "One point per server leaves uneven arcs, and a failed server's whole arc lands on one neighbour. Many points per server even out both."
-    },
-    {
-      "t": "list",
-      "items": [
-        "When DB2 fails, the keys at 'DB2-vn1' move to whichever database comes next after that point, perhaps DB1; those at 'DB2-vn2' move to DB3; those at 'DB2-vn3' to DB4; and so on. The failed database's load is shared by all the others instead of doubling one neighbour.",
-        "When a database is added, its many points fall all around the ring, so it takes a small slice from every existing database instead of half of one neighbour's. The cluster is balanced from the start.",
-        "The more points per database, the more even it gets. Real systems use from 16 to a few hundred per server (Cassandra's default has been 16 since version 4.0, with a smarter way of placing them). Points can also be weighted, so a bigger machine gets more of them."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "ch-vnodes-fail",
-      "cap": "With three points per database, a failed database's three arcs go to three different neighbours, so no single database doubles its load."
+      "x": "\"On average\" hides a catch. The size of E's arc depends on where its name happens to land. Sections 5 and 9 deal with that."
     },
     {
       "t": "h3",
       "x": "Try it"
     },
     {
-      "t": "p",
-      "x": "The ring below holds 40 match keys, coloured by the server that owns them. Add a server, remove one, make S2 fail, or switch virtual nodes on. After each change the keys that moved are ringed in red, and when the number of servers changes the counter shows how many would have moved with hash % N instead. Watch how unevenly four single points split the keys, and how much more even six points per server make it."
-    },
-    {
       "t": "fig",
       "id": "ch-playground",
-      "cap": "An interactive ring: 40 keys, up to eight servers. Each change reports how many keys moved, and compares it with hash % N; the bars show how many keys each server holds."
+      "cap": "TRY IT: an interactive ring with nodes A to E and the keys `order:9101` and `menu:42`; add or remove a node and see which keys change owner."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Draw the ring, place three or four servers, and show one key walking clockwise.",
-        "Show that adding a server moves only one arc, about 1/N of the keys, and that % N would move most of them.",
-        "Then add virtual nodes, and say what they fix: even arcs, and a failure spread over every server."
+        "Draw the ring in four steps: nodes on a circle, keys on the same circle, walk clockwise, a node owns the arc before it.",
+        "State what you get in one line: a resize moves only the keys whose arc changed, not nearly all of them.",
+        "Say why app servers can still agree: each one computes the same ring from the same list of nodes."
       ]
     },
     {
       "t": "h2",
-      "x": "Rings in practice"
-    },
-    {
-      "t": "h3",
-      "x": "Hot spots"
+      "x": "When a node leaves"
     },
     {
       "t": "p",
-      "x": "Virtual nodes spread keys evenly, but not every key gets the same traffic. A hot spot is one server taking far more requests than the rest because a few of its keys are far more popular. When tickets for a World Cup final go on sale, that one match can get a hundred times the reads of any other, and all of them go to the server that owns its key."
-    },
-    {
-      "t": "p",
-      "x": "Consistent hashing can't fix this by itself: it balances keys, not traffic. Real systems use:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Replicas of hot keys: store the popular key on several servers and spread its reads across them. This is the most common answer.",
-        "Key salting: add a suffix to the hot key, such as final-tickets-0 to final-tickets-9, so the ten versions hash to different servers. Writes go to one version (or all), and reads go to any version or combine all of them.",
-        "Adaptive rebalancing: watch traffic and move the busiest key ranges off overloaded servers. It is complex to run, but some managed databases, DynamoDB among them, do it automatically."
-      ]
+      "x": "At 18:20 the Uber Eats promo is at its peak and node C fails. On the ring, nothing needs to be recomputed. A key that used to stop at C walks on clockwise, past the gap, to C's clockwise neighbour: D. Only C's keys move. No key owned by A, B or E changes owner. This is the same monotonic rule as before, seen from the other side."
     },
     {
       "t": "fig",
-      "id": "ch-salt",
-      "cap": "One hot key all lands on one server. Salted into ten keys, it spreads across the ring, and reads are shared by many servers."
-    },
-    {
-      "t": "p",
-      "x": "The distinction to make in an interview: virtual nodes fix structural imbalance, keys spread unevenly; replication and salting fix workload imbalance, traffic spread unevenly."
+      "id": "ch-ring-remove",
+      "cap": "Node C fails at 18:20: its whole arc falls on its clockwise neighbour D, and D's load bar doubles."
     },
     {
       "t": "h3",
-      "x": "Moving data in practice"
+      "x": "Two problems"
     },
     {
       "t": "p",
-      "x": "The ring tells you where data should live; it doesn't move terabytes by magic when a server dies. In practice, distributed databases replicate data alongside the ring, so most failures need no data movement at all."
+      "x": "The first problem is on the cache nodes. All of C's keys land on D. If the nodes are evenly spaced, D now owns twice as many keys as before, and it serves twice the reads: about 80,000 reads a second instead of 40,000 at the peak. A node that was fine is now the next one likely to fail, and then its neighbour gets double load as well. This is a cascade."
+    },
+    {
+      "t": "p",
+      "x": "The second problem is on the database. C's keys are gone, so every read for them misses: 20% of 200,000 is 40,000 misses a second, twice the database's limit. The ring made the damage local, but it did not make it free."
+    },
+    {
+      "t": "p",
+      "x": "Notice also what is planned and what is not. Removing a node on purpose and losing one to a crash look the same to the ring. The difference is that a planned removal can be slowed down and warmed up, as section 9 shows. A crash gives no warning."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Cassandra stores each key on the server that owns it and the next N − 1 distinct servers clockwise (N is the replication factor, often 3). If one fails, the others still have the data and keep serving reads and writes.",
-        "DynamoDB keeps every partition in three availability zones. When the node leading a partition fails, a replica takes over through a consensus protocol (Paxos-based), and no data needs to move.",
-        "Data really moves only for planned changes: adding capacity, or permanently replacing a server to restore the replication factor. Even then, the ring limits it to the keys whose owners changed, not the whole dataset."
+        "Say which keys move when a node leaves: only that node's, and all of them go to one neighbour.",
+        "Name both problems: one neighbour doubles, and the database takes the misses for the lost keys.",
+        "Mention the cascade: if the neighbour fails from the extra load, the next one takes double, and so on."
       ]
+    },
+    {
+      "t": "h2",
+      "x": "Virtual nodes: many points per machine"
+    },
+    {
+      "t": "p",
+      "x": "There is a second weakness in the plain ring. Each node lands at one random place, so the arcs are very unequal. We ran a seeded simulation of Uber Eats' cache: 1 million sample keys, standing for the 40 million, over five nodes. With one point per node, a typical run left the busiest node with 44% of the keys and the quietest with 3%, where an even share is 20%. In the worst of 100 runs, one node held 73%."
+    },
+    {
+      "t": "h3",
+      "x": "Many points per machine"
+    },
+    {
+      "t": "p",
+      "x": "The fix is to give each machine many points on the ring, not one. Node A is placed at the hash of `A#0`, `A#1`, `A#2` and so on. Each point is called a virtual node, or a token. The machine owns the arc before each of its points. With many small arcs scattered round the ring, the unequal sizes average out."
+    },
+    {
+      "t": "p",
+      "x": "The idea is old. In the Karger paper each bucket is already placed several times on the ring, because that is needed for balance. The Dynamo paper from Amazon explains the reasons in detail: a ring with one random position per node gives uneven data and load, and it ignores that machines differ in power."
+    },
+    {
+      "t": "fig",
+      "id": "ch-vnodes",
+      "cap": "Each node has 8 points on the ring: the arcs interleave, and the load bars come out nearly even."
+    },
+    {
+      "t": "p",
+      "x": "With 8 points per node, the same 100 runs gave a typical quietest node with 13% of the keys and a typical busiest with 27%. With 16 points per node it was 15% and 25%. That is much better than 3% and 44%, but not perfect: with 16 points the busiest node typically holds about 1.7 times the keys of the quietest. The Karger experiments, as reported by Lamping and Veach, needed 1,000 points per bucket to get the standard deviation down to 3.2%. More points mean a smoother load, at the cost of a longer sorted list of points. A lookup is a binary search in that list, so even thousands of points are a few steps."
+    },
+    {
+      "t": "h3",
+      "x": "When a node fails"
+    },
+    {
+      "t": "p",
+      "x": "Now C fails again. Its many points are scattered, so its keys fall on many different neighbours. In our 16-point run, C held 11.8% of the keys, and they went to A (3.8%), B (2.9%), D (4.5%) and E (0.6%). No single node doubles. The Dynamo paper lists this as the first advantage: the load of an unavailable node is spread across the rest."
+    },
+    {
+      "t": "fig",
+      "id": "ch-vnodes-fail",
+      "cap": "Node C fails: its many small arcs fall on A, B, D and E, each taking a small share instead of one node taking all."
+    },
+    {
+      "t": "p",
+      "x": "The same holds when a node joins. E's points land between everyone else's, so E takes a small slice from each node and none loses much. Virtual nodes protect the cache nodes from overload. They do not protect the database: C's keys are still missing, and every read for them still misses. Section 6 handles that."
+    },
+    {
+      "t": "h3",
+      "x": "A bigger machine gets more points"
+    },
+    {
+      "t": "p",
+      "x": "Machines are not always equal. If node E had twice the memory of node A, give it twice as many points. Dynamo decides the number of virtual nodes for a machine from its capacity. Simple rings cannot do this, because every node gets exactly one share."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say why one point per node is not enough: the arcs are random, so the load is uneven. In our simulation the busiest node held 44% and the quietest 3%.",
+        "Say what many points buy: an even spread, and a failed node's keys spread over all the others.",
+        "Add the third reason: points proportional to capacity let a big machine carry more."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Copies on the next nodes"
+    },
+    {
+      "t": "p",
+      "x": "So far each key lives on one node. If that node fails, its keys are gone from the cache, and the database pays. Another answer is to keep copies. Dynamo keeps each key on N machines: the node that owns it and the N - 1 clockwise successors. Uber Eats can do the same with 3 copies: each key sits on the node that owns it and on the next two machines clockwise."
+    },
+    {
+      "t": "h3",
+      "x": "Distinct machines only"
+    },
+    {
+      "t": "p",
+      "x": "With virtual nodes there is a trap. The next points clockwise may belong to the same machine, so \"the next 3 points\" could be three points of node D. Three copies on one machine are one copy. Dynamo builds the list of copies by skipping positions on the ring so that it holds only distinct physical machines. The same rule works here: walk clockwise, and skip any point whose machine is already in the list, until the list has 3 machines."
     },
     {
       "t": "fig",
       "id": "ch-replicas",
-      "cap": "Each key is stored on three servers in a row on the ring. When one fails, the next replica answers, and nothing has to be copied before service continues."
+      "cap": "A key's 3 copies sit on the next 3 distinct machines clockwise; a second point of a machine already in the list is skipped."
     },
     {
       "t": "h3",
-      "x": "Where it is used"
+      "x": "What copies buy and cost"
     },
     {
       "t": "p",
-      "x": "The example was databases, but consistent hashing fits any cluster that must divide work among servers that come and go: caches, message brokers, even plain application servers that each keep some state."
+      "x": "If C fails at 18:20, the keys it owned are already on two other machines. Reads go there at once, with no miss. The 40,000 misses a second from section 4 do not happen. The price is memory: 40 million keys with 3 copies are 120 million entries, 24 million on each of five nodes, where one copy needs 8 million. Every write must also reach 3 nodes, and the copies can briefly disagree."
+    },
+    {
+      "t": "p",
+      "x": "This is a choice, not a default. A cache can be rebuilt from the database, so many teams keep one copy and accept the misses. Copies pay off when losing a node is expensive, as in a store that holds the only copy of the data, which is what Dynamo and Cassandra are."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Apache Cassandra places data on a ring of token ranges, with virtual nodes.",
-        "Amazon DynamoDB hashes each partition key to an internal partition and splits or moves partitions as they grow, a fixed-slot style rather than a visible ring; its ancestor, the Dynamo paper, is where the ring with virtual nodes became famous.",
-        "CDNs and cache clusters use it to decide which server caches which object, so adding a cache server doesn't empty all the others.",
-        "Load balancers use it to send a user's requests to the same server (sticky routing) while servers come and go."
+        "Say how a copy is placed: the next distinct machines clockwise from the key's node, skipping points of a machine already chosen.",
+        "Give the trade in numbers: 3 copies triple the memory (24 million entries a node instead of 8 million) and remove the miss storm when a node dies.",
+        "Ask whether the data can be rebuilt. If it can, one copy and a good database may be enough."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What a hot key still does"
+    },
+    {
+      "t": "p",
+      "x": "A ring spreads keys evenly. It does not spread reads evenly, because one key still lives on one node. At 18:00 Casa Verde, restaurant 42, is in the Uber Eats promo, and every app screen wants its menu. The key `menu:42` gets 30,000 reads a second."
+    },
+    {
+      "t": "h3",
+      "x": "One key, one node"
+    },
+    {
+      "t": "p",
+      "x": "At the peak the tier serves 200,000 reads a second over five nodes, so an even share is 40,000 each. The node that owns `menu:42` takes 30,000 from that one key, plus its ordinary share of the other 170,000, about 34,000. That is about 64,000 reads a second, 1.6 times its neighbours. Adding more nodes does not change this, and neither do virtual nodes or copies on the next nodes. Hashing places a key. It cannot split one."
+    },
+    {
+      "t": "fig",
+      "id": "ch-hot-key",
+      "cap": "`menu:42` gets 30,000 reads a second on one node, then the two fixes: a 2-second copy inside each app server, and 8 copies of the key."
+    },
+    {
+      "t": "h3",
+      "x": "Fix 1: a copy in each app server"
+    },
+    {
+      "t": "p",
+      "x": "Each app server keeps its own in-process copy of `menu:42` for 2 seconds. It asks Redis at most once every 2 seconds for it. With 100 app servers, that is about 50 reads a second from Redis, down from 30,000. The cost is that a menu change shows up to 2 seconds late. For a menu, that is acceptable. For an order status or a payment, it may not be."
+    },
+    {
+      "t": "h3",
+      "x": "Fix 2: 8 copies of the key"
+    },
+    {
+      "t": "p",
+      "x": "Store the value under 8 keys: `menu:42#0` to `menu:42#7`. Each name hashes to its own place on the ring, so the copies are on different nodes (by chance two may share one). A reader picks a suffix at random. The 30,000 reads a second become about 3,750 on each copy. The cost is that a change must be written to all 8, and a mistake leaves different readers seeing different menus."
+    },
+    {
+      "t": "p",
+      "x": "Use the first fix when a little staleness is fine and the app servers are many. Use the second when the value must be shared and fresh, or when there is no place for a local copy. In both cases, find the hot keys first: count reads per key, and copy only the few at the top."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say that consistent hashing balances keys, not reads. One hot key stays on one node.",
+        "Offer both fixes with their costs: a short local copy trades freshness, key copies trade memory and write work.",
+        "Ask how stale the value may be. That decides the fix."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Hash slots: Redis Cluster's answer, and Cassandra's ring"
+    },
+    {
+      "t": "p",
+      "x": "You will not always build the ring yourself. Two real systems show the choices. Redis Cluster uses fixed slots, not a ring. Cassandra uses a ring with tokens."
+    },
+    {
+      "t": "h3",
+      "x": "Redis Cluster: 16,384 fixed slots"
+    },
+    {
+      "t": "p",
+      "x": "Redis Cluster splits the key space into 16,384 hash slots. A key's slot is `CRC16(key) mod 16384`, where CRC16 is a checksum function used here as the hash. Each node serves a range of slots. With 4 nodes, each serves about 4,096 slots. 40 million keys over 16,384 slots is about 2,441 keys a slot."
+    },
+    {
+      "t": "p",
+      "x": "Redis Cluster is not consistent hashing. The Redis documentation says so: it does not use consistent hashing but a different form of sharding, in which every key is part of a hash slot. The slots are fixed. Only their owners change."
+    },
+    {
+      "t": "fig",
+      "id": "ch-slots",
+      "cap": "16,384 slots in ranges per node, `CRC16(key) mod 16384` picking a slot, a range of slots moving to node E, and the hash tag `{order:9101}` keeping two keys in one slot."
+    },
+    {
+      "t": "p",
+      "x": "Add node E and an operator moves slots to it. A fifth of 16,384 is about 3,277 slots, taken from A to D, about 819 from each. The keys in those slots move with them: again about 8 million keys, a fifth. The difference from the ring is where the boundaries live. They are a table that the cluster keeps, and the moves are planned and done a slot at a time. The specification says data moves between nodes only when resharding."
+    },
+    {
+      "t": "h3",
+      "x": "MOVED and ASK"
+    },
+    {
+      "t": "p",
+      "x": "A client keeps a map from slots to nodes. If it asks the wrong node, that node answers `-MOVED` with the slot and the address of the right node. During a migration there is a second reply, ASK, used while a slot is being moved. The client follows the redirect and carries on."
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: how a slot migrates",
+      "body": [
+        {
+          "t": "p",
+          "x": "To add E, the cluster moves some set of slots from the existing nodes to the empty new node. While a slot is on its way, it is split: some of its keys are still on the old node and some are already on E. The specification uses ASK redirection for this state, and the sentence to remember is that ASK is for a slot that is being migrated."
+        },
+        {
+          "t": "p",
+          "x": "When the move is over, the slot has a new owner. A client that still asks the old node gets a reply such as `-MOVED 3999` followed by the address of the new owner, and it can update its slot map."
+        },
+        {
+          "t": "p",
+          "x": "For Uber Eats this means the 17:00 resize can go in batches: a few hundred of the 3,277 slots at a time, with the same checks on the database as in section 9."
+        }
       ]
     },
     {
       "t": "h3",
-      "x": "Fixed slots instead of a ring"
+      "x": "Hash tags"
     },
     {
       "t": "p",
-      "x": "Not everything uses a ring. Redis Cluster divides the key space into 16,384 fixed slots: slot = CRC16(key) mod 16384, and each node is assigned ranges of slots. Adding a node means moving some slots to it, key by key, while the cluster keeps serving."
+      "x": "Sometimes keys must live together. If a key has `{...}` in it with something inside, only the part inside is hashed. So `{order:9101}.status` and `{order:9101}.items` have the same slot and the same node. Use a tag to keep one order's keys together. Do not use one tag for a large group, such as everything of one restaurant: the whole group is one slot and one node, and a busy restaurant becomes a hot spot. This warning is our reading, not the specification's."
     },
     {
-      "t": "fig",
-      "id": "redis-slots",
-      "cap": "The client knows which node owns each slot, so a request goes straight to it; MOVED corrects the client after slots change hands."
+      "t": "h3",
+      "x": "Cassandra: a ring with tokens"
+    },
+    {
+      "t": "p",
+      "x": "Cassandra keeps a ring. Its documentation says every node maps to one or more tokens on a continuous hash ring, and a key goes clockwise to the node that owns the next token. A node with several tokens is a node with several virtual nodes: the documentation says they give a more even spread and more balanced changes when nodes are added or removed. The default partitioner, which turns a key into a position, is Murmur3Partitioner."
+    },
+    {
+      "t": "p",
+      "x": "The number of tokens per node is the `num_tokens` setting. Recent Cassandra defaults to 16 tokens per node. Before version 4.0 it was 256. Its documentation notes that the older default needed many tokens for a good balance, and that a token allocator in later versions allows far fewer. Compare our simulation: random points need many per node to even out, so a smarter placement is what lets 16 do the work."
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: jump hash and rendezvous hashing",
+      "body": [
+        {
+          "t": "p",
+          "x": "Jump consistent hash (Lamping and Veach, 2014) needs no ring and no memory. Give it a key and a number of buckets, and it returns a bucket from 0 to n - 1 in a few lines of code. When n grows to n + 1, only about 1 key in n + 1 moves, and it moves to the new bucket. The limit is that the buckets must be numbered in order. Our reading: it suits adding or removing the last bucket, not an arbitrary one. The paper itself says it fits data storage, where shards do not just vanish, better than caches where servers come and go."
+        },
+        {
+          "t": "p",
+          "x": "Rendezvous hashing, or highest random weight (Thaler and Ravishankar, 1998), chooses the server by the key's name, with no knowledge of any server's state. In short: for a key, every client scores each server with a hash of the pair and picks the highest score. If a server leaves, only the keys that had picked it move, and they go to their second-best server. The price is a score per server on every lookup."
+        }
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "Choosing"
+    },
+    {
+      "t": "p",
+      "x": "The table puts the schemes side by side."
     },
     {
       "t": "table",
-      "label": "Ring or fixed slots",
+      "label": "Ways to map a key to a node: how a key finds its node, what moves on a resize, and who uses it",
       "head": [
-        "Compared",
-        "Hash ring with virtual nodes",
-        "Fixed slots or buckets"
+        "Scheme",
+        "How a key finds its node",
+        "What moves on a resize",
+        "Who uses it"
       ],
       "rows": [
         [
-          "Where a key lives",
-          "First server clockwise from its hash",
-          "slot = hash % (fixed number); slot → server table"
+          "`hash % N`",
+          "Remainder of the key's hash after dividing by the number of nodes",
+          "About 80% of the keys going from 4 to 5 nodes",
+          "Fine when N never changes; our four-node tier until 17:00"
         ],
         [
-          "Adding a server",
-          "Its points take small arcs from everyone",
-          "Move whole slots to it, chosen by an operator or balancer"
+          "Hash ring",
+          "Walk clockwise from the key's hash to the first node",
+          "Only the arc that changes owner, about a fifth for the fifth node",
+          "Dynamo, and the original paper's caches"
         ],
         [
-          "Reasoning about it",
-          "Depends on where points happen to fall",
-          "Simple: a short table of slot ranges"
+          "Ring with virtual nodes",
+          "The same, with many points per machine; skip points of a machine already used for copies",
+          "About a fifth, taken in small slices from every node",
+          "Dynamo; Cassandra with `num_tokens`"
         ],
         [
-          "Coordination",
-          "Every client needs the ring (or asks a router)",
-          "Every client needs the slot table; moves need care"
+          "Hash slots",
+          "`CRC16(key) mod 16384`, then a table from slot to node",
+          "Whole slots, moved a few at a time by an operator",
+          "Redis Cluster"
         ],
         [
-          "Used by",
-          "Cassandra, Dynamo-style stores, cache clients",
-          "Redis Cluster, many sharded SQL setups (Kafka partitions are fixed slots too, but adding partitions to a topic remaps keys)"
+          "Jump hash",
+          "A function of the key and the bucket count, buckets numbered 0 to n - 1",
+          "About 1 in n + 1 keys, all to the new bucket",
+          "Sharded storage with numbered buckets (the paper's use case)"
+        ],
+        [
+          "Rendezvous hashing",
+          "Score every server for the key and take the highest",
+          "Only the keys that had picked the departed server",
+          "Name-based mapping for web caches (the paper's use case)"
         ]
       ]
     },
     {
-      "t": "p",
-      "x": "Both keep data movement bounded when servers change. Fixed slots are easier to reason about and to move deliberately; the ring needs no table of slots and suits clusters where servers join and leave often. Naming that trade-off is a good senior-level point."
+      "t": "list",
+      "items": [
+        "The node count is fixed or changes rarely, and you can plan the move: `hash % N` is simple, and you migrate on purpose.",
+        "Clients compute the node and the set of nodes changes: a ring, with enough virtual nodes.",
+        "You run Redis Cluster: use its slots, and design key names with hash tags in mind.",
+        "Shards are numbered and only grow: jump hash is small and even."
+      ]
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Separate the two imbalances: virtual nodes for uneven keys, replicas and salting for uneven traffic.",
-        "Say the ring is paired with replication, so a failure is handled by a replica, not by copying data.",
-        "Know the fixed-slot alternative and one reason to prefer each."
+        "Say Redis Cluster is not a ring: 16,384 fixed slots, `CRC16(key) mod 16384`, and a resize moves slots.",
+        "Know that a hash tag keeps related keys in one slot, and that it can create a hot node.",
+        "Say Cassandra is a ring with tokens: 16 per node by default now, 256 before 4.0.",
+        "When asked for the scheme, answer with the question that picks it: how often do nodes change, and who computes the node?"
       ]
-    }
-  ],
-  "sources": [
+    },
     {
-      "label": "DeCandia et al.: Dynamo: Amazon's Highly Available Key-value Store (SOSP 2007)",
-      "url": "https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf"
+      "t": "h2",
+      "x": "Back to 17:00: adding E safely"
+    },
+    {
+      "t": "p",
+      "x": "Now the plan for Uber Eats' Friday. The ring tells us how much moves. A good resize also controls how fast it moves."
+    },
+    {
+      "t": "h3",
+      "x": "Before the peak, not during"
+    },
+    {
+      "t": "p",
+      "x": "At 17:00, with 50,000 reads a second, the move of a fifth of the keys costs about 10,000 misses a second. At the 18:00 peak the same move would cost 40,000, over the database's limit of 20,000. So add E at 17:00. The rule: resize before the load, not at the load."
+    },
+    {
+      "t": "h3",
+      "x": "A slice at a time"
+    },
+    {
+      "t": "p",
+      "x": "Do not add all of E at once. E has 8 virtual nodes. Add one point at a time. Each point takes a small arc, about 1/40 of the keys, 1 million of the 40 million. If reads are spread evenly over the keys, one point costs about 1,250 misses a second at the 17:00 load. Add one every 5 minutes, and E is complete at 17:40, with 20 minutes to spare before the promo."
+    },
+    {
+      "t": "fig",
+      "id": "ch-resize-plan",
+      "cap": "The timeline from 17:00 to 18:00: add E one slice at a time, the miss rate stays under 20,000 a second, and the 18:00 peak runs on five nodes."
+    },
+    {
+      "t": "h3",
+      "x": "Warm the slice first"
+    },
+    {
+      "t": "p",
+      "x": "Before a point goes live, copy its keys to E from their current owner, in the background. When the point is added, E already has them, and the move costs few misses. If there is no time for the copy, the misses fill E on their own, which is why you add the points slowly."
+    },
+    {
+      "t": "h3",
+      "x": "Watch the database"
+    },
+    {
+      "t": "p",
+      "x": "Put a limit on the database's reads a second, for example 15,000, and watch it during the resize. If it goes above the limit, pause. If it keeps climbing, remove the last point: removing a point is the same kind of small, local move. Watch that every app server has the same list of nodes, too. If two servers disagree about where `menu:42` lives, they will read two different nodes."
+    },
+    {
+      "t": "p",
+      "x": "At 18:00 the promo starts and the tier runs on five nodes: 40,000 reads a second a node, not 50,000. At 18:20, if a node fails, the virtual nodes spread its load and, with copies, the keys are already elsewhere."
+    },
+    {
+      "t": "p",
+      "x": "Before any resize, ask one question: how many keys move, and can the database take their misses? With `hash % N` the answer is 80% and no. With a ring and a slow, warmed move it is a fifth, in slices, and yes."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say the plan in order: resize before the peak, move a slice at a time, warm the slice, watch the miss rate against the database limit.",
+        "Give the arithmetic: a fifth of the keys at 50,000 reads a second is 10,000 misses a second, against a limit of 20,000.",
+        "End with the question: \"How many keys move, and can the database take their misses?\""
+      ]
     }
   ]
 }
