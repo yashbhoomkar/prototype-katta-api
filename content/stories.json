@@ -192,48 +192,48 @@
   null,
   {
    "words": [
-    "Without an index",
-    "Page after page"
+    "No index",
+    "Read every page"
    ],
-   "text": "To find one phone number, the database reads the table page by page until it finds the row."
+   "text": "Priya's 140 orders sit among 400 million rows, about 30 GB. Without an index the database reads all of it, about 15 seconds at 2 GB a second."
   },
   {
    "words": [
-    "A B-tree",
-    "Three page reads"
+    "Column order",
+    "Equality first, then the sort"
    ],
-   "text": "Looking up id 350: the root says between 300 and 600, an internal page narrows it to 340 to 360, and the leaf points to the row. The top levels stay in memory."
+   "text": "An index on (customer_id, created_at) keeps each customer's orders together, newest at the end. Her latest 20 are one jump and 20 steps, but it can't find all orders since 7 pm."
   },
   {
    "words": [
-    "Every index costs a write",
-    "One order, four writes"
+    "Writes cost",
+    "LSM for the flood"
    ],
-   "text": "A new order updates the table and each of its three indexes before the insert is done. Index what you read, not everything."
+   "text": "One new order is four writes: the table and three indexes. For Leo's 12,500 pings a second, an LSM tree writes to memory and a log, then flushes sorted files."
   }
  ],
  "numbers-to-know": [
   null,
   {
    "words": [
+    "The latency ladder",
+    "Memory to India"
+   ],
+   "text": "Memory takes about 100 ns, a local SSD about 0.1 ms, another zone a few ms, the Atlantic 80 to 95 ms and India about 200 ms. Count the slowest rung."
+  },
+  {
+   "words": [
     "One machine",
-    "Does more than old figures say"
+    "Holds a lot"
    ],
-   "text": "A single cloud machine today has many cores, terabytes of memory when optimised for it, tens of terabytes of local SSD and a fast network."
+   "text": "One machine today has up to 768 GiB of memory on a common size, 120 TB of local SSD on a storage one, and a 64 TiB volume. A year of Uber Eats' orders is about 365 GB."
   },
   {
    "words": [
-    "Each hop costs more",
-    "About ten times the one before"
+    "Estimate, compare",
+    "Then decide"
    ],
-   "text": "Memory, SSD, a call in the same zone, another zone, another region: each step is roughly ten times slower than the one before."
-  },
-  {
-   "words": [
-    "Most features fit",
-    "Shard when the numbers say so"
-   ],
-   "text": "Uber Eats’ users and a year of orders fit on one large database many times over. Sharding makes sense only for many years of history or far higher write rates."
+   "text": "Turn each question into a rate, set it beside what one part can do with room to spare, and pick the simplest fit: one primary, Redis, Cassandra, a cache tier."
   }
  ],
  "real-time-updates": [

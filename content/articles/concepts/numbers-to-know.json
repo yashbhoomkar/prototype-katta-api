@@ -5,445 +5,887 @@
   "no": "CONCEPT // 09",
   "tag": "NUMBERS TO KNOW",
   "access": "paid",
-  "date": "9 Nov 2026",
-  "title": "Numbers to know: what one machine can really do",
-  "dek": "Why old figures mislead, what one machine holds today, what caches, databases, app servers and queues can each take, and how to use the numbers without over-building.",
+  "date": "9 Dec 2026",
+  "title": "Numbers to know: sizing Uber Eats' dinner peak on one machine",
+  "dek": "How long memory, disks and networks take, what one machine holds today, what a database, a cache, an app server and a queue can each take, and how to use the numbers without over-building. Told through Uber Eats' dinner peak in Virginia.",
+  "sources": [
+    {
+      "label": "Arm Learning Path: memory subsystem, multicore bandwidth and latency on AWS Graviton",
+      "url": "https://learn.arm.com/learning-paths/servers-and-cloud-computing/memory-subsystem/multicore-bandwidth/"
+    },
+    {
+      "label": "Seagate Nytro 5350 and 5550 NVMe SSD datasheet (average read latency, 4 KB, queue depth 1)",
+      "url": "https://www.seagate.com/content/dam/seagate/migrated-assets/www-content/datasheets/pdfs/nytro-5550-5350-ssd-DS2099-1-2204US-en_US.pdf"
+    },
+    {
+      "label": "Solidigm D7-P5520 and D7-P5620 product brief (random read IOPS)",
+      "url": "https://www.solidigm.com/products/data-center/product-briefs/d7-p5520-p5620-product-brief.html"
+    },
+    {
+      "label": "Seagate Exos data sheet (average latency 4.16 ms, random read IOPS)",
+      "url": "https://www.seagate.com/content/dam/seagate/en/content-fragments/products/datasheets/exos-m-v1-2/exos-v1-2-DS2045-4-2511-en_US.pdf"
+    },
+    {
+      "label": "Amazon EBS user guide: Volume types (maximum IOPS, throughput and size)",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html"
+    },
+    {
+      "label": "Amazon EBS user guide: Provisioned IOPS SSD volumes (io2 latency)",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/provisioned-iops.html"
+    },
+    {
+      "label": "Amazon EBS user guide: General purpose SSD volumes (gp3 latency)",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html"
+    },
+    {
+      "label": "AWS whitepaper: Availability Zones (distance and latency between zones)",
+      "url": "https://docs.aws.amazon.com/whitepapers/latest/aws-fault-isolation-boundaries/availability-zones.html"
+    },
+    {
+      "label": "Google Cloud VPC documentation: latency inside one zone",
+      "url": "https://cloud.google.com/vpc/docs/vpc"
+    },
+    {
+      "label": "Microsoft Azure: network round-trip latency statistics (p50, July 2026)",
+      "url": "https://learn.microsoft.com/en-us/azure/networking/azure-network-latency"
+    },
+    {
+      "label": "Amazon EC2 instance types: memory optimised",
+      "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/mo.html"
+    },
+    {
+      "label": "Amazon EC2 instance types: general purpose",
+      "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html"
+    },
+    {
+      "label": "Amazon EC2 instance types: storage optimised",
+      "url": "https://docs.aws.amazon.com/ec2/latest/instancetypes/so.html"
+    },
+    {
+      "label": "Google Cloud: memory-optimised machine family (X5)",
+      "url": "https://cloud.google.com/compute/docs/memory-optimized-machines"
+    },
+    {
+      "label": "Amazon RDS user guide: Storage (io2 Block Express limits)",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Database page layout (8 kB pages)",
+      "url": "https://www.postgresql.org/docs/current/storage-page-layout.html"
+    },
+    {
+      "label": "PostgreSQL documentation: pgbench",
+      "url": "https://www.postgresql.org/docs/current/pgbench.html"
+    },
+    {
+      "label": "AWS Database Blog: Creating a proof of concept using Amazon Aurora (2019)",
+      "url": "https://aws.amazon.com/blogs/database/creating-a-proof-of-concept-using-amazon-aurora/"
+    },
+    {
+      "label": "Redis documentation: Benchmarks",
+      "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/"
+    },
+    {
+      "label": "Memcached documentation: Performance",
+      "url": "https://docs.memcached.org/serverguide/performance/"
+    },
+    {
+      "label": "Valkey blog: Unlock one million requests per second (2024)",
+      "url": "https://valkey.io/blog/unlock-one-million-rps/"
+    },
+    {
+      "label": "Amazon ElastiCache user guide: Engine versions (over 1 million requests a second per node)",
+      "url": "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/engine-versions.html"
+    },
+    {
+      "label": "NGINX blog: Testing the performance of NGINX and NGINX Plus web servers (2017)",
+      "url": "https://blog.nginx.org/blog/testing-the-performance-of-nginx-and-nginx-plus-web-servers"
+    },
+    {
+      "label": "Elastic Load Balancing: What is a Network Load Balancer?",
+      "url": "https://docs.aws.amazon.com/elasticloadbalancing/latest/network/introduction.html"
+    },
+    {
+      "label": "LinkedIn Engineering: Benchmarking Apache Kafka, 2 million writes a second on three cheap machines (2014)",
+      "url": "https://engineering.linkedin.com/kafka/benchmarking-apache-kafka-2-million-writes-second-three-cheap-machines"
+    },
+    {
+      "label": "AWS Big Data Blog: Best practices for right-sizing your Apache Kafka clusters (Amazon MSK)",
+      "url": "https://aws.amazon.com/blogs/big-data/best-practices-for-right-sizing-your-apache-kafka-clusters-to-optimize-performance-and-cost/"
+    },
+    {
+      "label": "Amazon SQS developer guide: Standard queues",
+      "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html"
+    },
+    {
+      "label": "Amazon SQS developer guide: Quotas related to messages (FIFO throughput)",
+      "url": "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html"
+    },
+    {
+      "label": "Google Cloud Platform blog: Cassandra hits one million writes per second on Google Compute Engine (2014)",
+      "url": "https://cloudplatform.googleblog.com/2014/03/cassandra-hits-one-million-writes-per-second-on-google-compute-engine.html"
+    },
+    {
+      "label": "Amazon DynamoDB developer guide: Partition key design (per-partition limits)",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html"
+    },
+    {
+      "label": "Amazon DynamoDB developer guide: Service quotas (per-table limits)",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Why old figures mislead"
+      "x": "Can dinner run on one machine?"
+    },
+    {
+      "t": "p",
+      "x": "It is Friday, 7:30 pm in New York, and Uber Eats' Virginia region is at its busiest. Priya opens My orders. Sofia's tablet at Casa Verde shows a new order. Leo's phone reports where he is. The team has to answer one question before the weekend: how many machines does this evening need?"
+    },
+    {
+      "t": "p",
+      "x": "A guess is cheap and often wrong. A team that guesses low is paged at dinner. A team that guesses high builds a cluster, a queue and a sharded database for a load that one machine would have carried. Numbers settle it in an afternoon. This article collects the ones that matter and uses them on Uber Eats' evening."
     },
     {
       "t": "h3",
-      "x": "Why the numbers you learned may be wrong"
+      "x": "What the peak asks"
     },
     {
       "t": "p",
-      "x": "The machines our systems run on keep getting bigger. A textbook from a few years ago may still teach sound patterns while quoting limits that are off by orders of magnitude: how much a database can hold, how much memory a server has, what storage costs."
+      "x": "Start by listing the questions the system answers and how many of each arrive in a second. At the Friday peak, 7 to 9 pm in New York, Virginia sees these:"
     },
     {
-      "t": "p",
-      "x": "Interviewers notice. One of the clearest signs that a candidate knows system design from books rather than from running systems is a scale estimate based on old hardware: worries about database size, memory limits or storage cost that made sense in 2015, or even 2020, and lead to a design far more complicated than it needs to be today."
-    },
-    {
-      "t": "p",
-      "x": "That's not a failure to study; it's studying old material. But almost every big decision in a design depends on knowing what current hardware can do: when to shard a database, whether a cache is worth it, whether large objects can live in memory, whether one machine is enough. So it is worth learning today's numbers, not yesterday's."
-    },
-    {
-      "t": "h3",
-      "x": "What one machine holds today"
-    },
-    {
-      "t": "p",
-      "x": "Figures below use AWS instance types as examples because they are public and easy to check; other clouds offer similar sizes."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Compute and memory: a general-purpose m6i.32xlarge has 128 vCPUs and 512 GiB of memory. Memory-optimised machines go much further: an x1e.32xlarge has about 4 TB of memory, and the largest high-memory machines (u-24tb1.metal) have 24 TB. Many systems that once needed a cluster now fit on one machine.",
-        "Storage: an i3en.24xlarge has 60 TB of local NVMe SSD; a d3en.12xlarge has 336 TB of hard disk for bulk data. Object storage such as S3 is effectively unlimited: petabytes are routine. Storage is rarely the first constraint any more.",
-        "Network: inside a data centre, 25 Gbit/s is common for ordinary machines, and network-optimised machines offer 50 to 100 Gbit/s or more. Traffic between availability zones in a region is limited mainly by each machine's network capacity."
+      "t": "table",
+      "label": "Uber Eats' Friday dinner peak in Virginia",
+      "head": [
+        "Question",
+        "The sum",
+        "A second, at the peak"
+      ],
+      "rows": [
+        [
+          "Priya places an order",
+          "About 1 million orders a day ÷ 86,400 seconds is about 12 a second on average. Dinner is a few times busier: say 4 times (Uber Eats' estimate).",
+          "About 50"
+        ],
+        [
+          "Priya opens My orders",
+          "Uber Eats' estimate",
+          "About 500"
+        ],
+        [
+          "Restaurant tablets ask for live orders",
+          "20,000 open restaurants, each asking every 5 seconds",
+          "4,000"
+        ],
+        [
+          "Leo's phone sends a ping",
+          "50,000 riders on shift, one ping every 4 seconds",
+          "12,500"
+        ],
+        [
+          "An app opens a menu page",
+          "Uber Eats' estimate: every browse, search and refresh reads a menu",
+          "About 30,000"
+        ],
+        [
+          "A Uber Eats short link is opened",
+          "Uber Eats' estimate from the URL shortener: 1,200 new links a second, 120,000 opens a second on average",
+          "About 350,000"
+        ]
       ]
     },
     {
+      "t": "p",
+      "x": "The tablets and the pings are arithmetic on counts. The other four rates are estimates, and the peak is an assumption in each. Say \"I'm assuming\" when you use one."
+    },
+    {
       "t": "fig",
-      "id": "nm-machine",
-      "cap": "What a single cloud machine offers today: cores and memory for general work, terabytes of memory when optimised for it, tens of terabytes of local SSD, and a fast network. Limits that once forced a cluster now fit on one machine."
+      "id": "nm-peak",
+      "cap": "Uber Eats' Friday dinner peak in Virginia: the rate a second of each question the system must answer, from 50 orders to 350,000 link opens, on a log scale where each step is ten times the one before."
+    },
+    {
+      "t": "p",
+      "x": "The rates span a factor of 7,000, from 50 to 350,000. No single design suits all six. That is why the numbers matter: each question is compared with what one part can do, and only the ones that don't fit get something bigger."
     },
     {
       "t": "h3",
-      "x": "How long the network takes"
+      "x": "Where a number comes from"
+    },
+    {
+      "t": "p",
+      "x": "A number is only as good as its source, so say which kind it is. This article uses four, and says which one each time."
     },
     {
       "t": "list",
       "items": [
-        "Within one availability zone: well under a millisecond for a round trip.",
-        "Between availability zones in the same region: about 1 to 2 ms.",
-        "Between regions: about 50 to 150 ms, depending on distance. Mumbai to Singapore is around 60 ms; India to the US east coast is around 200 ms.",
-        "These are predictable enough to design around: a chain of calls inside one region costs a few milliseconds, while one call across the world costs more than everything else in the request."
+        "A maker's datasheet: what a drive's maker reports under a stated test. It is a best case, on the maker's own test machine.",
+        "A cloud provider's limit: the documented maximum of a machine or service. It is a ceiling, not a promise that your workload will reach it.",
+        "A project's own benchmark: a test run on stated hardware in a stated year. An old one gives an order of magnitude, not a fact about today.",
+        "Uber Eats' estimate: our own sum, with its assumptions in view."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Some numbers have no primary source. The PostgreSQL project doesn't publish how many queries a second its database does, and nobody can publish one figure for app servers, because it depends on the code. For those, the article reasons from the parts, says so, and ends with \"measure it\"."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Start by listing the questions the system answers and the rate of each, in a second.",
+        "Say where each number comes from: arithmetic, a documented limit, or an assumption you state out loud.",
+        "Round freely. Being wrong by 2 or 3 times rarely changes a design; being wrong by 100 does."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How long things take"
+    },
+    {
+      "t": "p",
+      "x": "Every request Priya makes is a chain of small waits: memory, a disk, a network hop. Each has its own scale, and the scales differ by millions. Knowing the rungs tells you where a request's time goes, and so which part of a design is worth fixing."
+    },
+    {
+      "t": "h3",
+      "x": "From memory to India"
+    },
+    {
+      "t": "p",
+      "x": "A nanosecond (ns) is a billionth of a second, a microsecond (µs) a millionth and a millisecond (ms) a thousandth: 1 ms is 1,000 µs is 1,000,000 ns. A p50 is the median: half of the measurements are faster and half slower. Here is the ladder, with the source of every rung."
+    },
+    {
+      "t": "table",
+      "label": "The latency ladder, from memory to India",
+      "head": [
+        "What",
+        "About how long",
+        "Where the number comes from"
+      ],
+      "rows": [
+        [
+          "Read from main memory",
+          "About 100 ns",
+          "Arm's own measurements on AWS Graviton chips: idle memory latency of about 96 ns (Graviton2) and 115 ns (Graviton4)"
+        ],
+        [
+          "Round trip between two machines in one zone",
+          "About 0.05 ms",
+          "Google Cloud: under 55 µs at p50 between VMs in the same zone"
+        ],
+        [
+          "Random read from a local NVMe SSD",
+          "About 0.1 ms",
+          "A data-centre SSD's datasheet: 75 µs on average for 4 KB reads, one at a time"
+        ],
+        [
+          "Random read from an AWS io2 network volume",
+          "Under 0.5 ms",
+          "AWS: average latency under 500 µs for 16 KiB reads"
+        ],
+        [
+          "Random read from an AWS gp3 network volume",
+          "Single-digit ms",
+          "AWS: \"single-digit millisecond latency\""
+        ],
+        [
+          "Random read from a spinning disk",
+          "4 ms or more",
+          "A maker's datasheet: 4.16 ms average latency at 7,200 RPM, before the head has moved"
+        ],
+        [
+          "Round trip to another zone in the same region",
+          "Single-digit ms",
+          "AWS: zones up to 100 km (60 miles) apart, with \"single-digit millisecond latency\""
+        ],
+        [
+          "Round trip across the Atlantic",
+          "About 80 to 95 ms",
+          "Azure's published p50 for July 2026: 78 ms from East US to UK South, 94 ms to Germany West Central"
+        ],
+        [
+          "Round trip from US east to India",
+          "About 200 ms",
+          "Azure's published p50: 198 ms from East US to Central India, 212 ms to Jio India West"
+        ]
       ]
     },
     {
       "t": "fig",
       "id": "nm-latency",
-      "cap": "Round-trip times on a log scale: memory, SSD, a call in the same zone, another zone, another region. The steps are uneven: memory to SSD is about a thousand times, one zone to another about three times, one zone to another region fifty times or more."
+      "cap": "The latency ladder on a log scale, from main memory at about 100 ns to a round trip between US east and India at about 200 ms."
     },
     {
       "t": "p",
-      "x": "These are not small improvements; they change what is reasonable. When a book says to split databases at 100 GB or to keep large objects out of memory, it is describing limits that no longer exist. The part 'What one machine can do' below turns these into per-component numbers, and 'Using numbers well' covers the mistakes they prevent."
+      "x": "From main memory to India is a span of about two million times (200 ms ÷ 100 ns). One trip across the Atlantic costs as much as hundreds of SSD reads: 80 ms ÷ 0.1 ms is 800. Inside a machine everything is fast; across a network, a distance is a cost you can't buy back."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "Where Priya's request spends its time"
+    },
+    {
+      "t": "p",
+      "x": "Priya's My orders request starts on her phone. On 4G, a round trip to the server takes 40 to 80 ms (see Networking for system design). The Orders service then asks the database in the same zone: about 0.05 ms for the hop. The database finds her 20 orders with one SSD read, about 0.1 ms. The database's part is under a millisecond in all. The phone's round trip is at least forty times longer."
+    },
+    {
+      "t": "p",
+      "x": "Now suppose someone puts the database in Frankfurt while the Orders service stays in Virginia. Every query crosses the Atlantic. A screen that runs five queries one after another pays 5 × 80 to 95 ms, which is 400 to 475 ms, before a single disk read. Count round trips first."
+    },
+    {
+      "t": "h3",
+      "x": "Why old numbers mislead"
+    },
+    {
+      "t": "p",
+      "x": "Many latency tables in books and old posts date from the time of spinning disks. A hard disk moves a head over a spinning platter, and before the head can read, the right part of the platter must come round. At 7,200 revolutions a minute that wait averages 4.16 ms, says a Seagate Exos data sheet, so a random read costs 4 ms or more. The same sheet gives about 170 random 4 KB reads a second with 16 requests in flight. That rate is the drive's IOPS: input/output operations per second."
+    },
+    {
+      "t": "p",
+      "x": "A data-centre NVMe SSD (a solid-state drive on the PCIe bus) has no moving part. Its datasheet gives 75 µs for an average random read, and Solidigm's brief for another model lists up to 1,000,000 random reads a second (\"1,000K\" IOPS). Against the hard disk, a read is about 40 times quicker (4 ms ÷ 0.1 ms) and a drive does about 6,000 times more reads a second (1,000,000 ÷ 170)."
+    },
+    {
+      "t": "fig",
+      "id": "nm-old-new",
+      "cap": "A spinning disk against an NVMe SSD: about 170 random reads a second against about a million, and 4 ms or more for one read against about 0.1 ms."
+    },
+    {
+      "t": "p",
+      "x": "That changes designs. A candidate who still counts \"a seek is 10 ms\" will add copies, caches and shards to avoid reads that now cost a tenth of a millisecond. The opposite mistake is also real: a network volume is slower than a local SSD, as the ladder shows. And these numbers will age too, so each one here has a source to check again."
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: why 0.1 ms and a million reads a second agree",
+      "body": [
+        {
+          "t": "p",
+          "x": "If a read takes 0.1 ms and the program waits for each answer before asking again, it gets 1 ÷ 0.0001 s = 10,000 reads a second. To reach 1,000,000 a second the drive must work on about 100 reads at once (1,000,000 × 0.0001 s). NVMe drives have many chips and queues for exactly that. The big figure needs many requests in flight; a program that issues them one at a time gets a hundredth of it."
+        }
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Use current figures: hundreds of GB of memory and tens of TB of disk on one machine are normal.",
-        "Before proposing a cluster, check whether one large machine (plus a replica for safety) would do.",
-        "Keep the latency ladder in mind: same zone under 1 ms, same region 1–2 ms, another region tens to hundreds of ms."
+        "Quote latencies by order of magnitude: memory about 100 ns, SSD about 0.1 ms, another zone a few ms, across an ocean about 100 ms.",
+        "Count network round trips before anything else: one call across an ocean outweighs hundreds of disk reads.",
+        "Don't use hard-disk figures (a 4 ms read, 170 reads a second) for an SSD."
       ]
     },
     {
       "t": "h2",
-      "x": "What one machine can do"
+      "x": "What one machine holds today"
+    },
+    {
+      "t": "p",
+      "x": "A team that learned its sizes years ago thinks a database with a year of orders is a big one. Machines have grown. This section lists what one machine offers now. It uses AWS instance types, because AWS publishes full tables of them; other clouds list similar sizes."
+    },
+    {
+      "t": "p",
+      "x": "Three units first. A vCPU is a virtual CPU: one hardware thread, so a machine with 192 vCPUs runs 192 threads at once. A GB is 1,000,000,000 bytes and a GiB is 2^30 bytes, about 7% more; a TiB is 2^40 bytes, about 10% more than a TB. Cloud memory is sold in GiB and disks in GB or TB, so 768 GiB is about 825 GB."
     },
     {
       "t": "h3",
-      "x": "Caches"
+      "x": "Three kinds of machine"
     },
     {
       "t": "list",
       "items": [
-        "Throughput: a single Redis node handles around 1 lakh simple operations a second, and several lakh with pipelining or on newer multi-threaded versions. A cluster multiplies that by the number of shards.",
-        "Latency: well under a millisecond on the server; about half a millisecond to a millisecond as seen by an app server in the same zone, mostly network.",
-        "Memory: nodes with tens to hundreds of GB are normal; a terabyte of cache across a small cluster is not unusual.",
-        "So: a cache is justified by a hot read path or an expensive computation, not by 'the database might be slow'. One node often covers a large product's hot data."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Databases"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Data size: a single PostgreSQL or MySQL instance comfortably holds several terabytes, and tens of terabytes with care; managed versions such as Aurora go to 128–256 TiB. Size alone is rarely the reason to shard below that.",
-        "Reads: simple indexed reads run at tens of thousands a second on one large primary, and read replicas multiply that. A read served from memory takes well under a millisecond inside the database; one that goes to SSD takes about a millisecond or a few.",
-        "Writes: on fast NVMe storage, a well-tuned primary handles around 10,000 simple transactional writes a second, and more with batching. Heavy indexes, large rows or many writes per transaction lower it.",
-        "Connections: each connection costs memory, so a few hundred active connections per instance is typical; use a pooler (PgBouncer) in front of many app servers.",
-        "Older rules of thumb use deliberately conservative figures for a mid-sized database (writes in the thousands a second); a large modern machine goes several times higher. Use the conservative figure when you want headroom, the larger one when deciding whether to shard."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Application servers"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Throughput: a modern server with 16 to 64 cores handles thousands to tens of thousands of simple requests a second, such as reading a cached object and returning JSON. Heavy work (image resizing, large JSON, complex templates) cuts that to hundreds.",
-        "Memory: 32 to 512 GB, so an in-process cache of a few GB is cheap.",
-        "Most of a request's time is usually spent waiting on databases and other services, not on the CPU; that's why a server can hold thousands of requests open at once with asynchronous I/O.",
-        "Scale them out freely: keep them stateless and add more behind a load balancer."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Message queues and logs"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Kafka: one broker handles hundreds of MB a second of writes and lakhs of small messages a second; a cluster scales by adding brokers and partitions. End-to-end latency is a few milliseconds, and retention can be days or weeks of data on each broker's disks.",
-        "Managed queues such as SQS: standard queues scale to very high rates without planning; FIFO queues have lower per-queue limits (hundreds to thousands of messages a second, more in high-throughput mode).",
-        "So: a queue is rarely the bottleneck. It's chosen for decoupling, buffering bursts and retrying, not because a database can't take a few thousand writes a second."
+        "General purpose: an m7i.48xlarge has 192 vCPUs, 768 GiB of memory and a 50 Gbit/s network. The largest m8i, the m8i.96xlarge, has 384 vCPUs, 1,536 GiB and 100 Gbit/s.",
+        "Memory optimised: built for data that lives in memory. A u8inh-48tb.516xlarge has 48 TiB (49,152 GiB) of memory and 2,064 vCPUs. An x2iedn.32xlarge, far more common, has 4,096 GiB. Google Cloud's X5 bare-metal machines hold 12 to 48 TB.",
+        "Storage optimised: built for local disks. An i7ie.48xlarge has 16 local NVMe SSDs of 7,500 GB each, 120 TB in all, with 192 vCPUs, 1,536 GiB of memory and a 200 Gbit/s network. AWS lists its random-read rate at 5.2 million IOPS."
       ]
     },
     {
       "t": "fig",
-      "id": "nm-capacity",
-      "cap": "Rough operations a second for one well-provisioned instance of each component, on a log scale. Each bar is an order of magnitude to remember, not a benchmark."
-    },
-    {
-      "t": "h3",
-      "x": "Cheat sheet"
-    },
-    {
-      "t": "table",
-      "label": "Numbers to know (one modern instance, simple operations)",
-      "head": [
-        "Component",
-        "Throughput",
-        "Latency",
-        "Size",
-        "Split or scale when"
-      ],
-      "rows": [
-        [
-          "Cache node (Redis)",
-          "1 lakh to several lakh ops/s",
-          "< 1 ms",
-          "tens to hundreds of GB",
-          "memory or ops/s exceed one node"
-        ],
-        [
-          "Relational database",
-          "tens of thousands reads/s; ~10,000 writes/s",
-          "~1 ms indexed read",
-          "several to tens of TB",
-          "writes or data clearly exceed one primary"
-        ],
-        [
-          "App server",
-          "thousands to tens of thousands req/s",
-          "a few ms of own work",
-          "32–512 GB memory",
-          "CPU busy; just add servers"
-        ],
-        [
-          "Kafka broker",
-          "hundreds of MB/s; lakhs of msgs/s",
-          "a few ms end to end",
-          "TBs of retention",
-          "throughput or retention per broker"
-        ],
-        [
-          "Object storage (S3)",
-          "very high, per prefix limits",
-          "tens of ms per request",
-          "effectively unlimited",
-          "rarely; use a CDN in front for reads"
-        ],
-        [
-          "Network",
-          "25–100+ Gbit/s per machine",
-          "< 1 ms same zone; 1–2 ms cross zone",
-          "not the limit",
-          "cross-region calls in a hot path"
-        ]
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "The sizes the canvas and Practice use"
+      "id": "nm-machine",
+      "cap": "One machine today, for a general-purpose, a memory-optimised and a storage-optimised instance: its cores, memory, local SSD and network."
     },
     {
       "t": "p",
-      "x": "The design canvas and the Practice problems use round teaching sizes taken from the table above, so a design that fits here fits the same number in this article."
-    },
-    {
-      "t": "table",
-      "label": "Machine sizes on the canvas and in Practice",
-      "head": [
-        "Part",
-        "Canvas",
-        "Practice",
-        "Same as the table above"
-      ],
-      "rows": [
-        [
-          "App server",
-          "300 to 2,500 calls a second (t3.medium to c5.2xlarge)",
-          "500, 1,000 and 2,000 (small, medium, large)",
-          "Thousands a second for a modern server"
-        ],
-        [
-          "SQL primary",
-          "Up to 12,000 queries a second on db.r5.2xlarge (8 vCPU); a write costs two, so about 6,000 writes",
-          "Large: 20,000 reads and 10,000 writes a second; medium 3,000 and 1,000; small 1,000 and 300",
-          "About 10,000 simple writes and tens of thousands of reads on a big primary. The canvas stops at 8 vCPU to keep designs small; add shards for more."
-        ],
-        [
-          "Cache node",
-          "20,000 to 60,000 operations a second",
-          "50,000",
-          "1 lakh or more on a large node"
-        ],
-        [
-          "Load balancer",
-          "100,000 calls a second",
-          "100,000",
-          "A managed balancer scales out beyond this by itself"
-        ],
-        [
-          "NoSQL node",
-          "(Cassandra and DynamoDB engines)",
-          "5,000 calls a second",
-          "Conservative: real nodes take more"
-        ]
-      ]
+      "x": "A network speed in Gbit/s is in bits; divide by 8 for bytes. 50 Gbit/s is about 6 GB a second. A local SSD lives and dies with its machine, so a database that uses one needs a replica on another machine."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "Disks that stay put"
+    },
+    {
+      "t": "p",
+      "x": "Amazon EBS gives a machine network-attached volumes. One volume can be 64 TiB (gp3 and io2). A gp3 volume tops out at 80,000 IOPS and 2,000 MiB a second; an io2 Block Express volume at 256,000 IOPS and 4,000 MiB a second. The 2,000 MiB a second is the \"about 2 GB a second\" of Database indexing: at that rate Uber Eats' 30 GB orders table takes 15 seconds to scan. Amazon RDS, the managed database service, offers the same io2 Block Express ceiling of 256,000 IOPS and storage up to 64 TiB, though a small instance can cap it lower."
+    },
+    {
+      "t": "h3",
+      "x": "Does Uber Eats' data fit?"
+    },
+    {
+      "t": "p",
+      "x": "Uber Eats' Virginia region takes about a million orders a day. With its items and payment, an order is about 1 KB, so a day is about 1 GB and a year about 365 GB (Data modelling). The orders table alone, at 400 million rows, is about 30 GB, and its (customer_id, created_at) index about 12 GB (Database indexing)."
+    },
+    {
+      "t": "p",
+      "x": "Set those beside one m7i.48xlarge. A whole year of orders is 365 GB, under half of its 768 GiB (about 825 GB). A 64 TiB volume, about 70 TB, holds more than a century of orders at 1 GB a day, before indexes and copies. Data is not what pushes Uber Eats to a second machine."
+    },
+    {
+      "t": "fig",
+      "id": "nm-fit",
+      "cap": "Uber Eats' data against one machine: a year of orders, the 30 GB orders table and its 12 GB index, set beside 768 GiB of memory and a 64 TiB volume."
+    },
+    {
+      "t": "h3",
+      "x": "What would change the answer"
+    },
+    {
+      "t": "p",
+      "x": "\"Fits\" means with room to spare. Four things can still force more than one machine."
     },
     {
       "t": "list",
       "items": [
-        "Quote an order of magnitude and say it's approximate: 'one Postgres primary can take around ten thousand simple writes a second'.",
-        "Compare your peak numbers with the table before adding a component: if one instance covers it with room to spare, say so and keep the design simple.",
-        "When a number is close to a limit, add headroom (a replica, a cache) rather than a whole new architecture."
+        "Writes: more than one primary database can take. The next section gives the numbers.",
+        "Size: data beyond the largest volume or the memory you can afford to keep it in.",
+        "Distance: users far from the region. A bigger machine in Virginia doesn't shorten the 200 ms to India.",
+        "Recovery: a big machine is slow to rebuild. Copying 10 TB at 2 GB a second takes 5,000 seconds, about 83 minutes, and that is the best case."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say what one machine holds today: hundreds of vCPUs, terabytes of memory, up to 120 TB of local SSD, 64 TiB a volume.",
+        "Do the size sum (rows a day × bytes a row × days kept) before anyone says \"shard\".",
+        "Name what would change your answer: write rate, data past the biggest volume, distance to users, or recovery time."
       ]
     },
     {
       "t": "h2",
-      "x": "Using numbers well"
-    },
-    {
-      "t": "h3",
-      "x": "Premature sharding"
+      "x": "The database: what one primary takes"
     },
     {
       "t": "p",
-      "x": "The most common mistake is splitting the database before the numbers call for it. Work it out: Uber Eats with 5 crore users at 5 KB each is 250 GB of user data. Even at 50 crore users it is 2.5 TB, well within one large machine with SSD. Orders at 2 KB, 1 crore a day, are about 7 TB a year, so a couple of years fit before archiving or sharding is needed."
+      "x": "A primary is the database server that takes all the writes; replicas copy it. Uber Eats' orders live on one PostgreSQL primary. Will it carry dinner?"
+    },
+    {
+      "t": "p",
+      "x": "Neither the PostgreSQL project nor MySQL publishes a number for \"queries a second\". It depends on the query, the schema, the hardware and the settings. So this section reasons from the parts, then shows how to measure."
+    },
+    {
+      "t": "h3",
+      "x": "One indexed read, from the parts"
+    },
+    {
+      "t": "p",
+      "x": "Priya's My orders query finds her rows through the index on (customer_id, created_at). From Database indexing: four page reads, each page 8 kB (PostgreSQL's default). The root and the signpost pages are used by every query, so they stay in memory. Only the leaf page usually comes from disk."
     },
     {
       "t": "fig",
-      "id": "nm-shard-math",
-      "cap": "Data sizes against what one machine holds: Uber Eats' users and a year of orders fit on one large database many times over. Sharding starts to make sense only for many years of history or far higher write rates."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Shard when the arithmetic shows one primary can't take the writes, or the data clearly outgrows one machine even after archiving, not because the user count sounds big.",
-        "Read load alone is usually solved with replicas and a cache, not sharding.",
-        "When you do shard, say which number forced it. The Sharding concept covers the how."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Overestimating latency"
+      "id": "nm-db-read",
+      "cap": "One indexed read for Priya: three of the four page reads come from memory at about 100 ns each, and one from the SSD at about 0.1 ms."
     },
     {
       "t": "p",
-      "x": "The second mistake is treating ordinary calls as slow. A call to another service in the same region takes about a millisecond; a Redis read about the same; an indexed database read a millisecond or a few. A request that makes five such calls spends perhaps 10 ms on them, while the user's phone network costs 50 to 100 ms."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Don't add a cache just to save a millisecond on a read that already takes a few; add it when reads are heavy or a computation is expensive.",
-        "Don't merge services or invent clever protocols to remove one in-region hop. Do avoid long chains of calls one after another, and calls across regions on the hot path, where the milliseconds really add up.",
-        "Measure where the time goes: the network to the user, a slow query or a cross-region call usually dwarfs everything else."
-      ]
+      "x": "Three memory reads at about 100 ns are 0.3 µs in all. One SSD read is about 100 µs. The disk read is more than 300 times the rest, so the SSD sets the time: about a tenth of a millisecond. A real query also spends CPU time parsing, planning and sending rows. We assume a few tenths of a millisecond for a simple one (Uber Eats' estimate, which is why we measure below)."
     },
     {
       "t": "h3",
-      "x": "Over-engineering for writes"
+      "x": "From one read to a rate"
     },
     {
       "t": "p",
-      "x": "The third mistake is building a large write pipeline for a modest write rate. A product taking 1,000 writes a second at peak, even 5,000, is well within one primary database. Adding Kafka, a stream processor and a separate store for that load adds moving parts, failure modes and delay without a real need."
+      "x": "The disk is not the first limit. One SSD does up to about a million random reads a second (a datasheet), and a local-SSD machine like the i7ie.48xlarge lists 5.2 million IOPS. Reads served from memory don't touch the disk at all. The CPU runs out first."
+    },
+    {
+      "t": "p",
+      "x": "One public figure shows the order of magnitude. In 2019, AWS's own proof-of-concept guide for Aurora, its PostgreSQL-compatible database, said that a single r4.16xlarge cluster can exceed 600,000 SELECT statements a second and 200,000 data-changing statements a second. That is an old machine, a different storage engine and a workload chosen to show off. Read it as \"hundreds of thousands, on a good day\"."
+    },
+    {
+      "t": "p",
+      "x": "Plan lower. Our planning figure for one large primary is tens of thousands of simple indexed queries a second. That is Uber Eats' estimate, kept well below AWS's number on purpose."
+    },
+    {
+      "t": "h3",
+      "x": "What Uber Eats asks of it"
+    },
+    {
+      "t": "p",
+      "x": "Writes first. Placing an order writes one order row, two item rows and one payment row: 4 rows. At 50 orders a second that is 200 rows. An order then changes status about five times (cooking, ready, picked up, on the way, delivered): 250 updates a second. About 450 row writes a second, a few hundred. Each also writes entries in the table's indexes, so round up to 1,000 writes a second."
+    },
+    {
+      "t": "p",
+      "x": "Reads: My orders 500 a second and the restaurant tablets 4,000, about 4,500. Menu pages and link opens go to a cache, not here. In all, about 5,500 statements a second against a primary that is planned for tens of thousands. The load is a fraction of it, and My orders can move to a replica, which may be a few seconds behind."
     },
     {
       "t": "fig",
-      "id": "nm-writes",
-      "cap": "Write rates against one primary's comfortable range. Most features sit well inside it; only the extreme cases need batching, a log in front, or sharding."
+      "id": "nm-db-load",
+      "cap": "Uber Eats' peak database load, a few hundred row writes and a few thousand reads a second, against what one large primary can do."
+    },
+    {
+      "t": "h3",
+      "x": "Measure it"
+    },
+    {
+      "t": "p",
+      "x": "pgbench is PostgreSQL's own benchmark tool. It runs the same SQL again and again in many sessions at once and reports transactions a second. Its built-in test is loosely based on a bank-style benchmark; for Uber Eats, write the real query as a script and run it against a copy of the table at full size, on the machine you would buy."
+    },
+    {
+      "t": "code",
+      "label": "Measure My orders with pgbench",
+      "x": "-- my_orders.sql\n\\set cid random(1, 1000000)\nSELECT id, status, total_cents, created_at\nFROM orders WHERE customer_id = :cid\nORDER BY created_at DESC LIMIT 20;\n\n$ pgbench -c 32 -j 8 -T 60 -f my_orders.sql ubereats",
+      "say": "A script file my orders dot sql picks a random customer id and runs the My orders query. Then pgbench runs it with 32 client sessions, 8 threads, for 60 seconds, against the database called ubereats."
+    },
+    {
+      "t": "p",
+      "x": "Use the result with room to spare: plan to run at about half of what the test reaches, so that a bad evening or a failover still fits."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "A queue in front of the database earns its place for other reasons: smoothing short bursts (a sale, a cricket final), decoupling slow work (sending notifications, resizing images), or retries.",
-        "Very high write rates do need different tools: rider locations at tens of thousands of pings a second suit in-memory state for the latest position and an LSM-based store for the history; click and view counts suit batching and stream processing.",
-        "Say the number first, then the tool: '2,000 order writes a second fit one Postgres primary; rider pings at 75,000 a second stay in memory, with only their history going to Cassandra'."
+        "Say that no one number covers \"a database\": turn the endpoints into reads and writes a second, then compare.",
+        "Give a planning figure with its basis, for example \"tens of thousands of simple indexed queries a second on one large primary\", and say you would measure it.",
+        "Shard when writes or data outgrow one primary, not before. At 1,000 writes a second, Uber Eats is nowhere near."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The cache in front"
+    },
+    {
+      "t": "p",
+      "x": "A cache is fast memory kept in front of a slower store. Uber Eats' busiest read is the menu page: about 30,000 a second at the peak, for data that changes a few times a day. Data modelling keeps each menu in Redis under a key such as `menu:42`, with the database as the source of truth. Does one Redis node have room for that?"
+    },
+    {
+      "t": "h3",
+      "x": "What one cache node takes"
+    },
+    {
+      "t": "p",
+      "x": "Four sources, each a different kind:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Redis's own documentation: its benchmark tool reported 180,180 SET commands a second with a median latency of 0.143 ms. The machine isn't stated and each client waits for each reply before sending the next. With pipelining (16 commands sent at a time) the same page shows 1.5 million SETs and 1.8 million GETs a second, on a small laptop.",
+        "Memcached's documentation: \"200,000+ requests per second\" on a fast machine with very fast networking.",
+        "The Valkey project (an open-source Redis fork), 2024: 1.19 million SETs a second on one c7g.16xlarge with 8 I/O threads and 650 clients, for 512-byte values.",
+        "AWS's ElastiCache documentation: over 1 million requests a second per node on an R7g.4xlarge or larger."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "So one node does hundreds of thousands of requests a second without tuning, and about a million on a large instance with the right settings. 30,000 menu reads a second is one sixth of the lowest figure. Menus are small too: at 20 KB each (Uber Eats' guess), 100,000 menus are 2 GB."
+    },
+    {
+      "t": "h3",
+      "x": "350,000 link opens a second"
+    },
+    {
+      "t": "p",
+      "x": "The link service from the URL shortener is the harder case. 350,000 opens a second is about a third of a million-a-second node. That works but leaves little room, so Uber Eats adds a replica: a second node holding a copy, which takes over if the first fails, and can answer reads too. It is for staying up, and for room."
+    },
+    {
+      "t": "p",
+      "x": "Check the network too. A link row is about 500 bytes, so 350,000 opens a second is 350,000 × 500 B = 175 MB a second, about 1.4 Gbit/s: far below a large machine's 50 Gbit/s."
+    },
+    {
+      "t": "fig",
+      "id": "nm-cache",
+      "cap": "350,000 link opens a second against one cache node's roughly 1 million requests a second, with a replica beside it."
+    },
+    {
+      "t": "p",
+      "x": "The database sees only the misses. If 99 opens in 100 are answered by the cache (Uber Eats' assumption), the table sees 1% of 350,000, which is 3,500 reads a second."
+    },
+    {
+      "t": "h3",
+      "x": "What would change the answer"
+    },
+    {
+      "t": "list",
+      "items": [
+        "One hot key lives on one node, so more nodes don't help it: the promo link's opens all land on one node's share.",
+        "A cache that restarts empty sends every read to the database at once. 350,000 reads a second would flatten it; this is the case for the replica.",
+        "Data larger than the memory you want to pay for. Then only the popular part is cached."
       ]
     },
     {
       "t": "h3",
-      "x": "Shortcuts for the arithmetic"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "A day is 86,400 seconds, call it 10⁵: a million requests a day is about 12 a second, and a crore a day about 120.",
-        "Peak traffic is 2 to 3 times the day's average, and for an evening-heavy app like Uber Eats 4 to 5 times at dinner.",
-        "1 KB × a million is 1 GB; 1 KB × a billion is 1 TB. Multiply by 3 for copies, and say so.",
-        "Reads outnumber writes 10 to 1 or 100 to 1 for most products; say your own ratio and why."
+        "Say what the cache takes off the database, and give both numbers: reads a second in, misses a second through.",
+        "Quote a node's range (hundreds of thousands to about a million requests a second) and say you'd add a replica for failure, not only for speed.",
+        "Name the risk: a hot key, or a cold cache after a restart."
       ]
+    },
+    {
+      "t": "h2",
+      "x": "App servers and load balancers"
+    },
+    {
+      "t": "p",
+      "x": "The Orders, Menu and Dispatch services run on app servers. They are stateless: they keep nothing between requests, because the state lives in the database and the cache. Any server can answer any request, so Uber Eats adds capacity by adding servers behind a load balancer, which spreads requests across them and stops sending to any that fail its health check."
+    },
+    {
+      "t": "h3",
+      "x": "What one app server takes"
+    },
+    {
+      "t": "p",
+      "x": "There is no honest figure for \"an app server\": it depends on what the code does. The nearest primary number is nginx's own test (2017, on two 18-core Xeon E5-2699 v3 chips). On one core, serving static files, it handled 145,551 requests a second for an empty file, 74,091 for 1 KB and 33,125 for 100 KB. That is a web server handing out files. An app that runs code and queries a database does far less per core."
+    },
+    {
+      "t": "p",
+      "x": "So estimate from CPU time. Uber Eats' Virginia app tier, at the peak, answers about 47,000 requests a second: 50 orders, 500 My orders, 4,000 tablet checks, 12,500 pings and 30,000 menu reads. Suppose a request costs 4 ms of CPU (Uber Eats' guess). One vCPU then does 250 a second. A 16-vCPU server does 4,000 at best, so plan on half: 2,000. 47,000 ÷ 2,000 is about 24 servers."
+    },
+    {
+      "t": "p",
+      "x": "That guess could be off by 3 times either way, so measure: replay a recorded peak against one server and watch where it saturates."
+    },
+    {
+      "t": "fig",
+      "id": "nm-app",
+      "cap": "A load balancer spreads requests across stateless app servers; when load rises, one more server joins and the load on each falls."
+    },
+    {
+      "t": "h3",
+      "x": "The load balancer"
+    },
+    {
+      "t": "p",
+      "x": "AWS says its Network Load Balancer \"can handle millions of requests per second\". The documentation page we read for the Application Load Balancer gives no figure. 47,000 a second is far below the first, so the load balancer is rarely what limits an app tier. Its job is to spread load and to hide a failed server."
+    },
+    {
+      "t": "h3",
+      "x": "What would change the answer"
+    },
+    {
+      "t": "p",
+      "x": "Adding servers works only while they don't share a bottleneck. Every server brings its own connections to the database, so 24 servers push the same primary harder than 3. Pool connections (Networking for system design), and re-check the database's numbers before adding the next server. State kept in a server's memory, like a session, breaks the \"any server will do\" rule: keep it in Redis."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say that app servers are stateless, so you scale by adding more behind a load balancer.",
+        "Estimate from CPU time a request, not from a figure for \"a server\", and say you would measure it.",
+        "Name the next bottleneck: the database, which every added server leans on."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When writes pour in: queues and logs"
+    },
+    {
+      "t": "p",
+      "x": "Leo is one of 50,000 riders on shift in Virginia, and his phone sends a ping every 4 seconds: 12,500 writes a second. Before choosing a store, turn the stream into the two numbers every stream has: messages a second and bytes a second."
+    },
+    {
+      "t": "h3",
+      "x": "How big is the stream?"
+    },
+    {
+      "t": "p",
+      "x": "A ping carries a rider id, a latitude, a longitude and a time: about 100 to 150 bytes (Uber Eats' estimate). 12,500 × 100 to 150 B is 1.25 to 1.9 MB a second, about 1 to 2 MB a second. Riders work the evening: over 4 hours that is about 27 GB (1.9 MB × 14,400 s), tens of gigabytes, not terabytes."
+    },
+    {
+      "t": "h3",
+      "x": "What a log takes"
+    },
+    {
+      "t": "p",
+      "x": "A log is an ordered, append-only record of messages that many readers can read at their own pace. Apache Kafka is the usual one, and a broker is one of its servers. Two kinds of source give numbers:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "LinkedIn's engineers measured Kafka in 2014 on three cheap machines, each with six 7,200 RPM disks and a 1 Gbit/s network. Three producers sent 2,024,032 records a second (193 MB a second) of 100 bytes each, with 3 copies kept asynchronously. With synchronous copies, one producer reached 421,823 records a second (40.2 MB a second). That is an old test on old disks: an order of magnitude, not a promise.",
+        "Amazon MSK, AWS's managed Kafka, recommends a sustained throughput per broker of 63 MB a second on an m7g.large, 125 on an m7g.xlarge, and 200 on an m7g.2xlarge or m7g.4xlarge."
+      ]
+    },
+    {
+      "t": "fig",
+      "id": "nm-log",
+      "cap": "Leo's 12,500 pings a second, about 1 to 2 MB a second, flow into a log and then Cassandra, against the 63 to 200 MB a second a broker is recommended to carry."
+    },
+    {
+      "t": "p",
+      "x": "Leo's 1 to 2 MB a second is about 3% of the smallest broker's recommended 63. The log needs no cluster for rate. We would still keep three copies for failure."
+    },
+    {
+      "t": "h3",
+      "x": "What a queue takes"
+    },
+    {
+      "t": "p",
+      "x": "A queue hands each message to one worker; Amazon SQS is the usual managed one. Its standard queues support \"a nearly unlimited number of API calls per second\". Its FIFO queues keep order, and are limited: 300 transactions a second per API action in the default mode, or 3,000 messages a second with batches of 10. Uber Eats sends one receipt email per order: 50 a second at the peak, well within a FIFO queue's 300."
+    },
+    {
+      "t": "h3",
+      "x": "Where the pings are stored"
+    },
+    {
+      "t": "p",
+      "x": "Uber Eats keeps the pings in Cassandra. The Cassandra project publishes no throughput figure. The closest primary number is Google's own 2014 test: one million writes a second on 330 virtual machines, about 3,000 a second each. At that old rate, 12,500 pings a second need about 4 machines for one copy, and a handful to a dozen once data is copied to three. Newer hardware does more per machine. DynamoDB gives numbers for its alternative: up to 1,000 write units a second per partition, and a default of 40,000 write units a second per table."
+    },
+    {
+      "t": "p",
+      "x": "The numbers don't force Cassandra: a large primary could take 12,500 small inserts a second. The reason is the workload. Pings are written constantly, almost never changed and read as \"the last few minutes\", and keeping them in their own store means a flood of pings can never slow down an order."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Turn messages a second into MB a second (× bytes a message), then compare with a broker's figure.",
+        "Choose a log when many readers replay the same stream, and a queue when each message is handled once.",
+        "Say old benchmarks (Kafka 2014, Cassandra 2014) are orders of magnitude, and that you would test on your hardware."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Using the numbers without over-building"
+    },
+    {
+      "t": "p",
+      "x": "Numbers are for deciding. The method has three steps, and the interview wants all three said aloud."
+    },
+    {
+      "t": "h3",
+      "x": "Estimate, compare, decide"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Estimate: turn each question into a rate a second and a size, with the assumptions stated.",
+        "Compare: put each next to what one machine or one part can do, with room to spare.",
+        "Decide: pick the simplest thing that fits, and say what would change your mind."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Here is Uber Eats' evening, run through the three steps:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Orders: about 1,000 writes and 5,000 reads a second, and about 365 GB a year. One PostgreSQL primary and a replica. The replica is for failure and for My orders.",
+        "Menu pages: 30,000 reads a second of small data that rarely changes. Redis in front of the database, against a node's 180,000 and more.",
+        "Leo's pings: 12,500 writes a second, 1 to 2 MB a second. Cassandra, a separate store for a different workload, kept off the orders database.",
+        "Link opens: 350,000 a second. A cache tier of a node and a replica, with about 3,500 misses a second reaching the table."
+      ]
+    },
+    {
+      "t": "fig",
+      "id": "nm-decide",
+      "cap": "Estimate, compare with one machine, decide: Uber Eats' four verdicts for orders, menu pages, pings and link opens."
+    },
+    {
+      "t": "h3",
+      "x": "What over-building looks like"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Sharding the orders database at 1,000 writes a second, when one primary has tens of thousands to spare.",
+        "A Kafka cluster for a 2 MB a second stream, when one small broker takes 63.",
+        "Designing from numbers that are ten years old."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "The opposite is real too. \"One machine can\" means with room to spare, so plan on about half of a tested peak. Redo the sum if the traffic doubles, or if the data outgrows the largest volume."
+    },
+    {
+      "t": "h3",
+      "x": "Nines: how much downtime is allowed"
+    },
+    {
+      "t": "p",
+      "x": "Availability is the share of time a service works, written in nines: 99.9% is three nines. The downtime it allows is simple arithmetic: the time period × (100% − availability). A year of 365 days has 525,600 minutes, and a 30-day month 43,200."
     },
     {
       "t": "table",
-      "label": "What an availability target allows",
+      "label": "Availability and the downtime it allows",
       "head": [
-        "Target",
-        "Down per year",
-        "Down per month",
+        "Availability",
+        "Per year",
+        "Per 30-day month",
         "What it means"
       ],
       "rows": [
         [
           "99%",
-          "about 3.7 days",
-          "about 7 hours",
-          "A server you restart by hand"
+          "3.65 days (87.6 hours)",
+          "7.2 hours",
+          "A bad day each month"
         ],
         [
           "99.9%",
-          "about 8.8 hours",
-          "about 44 minutes",
-          "One database that takes 30 minutes to fail over uses most of a month"
+          "8.76 hours",
+          "43.2 minutes",
+          "One bad dinner a month"
         ],
         [
           "99.95%",
-          "about 4.4 hours",
-          "about 22 minutes",
-          "Needs automatic failover and more than one zone"
+          "4.38 hours",
+          "21.6 minutes",
+          "One short outage a month"
         ],
         [
           "99.99%",
-          "about 53 minutes",
-          "about 4.4 minutes",
-          "Needs no manual step in any common failure"
+          "52.6 minutes",
+          "4.3 minutes",
+          "No time for a person to react: recovery must be automatic"
         ],
         [
           "99.999%",
-          "about 5 minutes",
-          "about 26 seconds",
-          "Rarely worth its cost; say what you would give up"
+          "5.26 minutes",
+          "26 seconds",
+          "Only failover and zero-downtime deploys"
         ]
       ]
     },
     {
-      "t": "h3",
-      "x": "What about cost?"
+      "t": "fig",
+      "id": "nm-nines",
+      "cap": "Downtime in a 30-day month for availability from 99% to 99.999%, from 7.2 hours down to 26 seconds."
     },
     {
       "t": "p",
-      "x": "Interviews rarely ask for exact prices, but showing you think about cost helps, and it usually points the same way as the numbers above: big machines are cheaper than they used to be, and complexity is expensive."
-    },
-    {
-      "t": "list",
-      "items": [
-        "A large database server costs a few thousand dollars a month in the cloud; a team spending weeks building and running a sharded design costs far more.",
-        "Memory in the cloud costs a few dollars per GB per month; object storage costs about two cents per GB per month (S3 Standard), and colder tiers much less.",
-        "Data transfer out to the internet is often the surprise, around nine cents per GB from S3 or EC2; a CDN in front of media usually costs less than serving it directly.",
-        "Managed services cost more per unit than running your own, but save operational time; for most teams that's the cheaper choice."
-      ]
-    },
-    {
-      "t": "table",
-      "label": "Prefer the simple design until a number says otherwise",
-      "head": [
-        "Proposal",
-        "Check this number first",
-        "Usually enough instead"
-      ],
-      "rows": [
-        [
-          "Shard the database",
-          "Data size and peak writes",
-          "One large primary, replicas, archiving"
-        ],
-        [
-          "Add a cache",
-          "Reads per second, or the cost of the computation",
-          "Indexes and a read replica"
-        ],
-        [
-          "Put Kafka before the database",
-          "Peak writes and bursts",
-          "Direct writes; a queue only for bursts or slow work"
-        ],
-        [
-          "Go multi-region",
-          "Where users are; recovery needs",
-          "One region with several zones and backups elsewhere"
-        ]
-      ]
+      "x": "Each extra nine is ten times less downtime. Parts in a chain multiply: if the app tier and the database are each 99.9% available and a request needs both, the order flow is 0.999 × 0.999, about 99.8%. For Uber Eats, a 43-minute outage that lands on the 7 to 9 pm peak costs far more than one at 4 am, so ask when downtime falls, not only how much."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Do the arithmetic before naming a technique, and say the number that justifies it.",
-        "Prefer one large machine with a replica over a cluster until the numbers clearly demand more.",
-        "Mention cost once, briefly: simple is usually cheapest to build and run."
+        "Say the three steps aloud: estimate, compare with one machine, decide, and give what would change your mind.",
+        "Add a component only when a number from your estimate needs it.",
+        "Say availability as downtime: 99.9% is 43 minutes a month, and every added nine is ten times less."
       ]
     }
   ]
