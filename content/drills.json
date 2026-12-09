@@ -237,7 +237,7 @@
       "q": "Why not put an index on every column?",
       "a": "Every index is more disk, and a table with five indexes turns one insert into six writes. A log table, with constant writes and few reads, is the classic case where indexes cost more than they save.",
       "article": "concepts/database-indexing",
-      "section": "What an index costs",
+      "section": "What every index costs",
       "problem": "web-crawler"
     },
     {

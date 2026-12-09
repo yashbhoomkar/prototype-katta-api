@@ -5,133 +5,271 @@
   "no": "CONCEPT // 08",
   "tag": "DATABASE INDEXING",
   "access": "paid",
-  "date": "9 Nov 2026",
-  "title": "Database indexing: finding one row among crores",
-  "dek": "Why indexes exist and what they cost, B-trees, LSM trees and hash indexes, and the indexes for special data: geospatial, full-text and more.",
+  "date": "9 Dec 2026",
+  "title": "Database indexing: one order history among 400 million rows",
+  "dek": "Why a table needs an index, how a B-tree finds one row, column order and covering indexes, when the database ignores an index, what each index costs, LSM trees for heavy writes, hash indexes, indexes for places and words, and indexes on a sharded table. Told through Priya's order history.",
+  "sources": [
+    {
+      "label": "Bayer and McCreight: Organization and maintenance of large ordered indexes (Acta Informatica, 1972)",
+      "url": "https://doi.org/10.1007/BF00288683"
+    },
+    {
+      "label": "O'Neil, Cheng, Gawlick and O'Neil: The log-structured merge-tree (LSM-tree) (Acta Informatica, 1996)",
+      "url": "https://doi.org/10.1007/s002360050048"
+    },
+    {
+      "label": "Bloom: Space/time trade-offs in hash coding with allowable errors (Communications of the ACM, 1970)",
+      "url": "https://doi.org/10.1145/362686.362692"
+    },
+    {
+      "label": "PostgreSQL documentation: Indexes",
+      "url": "https://www.postgresql.org/docs/current/indexes.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Index types (B-tree, hash, GiST, GIN)",
+      "url": "https://www.postgresql.org/docs/current/indexes-types.html"
+    },
+    {
+      "label": "PostgreSQL documentation: B-Tree indexes (structure and page splits)",
+      "url": "https://www.postgresql.org/docs/current/btree.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Multicolumn indexes",
+      "url": "https://www.postgresql.org/docs/current/indexes-multicolumn.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Indexes and ORDER BY",
+      "url": "https://www.postgresql.org/docs/current/indexes-ordering.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Index-only scans and covering indexes",
+      "url": "https://www.postgresql.org/docs/current/indexes-index-only-scans.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Partial indexes",
+      "url": "https://www.postgresql.org/docs/current/indexes-partial.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Indexes on expressions",
+      "url": "https://www.postgresql.org/docs/current/indexes-expressional.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Unique indexes",
+      "url": "https://www.postgresql.org/docs/current/indexes-unique.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Examining index usage",
+      "url": "https://www.postgresql.org/docs/current/indexes-examine.html"
+    },
+    {
+      "label": "PostgreSQL documentation: CREATE INDEX",
+      "url": "https://www.postgresql.org/docs/current/sql-createindex.html"
+    },
+    {
+      "label": "PostgreSQL documentation: ANALYZE",
+      "url": "https://www.postgresql.org/docs/current/sql-analyze.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Statistics used by the planner",
+      "url": "https://www.postgresql.org/docs/current/planner-stats.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Using EXPLAIN",
+      "url": "https://www.postgresql.org/docs/current/using-explain.html"
+    },
+    {
+      "label": "PostgreSQL documentation: The cumulative statistics system (pg_stat_user_indexes)",
+      "url": "https://www.postgresql.org/docs/current/monitoring-stats.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Database page layout",
+      "url": "https://www.postgresql.org/docs/current/storage-page-layout.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Numeric types",
+      "url": "https://www.postgresql.org/docs/current/datatype-numeric.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Date/time types",
+      "url": "https://www.postgresql.org/docs/current/datatype-datetime.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Character types",
+      "url": "https://www.postgresql.org/docs/current/datatype-character.html"
+    },
+    {
+      "label": "PostgreSQL documentation: pg_type (alignment of stored values)",
+      "url": "https://www.postgresql.org/docs/current/catalog-pg-type.html"
+    },
+    {
+      "label": "PostgreSQL documentation: Preferred index types for text search",
+      "url": "https://www.postgresql.org/docs/current/textsearch-indexes.html"
+    },
+    {
+      "label": "PostGIS documentation: Spatial indexes",
+      "url": "https://postgis.net/docs/using_postgis_dbmanagement.html#build-indexes"
+    },
+    {
+      "label": "MySQL 8.4 reference manual: Clustered and secondary indexes (InnoDB)",
+      "url": "https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html"
+    },
+    {
+      "label": "RocksDB wiki: RocksDB overview",
+      "url": "https://github.com/facebook/rocksdb/wiki/RocksDB-Overview"
+    },
+    {
+      "label": "RocksDB wiki: RocksDB Bloom filter",
+      "url": "https://github.com/facebook/rocksdb/wiki/RocksDB-Bloom-Filter"
+    },
+    {
+      "label": "Apache Cassandra documentation: Storage engine",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/architecture/storage-engine.html"
+    },
+    {
+      "label": "Amazon DynamoDB developer guide: Local secondary indexes",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/LSI.html"
+    },
+    {
+      "label": "Amazon DynamoDB developer guide: Using global secondary indexes",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html"
+    },
+    {
+      "label": "Google Cloud Spanner documentation: Secondary indexes",
+      "url": "https://docs.cloud.google.com/spanner/docs/secondary-indexes"
+    },
+    {
+      "label": "Amazon EBS user guide: Volume types (maximum throughput of gp3 and io2)",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html"
+    },
+    {
+      "label": "Amazon EBS user guide: Provisioned IOPS SSD volumes (io2 latency)",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/provisioned-iops.html"
+    },
+    {
+      "label": "Seagate Nytro 5350 and 5550 NVMe SSD datasheet (average read latency, 4 KB, queue depth 1)",
+      "url": "https://www.seagate.com/content/dam/seagate/migrated-assets/www-content/datasheets/pdfs/nytro-5550-5350-ssd-DS2099-1-2204US-en_US.pdf"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "Database indexes in an interview"
+      "x": "One question, 400 million rows"
+    },
+    {
+      "t": "p",
+      "x": "Priya is in New York. At 7:30 pm she opens the Zotato app and taps My orders. Her app asks the Orders service in Virginia for her latest 20 orders, newest first. Her customer id is 77, so the database is asked:"
+    },
+    {
+      "t": "code",
+      "label": "Priya's order history",
+      "x": "SELECT id, status, total_cents, created_at\nFROM orders\nWHERE customer_id = 77\nORDER BY created_at DESC\nLIMIT 20;",
+      "say": "Select the id, status, total and time of the orders whose customer is 77, newest first, and stop after 20."
+    },
+    {
+      "t": "p",
+      "x": "Virginia takes about a million orders a day, so a little over a year in, the orders table holds about 400 million rows. Priya has placed 140 of them. The question is how the database finds those 140 without looking at the other 399,999,860."
     },
     {
       "t": "h3",
-      "x": "Why indexes matter"
+      "x": "How a table sits on disk"
     },
     {
       "t": "p",
-      "x": "Think about logging in to Zotato with a phone number. The users table has 5 crore rows. With no help, the database checks every row in turn until it finds the one with that phone number, like looking for one book in a library by walking every shelf. For a table this size that takes seconds, and the login screen has to answer in milliseconds."
+      "x": "A database doesn't store rows one by one. It stores pages: fixed blocks that it reads and writes whole. In PostgreSQL a page is 8 kB (8,192 bytes)."
     },
     {
       "t": "p",
-      "x": "Indexes solve this. The database keeps a separate structure built for searching, which leads straight to the right rows without looking at the others. They are what make fast lookups possible everywhere: a dish in the menu search, a user's profile, an order by id."
+      "x": "How many order rows fit in a page? Say id, customer_id and restaurant_id are bigint (8 bytes each), total_cents is an integer (4 bytes), created_at is a timestamptz (a timestamp with time zone, 8 bytes) and status is a short text of about 8 bytes. With the padding PostgreSQL adds so that each value starts on its natural boundary, the columns take about 48 bytes. Each row also carries a header of 23 bytes, padded to 24, and a 4-byte pointer in the page: about 76 bytes in all. The page keeps 24 bytes for its own header, so 8,168 bytes are left, and about 107 rows fit. Call it about 100."
     },
     {
       "t": "p",
-      "x": "Choosing which columns to index, and with what type of index, is part of most designs, and interviewers notice it. For product and full-stack roles, knowing when and why to add an index is usually enough. Infrastructure and senior roles go deeper: how the common index types work and when each one wins. This article covers both, starting here with how indexes work and what they cost."
-    },
-    {
-      "t": "h3",
-      "x": "How data sits on disk"
+      "x": "New rows go wherever there is room, so Priya's 140 orders are scattered across a year of pages, mixed in with everyone else's."
     },
     {
       "t": "p",
-      "x": "A database ultimately writes its data to files on disk. The table's rows usually go into a heap file: rows stored in pages (typically 8 KB each) in roughly the order they arrived, like a notebook filled one entry after another. Nothing about the file's order helps you find a particular phone number."
-    },
-    {
-      "t": "p",
-      "x": "You don't need storage internals for most interviews, but one fact explains why indexes exist: data lives on disk, and the CPU can only work on what is in memory. Every query has to bring pages from disk into memory to look at them."
-    },
-    {
-      "t": "list",
-      "items": [
-        "Without an index, a query that searches by an unindexed column reads every page of the table into memory and checks each row: millions of page reads to find one record, like turning every page of a thick book to find one word.",
-        "Databases soften this with caching (the buffer pool keeps recently used pages in memory) and read-ahead (prefetching the next pages of a scan), but reading a whole large table for every lookup is still far too slow.",
-        "With an index, the database follows a short path that ends at the exact pages holding the matching rows, like using a book's index instead of reading it cover to cover. A lookup becomes a few page reads."
-      ]
+      "x": "With nothing else to go on, the database must read every page and check every row: a sequential scan. At about 107 rows a page, 400 million rows are about 3.7 million pages, some 30 GB. Say the disk reads in order at about 2 GB a second, which is the top of what a general-purpose cloud SSD volume gives (AWS lists 2,000 MiB/s for its gp3 volumes and 4,000 MiB/s for its fastest). One tap then keeps the disk busy for about 15 seconds. Four taps a minute would keep it busy all the time, and every other query would wait behind them."
     },
     {
       "t": "fig",
       "id": "ix-scan",
-      "cap": "Finding one phone number. Without an index, the database reads page after page of the table. With one, it follows three index pages to the one table page that holds the row."
-    },
-    {
-      "t": "p",
-      "x": "A common misunderstanding: SSDs didn't make this go away. Reading scattered pages (random access) is still slower than reading pages in order (sequential access), even on an SSD; the gap is smaller than on spinning disks, not gone. On hard disks, still used for some very large datasets, the difference is huge, which makes good indexing even more important."
+      "cap": "Without an index, finding Priya's orders means reading all 3.7 million pages of the table, some 30 GB. With an index on customer_id, the database reads four index pages and then only the pages that hold her rows."
     },
     {
       "t": "h3",
-      "x": "What an index costs"
+      "x": "What an index is"
+    },
+    {
+      "t": "p",
+      "x": "An index is a second structure the database keeps next to the table: the values of one or more columns, kept sorted, each with a pointer to its row. Sorted is the whole point. In a sorted list you never read everything to find one value; you jump close to it and read only what matches."
+    },
+    {
+      "t": "analogy",
+      "x": "Casa Verde's pickup shelf: the bags stand in order of order number, so Leo walks to the slot for 9101 and doesn't read the label on every bag."
+    },
+    {
+      "t": "p",
+      "x": "Every index answers some questions fast and costs something on every write. Indexing well means choosing which questions are worth that cost, and this article is about making that choice."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Disk space: every index is another structure stored on disk, sometimes nearly as big as the table itself when it covers several wide columns.",
-        "Slower writes: inserting or updating a row means updating the table and every index on it. A table with five indexes turns one insert into six writes.",
-        "Memory: indexes compete with table data for the buffer pool. In practice this worry is often overstated, because databases manage the buffer pool well, but unused indexes still cost space and write time, so watch which indexes are actually used and drop the rest."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "ix-cost",
-      "cap": "One new order, four writes: the table and each of its three indexes must be updated before the insert is done."
-    },
-    {
-      "t": "p",
-      "x": "So indexes can hurt more than they help. The classic case is a table with many writes and few reads, like an application log: rows arrive constantly and are rarely searched, so maintaining indexes costs more than it saves. Another is a tiny table, a few hundred rows of cities or tax rates, where reading the whole table is as quick as walking an index."
-    },
-    {
-      "t": "h3",
-      "x": "In an interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "When you sketch the schema, name the indexes and the query each one serves.",
-        "Mention the cost when it matters: a write-heavy table gets fewer indexes, or none.",
-        "Default to B-tree indexes; reach for other kinds (LSM-based stores, hash, geospatial, inverted) when the data or the workload calls for them. The parts below explain each."
+        "Start from the query: what it filters on, what it sorts by and how many rows it returns.",
+        "Estimate the table's size (rows a day, times days kept, times bytes a row) to show why a scan won't do.",
+        "Say that an index is a sorted copy of some columns with pointers to the rows, kept up to date on every write."
       ]
     },
     {
       "t": "h2",
-      "x": "B-trees"
+      "x": "The B-tree: wide and shallow"
+    },
+    {
+      "t": "p",
+      "x": "Almost every relational database uses the same structure for its default index: the B-tree, described by Bayer and McCreight in 1972. In PostgreSQL, `CREATE INDEX` builds a B-tree unless told otherwise. It is a sorted list of keys, cut into pages and given a few levels of signposts on top."
     },
     {
       "t": "h3",
-      "x": "The shape of a B-tree"
+      "x": "Finding one key"
     },
     {
       "t": "p",
-      "x": "A B-tree is a self-balancing tree that keeps its keys sorted and allows fast searches, inserts and deletes. Unlike a binary tree, where each node has at most two children, a B-tree node can have hundreds. Each node holds an ordered list of keys and, between them, pointers to the children that cover the ranges in between."
-    },
-    {
-      "t": "fig",
-      "id": "btree-path",
-      "cap": "Each page holds hundreds of keys, so the tree is wide and shallow. Three levels cover crores of names, and the top levels stay in memory."
+      "x": "The leaf pages at the bottom hold every key with its row pointer, in order. Each page above holds the first key of each page below it, so it says which page to read next. The top page, the root, starts every search."
     },
     {
       "t": "p",
-      "x": "Every B-tree follows a few strict rules:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "All leaf nodes are at the same depth, so no lookup takes longer than another.",
-        "Each node (except the root) holds between m/2 and m keys, where m, the order of the tree, is set by how many keys fit in a page.",
-        "A node with k keys has exactly k + 1 children: one for the values below the first key, one between each pair of keys, one above the last.",
-        "The keys inside a node are kept in sorted order."
-      ]
-    },
-    {
-      "t": "p",
-      "x": "The clever part is how well this matches disks. Each node is sized to fill one page, typically 8 KB in PostgreSQL, so reading a node is exactly one page read. To find the row with id 350, the database reads the root page, perhaps one internal page, and one leaf page: two or three reads, even in a big table."
+      "x": "Because each page points to a few hundred pages below it, the tree gets wide very fast and stays shallow. Here is the sum for the index on (customer_id, created_at). One entry takes 8 bytes of header, 16 bytes of key (two 8-byte values) and a 4-byte pointer in the page: 28 bytes. PostgreSQL fills a B-tree's leaf pages to 90% by default when it builds the index, so a page holds about 260 entries. Use 250 to keep the sums easy. Three levels then cover about 15 million keys (250 × 250 × 250) and four cover about 4 billion. Zotato's 400 million orders need four levels: the root, two levels of signposts and the leaves."
     },
     {
       "t": "fig",
       "id": "ix-btree-find",
-      "cap": "Looking up id 350: the root says 'between 300 and 600', an internal page narrows it to '340 to 360', and the leaf page holds the entry pointing to the row. Three page reads."
+      "cap": "Looking up customer 77: the root points to the right signpost page, that page to the next, and the next to the leaf that holds 77's entries. Four page reads for 400 million rows; a table of a thousand rows would need two."
+    },
+    {
+      "t": "p",
+      "x": "Four page reads is the worst case. The root and the signpost pages are read on every search, so they usually stay in memory, and often only the leaf comes from disk. A random read from a local NVMe SSD (a solid-state drive attached straight to the machine) takes about 0.1 ms: one data-centre drive's datasheet gives an average of 75 µs. The fastest network volumes AWS sells average under 0.5 ms. Either way, finding Priya's entries takes a fraction of a millisecond, not 15 seconds."
+    },
+    {
+      "t": "p",
+      "x": "The index itself is not small. 400 million entries of 28 bytes, packed 90% full, come to about 12 GB: around 40% of the table's 30 GB."
+    },
+    {
+      "t": "h3",
+      "x": "Reading a range"
+    },
+    {
+      "t": "p",
+      "x": "The leaves are linked to their neighbours, so once the search reaches the first matching key the database reads along the leaves until the keys stop matching. Ranges cost the same as one key plus the rows they return: orders placed between 7 and 8 pm, prices from $10 to $20, names starting with \"Mar\"."
+    },
+    {
+      "t": "fig",
+      "id": "ix-range",
+      "cap": "A range search finds its first key the usual way, then walks along the linked leaves, reading entries in order until they stop matching."
     },
     {
       "t": "h3",
@@ -139,152 +277,268 @@
     },
     {
       "t": "p",
-      "x": "When a leaf fills up, the next insert splits it into two half-full leaves and adds a key for the new leaf to the parent. If the parent fills up, it splits too, and occasionally the split reaches the root, which then gets a new root above it: the tree grows by one level, at the top, for every leaf at once. Deletes merge or rebalance nodes that get too empty. Because growth only happens at the root, all leaves always stay at the same depth."
+      "x": "New keys go into the leaf where they belong. When a leaf is full, it splits: about half of its entries move to a new page and the page above gains one more signpost. If that page is full too, it splits as well, and only when the root splits does the tree grow a level. Every leaf therefore stays at the same depth, and a search never costs more than the height of the tree, however keys arrive."
     },
     {
       "t": "fig",
       "id": "ix-btree-split",
-      "cap": "A full leaf receives one more key: it splits into two half-full leaves and the parent gains a key pointing to the new one. The tree stays balanced."
+      "cap": "A new key arrives at a full leaf. The leaf splits into two half-full pages and the parent gains one signpost. The tree grows wider, almost never taller."
     },
     {
       "t": "h3",
-      "x": "Where you'll meet them"
+      "x": "Where the rows live"
     },
     {
       "t": "p",
-      "x": "B-trees are everywhere. PostgreSQL uses them for nearly everything: primary keys, unique constraints and most ordinary indexes. Create this table:"
-    },
-    {
-      "t": "code",
-      "label": "Two indexes you didn't ask for",
-      "x": "CREATE TABLE users (\n  id     BIGSERIAL PRIMARY KEY,\n  phone  VARCHAR(15) UNIQUE\n);\n-- PostgreSQL creates two B-tree indexes:\n--   users_pkey       on (id)\n--   users_phone_key  on (phone)",
-      "say": "Create a users table with an id that is the primary key and a phone number that must be unique. PostgreSQL creates two B-tree indexes automatically: one for the primary key on id, and one for the unique constraint on phone."
+      "x": "PostgreSQL keeps rows in the table, a heap of pages in no particular order, and every index points into it. MySQL's InnoDB engine stores the rows inside a B-tree of their own, the clustered index, which is the primary key's index when the table has one, so a lookup by primary key ends at the row itself. Each of its secondary indexes stores the primary key, so a lookup by customer_id walks the secondary index first, then the primary key's tree."
     },
     {
       "t": "p",
-      "x": "PostgreSQL silently creates two B-tree indexes here: one for the primary key and one to enforce the unique phone number. Keeping keys sorted is what makes the uniqueness check and range queries cheap."
+      "x": "Either way, every primary key and every UNIQUE constraint (a rule that a value can't repeat) gets a B-tree automatically, because the database needs one to check that a value isn't already there. Kenji in support types 9101, and the primary key's index finds order 9101 with no index of your own."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "MySQL's InnoDB stores the table itself as a B+ tree ordered by primary key (a clustered index), and every secondary index is a B+ tree pointing to primary keys.",
-        "MongoDB, despite its document model, also uses B-trees for its indexes (B+ trees, a variant that keeps all entries in the leaves and links the leaves for fast scans). db.users.createIndex({ phone: 1 }) builds a B-tree from phone numbers to documents.",
-        "DynamoDB keeps items within a partition sorted by their sort key, which is what makes range queries within a partition efficient. Amazon's own paper (USENIX ATC 2022) describes each storage replica as a write-ahead log plus a B-tree that holds the key-value data, so it is a B-tree store, not an LSM one; the part 'LSM trees and hash indexes' below explains the difference."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "Why B-trees are the default"
-    },
-    {
-      "t": "list",
-      "items": [
-        "They keep keys sorted, so range queries (age > 25, orders this week) and ORDER BY are efficient.",
-        "They balance themselves, so performance stays predictable as the table grows.",
-        "Their nodes match disk pages, so every step is one page read.",
-        "They handle exact matches (phone = '…') and ranges equally well.",
-        "They stay balanced under random inserts and deletes, with none of the sudden slowdowns simpler trees suffer when data arrives in an unlucky order."
-      ]
-    },
-    {
-      "t": "p",
-      "x": "If an interviewer asks which index you'd use and the data is ordinary, a B-tree is a safe answer."
-    },
-    {
-      "t": "h3",
-      "x": "In an interview"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Say 'a B-tree index on …' and give the query it serves.",
-        "Mention that it serves ranges and sorting too, so one index can cover 'this user's orders, newest first'.",
-        "Know that primary keys and unique constraints already come with one."
+        "Name the B-tree as the default, and say why it is fast: a few hundred keys a page, so four levels hold billions of keys.",
+        "Say that it serves equality, ranges and sorting, because the leaves are in order and linked.",
+        "Know that primary keys and UNIQUE columns already have an index."
       ]
     },
     {
       "t": "h2",
-      "x": "LSM trees and hash indexes"
-    },
-    {
-      "t": "h3",
-      "x": "When writes pour in"
+      "x": "Column order is the design"
     },
     {
       "t": "p",
-      "x": "Picture Zotato's rider tracking: every active rider's phone sends a location every few seconds, lakhs of writes a second at dinner. Or a metrics system taking millions of measurements a second from thousands of servers. With a B-tree, each insert lands somewhere in the tree and updates pages at random places on disk; at these rates the random writes become the bottleneck."
+      "x": "Priya's query filters on customer_id and sorts on created_at. An index on customer_id alone finds her 140 orders, but then the database must fetch all 140, sort them by time and throw away 120. One index on both columns does the whole query."
+    },
+    {
+      "t": "code",
+      "label": "The index behind My orders",
+      "x": "CREATE INDEX orders_customer_created\n  ON orders (customer_id, created_at);",
+      "say": "Create an index on orders, on customer id and then created at."
     },
     {
       "t": "h3",
-      "x": "How an LSM tree works"
+      "x": "Sorted by the first column, then the second"
     },
     {
       "t": "p",
-      "x": "A log-structured merge tree, LSM tree, never updates data in place. It collects writes in memory and writes them to disk in large sorted batches:"
+      "x": "A composite index (one on several columns) is sorted by its first column, and by the second within each value of the first. All of customer 77's entries sit together, already in time order. The database jumps to the end of 77's block and reads backwards, so it gets the newest order first, and it stops after 20 entries. PostgreSQL can read a B-tree backwards, and its planner (the part that chooses how to run a query) picks this over a sort, so the 120 older orders are never read."
+    },
+    {
+      "t": "fig",
+      "id": "ix-composite",
+      "cap": "Entries sorted by customer, then by time. Customer 77's orders sit in one block, newest at its end, so \"her latest 20\" is one jump and 20 steps. Orders from 7 pm today are spread through every customer's block, so this index can't find them."
+    },
+    {
+      "t": "p",
+      "x": "Column order decides which questions the index can answer. PostgreSQL's documentation says a multicolumn B-tree is most efficient when the query constrains the leading columns. (customer_id, created_at) serves \"Priya's orders\" and \"Priya's orders this month\". It does nothing for \"all orders since 7 pm\", because those are spread through every customer's block. Put the columns compared with `=` first and the column you sort or take a range on last."
+    },
+    {
+      "t": "h3",
+      "x": "Casa Verde's tablet"
+    },
+    {
+      "t": "p",
+      "x": "Sofia's restaurant, Casa Verde (restaurant 42), has a tablet that asks every few seconds for its live orders: the ones placed, cooking or ready. An index on (restaurant_id, status) finds them: Casa Verde's entries sit together, sorted by status within them, so the three live statuses are three short runs."
+    },
+    {
+      "t": "p",
+      "x": "Most of Casa Verde's orders are delivered, though, and the live ones are a handful at any moment. A partial index keeps only the rows a query wants. Instead of (restaurant_id, status), Zotato could use one like this: it is small, so it is likelier to stay in memory, and updates to rows that are already delivered never touch it."
+    },
+    {
+      "t": "code",
+      "label": "A partial index of live orders",
+      "x": "CREATE INDEX orders_live\n  ON orders (restaurant_id)\n  WHERE status IN ('placed', 'cooking', 'ready');",
+      "say": "Create an index on orders by restaurant id, holding only the rows whose status is placed, cooking or ready."
+    },
+    {
+      "t": "h3",
+      "x": "Covering indexes: answer from the index alone"
+    },
+    {
+      "t": "p",
+      "x": "Even with the right index, each of Priya's 20 orders is a pointer to a row somewhere in the table, so the database still reads up to 20 table pages for the id, status and total. If the index also carries those columns, the query is answered from the index alone. PostgreSQL calls this an index-only scan; the extra columns go in an `INCLUDE` list. The primary key id is one of them, because a PostgreSQL index doesn't hold it unless asked. The included columns are stored in the leaves but not sorted on, so they make the index bigger, not harder to keep in order."
+    },
+    {
+      "t": "code",
+      "label": "A covering index for My orders",
+      "x": "CREATE INDEX orders_customer_created\n  ON orders (customer_id, created_at)\n  INCLUDE (id, status, total_cents);",
+      "say": "Create the index on customer id and created at again, and include the id, the status and the total in it."
+    },
+    {
+      "t": "fig",
+      "id": "ix-covering",
+      "cap": "Without the included columns, each of Priya's 20 index entries sends the database to a table page for the id, status and total. With them, the leaf already holds everything the screen shows."
+    },
+    {
+      "t": "p",
+      "x": "There is one condition in PostgreSQL. The index doesn't record whether a row is visible to the current transaction, so an index-only scan checks the table's visibility map, a small record of which table pages hold only rows that every transaction can see. Only pages marked all-visible are skipped. On a table where most rows were written long ago, like a year of orders, and vacuum has marked them, that is nearly all of them."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Each write is first appended to a write-ahead log on disk, which is sequential and fast and lets the write survive a crash.",
-        "It is then inserted into the memtable, a sorted structure in memory. The write is complete: no disk page was searched or rewritten.",
-        "When the memtable fills (tens of megabytes), it is written out in one go as an SSTable, a sorted, immutable file, and a fresh memtable starts.",
-        "In the background, compaction merges SSTables into larger ones, keeping only the newest version of each key and dropping deleted ones, so the number of files stays bounded."
+        "Write one index per busy query, with the equality columns first and the sort or range column last.",
+        "Say what the index can't serve: (customer_id, created_at) won't find \"all orders since 7 pm\".",
+        "Offer a covering index for the hottest read, and a partial index when the query wants a small part of the table."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When the database ignores the index"
+    },
+    {
+      "t": "p",
+      "x": "A query names columns, not indexes. The database's planner estimates the cost of every way to answer it, with and without each index, and picks the cheapest. To see what it picked, ask it to explain the query."
+    },
+    {
+      "t": "code",
+      "label": "EXPLAIN for My orders (the shape of the output)",
+      "x": "EXPLAIN SELECT id, status, total_cents, created_at\n  FROM orders WHERE customer_id = 77\n  ORDER BY created_at DESC LIMIT 20;\n\nLimit\n  ->  Index Only Scan Backward using orders_customer_created on orders\n        Index Cond: (customer_id = 77)",
+      "say": "Explain the My orders query. The plan is a limit of 20 on an index-only scan, read backwards, using the orders customer created index, with the condition customer id equals 77."
+    },
+    {
+      "t": "p",
+      "x": "`EXPLAIN ANALYZE` runs the query too and prints the real time and row counts next to the estimates. Plans to recognise: a sequential scan (every page), an index scan (the index, then each matching row from the table), an index-only scan (the index alone), and a bitmap scan (the index finds the locations of the matching rows, the database sorts them into table order, and then reads those pages once, in order)."
+    },
+    {
+      "t": "h3",
+      "x": "How much of the table the query wants"
+    },
+    {
+      "t": "p",
+      "x": "The share of the table a query returns is its selectivity, and it decides whether an index wins. Each entry the index finds can mean another table page, read from a different place on disk. When the query wants a large share, reading the table straight through is cheaper than jumping around it."
+    },
+    {
+      "t": "fig",
+      "id": "ix-plan",
+      "cap": "The cost of each plan as the query returns more of the table. An index scan is far cheaper for a few rows; past a share of the table that depends on the data, a sequential scan is cheaper, and the planner switches."
+    },
+    {
+      "t": "p",
+      "x": "Zotato's orders show both cases. \"Orders that are cooking right now\" is tens of thousands of rows out of 400 million: an index on status finds them at once. \"Orders that were delivered\" is nearly the whole table: the planner reads the table and ignores the index, rightly. The column is the same, but the values have different selectivity. That is why the planner keeps statistics: a sample of how each column's values are spread, collected by the `ANALYZE` command."
+    },
+    {
+      "t": "h3",
+      "x": "Why an index goes unused"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The query doesn't constrain the index's leading column, as with \"all orders since 7 pm\" on (customer_id, created_at).",
+        "The column is wrapped in a function: `WHERE lower(email) = …` can't use an index on email. Index the expression itself (`CREATE INDEX ON customers (lower(email))`) and run `ANALYZE`, or wait for autovacuum to, so the planner has statistics for it. Or store the value already lowered. An expression index costs more to keep up, because the expression is worked out on every insert and update.",
+        "The query returns too large a share of the table, so a sequential scan really is cheaper.",
+        "The statistics are stale after a big load of new rows, so the planner's estimates are wrong. `ANALYZE` refreshes them, and autovacuum, PostgreSQL's background upkeep process, runs it on its own once a table has changed enough. So stale statistics are a short window after a big load, not a permanent state; after a very large load you can run `ANALYZE orders` yourself instead of waiting."
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say you'd check the plan with EXPLAIN ANALYZE, not assume the index is used.",
+        "Explain selectivity: an index helps when the query returns a small share of the table.",
+        "Name one reason an index goes unused, and its fix."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What every index costs"
+    },
+    {
+      "t": "p",
+      "x": "An index is a copy, so every write pays for it. When Priya places order 9101, PostgreSQL writes the row into the table and an entry into every index on orders: the primary key, (customer_id, created_at) and (restaurant_id, status). One insert becomes four writes, each of which may split a page, and each of which is logged for crash recovery. An update to an indexed column moves the entry in that index too."
+    },
+    {
+      "t": "fig",
+      "id": "ix-cost",
+      "cap": "One new order, four writes: the table row and an entry in each of its three indexes. The same table with eight indexes would make every order nine writes."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Writes. Each index adds work to every insert, to deletes, and to updates of its columns. Virginia takes about 12 orders a second on average and a few times that at dinner, so three indexes cost nothing that matters. On a table taking thousands of writes a second, each extra index is a real share of the load.",
+        "Space. The (customer_id, created_at) index on 400 million rows is about 12 GB, next to a table of about 30 GB. Indexes compete with the table for memory, and an index that no longer fits in memory gets slower.",
+        "Upkeep. Every index has to be built when it is added and kept in step afterwards. A normal build blocks writes to the table until it is done. `CREATE INDEX CONCURRENTLY` builds without blocking writes, but it does more work and takes much longer, and if it fails it leaves an invalid index that queries ignore but writes still update: drop it and start again."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "So keep only the indexes that queries use. PostgreSQL counts how often each index is scanned (`idx_scan` in the `pg_stat_user_indexes` view), so an index that queries seldom use is easy to find. An index added for a report that ran once last spring still costs every order placed since."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Count the indexes on a write-heavy table and say what each one costs per write.",
+        "Index for the queries the endpoints make, not for every column.",
+        "Mention how you'd find unused indexes, and that adding one to a busy table needs a non-blocking build."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When writes pour in: LSM trees"
+    },
+    {
+      "t": "p",
+      "x": "Leo is one of 50,000 Zotato riders on shift in Virginia, and his app sends his location every 4 seconds: 12,500 writes a second, all evening. Each ping is small, almost never updated, and read mostly as \"Leo's last few minutes\". A B-tree would place every ping into its leaf, a small random write into a page that must then be written back whole. LSM trees (log-structured merge-trees), described by O'Neil and colleagues in 1996, are built for this load instead. Cassandra and RocksDB use them, and Zotato keeps the pings in Cassandra."
+    },
+    {
+      "t": "h3",
+      "x": "Writes go to memory, then to sorted files"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A write is appended to a log on disk, Cassandra's commit log, so it survives a crash, and inserted into a sorted structure in memory, the memtable. Both are fast: the log is only ever appended to, and memory is fast.",
+        "When the memtable is full, it is written out in one go as a sorted, unchangeable file (an SSTable). A new memtable takes the next writes.",
+        "In the background, compaction merges files together, keeping the newest value of each key and dropping deleted ones, so the number of files stays small."
       ]
     },
     {
       "t": "fig",
       "id": "ix-lsm-write",
-      "cap": "A write is appended to the log and inserted into the memtable in memory. When the memtable fills, it is written to disk as one sorted file; compaction later merges small files into bigger ones."
+      "cap": "Leo's ping is appended to the log and added to the memtable in memory. A full memtable is written to disk as one sorted file; compaction later merges the files, keeping the newest value of each key."
     },
     {
       "t": "h3",
-      "x": "The cost: reads look in several places"
+      "x": "The cost: a read may look in several places"
     },
     {
       "t": "p",
-      "x": "Because a key's latest value might be in the memtable or in any SSTable, a read checks the memtable first, then the SSTables from newest to oldest until it finds the key. A key that doesn't exist at all would mean checking every file. LSM stores fight this in three ways:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "A Bloom filter per SSTable answers 'is this key definitely not in this file?' in memory, so most files are skipped without a disk read.",
-        "Each SSTable has a small sparse index, so finding a key inside a file takes one or two reads.",
-        "Compaction keeps the number of files small, at the price of extra background writing (write amplification): the same data is rewritten several times as files are merged."
-      ]
+      "x": "A key's newest value may be in the memtable or in any of the files, so a read checks the memtable first and then the files, newest first. To skip files quickly, each file can keep a Bloom filter (RocksDB adds one to every new file when filters are turned on): a small bit array, described by Bloom in 1970, that answers \"this key is definitely not here\" or \"it might be\". It can be wrong only in the second direction, so a read opens just the files that might hold the key, usually one."
     },
     {
       "t": "fig",
       "id": "ix-lsm-read",
-      "cap": "Reading a key: check the memtable, then each file's Bloom filter. Files that can't hold the key are skipped; only one is actually read."
-    },
-    {
-      "t": "p",
-      "x": "So an LSM tree trades read speed and background work for very fast writes. It suits write-heavy data, especially time-ordered data such as metrics, logs, messages and locations. It is used by Cassandra and ScyllaDB, RocksDB and LevelDB (and the many systems built on RocksDB), Bigtable and HBase. DynamoDB is not on this list: its storage replicas use a write-ahead log and a B-tree."
+      "cap": "Reading Leo's latest location: the memtable first, then each file's Bloom filter. Filters that say \"definitely not here\" save a disk read; only the file that may hold the key is opened."
     },
     {
       "t": "h3",
-      "x": "Hash indexes"
+      "x": "Hash indexes: one key, no order"
     },
     {
       "t": "p",
-      "x": "A hash index is a hash table: it hashes the key and stores, at that position, where the row lives. A lookup hashes the key and goes straight there, in one step on average, however big the table."
+      "x": "A hash index runs each key through a hash function (a function that turns a key into a number) and keeps it in the bucket the hash points to. Finding a key is one jump, but neighbouring keys land in unrelated buckets, so a hash index answers only \"equal to\": no ranges, no sorting, no prefixes. PostgreSQL offers hash indexes for equality alone, and only B-tree indexes can be declared unique. A B-tree also finds one key quickly, and does ranges and sorting too, so it stays the default. Hashing matters more in key-value stores, which look up whole values by key, and in sharding, where a hash of the key picks the machine."
     },
     {
       "t": "fig",
       "id": "ix-hash",
-      "cap": "A hash index jumps straight to 'phone = 98200 00001' in one step. But 'phones starting 98200' or 'orders after 8 pm' can't use it: hashing scrambles the order."
-    },
-    {
-      "t": "list",
-      "items": [
-        "It is excellent for exact matches: 'the session for this token', 'the user with this id'.",
-        "It is useless for anything else. Hashing scatters neighbouring values, so there is no order to scan: no ranges, no ORDER BY, no prefix search.",
-        "Where you meet them: Redis and Memcached are essentially huge hash tables; PostgreSQL offers hash indexes (crash-safe since version 10) but they are rarely chosen; MySQL's MEMORY engine uses them by default; and databases build temporary hash tables internally to join tables."
-      ]
-    },
-    {
-      "t": "p",
-      "x": "In practice, a B-tree does exact lookups almost as fast and handles ranges too, which is why it stays the default. Choose a hash index only when the access is exact-match only and every bit of speed counts, which in a design usually means an in-memory key-value store, not a database index."
+      "cap": "A hash index jumps straight to session token \"7f3a…\" in one step. \"Tokens starting with 7f\" can't be answered: hashing scatters neighbours across the buckets."
     },
     {
       "t": "table",
@@ -293,167 +547,165 @@
         "Compared",
         "B-tree",
         "LSM tree",
-        "Hash index"
+        "Hash"
       ],
       "rows": [
         [
-          "Writes",
-          "Update pages in place: moderate",
-          "Append and flush: very fast",
-          "Fast"
+          "Best at",
+          "Mixed reads and writes, ranges, sorting",
+          "Heavy writes, recent data",
+          "Equality lookups"
         ],
         [
-          "Exact lookups",
-          "A few page reads",
-          "Memtable plus a few files, helped by Bloom filters",
-          "One step"
+          "A write",
+          "Updates a page in place",
+          "Appends to a log and memory",
+          "Updates one bucket"
         ],
         [
-          "Ranges and sorting",
+          "A read",
+          "One walk down the tree",
+          "Memory, then files (Bloom filters help)",
+          "One jump"
+        ],
+        [
+          "Ranges and order",
           "Yes",
           "Yes, within the sorted files",
           "No"
         ],
         [
-          "Background work",
-          "Little",
-          "Compaction",
-          "Resizing"
-        ],
-        [
-          "Typical home",
-          "PostgreSQL, MySQL, MongoDB",
-          "Cassandra, RocksDB, HBase, Bigtable",
-          "Redis, Memcached, MEMORY tables"
+          "Where you meet it",
+          "PostgreSQL, MySQL, most relational databases",
+          "Cassandra, RocksDB",
+          "PostgreSQL hash indexes, key-value stores"
         ]
       ]
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "For a write-heavy store (locations, metrics, chat messages), name an LSM-based database and say why: sequential writes, compaction later.",
-        "Name the cost: slower reads and compaction work, and how Bloom filters soften it.",
-        "Use hash indexes only for exact-match lookups; a B-tree is fine for most."
+        "For a write-heavy stream like location pings, propose an LSM-based store and say why: writes go to memory and are flushed in sorted batches.",
+        "Name the read cost (several places to look) and what limits it: Bloom filters and compaction.",
+        "Keep B-trees as the default; reach for a hash index only for pure equality lookups."
       ]
     },
     {
       "t": "h2",
-      "x": "Indexes for special data, and indexes that do more"
-    },
-    {
-      "t": "h3",
-      "x": "Geospatial indexes"
+      "x": "Indexes for places and words"
     },
     {
       "t": "p",
-      "x": "'Restaurants within 3 km of me' is a question about two dimensions at once. An ordinary index sorts by one value: index latitude, and the query 'latitude between A and B' finds a whole band stretching across the country, which then has to be filtered by longitude row by row. A composite index on (latitude, longitude) has the same problem, because longitude is only sorted within a single latitude."
+      "x": "Some questions can't be answered by one sorted list. \"Restaurants near Priya\" is about two numbers at once, and \"dishes with margherita in the name\" is about a word inside a value. Each needs its own kind of index."
+    },
+    {
+      "t": "h3",
+      "x": "Places"
+    },
+    {
+      "t": "p",
+      "x": "A B-tree on latitude finds the restaurants in a band north and south of Priya, but that band runs around the whole planet, and almost everything in it is far away. A second B-tree on longitude gives another band, and the database has to combine two large sets to find the small square where they cross."
     },
     {
       "t": "fig",
       "id": "ix-geo-band",
-      "cap": "A B-tree on latitude narrows the search to a band across the whole map; most of it is far away. A spatial index narrows it to the few cells around the user."
+      "cap": "A B-tree on latitude narrows the search to a band around the whole map, nearly all of it far from Priya. A spatial index narrows it to the boxes around her."
     },
     {
       "t": "p",
-      "x": "Spatial indexes group nearby points so a search reads only the area around the user:"
+      "x": "Spatial indexes store a bounding box for each shape and group boxes that are close together, so a search reads only the groups near Priya. PostGIS, the spatial extension for PostgreSQL, uses an R-tree built on GiST, a general index framework PostgreSQL provides for this kind of data. Geohashes, quadtrees and other ways to cut up the map are the subject of the Nearby search concept."
+    },
+    {
+      "t": "h3",
+      "x": "Words"
+    },
+    {
+      "t": "p",
+      "x": "A search for \"margherita\" across Zotato's menus can't use a B-tree on the dish name: the word can be anywhere in it. An inverted index turns the data around. For each word, it keeps the list of dishes that contain it. A search reads the lists for its words and combines them, without looking at the other dishes."
+    },
+    {
+      "t": "fig",
+      "id": "ix-inverted",
+      "cap": "Each word points to the dishes that contain it. A search for \"margherita\" reads one short list instead of every menu."
+    },
+    {
+      "t": "p",
+      "x": "PostgreSQL's full-text search uses GIN, an inverted index, as its preferred index type. A dedicated search engine adds ranking and much more on top of the same idea; the Elasticsearch component covers it."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Geohash: divide the world into a grid of cells, each named by a string; nearby places share a prefix, so an ordinary B-tree on the geohash string finds a cell's places with a prefix search. Search the user's cell and its neighbours, because a place just across a cell border has a different prefix.",
-        "Quadtree: split the map into four squares, and keep splitting squares that hold too many places. Busy city centres get small cells and empty land gets big ones.",
-        "R-tree: group nearby points or shapes into bounding rectangles, and rectangles into bigger rectangles, like a B-tree for shapes. PostGIS uses it (through GiST indexes) and it handles polygons such as delivery zones as well as points."
+        "Name the index that fits the question: a spatial index for \"near me\", an inverted index for words.",
+        "Explain in one line why a B-tree on latitude alone doesn't work.",
+        "Say when you'd move search to its own system rather than the main database."
       ]
     },
     {
-      "t": "fig",
-      "id": "prox-quadtree",
-      "cap": "A fixed grid wastes cells on empty land and overloads the busy centre. A quadtree splits only where the restaurants are."
+      "t": "h2",
+      "x": "When the table is split"
     },
     {
       "t": "p",
-      "x": "The concept 'Finding what's nearby' covers cell sizes, hexagon grids and places that move."
+      "x": "Suppose Virginia's orders outgrow one database and are sharded by restaurant_id, as in Data modelling: Casa Verde's orders, with their items and payments, live on one shard. Indexes still work inside each shard, but a query that doesn't name the restaurant no longer knows where to look."
     },
     {
       "t": "h3",
-      "x": "Inverted indexes"
+      "x": "Local indexes: one per shard"
     },
     {
       "t": "p",
-      "x": "A B-tree on dish names can find names that start with 'Butter', but not names that contain 'paneer' somewhere in the middle: a LIKE '%paneer%' query has to read every row. An inverted index turns the data around: for every word, it keeps the list of documents that contain it. Searching for 'paneer tikka' looks up two short lists and intersects them."
-    },
-    {
-      "t": "fig",
-      "id": "es-inverted",
-      "cap": "Each word keeps the list of dishes that contain it, so a search reads only the lists for its own words. That is why searching crores of dishes takes milliseconds."
-    },
-    {
-      "t": "p",
-      "x": "Inverted indexes power full-text search: Elasticsearch and OpenSearch (built on Lucene), and PostgreSQL's GIN indexes for full-text and array search. They also store word positions and frequencies, which is what lets search engines rank results. The component 'Elasticsearch' covers how they are built and kept in sync."
+      "x": "Each shard indexes its own rows. Casa Verde's live orders are one shard and one index lookup. Priya's history is the hard case: her 140 orders are from dozens of restaurants, spread over every shard, so the Orders service must ask every shard and merge the answers. Each shard answers quickly, but the slowest shard sets the time, and every shard does work for every My orders tap. Kenji's lookup of order 9101 doesn't name a restaurant either; as in Data modelling, the order number can carry its shard (or a small table can map it), so the lookup still goes to one."
     },
     {
       "t": "h3",
-      "x": "Composite indexes"
+      "x": "Global indexes: one index, split its own way"
     },
     {
       "t": "p",
-      "x": "A composite index covers several columns, sorted by the first, then by the second within each value of the first, and so on, like a phone book sorted by surname and then first name. That order decides which queries it can serve."
-    },
-    {
-      "t": "fig",
-      "id": "index-order",
-      "cap": "A composite index is sorted by its first column, then by the second within it. A query can use it from the left; skipping the first column means scanning it all."
+      "x": "A global index is kept apart from the data, as a table of its own, sharded by the index's key. An index by customer_id puts all of Priya's entries on one shard, so her history is one lookup again. The price is the write: each new order now touches two shards, the order's and the index's. Databases take one of two routes."
     },
     {
       "t": "list",
       "items": [
-        "It serves queries that use its leading columns: an index on (restaurant_id, status, placed_at) serves 'restaurant 42's orders', 'restaurant 42's preparing orders', and 'restaurant 42's preparing orders, oldest first'.",
-        "It does little for queries that skip the first column: 'all preparing orders' can't use it, just as a phone book sorted by surname can't find everyone named Rahul.",
-        "Order the columns: equality filters first, then the column used for a range or for sorting. (restaurant_id, status, placed_at) serves 'WHERE restaurant_id = 42 AND status = 'preparing' ORDER BY placed_at' straight from the index; putting placed_at first would not.",
-        "One composite index often replaces several single-column ones, saving write cost."
+        "Update the index in the same transaction as the order. The index is never behind, but one write spans two shards, so it is slower and can fail on either. Google's Spanner is an example: its documentation says that updating a global index forces a distributed transaction (a two-phase commit) across parts of the database, which adds latency.",
+        "Update the index a moment later. The order's write stays on its own shard, and the index can be briefly behind. DynamoDB does this: its global secondary indexes are updated asynchronously and are eventually consistent (a read can return slightly old data), normally within a fraction of a second."
       ]
     },
     {
-      "t": "h3",
-      "x": "Covering indexes"
-    },
-    {
       "t": "p",
-      "x": "Normally an index finds the matching entries and then the database fetches each row from the table to read the other columns it needs, one more page read per row. If the index already contains every column the query uses, the database can answer from the index alone (an index-only scan) and never touch the table."
+      "x": "Zotato takes the second route."
     },
     {
       "t": "fig",
-      "id": "ix-covering",
-      "cap": "The order list needs id, status and total. An index on (customer_id, placed_at) INCLUDE (id, status, total) answers it alone; without the included columns, each of the 20 orders costs another read of the table."
+      "id": "ix-gsi",
+      "cap": "Orders sharded by restaurant. A local index on customer_id means asking every shard for Priya's orders. A global index, sharded by customer, answers from one place, updated a moment after each order is written."
     },
     {
-      "t": "code",
-      "label": "A covering index for 'my orders'",
-      "x": "CREATE INDEX orders_by_customer\n  ON orders (customer_id, placed_at DESC)\n  INCLUDE (id, status, total_paise);\n\n-- answered from the index alone:\nSELECT id, placed_at, status, total_paise\nFROM orders\nWHERE customer_id = 77\nORDER BY placed_at DESC\nLIMIT 20;",
-      "say": "Create an index on orders by customer id and placed-at time, newest first, and include the id, status and total. The query for customer 77's latest twenty orders, reading id, time, status and total, is answered from the index alone, without reading the table."
+      "t": "p",
+      "x": "DynamoDB makes the trade explicit. A local secondary index keeps the table's partition key, so it lives beside the data and can be read with strong consistency, but each partition key value is limited to 10 GB of data across the table and its local indexes. A global secondary index can use any key, and supports only eventually consistent reads: a new item can take a moment to appear in it."
     },
     {
-      "t": "list",
-      "items": [
-        "It makes the most common reads much faster, at the cost of a bigger index and more work on writes to the included columns.",
-        "Use it for one or two hot queries, not everywhere. PostgreSQL and SQL Server have INCLUDE; in MySQL, adding the columns to the index key does the same, and InnoDB secondary indexes always carry the primary key.",
-        "In PostgreSQL an index-only scan also needs the table's visibility map to be up to date (vacuum keeps it so); on a table with many recent changes it still checks some rows."
-      ]
+      "t": "p",
+      "x": "For Zotato that fits: Priya's history can be a few seconds behind, as Data modelling says, while Casa Verde's live orders, the ones that must be exact, stay on the restaurant's own shard."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "For location search, name a spatial index (geohash with a B-tree, or PostGIS) instead of indexing latitude and longitude.",
-        "For text search, name an inverted index, usually Elasticsearch kept in sync from the database.",
-        "For the main queries, give the composite index with its column order and why, and mention a covering index for the hottest one."
+        "For a sharded table, say which queries name the shard key and which have to ask every shard.",
+        "Offer a global index for the important query that doesn't, and say what it costs: a slower write across two shards, or an index that is briefly behind.",
+        "Match the choice to how fresh the answer must be: history can lag, live orders can't."
       ]
     }
   ]
