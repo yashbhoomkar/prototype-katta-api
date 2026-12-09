@@ -146,10 +146,10 @@
     },
     {
       "id": "virtual-nodes",
-      "q": "Why does a ring with virtual nodes handle a failed database better?",
-      "a": "Each database has many points on the ring, so when one fails its keys move to many different databases and its load is shared, instead of doubling one neighbour.",
+      "q": "Why does a ring with virtual nodes handle a failed node better?",
+      "a": "Each node has many points on the ring, so when one fails its keys move to many different nodes and its load is shared, instead of doubling one neighbour.",
       "article": "concepts/consistent-hashing",
-      "section": "The hash ring",
+      "section": "When a node fails",
       "problem": "key-value-store"
     },
     {
