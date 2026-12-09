@@ -30,7 +30,7 @@
     "Every read",
     "Goes to the database"
    ],
-   "text": "Uber Eats’s menus are read thousands of times a second at dinner and changed a few times a day. Without a cache, each read is a database query of tens of milliseconds."
+   "text": "Uber Eats’ menus are read thousands of times a second at dinner and changed a few times a day. Without a cache, each read is a database query of tens of milliseconds."
   },
   {
    "words": [
@@ -233,7 +233,7 @@
     "Most features fit",
     "Shard when the numbers say so"
    ],
-   "text": "Uber Eats’s users and a year of orders fit on one large database many times over. Sharding makes sense only for many years of history or far higher write rates."
+   "text": "Uber Eats’ users and a year of orders fit on one large database many times over. Sharding makes sense only for many years of history or far higher write rates."
   }
  ],
  "real-time-updates": [
