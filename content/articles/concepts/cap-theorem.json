@@ -296,7 +296,7 @@
     },
     {
       "t": "p",
-      "x": "Users on the minority side get errors, for as long as the partition lasts. Writes cost time too, even in normal running. Say the leader is in Virginia. A write from Frankfurt travels to the leader (about 40 ms one way). The leader needs a second voter to acknowledge it, and Frankfurt can be that voter (about 80 ms round trip). Then the reply travels back (about 40 ms). The write takes about 160 ms, two cross-region round trips. That is the price of one truth. The section on the price when nothing is broken comes back to it."
+      "x": "Users on the minority side get errors, for as long as the partition lasts. Writes cost time too, even in normal running. Say the leader is in Virginia. A write from Frankfurt travels to the leader (about 40 ms one way). The leader needs a second voter to acknowledge it, and Frankfurt can be that voter (about 80 ms round trip). Then the reply travels back (about 40 ms). The write takes about 160 ms, two cross-region round trips. That is the price of one truth. The section on the price when nothing is broken comes back to it, with what each kind of copy costs."
     },
     {
       "t": "h3",
@@ -304,7 +304,7 @@
     },
     {
       "t": "p",
-      "x": "Now say the leader was in Frankfurt when the 19:30 cut came. Virginia and Mumbai stop hearing from it and elect a new leader in Virginia. Frankfurt has heard nothing about the vote, so it still believes it leads. A leader that only paused for a few seconds ends up in the same place. Now two machines think they may accept writes. This is split brain."
+      "x": "Now say the leader was in Frankfurt when a cut like the one above isolated it from both other regions. Virginia and Mumbai stop hearing from it and elect a new leader in Virginia. Frankfurt has heard nothing about the vote, so it still believes it leads. A leader that only paused for a few seconds ends up in the same place. Now two machines think they may accept writes. This is split brain."
     },
     {
       "t": "p",
@@ -594,7 +594,7 @@
     },
     {
       "t": "p",
-      "x": "The bill is paid on every write, every day. A checkout that makes five synchronous writes in a row waits about 5 times 80 ms, or 400 ms, more than one that answers locally. This is the cost Zotato pays all day, not for three minutes. It is why the choice matters in the interview."
+      "x": "The bill is paid on every write, every day. A checkout that makes five synchronous writes in a row waits about 5 times 80 ms, or 400 ms, more than one that answers locally. A write that needs a majority vote pays more: about 160 ms from Frankfurt when the leader is in Virginia, as the refusing design showed. This is the cost Zotato pays all day, not for three minutes. It is why the choice matters in the interview."
     },
     {
       "t": "h3",
@@ -633,9 +633,9 @@
       "t": "list",
       "items": [
         "Linearisable (strong): every read sees the latest write, as if there were one copy. This is the consistency the theorem means, and the most expensive.",
-        "Read your writes: a user always sees her own writes. Priya places order 9214 and sees it in her list at once, even if other people would not see it for a moment.",
-        "Monotonic reads: a user's reads never go back in time. Once Priya has seen \"preparing\", she doesn't see \"placed\" again.",
-        "Causal: if one write could have influenced another, everyone sees them in that order. A rating appears after the order it rates, never before.",
+        "Causal: if one write could have influenced another, everyone sees them in that order. A rating appears after the order it rates, never before. Causal consistency includes the two guarantees below.",
+        "Read your writes (per session): a user always sees her own writes. Priya places order 9214 and sees it in her list at once, even if other people would not see it for a moment.",
+        "Monotonic reads (per session): a user's reads never go back in time. Once Priya has seen \"preparing\", she doesn't see \"placed\" again.",
         "Eventual: if the writes stop, all copies end up equal. Until then, different readers can see different things."
       ]
     },
@@ -696,7 +696,7 @@
         "Don't jump to strong consistency. Ask which level the feature needs, and name read-your-writes first.",
         "Show what goes wrong without it: a user who does not see her own write places it again.",
         "Give the cheap fix: send a user's reads to the region she wrote to, or carry a version number in her session.",
-        "Name the levels in order: linearisable, read your writes, monotonic reads, causal, eventual."
+        "Name the levels from strongest: linearisable, causal, then the per-session guarantees (read your writes, monotonic reads), then eventual."
       ]
     },
     {
