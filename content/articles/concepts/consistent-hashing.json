@@ -110,7 +110,7 @@
     },
     {
       "t": "h2",
-      "x": "Why `hash % N` moves almost everything"
+      "x": "Why hash % N moves almost everything"
     },
     {
       "t": "p",
@@ -186,7 +186,7 @@
     },
     {
       "t": "p",
-      "x": "Consistent hashing is the answer to one question: when the number of nodes changes, can only a small share of the keys move? It comes from a 1997 paper by Karger and colleagues, written for web caches. Its idea is that a change of nodes should move only the keys that need to move, and clients with a slightly different list of nodes should still agree where a key lives."
+      "x": "Consistent hashing is the answer to one question: when the number of nodes changes, can only a small share of the keys move? It comes from a 1997 paper by Karger and colleagues, written for web caches. Its idea is that a change of nodes should move only the keys that need to move, and clients with slightly different lists of nodes should send a key to only a few different nodes."
     },
     {
       "t": "h3",
@@ -417,7 +417,7 @@
     },
     {
       "t": "p",
-      "x": "At the peak the tier serves 200,000 reads a second over five nodes, so an even share is 40,000 each. The node that owns `menu:42` takes 30,000 from that one key, plus its ordinary share of the other 170,000, about 34,000. That is about 64,000 reads a second: 1.6 times an even share of 40,000, and almost twice the 34,000 on each of the other nodes. Adding more nodes does not change this, and neither do virtual nodes or copies on the next nodes. Hashing places a key. It cannot split one."
+      "x": "At the peak the tier serves 200,000 reads a second over five nodes, so an even share is 40,000 each. The node that owns `menu:42` takes 30,000 from that one key, plus its ordinary share of the other 170,000, about 34,000. That is about 64,000 reads a second: 1.6 times an even share of 40,000, and almost twice the 34,000 on each of the other nodes. Adding more nodes does not change this, and neither do virtual nodes. Copies on the next nodes help only if reads go to any copy, not just the owner: then the 30,000 split three ways. Hashing places a key. It cannot split one."
     },
     {
       "t": "fig",
@@ -658,7 +658,7 @@
     },
     {
       "t": "p",
-      "x": "Before a point goes live, copy its keys to E from their current owner, in the background. When the point is added, E already has them, and the move costs few misses. If there is no time for the copy, the misses fill E on their own, which is why you add the points slowly."
+      "x": "Before a point goes live, copy its keys to E from their current owner, in the background. While the copy runs, send writes and invalidations for those keys to both nodes, or E will serve stale values once the point goes live. When the point is added, E already has them, and the move costs few misses. If there is no time for the copy, the misses fill E on their own, which is why you add the points slowly."
     },
     {
       "t": "h3",
