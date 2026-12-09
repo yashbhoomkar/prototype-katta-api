@@ -10,7 +10,7 @@
   ],
   "companies": [],
   "free": true,
-  "statement": "When a match starts or an offer goes live, Zotato sends push notifications to lakhs of users at once. Each **send** request is accepted at once and delivered by a worker in the background, which records it in the database.\n\nThe load is spiky: **12,000 sends a second for a minute**, then a steady 1,000 a second. Users don't need the notification within milliseconds, but every accepted send must be delivered **within 3 minutes**, must never be lost, and the queue must be empty again before the test ends. The budget is ₹2.6 lakh a month.",
+  "statement": "When a match starts or an offer goes live, Uber Eats sends push notifications to lakhs of users at once. Each **send** request is accepted at once and delivered by a worker in the background, which records it in the database.\n\nThe load is spiky: **12,000 sends a second for a minute**, then a steady 1,000 a second. Users don't need the notification within milliseconds, but every accepted send must be delivered **within 3 minutes**, must never be lost, and the queue must be empty again before the test ends. The budget is ₹2.6 lakh a month.",
   "constraints": [
     "Spikes of 12,000 sends a second for a minute",
     "Normally 1,000 sends a second",

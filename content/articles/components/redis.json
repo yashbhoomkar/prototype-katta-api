@@ -7,7 +7,7 @@
   "access": "free",
   "date": "7 Dec 2026",
   "title": "Redis: one fast server, many data structures",
-  "dek": "Why Redis is fast, five data structures and their jobs, Redis as a cache, expiry and eviction, keeping data across a restart, replicas and failover, Redis Cluster, and one Redis per region. Told through one Zotato evening.",
+  "dek": "Why Redis is fast, five data structures and their jobs, Redis as a cache, expiry and eviction, keeping data across a restart, replicas and failover, Redis Cluster, and one Redis per region. Told through one Uber Eats evening.",
   "sources": [
     {
       "label": "Redis documentation: diagnosing latency (the single-threaded design)",
@@ -88,7 +88,7 @@
     },
     {
       "t": "p",
-      "x": "It is Friday, 7 pm in New York. Priya opens the Zotato app. Before her home screen appears, Zotato's API servers in Virginia read her session, her cart and tonight's top restaurants. None of those reads goes to the database. They go to Redis, and each one takes well under a millisecond."
+      "x": "It is Friday, 7 pm in New York. Priya opens the Uber Eats app. Before her home screen appears, Uber Eats' API servers in Virginia read her session, her cart and tonight's top restaurants. None of those reads goes to the database. They go to Redis, and each one takes well under a millisecond."
     },
     {
       "t": "h3",
@@ -108,7 +108,7 @@
     },
     {
       "t": "p",
-      "x": "Redis runs commands one after another, on a single thread. Newer versions use extra threads for network reads and writes and for freeing memory, never for running commands. So when two API servers both send `INCR orders:today`, the commands can't interleave: each sees the other's result, and Zotato's code needs no lock."
+      "x": "Redis runs commands one after another, on a single thread. Newer versions use extra threads for network reads and writes and for freeing memory, never for running commands. So when two API servers both send `INCR orders:today`, the commands can't interleave: each sees the other's result, and Uber Eats' code needs no lock."
     },
     {
       "t": "fig",
@@ -148,12 +148,12 @@
     },
     {
       "t": "p",
-      "x": "Pick the structure that answers the question in one command. Zotato uses five."
+      "x": "Pick the structure that answers the question in one command. Uber Eats uses five."
     },
     {
       "t": "fig",
       "id": "redis-types",
-      "cap": "Each structure does one Zotato job in one command, on the server. That is why a cart, a ranking or a rate limit needs no locks in the app."
+      "cap": "Each structure does one Uber Eats job in one command, on the server. That is why a cart, a ranking or a rate limit needs no locks in the app."
     },
     {
       "t": "h3",
@@ -203,7 +203,7 @@
     },
     {
       "t": "code",
-      "label": "ZOTATO · THREE JOBS IN REDIS",
+      "label": "UBER EATS · THREE JOBS IN REDIS",
       "x": "# tonight's top restaurants in New York\nZINCRBY top:nyc:2026-12-04 1 r42\nZRANGE top:nyc:2026-12-04 0 9 REV WITHSCORES\n\n# at most 5 sign-in codes per account per hour\nINCR otp:user:77                  # returns the count so far\nEXPIRE otp:user:77 3600 NX        # start the hour on the first request only\n\n# restaurants within 3 km of Priya, nearest first\nGEOADD rest:nyc -73.9857 40.7484 r42\nGEOSEARCH rest:nyc FROMLONLAT -73.99 40.75 BYRADIUS 3 km ASC COUNT 20",
       "say": "Three jobs. A daily sorted set for New York: add one to a restaurant's score for each order, and read the top ten with their scores. A sign-in code counter per account: increment it, and set a one-hour expiry only on the first request; refuse when the count passes five. A geo set of restaurants: add each by longitude and latitude, and search within 3 kilometres of Priya, nearest first, 20 results."
     },
@@ -224,7 +224,7 @@
     },
     {
       "t": "p",
-      "x": "Restaurant 42's menu lives in Zotato's database, the source of truth. Building it takes a few joins and several milliseconds; reading a copy from Redis takes well under one. On a Friday evening thousands of people open that menu, and almost all of them can read the copy."
+      "x": "Restaurant 42's menu lives in Uber Eats' database, the source of truth. Building it takes a few joins and several milliseconds; reading a copy from Redis takes well under one. On a Friday evening thousands of people open that menu, and almost all of them can read the copy."
     },
     {
       "t": "h3",
@@ -351,7 +351,7 @@
     },
     {
       "t": "p",
-      "x": "Memory empties when the process stops. For a cache that is fine: it refills from the database. For Priya's cart or a rate limit, Zotato wants Redis to come back with its data."
+      "x": "Memory empties when the process stops. For a cache that is fine: it refills from the database. For Priya's cart or a rate limit, Uber Eats wants Redis to come back with its data."
     },
     {
       "t": "h3",
@@ -430,7 +430,7 @@
     },
     {
       "t": "p",
-      "x": "A replica connects to the primary and receives every write. Replication is asynchronous: the primary answers Zotato's API first and sends the write on afterwards, so a replica is usually a few milliseconds behind. Replicas can serve reads that tolerate that lag."
+      "x": "A replica connects to the primary and receives every write. Replication is asynchronous: the primary answers Uber Eats' API first and sends the write on afterwards, so a replica is usually a few milliseconds behind. Replicas can serve reads that tolerate that lag."
     },
     {
       "t": "h3",
@@ -462,7 +462,7 @@
     },
     {
       "t": "p",
-      "x": "One primary holds what fits in one machine's memory and runs commands on one core. When Zotato's Virginia region outgrows that, Redis Cluster splits the keys over several primaries."
+      "x": "One primary holds what fits in one machine's memory and runs commands on one core. When Uber Eats' Virginia region outgrows that, Redis Cluster splits the keys over several primaries."
     },
     {
       "t": "h3",
@@ -510,7 +510,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato runs in three regions: Virginia for the US, Frankfurt for Europe and Mumbai for Asia. Each region runs its own Redis, next to its own API servers."
+      "x": "Uber Eats runs in three regions: Virginia for the US, Frankfurt for Europe and Mumbai for Asia. Each region runs its own Redis, next to its own API servers."
     },
     {
       "t": "h3",
@@ -531,7 +531,7 @@
     },
     {
       "t": "p",
-      "x": "Open-source Redis replicates inside a region, from one primary to its replicas; it doesn't merge writes from several regions. Zotato rarely needs that: a London order never needs a New York cart. When a change must reach every region, such as switching a feature off everywhere, publish the change and let each region delete its own copy, or let the copy expire. Some managed services copy data between regions; if two regions can write the same key, check how they settle the conflict."
+      "x": "Open-source Redis replicates inside a region, from one primary to its replicas; it doesn't merge writes from several regions. Uber Eats rarely needs that: a London order never needs a New York cart. When a change must reach every region, such as switching a feature off everywhere, publish the change and let each region delete its own copy, or let the copy expire. Some managed services copy data between regions; if two regions can write the same key, check how they settle the conflict."
     },
     {
       "t": "h3",

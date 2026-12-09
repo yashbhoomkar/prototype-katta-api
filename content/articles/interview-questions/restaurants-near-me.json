@@ -7,7 +7,7 @@
   "access": "paid",
   "date": "5 Nov 2026",
   "title": "Design restaurants near me",
-  "dek": "Open Zotato in Koramangala at 8 pm and the home screen lists restaurants that deliver to you, nearest and best first, in a blink. Find those few hundred among 3 lakh restaurants, thousands of times a second, while kitchens switch on and off all evening.",
+  "dek": "Open Uber Eats in Koramangala at 8 pm and the home screen lists restaurants that deliver to you, nearest and best first, in a blink. Find those few hundred among 3 lakh restaurants, thousands of times a second, while kitchens switch on and off all evening.",
   "body": [
     {
       "t": "example"
@@ -145,7 +145,7 @@
     },
     {
       "t": "p",
-      "x": "A restaurant 2 km away across Silk Board may not deliver to you, while one 6 km away on a straight road does. Each restaurant has its own delivery zone, which Zotato shrinks when it rains hard or riders are short. So the question isn't \"who is within 5 km\" but \"whose zone contains this point\"."
+      "x": "A restaurant 2 km away across Silk Board may not deliver to you, while one 6 km away on a straight road does. Each restaurant has its own delivery zone, which Uber Eats shrinks when it rains hard or riders are short. So the question isn't \"who is within 5 km\" but \"whose zone contains this point\"."
     },
     {
       "t": "list",
@@ -443,7 +443,7 @@
       {
         "id": "spike",
         "name": "The match ends",
-        "desc": "At 8 pm the cricket final ends and everyone opens Zotato at once: 15,000 loads a second for 15 minutes.",
+        "desc": "At 8 pm the cricket final ends and everyone opens Uber Eats at once: 15,000 loads a second for 15 minutes.",
         "hours": 3,
         "startHour": 19,
         "traffic": {

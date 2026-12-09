@@ -7,7 +7,7 @@
   "access": "free",
   "date": "8 Dec 2026",
   "title": "Design a URL shortener",
-  "dek": "Two kinds of short link, the numbers, the API and the table, codes that never clash, 301 or 302, a cache and a CDN in front, three regions, and counting clicks off the redirect path. Told through one Zotato tracking link and one promo link.",
+  "dek": "Two kinds of short link, the numbers, the API and the table, codes that never clash, 301 or 302, a cache and a CDN in front, three regions, and counting clicks off the redirect path. Told through one Uber Eats tracking link and one promo link.",
   "sources": [
     {
       "label": "RFC 9110: HTTP Semantics (201, 301, 302, 307, 308, 404, 409 and 410)",
@@ -72,7 +72,7 @@
     },
     {
       "t": "p",
-      "x": "The idea fits in one sentence, yet it touches most of system design: estimates, an API, ids that must never repeat, HTTP, caching, regions and analytics. This article designs Zotato's shortener, `zot.to`, in the order you would in a 45-minute interview."
+      "x": "The idea fits in one sentence, yet it touches most of system design: estimates, an API, ids that must never repeat, HTTP, caching, regions and analytics. This article designs Uber Eats' shortener, `zot.to`, in the order you would in a 45-minute interview."
     },
     {
       "t": "h3",
@@ -80,7 +80,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato makes two kinds of short link, and they behave nothing alike."
+      "x": "Uber Eats makes two kinds of short link, and they behave nothing alike."
     },
     {
       "t": "list",
@@ -96,7 +96,7 @@
     {
       "t": "fig",
       "id": "us-two-links",
-      "cap": "Zotato's two kinds of short link: a tracking link, made for every order, opened a few times by one person and private; a promo link, made once, opened by millions and public. The average of 100 opens a link hides both, so the design serves each."
+      "cap": "Uber Eats' two kinds of short link: a tracking link, made for every order, opened a few times by one person and private; a promo link, made once, opened by millions and public. The average of 100 opens a link hides both, so the design serves each."
     },
     {
       "t": "h3",
@@ -112,7 +112,7 @@
     },
     {
       "t": "p",
-      "x": "And what must hold while it does that. Opening a link is fast wherever Zotato has customers. Two links never share a code, so a link never opens someone else's page. A private link can't be found by guessing. Links keep opening when a server or a whole zone fails. The click counts may be a minute late."
+      "x": "And what must hold while it does that. Opening a link is fast wherever Uber Eats has customers. Two links never share a code, so a link never opens someone else's page. A private link can't be found by guessing. Links keep opening when a server or a whole zone fails. The click counts may be a minute late."
     },
     {
       "t": "p",
@@ -135,11 +135,11 @@
     },
     {
       "t": "p",
-      "x": "Start from one number, agreed with the interviewer: Zotato makes about 100 million new links a day. Everything else follows from that and from the 100 opens a link on average."
+      "x": "Start from one number, agreed with the interviewer: Uber Eats makes about 100 million new links a day. Everything else follows from that and from the 100 opens a link on average."
     },
     {
       "t": "table",
-      "label": "Zotato's short links, estimated",
+      "label": "Uber Eats' short links, estimated",
       "head": [
         "What",
         "The sum",
@@ -212,7 +212,7 @@
     {
       "t": "code",
       "label": "ZOT.TO'S TWO CALLS",
-      "x": "POST /links\n{ \"url\": \"https://www.zotato.com/offers/pizza-friday\",\n  \"alias\": \"pizza-friday\", \"expires\": \"2026-12-31\", \"private\": false }\n→ 201 Created    { \"short\": \"zot.to/pizza-friday\" }\n→ 409 Conflict   the alias is taken\n\nGET /{code}      e.g. GET /pizza-friday\n→ 302 Found      Location: https://www.zotato.com/offers/pizza-friday\n→ 404 Not Found  the code never existed\n→ 410 Gone       the link has expired",
+      "x": "POST /links\n{ \"url\": \"https://www.ubereats.example/offers/pizza-friday\",\n  \"alias\": \"pizza-friday\", \"expires\": \"2026-12-31\", \"private\": false }\n→ 201 Created    { \"short\": \"zot.to/pizza-friday\" }\n→ 409 Conflict   the alias is taken\n\nGET /{code}      e.g. GET /pizza-friday\n→ 302 Found      Location: https://www.ubereats.example/offers/pizza-friday\n→ 404 Not Found  the code never existed\n→ 410 Gone       the link has expired",
       "say": "POST to slash links with the long URL and, optionally, a custom name, an expiry date and whether the link is private. It answers 201 Created with the short link, or 409 Conflict if the custom name is taken. Then GET slash the code, for example slash pizza-friday: the short link itself. It answers 302 Found with the long URL in the Location header, 404 Not Found if the code never existed, or 410 Gone if the link has expired."
     },
     {
@@ -321,7 +321,7 @@
     },
     {
       "t": "p",
-      "x": "So every create must check the table and try again on a clash, and clashes grow as the table fills. After a year Zotato holds about 36.5 billion codes, about 1% of 3.5 trillion, so about one new code in a hundred clashes. After ten years it is about one in ten. A hash also gives the same URL the same code, which is wrong when two campaigns send people to the same page with different expiry dates."
+      "x": "So every create must check the table and try again on a clash, and clashes grow as the table fills. After a year Uber Eats holds about 36.5 billion codes, about 1% of 3.5 trillion, so about one new code in a hundred clashes. After ten years it is about one in ten. A hash also gives the same URL the same code, which is wrong when two campaigns send people to the same page with different expiry dates."
     },
     {
       "t": "p",
@@ -337,7 +337,7 @@
     },
     {
       "t": "p",
-      "x": "To keep the counter off the hot path, each links server takes a block of 10,000 numbers and hands them out from memory. The sequence counts in steps of 10,000, so one call returns the start of a whole block. With Zotato's links servers in all three regions, Virginia's takes `1000000` to `10002Bh` (base 62, starting at the smallest 7-character number, so every code has 7), Frankfurt's takes the next block, `10002Bi` to `10005cz`, and Mumbai's the next, `10005cA` to `10007NR`. At 1,200 links a second the counter is asked about once every 8 seconds. A server that crashes loses the rest of its block: a few thousand numbers out of trillions."
+      "x": "To keep the counter off the hot path, each links server takes a block of 10,000 numbers and hands them out from memory. The sequence counts in steps of 10,000, so one call returns the start of a whole block. With Uber Eats' links servers in all three regions, Virginia's takes `1000000` to `10002Bh` (base 62, starting at the smallest 7-character number, so every code has 7), Frankfurt's takes the next block, `10002Bi` to `10005cz`, and Mumbai's the next, `10005cA` to `10007NR`. At 1,200 links a second the counter is asked about once every 8 seconds. A server that crashes loses the rest of its block: a few thousand numbers out of trillions."
     },
     {
       "t": "fig",
@@ -350,7 +350,7 @@
     },
     {
       "t": "p",
-      "x": "There is a catch: counter codes come out in order. `100000G`, `100000H`, `100000I`, `100000J` are all live links, so anyone could walk from one link to the next, and anyone could count how many links Zotato makes."
+      "x": "There is a catch: counter codes come out in order. `100000G`, `100000H`, `100000I`, `100000J` are all live links, so anyone could walk from one link to the next, and anyone could count how many links Uber Eats makes."
     },
     {
       "t": "p",
@@ -371,7 +371,7 @@
     },
     {
       "t": "p",
-      "x": "`pizza-friday` is chosen by a person, so it goes through the same insert only if absent: if another campaign already has it, the answer is 409 Conflict. Generated codes are only letters and digits, so Zotato requires a custom name to contain a hyphen. A person can then never take a code the counter will hand out later."
+      "x": "`pizza-friday` is chosen by a person, so it goes through the same insert only if absent: if another campaign already has it, the answer is 409 Conflict. Generated codes are only letters and digits, so Uber Eats requires a custom name to contain a hyphen. A person can then never take a code the counter will hand out later."
     },
     {
       "t": "table",
@@ -430,12 +430,12 @@
     },
     {
       "t": "p",
-      "x": "Priya taps the promo link twice. With a 301, the first tap goes through `zot.to` and is counted. Her browser may remember the permanent redirect, and the second tap goes straight to zotato.com without asking Zotato: one click counted. Worse, that link can no longer be changed or expired for her browser. With a 302, the browser asks every time, so both taps come back through `zot.to`: two clicks counted."
+      "x": "Priya taps the promo link twice. With a 301, the first tap goes through `zot.to` and is counted. Her browser may remember the permanent redirect, and the second tap goes straight to ubereats.example without asking Uber Eats: one click counted. Worse, that link can no longer be changed or expired for her browser. With a 302, the browser asks every time, so both taps come back through `zot.to`: two clicks counted."
     },
     {
       "t": "fig",
       "id": "us-301-302",
-      "cap": "The same two taps, 301 and 302: with 301 the browser remembers the redirect and the second tap goes straight to zotato.com, so only one click is counted; with 302 every tap comes back through zot.to, so both are counted, and the link can still be changed or expired."
+      "cap": "The same two taps, 301 and 302: with 301 the browser remembers the redirect and the second tap goes straight to ubereats.example, so only one click is counted; with 302 every tap comes back through zot.to, so both are counted, and the link can still be changed or expired."
     },
     {
       "t": "h3",
@@ -443,7 +443,7 @@
     },
     {
       "t": "p",
-      "x": "The rule behind this is in the HTTP standard. A 301 may be cached by default, with nothing in the response saying so. A 302 is cached only when the response says so, in its `Cache-Control` header. That gives Zotato the control, link by link:"
+      "x": "The rule behind this is in the HTTP standard. A 301 may be cached by default, with nothing in the response saying so. A 302 is cached only when the response says so, in its `Cache-Control` header. That gives Uber Eats the control, link by link:"
     },
     {
       "t": "list",
@@ -502,7 +502,7 @@
     },
     {
       "t": "p",
-      "x": "Customers in New York, London and Mumbai open the promo link through a CDN edge in their city. The first open at each edge goes on to the redirect service, which answers 302 with `s-maxage=60`. For the next 60 seconds each edge answers the promo link itself. Tracking links are private, so the edges pass them through every time. Opens answered at the edge never reach Zotato's servers, so they are counted from the CDN's logs."
+      "x": "Customers in New York, London and Mumbai open the promo link through a CDN edge in their city. The first open at each edge goes on to the redirect service, which answers 302 with `s-maxage=60`. For the next 60 seconds each edge answers the promo link itself. Tracking links are private, so the edges pass them through every time. Opens answered at the edge never reach Uber Eats' servers, so they are counted from the CDN's logs."
     },
     {
       "t": "fig",
@@ -526,7 +526,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato's customers are in New York, London and Mumbai. Tapping a short link usually opens a new connection: a DNS lookup, a TCP handshake, a TLS handshake (one round trip with TLS 1.3), and then the request. That is four round trips before the redirect even arrives."
+      "x": "Uber Eats' customers are in New York, London and Mumbai. Tapping a short link usually opens a new connection: a DNS lookup, a TCP handshake, a TLS handshake (one round trip with TLS 1.3), and then the request. That is four round trips before the redirect even arrives."
     },
     {
       "t": "p",
@@ -577,7 +577,7 @@
       "body": [
         {
           "t": "p",
-          "x": "Opening links keeps working everywhere: each region has its own copy and its own cache. Making links is what stops, and tracking links can't wait, because every order needs one. Zotato has two ways out. It can promote Frankfurt's copy, counter and all, to be the new home, accepting that links made in the last fraction of a second before the failure may be lost. Or each region's links service can write to its own copy for a while, using blocks it took in advance (an hour of one region's links is about 150 blocks): counter blocks never overlap, so rows written in different regions never clash and can be merged when Virginia is back. Custom names are the exception, because two regions could hand out the same name; they wait until Virginia returns."
+          "x": "Opening links keeps working everywhere: each region has its own copy and its own cache. Making links is what stops, and tracking links can't wait, because every order needs one. Uber Eats has two ways out. It can promote Frankfurt's copy, counter and all, to be the new home, accepting that links made in the last fraction of a second before the failure may be lost. Or each region's links service can write to its own copy for a while, using blocks it took in advance (an hour of one region's links is about 150 blocks): counter blocks never overlap, so rows written in different regions never clash and can be merged when Virginia is back. Custom names are the exception, because two regions could hand out the same name; they wait until Virginia returns."
         }
       ]
     },
@@ -693,7 +693,7 @@
         "sample": [
           {
             "code": "ab12x",
-            "long_url": "https://zotato.in/menu/123",
+            "long_url": "https://ubereats.example/menu/123",
             "user_id": "u7",
             "created_at": "2026-11-01T08:00:00Z",
             "expires_at": null,
@@ -780,7 +780,7 @@
           "method": "POST",
           "path": "/links",
           "body": {
-            "long_url": "https://zotato.in/offers"
+            "long_url": "https://ubereats.example/offers"
           }
         },
         "steps": [
@@ -793,7 +793,7 @@
             ],
             "values": {
               "code": "zx81q",
-              "long_url": "https://zotato.in/offers",
+              "long_url": "https://ubereats.example/offers",
               "user_id": "u7",
               "created_at": "2026-11-10T10:00:00Z",
               "expires_at": null,
@@ -945,7 +945,7 @@
       {
         "id": "promo",
         "name": "A promo SMS at 8 pm",
-        "desc": "Zotato texts a link to 100 million phones: for 15 minutes at 8 pm traffic jumps to 60,000 a second, five times the 12,000 a second of the hours around it. New servers take 4 minutes to boot.",
+        "desc": "Uber Eats texts a link to 100 million phones: for 15 minutes at 8 pm traffic jumps to 60,000 a second, five times the 12,000 a second of the hours around it. New servers take 4 minutes to boot.",
         "hours": 3,
         "startHour": 19,
         "traffic": {

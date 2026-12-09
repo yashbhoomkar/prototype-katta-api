@@ -1,7 +1,7 @@
 {
-  "name": "Zotato",
+  "name": "Uber Eats",
   "kind": "FOOD DELIVERY APP",
-  "text": "This article explains each idea through one made-up system: Zotato, a food delivery app. Customers order, restaurants cook, riders deliver, and an outside payment provider takes the money.",
+  "text": "This article explains each idea through one worked example: Uber Eats, a food delivery app. Customers order, restaurants cook, riders deliver, and an outside payment provider takes the money. The numbers and design here are our own estimates, not Uber's.",
   "parts": [
     [
       "Apps",
@@ -12,7 +12,7 @@
       "Orders · Payments · Dispatch (matches riders to orders) · Notifications · Invoices"
     ],
     [
-      "Outside Zotato",
+      "Outside Uber Eats",
       "Payment provider · Restaurants' own billing systems"
     ]
   ]

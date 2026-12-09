@@ -10,7 +10,7 @@
   ],
   "companies": [],
   "free": true,
-  "statement": "Zotato sends crores of promo SMS a month. Each one carries a short link such as `zt.to/a8Kq2`, and opening it must take the customer to the long offer page at once.\n\nDesign the service behind those links. It **creates** a short code for a long URL (marketing does this a few times a second) and **opens** links (customers do this all day, a hundred times as often, with an evening peak when the SMS go out).\n\nA code must never point at two URLs. A link that was just created must never be lost, even if a machine dies. An opened link may show an edited URL up to an hour late. And the whole thing has to fit in ₹1 lakh a month.",
+  "statement": "Uber Eats sends crores of promo SMS a month. Each one carries a short link such as `zt.to/a8Kq2`, and opening it must take the customer to the long offer page at once.\n\nDesign the service behind those links. It **creates** a short code for a long URL (marketing does this a few times a second) and **opens** links (customers do this all day, a hundred times as often, with an evening peak when the SMS go out).\n\nA code must never point at two URLs. A link that was just created must never be lost, even if a machine dies. An opened link may show an edited URL up to an hour late. And the whole thing has to fit in ₹1 lakh a month.",
   "constraints": [
     "Up to 10 crore links in total",
     "Opens outnumber new links 100 to 1",

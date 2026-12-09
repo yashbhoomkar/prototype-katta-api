@@ -73,7 +73,7 @@
       "t": "list",
       "items": [
         "Payment: `id`, `order_id`, `idempotency_key`, `amount` (in paise, an integer), `method`, `gateway`, `gateway_ref`, `status` (created, pending, succeeded, failed, unknown, refunded), `updated_at`.",
-        "Ledger entry: `id`, `payment_id`, `account` (customer, Zotato's gateway receivable, restaurant payable…), `debit` or `credit`, `amount`, `at`. Entries for one movement always balance.",
+        "Ledger entry: `id`, `payment_id`, `account` (customer, Uber Eats' gateway receivable, restaurant payable…), `debit` or `credit`, `amount`, `at`. Entries for one movement always balance.",
         "Refund: `id`, `payment_id`, `amount`, `status`, `gateway_ref`.",
         "Webhook log: every message from the gateway, as received, with its signature check result."
       ]
@@ -153,10 +153,10 @@
     {
       "t": "list",
       "items": [
-        "Never keep a balance you change in place. Record each movement as ledger entries that are only added: a ₹480 debit to \"gateway owes Zotato\" and a matching ₹480 credit to order #91's account. A refund is new entries the other way, not an edit.",
+        "Never keep a balance you change in place. Record each movement as ledger entries that are only added: a ₹480 debit to \"gateway owes Uber Eats\" and a matching ₹480 credit to order #91's account. A refund is new entries the other way, not an edit.",
         "Entries for one movement always balance: debits equal credits. A daily check that the whole ledger balances catches bugs early.",
         "Store amounts as whole paise, never as decimals, so ₹480.10 never turns into ₹480.0999.",
-        "Reconcile every day: the gateway's settlement report lists what it collected, its fee and GST, and what it paid into Zotato's bank. Match it to the ledger, payment by payment. Mismatches go to a queue for a person."
+        "Reconcile every day: the gateway's settlement report lists what it collected, its fee and GST, and what it paid into Uber Eats' bank. Match it to the ledger, payment by payment. Mismatches go to a queue for a person."
       ]
     },
     {

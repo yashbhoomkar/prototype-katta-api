@@ -59,9 +59,9 @@
         ]
       },
       "example": {
-        "title": "At Zotato",
+        "title": "At Uber Eats",
         "paragraphs": [
-          "Zotato limits each phone to a number of calls a minute. The count is a Redis counter with an expiry: INCR is safe without a lock because Redis runs one command at a time.",
+          "Uber Eats limits each phone to a number of calls a minute. The count is a Redis counter with an expiry: INCR is safe without a lock because Redis runs one command at a time.",
           "When an order is placed, the notification service, the analytics job and the search index each need to hear about it. The order service writes one event to a Kafka topic keyed by the order ID, so every event for an order stays in order, and each service reads it in its own consumer group. If notifications fall 7 minutes behind, the alert is consumer lag, and nothing is lost: the events are still in the topic."
         ]
       },
@@ -137,7 +137,7 @@
         ]
       },
       "example": {
-        "title": "At Zotato",
+        "title": "At Uber Eats",
         "paragraphs": [
           "Orders and payments live in PostgreSQL: an order and its payment change together in one transaction, and the restaurant's live-orders screen is one indexed query.",
           "Rider location pings arrive every few seconds from every rider and are read as \"this rider's recent locations\". That is a wide-column or key-first table, partitioned by rider with a time bucket so no partition grows without limit. Menus are read whole, and cached in Redis. Each choice is tied to a requirement, which is what an interviewer wants to hear."
@@ -223,7 +223,7 @@
         ]
       },
       "example": {
-        "title": "At Zotato",
+        "title": "At Uber Eats",
         "paragraphs": [
           "A restaurant changes its biryani price from ₹240 to ₹260. With cache-aside the app updates the database and then deletes menu:42 from Redis, so the next reader fetches ₹260 and stores it. Delete, rather than update: two writers updating the cache in the wrong order can leave an old value there, while a delete can only cause one extra miss. A 10-minute TTL means a missed delete is at most 10 minutes out of date.",
           "The \"popular near you\" list expires at 20:01:00, the dinner peak, and every request in that second misses. Coalescing fixes it: the first request takes a short lock and rebuilds the list, and the others wait or are served the old one. Dish view counts are written behind: losing a few seconds of them is harmless."
@@ -311,7 +311,7 @@
         ]
       },
       "example": {
-        "title": "At Zotato",
+        "title": "At Uber Eats",
         "paragraphs": [
           "A delivery's status can be 10 seconds old, so the app polls. Ten lakh phones polling every 5 seconds would be 2 lakh requests a second, mostly empty, so the interval matters.",
           "The live score on match night goes one way, to crores of screens: SSE. Chat between a customer and a rider goes both ways: WebSockets, on dedicated connection servers. Whichever you pick, assume every connection drops: give each update a sequence number, send heartbeats, and reconnect with exponential backoff and jitter, so a restart does not bring every client back in the same second."
@@ -389,7 +389,7 @@
         ]
       },
       "example": {
-        "title": "At Zotato",
+        "title": "At Uber Eats",
         "paragraphs": [
           "\"Order placed\" is an event: the notification service, analytics and search each read it from a Kafka topic keyed by the order ID. \"Send this SMS\" is a job derived from it: it goes on a queue, a worker takes it, and if the SMS provider times out it is retried later, waiting longer each time, and after the last attempt it lands in a dead-letter queue with its error for someone to look at.",
           "If one worker dies halfway through a job, its lease runs out and another worker takes the job. Size the queue with the maths: (arrival rate − write rate) × the length of the spike, and check it drains before the next one."

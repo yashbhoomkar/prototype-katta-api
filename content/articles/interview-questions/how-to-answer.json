@@ -7,7 +7,7 @@
   "access": "free",
   "date": "8 Dec 2026",
   "title": "How to answer a system design question",
-  "dek": "Write the promise as a contract, trace one order through, do a sum where the trace has to choose, push on your own design four ways, keep the interviewer with you, and settle the contract clause by clause. Told through one Zotato interview, answered end to end.",
+  "dek": "Write the promise as a contract, trace one order through, do a sum where the trace has to choose, push on your own design four ways, keep the interviewer with you, and settle the contract clause by clause. Told through one Uber Eats interview, answered end to end.",
   "sources": [
     {
       "label": "Google SRE book: Service Level Objectives (a target you can measure)",
@@ -44,7 +44,7 @@
     },
     {
       "t": "p",
-      "x": "Amara is interviewing for a backend role at Zotato. Kenji, one of Zotato's engineers, starts the clock and says one line: \"Design order tracking for Zotato.\" She has 45 minutes, a whiteboard and Kenji."
+      "x": "Amara is interviewing for a backend role at Uber Eats. Kenji, one of Uber Eats' engineers, starts the clock and says one line: \"Design order tracking for Uber Eats.\" She has 45 minutes, a whiteboard and Kenji."
     },
     {
       "t": "p",
@@ -98,7 +98,7 @@
       "t": "list",
       "items": [
         "Her draft speed clauses: \"A new status, such as picked up, reaches the customer within 1 second. The rider's dot on her map is never more than 5 seconds old. One city to start.\"",
-        "Kenji's edits: \"2 seconds is fine for a status, and 5 seconds is right for the dot. But Zotato runs three regions, Virginia, Frankfurt and Mumbai: 2 million orders a day, and up to 100,000 riders on the road at the evening peak, each sending a position every 4 seconds.\"",
+        "Kenji's edits: \"2 seconds is fine for a status, and 5 seconds is right for the dot. But Uber Eats runs three regions, Virginia, Frankfurt and Mumbai: 2 million orders a day, and up to 100,000 riders on the road at the evening peak, each sending a position every 4 seconds.\"",
         "Her \"never\" clauses: \"A status is never lost, and an order never goes backwards (picked up, then cooking again).\" Kenji adds one: \"And nobody can follow someone else's rider.\"",
         "Her scope line: \"I'm leaving out payments, the delivery-time estimate, and chat with the rider.\" Saying it takes ten seconds and tells Kenji she chose, rather than forgot."
       ]
@@ -345,7 +345,7 @@
     },
     {
       "t": "p",
-      "x": "A phone that was away may have missed a status. So on every reconnect the app reads the current status and version first, then opens the stream again from that version: `GET /orders/9101/stream?after_version=8`. The app passes the version itself. A browser's EventSource does reconnect on its own, after the `retry` delay the server sets, and only that automatic reconnect sends a `Last-Event-ID` header; Zotato's app turns that off: on an error it closes the EventSource, waits its own random time and opens a new stream, so only one stream is ever open and nothing is sent unless the app sends it. The stream, like the track call, checks that the order belongs to the signed-in customer. The source of truth is the orders database; the open connection only carries news."
+      "x": "A phone that was away may have missed a status. So on every reconnect the app reads the current status and version first, then opens the stream again from that version: `GET /orders/9101/stream?after_version=8`. The app passes the version itself. A browser's EventSource does reconnect on its own, after the `retry` delay the server sets, and only that automatic reconnect sends a `Last-Event-ID` header; Uber Eats' app turns that off: on an error it closes the EventSource, waits its own random time and opens a new stream, so only one stream is ever open and nothing is sent unless the app sends it. The stream, like the track call, checks that the order belongs to the signed-in customer. The source of truth is the orders database; the open connection only carries news."
     },
     {
       "t": "h3",
@@ -478,7 +478,7 @@
     },
     {
       "t": "p",
-      "x": "Then she says which clause she would worry about in production: the 5 seconds for Leo's dot, because it has the least slack. Phone clocks can be seconds off, so she never subtracts a phone's time from a server's. Zotato's servers keep their clocks in step (NTP, within a few milliseconds), so the Location service stamps each position `received_at` and the Tracking server, as it sends, works out the age so far: the publish hop and its own hold included. Leo's upload comes first and isn't in `received_at`, so Leo's app times each send on its own clock, from taking the position to the server's reply, and sends that with the next one; the slow uploads of a weak signal are counted too. Priya's app adds the trip, which it knows from its own connection, and then times on its own clock how long that dot has stayed on screen. It reports the dot's age every few seconds while the map is open, not only when a new dot replaces it, so a dot frozen by a tunnel or a lost position is counted while it is frozen. Amara would alert when more than 1% of those reports show a dot older than 5 seconds, because that number is the clause."
+      "x": "Then she says which clause she would worry about in production: the 5 seconds for Leo's dot, because it has the least slack. Phone clocks can be seconds off, so she never subtracts a phone's time from a server's. Uber Eats' servers keep their clocks in step (NTP, within a few milliseconds), so the Location service stamps each position `received_at` and the Tracking server, as it sends, works out the age so far: the publish hop and its own hold included. Leo's upload comes first and isn't in `received_at`, so Leo's app times each send on its own clock, from taking the position to the server's reply, and sends that with the next one; the slow uploads of a weak signal are counted too. Priya's app adds the trip, which it knows from its own connection, and then times on its own clock how long that dot has stayed on screen. It reports the dot's age every few seconds while the map is open, not only when a new dot replaces it, so a dot frozen by a tunnel or a lost position is counted while it is frozen. Amara would alert when more than 1% of those reports show a dot older than 5 seconds, because that number is the clause."
     },
     {
       "t": "h3",

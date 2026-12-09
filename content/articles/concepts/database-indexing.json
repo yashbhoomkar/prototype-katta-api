@@ -160,7 +160,7 @@
     },
     {
       "t": "p",
-      "x": "Priya is in New York. At 7:30 pm she opens the Zotato app and taps My orders. Her app asks the Orders service in Virginia for her latest 20 orders, newest first. Her customer id is 77, so the database is asked:"
+      "x": "Priya is in New York. At 7:30 pm she opens the Uber Eats app and taps My orders. Her app asks the Orders service in Virginia for her latest 20 orders, newest first. Her customer id is 77, so the database is asked:"
     },
     {
       "t": "code",
@@ -243,7 +243,7 @@
     },
     {
       "t": "p",
-      "x": "Because each page points to a few hundred pages below it, the tree gets wide very fast and stays shallow. Here is the sum for the index on (customer_id, created_at). One entry takes 8 bytes of header, 16 bytes of key (two 8-byte values) and a 4-byte pointer in the page: 28 bytes. PostgreSQL fills a B-tree's leaf pages to 90% by default when it builds the index, so a page holds about 260 entries. Use 250 to keep the sums easy. Three levels then cover about 15 million keys (250 × 250 × 250) and four cover about 4 billion. Zotato's 400 million orders need four levels: the root, two levels of signposts and the leaves."
+      "x": "Because each page points to a few hundred pages below it, the tree gets wide very fast and stays shallow. Here is the sum for the index on (customer_id, created_at). One entry takes 8 bytes of header, 16 bytes of key (two 8-byte values) and a 4-byte pointer in the page: 28 bytes. PostgreSQL fills a B-tree's leaf pages to 90% by default when it builds the index, so a page holds about 260 entries. Use 250 to keep the sums easy. Three levels then cover about 15 million keys (250 × 250 × 250) and four cover about 4 billion. Uber Eats' 400 million orders need four levels: the root, two levels of signposts and the leaves."
     },
     {
       "t": "fig",
@@ -349,7 +349,7 @@
     },
     {
       "t": "p",
-      "x": "Most of Casa Verde's orders are delivered, though, and the live ones are a handful at any moment. A partial index keeps only the rows a query wants. Instead of (restaurant_id, status), Zotato could use one like this: it is small, so it is likelier to stay in memory, and updates to rows that are already delivered never touch it."
+      "x": "Most of Casa Verde's orders are delivered, though, and the live ones are a handful at any moment. A partial index keeps only the rows a query wants. Instead of (restaurant_id, status), Uber Eats could use one like this: it is small, so it is likelier to stay in memory, and updates to rows that are already delivered never touch it."
     },
     {
       "t": "code",
@@ -425,7 +425,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato's orders show both cases. \"Orders that are cooking right now\" is tens of thousands of rows out of 400 million: an index on status finds them at once. \"Orders that were delivered\" is nearly the whole table: the planner reads the table and ignores the index, rightly. The column is the same, but the values have different selectivity. That is why the planner keeps statistics: a sample of how each column's values are spread, collected by the `ANALYZE` command."
+      "x": "Uber Eats' orders show both cases. \"Orders that are cooking right now\" is tens of thousands of rows out of 400 million: an index on status finds them at once. \"Orders that were delivered\" is nearly the whole table: the planner reads the table and ignores the index, rightly. The column is the same, but the values have different selectivity. That is why the planner keeps statistics: a sample of how each column's values are spread, collected by the `ANALYZE` command."
     },
     {
       "t": "h3",
@@ -495,7 +495,7 @@
     },
     {
       "t": "p",
-      "x": "Leo is one of 50,000 Zotato riders on shift in Virginia, and his app sends his location every 4 seconds: 12,500 writes a second, all evening. Each ping is small, almost never updated, and read mostly as \"Leo's last few minutes\". A B-tree would place every ping into its leaf, a small random write into a page that must then be written back whole. LSM trees (log-structured merge-trees), described by O'Neil and colleagues in 1996, are built for this load instead. Cassandra and RocksDB use them, and Zotato keeps the pings in Cassandra."
+      "x": "Leo is one of 50,000 Uber Eats riders on shift in Virginia, and his app sends his location every 4 seconds: 12,500 writes a second, all evening. Each ping is small, almost never updated, and read mostly as \"Leo's last few minutes\". A B-tree would place every ping into its leaf, a small random write into a page that must then be written back whole. LSM trees (log-structured merge-trees), described by O'Neil and colleagues in 1996, are built for this load instead. Cassandra and RocksDB use them, and Uber Eats keeps the pings in Cassandra."
     },
     {
       "t": "h3",
@@ -625,7 +625,7 @@
     },
     {
       "t": "p",
-      "x": "A search for \"margherita\" across Zotato's menus can't use a B-tree on the dish name: the word can be anywhere in it. An inverted index turns the data around. For each word, it keeps the list of dishes that contain it. A search reads the lists for its words and combines them, without looking at the other dishes."
+      "x": "A search for \"margherita\" across Uber Eats' menus can't use a B-tree on the dish name: the word can be anywhere in it. An inverted index turns the data around. For each word, it keeps the list of dishes that contain it. A search reads the lists for its words and combines them, without looking at the other dishes."
     },
     {
       "t": "fig",
@@ -681,7 +681,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato takes the second route."
+      "x": "Uber Eats takes the second route."
     },
     {
       "t": "fig",
@@ -694,7 +694,7 @@
     },
     {
       "t": "p",
-      "x": "For Zotato that fits: Priya's history can be a few seconds behind, as Data modelling says, while Casa Verde's live orders, the ones that must be exact, stay on the restaurant's own shard."
+      "x": "For Uber Eats that fits: Priya's history can be a few seconds behind, as Data modelling says, while Casa Verde's live orders, the ones that must be exact, stay on the restaurant's own shard."
     },
     {
       "t": "h3",

@@ -7,7 +7,7 @@
   "access": "free",
   "date": "6 Dec 2026",
   "title": "Networking for system design: one request, there and back",
-  "dek": "Round trips and distance, finding the server, TCP and UDP, HTTP, choosing an API style by who calls, pushing news to the phone, load balancers, getting closer to users, and what to do when calls fail. Told through one Zotato order.",
+  "dek": "Round trips and distance, finding the server, TCP and UDP, HTTP, choosing an API style by who calls, pushing news to the phone, load balancers, getting closer to users, and what to do when calls fail. Told through one Uber Eats order.",
   "body": [
     {
       "t": "example"
@@ -18,7 +18,7 @@
     },
     {
       "t": "p",
-      "x": "Priya is in New York. She opens the Zotato app and taps Track on order 9101. Before Zotato's server spends a single millisecond on her order, her phone and that server have to find each other, agree to talk and agree on encryption keys. Each of those steps is a round trip: a message goes out and the reply comes back. Most of what networking means in a system design is counting these round trips and knowing what each one costs."
+      "x": "Priya is in New York. She opens the Uber Eats app and taps Track on order 9101. Before Uber Eats' server spends a single millisecond on her order, her phone and that server have to find each other, agree to talk and agree on encryption keys. Each of those steps is a round trip: a message goes out and the reply comes back. Most of what networking means in a system design is counting these round trips and knowing what each one costs."
     },
     {
       "t": "h3",
@@ -31,7 +31,7 @@
     {
       "t": "fig",
       "id": "nw-light",
-      "cap": "The floor set by physics, and the round trips a real network gives, from Zotato's servers in Virginia. Code can't buy back distance."
+      "cap": "The floor set by physics, and the round trips a real network gives, from Uber Eats' servers in Virginia. Code can't buy back distance."
     },
     {
       "t": "p",
@@ -43,7 +43,7 @@
     },
     {
       "t": "p",
-      "x": "The first time Priya's app talks to api.zotato.com, it pays for four round trips: a DNS lookup to turn the name into an address, a TCP handshake to open a connection, a TLS handshake to agree keys, and finally the request itself. On 4G at 60 ms a round trip, that is about 240 ms of round trips before the answer is back, plus the server's own time. Once the connection is open, each further request costs one round trip."
+      "x": "The first time Priya's app talks to api.ubereats.example, it pays for four round trips: a DNS lookup to turn the name into an address, a TCP handshake to open a connection, a TLS handshake to agree keys, and finally the request itself. On 4G at 60 ms a round trip, that is about 240 ms of round trips before the answer is back, plus the server's own time. Once the connection is open, each further request costs one round trip."
     },
     {
       "t": "fig",
@@ -99,7 +99,7 @@
     },
     {
       "t": "p",
-      "x": "Priya's phone knows a name, api.zotato.com. DNS turns it into an address, such as 203.0.113.20, with a time to live, say 60 seconds. The phone and its resolver keep the answer that long, so most lookups are free, and a changed record reaches everyone only as old copies expire."
+      "x": "Priya's phone knows a name, api.ubereats.example. DNS turns it into an address, such as 203.0.113.20, with a time to live, say 60 seconds. The phone and its resolver keep the answer that long, so most lookups are free, and a changed record reaches everyone only as old copies expire."
     },
     {
       "t": "h3",
@@ -112,7 +112,7 @@
     {
       "t": "fig",
       "id": "nw-ip",
-      "cap": "Private addresses at both ends; only the router and Zotato's load balancer are public."
+      "cap": "Private addresses at both ends; only the router and Uber Eats' load balancer are public."
     },
     {
       "t": "p",
@@ -169,7 +169,7 @@
     },
     {
       "t": "p",
-      "x": "HTTPS is HTTP inside TLS: nobody on the way can read or change the request, and the certificate proves the phone reached the real api.zotato.com."
+      "x": "HTTPS is HTTP inside TLS: nobody on the way can read or change the request, and the certificate proves the phone reached the real api.ubereats.example."
     },
     {
       "t": "h3",
@@ -230,7 +230,7 @@
     },
     {
       "t": "p",
-      "x": "Each request carries everything needed to answer it, including a token saying who is asking. If servers keep nothing between requests, any of Zotato's API servers can answer any request and any can be replaced. A cart or session lives in Redis or the database instead."
+      "x": "Each request carries everything needed to answer it, including a token saying who is asking. If servers keep nothing between requests, any of Uber Eats' API servers can answer any request and any can be replaced. A cart or session lives in Redis or the database instead."
     },
     {
       "t": "h3",
@@ -363,7 +363,7 @@
     },
     {
       "t": "p",
-      "x": "Three Zotato features need the server to send news first."
+      "x": "Three Uber Eats features need the server to send news first."
     },
     {
       "t": "h3",
@@ -403,7 +403,7 @@
     },
     {
       "t": "p",
-      "x": "Voice wants UDP, phone to phone, but both phones are behind NAT. WebRTC uses Zotato's signalling server to introduce them, a STUN server to tell each its public address, and a TURN server to relay the audio when no direct path opens. Masked numbers through a telephony provider are a simpler alternative when the call needn't stay in the app."
+      "x": "Voice wants UDP, phone to phone, but both phones are behind NAT. WebRTC uses Uber Eats' signalling server to introduce them, a STUN server to tell each its public address, and a TURN server to relay the audio when no direct path opens. Masked numbers through a telephony provider are a simpler alternative when the call needn't stay in the app."
     },
     {
       "t": "fig",
@@ -494,7 +494,7 @@
           "CPU for every request"
         ],
         [
-          "Zotato uses it for",
+          "Uber Eats uses it for",
           "Chat connections",
           "The public API"
         ]
@@ -540,7 +540,7 @@
     },
     {
       "t": "p",
-      "x": "A cloud region, such as Virginia, is split into zones: separate buildings 1 to 2 ms apart. Running in three zones survives a building failing at almost no cost. Zotato's users are in North America, Europe and India, so one region can't serve them all quickly: from Virginia, every round trip to Mumbai costs about 200 ms."
+      "x": "A cloud region, such as Virginia, is split into zones: separate buildings 1 to 2 ms apart. Running in three zones survives a building failing at almost no cost. Uber Eats' users are in North America, Europe and India, so one region can't serve them all quickly: from Virginia, every round trip to Mumbai costs about 200 ms."
     },
     {
       "t": "h3",
@@ -548,12 +548,12 @@
     },
     {
       "t": "p",
-      "x": "A CDN keeps copies in hundreds of cities: Chicago's first request for a photo goes to Zotato, and the rest of Chicago gets it locally in milliseconds. It suits whatever many people read and may be slightly stale; it does nothing for Priya's own order."
+      "x": "A CDN keeps copies in hundreds of cities: Chicago's first request for a photo goes to Uber Eats, and the rest of Chicago gets it locally in milliseconds. It suits whatever many people read and may be slightly stale; it does nothing for Priya's own order."
     },
     {
       "t": "fig",
       "id": "cdn-edge",
-      "cap": "Each city's edge keeps a copy; a miss goes to a shared shield, so Zotato's origin is asked once."
+      "cap": "Each city's edge keeps a copy; a miss goes to a shared shield, so Uber Eats' origin is asked once."
     },
     {
       "t": "h3",
@@ -561,7 +561,7 @@
     },
     {
       "t": "p",
-      "x": "A New York order never needs a London rider. So Zotato runs a region on each continent it serves, each with its own services and database: US East in Virginia serves New York and Toronto, Europe in Frankfurt serves London and Paris, Asia in Mumbai serves Mumbai and Bengaluru. Each also survives the others failing. Only a little, such as Priya's account, is needed in more than one."
+      "x": "A New York order never needs a London rider. So Uber Eats runs a region on each continent it serves, each with its own services and database: US East in Virginia serves New York and Toronto, Europe in Frankfurt serves London and Paris, Asia in Mumbai serves Mumbai and Bengaluru. Each also survives the others failing. Only a little, such as Priya's account, is needed in more than one."
     },
     {
       "t": "fig",
@@ -650,7 +650,7 @@
     },
     {
       "t": "p",
-      "x": "A service under pressure can refuse work it can't finish in time: a fast 503 costs almost nothing. In a dinner rush Zotato drops recommendations before orders."
+      "x": "A service under pressure can refuse work it can't finish in time: a fast 503 costs almost nothing. In a dinner rush Uber Eats drops recommendations before orders."
     },
     {
       "t": "h3",

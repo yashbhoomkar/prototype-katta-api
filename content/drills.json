@@ -122,7 +122,7 @@
     },
     {
       "id": "shard-by-city",
-      "q": "Why not shard Zotato's users by city?",
+      "q": "Why not shard Uber Eats' users by city?",
       "a": "Mumbai's shard would be many times larger than Kochi's. A good key has many distinct values and spreads evenly across data and traffic; customer ids usually do.",
       "article": "concepts/sharding",
       "section": "Shard keys and how to spread them",

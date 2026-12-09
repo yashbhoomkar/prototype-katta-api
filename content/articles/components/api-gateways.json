@@ -15,7 +15,7 @@
     {
       "t": "fig",
       "id": "gw-front",
-      "cap": "Every Zotato request goes through the gateway's four checks in order. A customer's order passes them all and is routed to Orders. A restaurant's billing system that has sent too many requests is stopped at check 3 with `429` and never touches a service."
+      "cap": "Every Uber Eats request goes through the gateway's four checks in order. A customer's order passes them all and is routed to Orders. A restaurant's billing system that has sent too many requests is stopped at check 3 with `429` and never touches a service."
     },
     {
       "t": "h2",
@@ -23,7 +23,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato has separate services for orders, menus and payments. Without a gateway, each would need its own public address, its own HTTPS setup, its own login check and its own limits, and the apps would need to know about all of them. With a gateway, the apps call `api.zotato.in` and the gateway handles the shared work once."
+      "x": "Uber Eats has separate services for orders, menus and payments. Without a gateway, each would need its own public address, its own HTTPS setup, its own login check and its own limits, and the apps would need to know about all of them. With a gateway, the apps call `api.ubereats.example` and the gateway handles the shared work once."
     },
     {
       "t": "list",
@@ -66,7 +66,7 @@
     },
     {
       "t": "p",
-      "x": "A rate limit caps how many requests a caller can make in a period. It protects the system from a single caller using all of it: a buggy app retrying in a loop, a scraper, an attacker guessing passwords, or a partner whose batch job runs at the wrong time. It also protects money. Zotato's OTP login allows a few requests per phone number per hour, because every SMS costs money."
+      "x": "A rate limit caps how many requests a caller can make in a period. It protects the system from a single caller using all of it: a buggy app retrying in a loop, a scraper, an attacker guessing passwords, or a partner whose batch job runs at the wrong time. It also protects money. Uber Eats' OTP login allows a few requests per phone number per hour, because every SMS costs money."
     },
     {
       "t": "p",
@@ -319,7 +319,7 @@
     },
     {
       "t": "lab",
-      "x": "A full day of Zotato traffic goes through an API Gateway. Keep every request flowing at the 8:30 pm peak, and watch what the gateway costs at this traffic.",
+      "x": "A full day of Uber Eats traffic goes through an API Gateway. Keep every request flowing at the 8:30 pm peak, and watch what the gateway costs at this traffic.",
       "to": "problems/challenge/first-rush",
       "go": "Try \"Lunch and dinner rush\""
     }

@@ -7,7 +7,7 @@
   "access": "paid",
   "date": "8 Dec 2026",
   "title": "Data modelling: from the app's questions to tables, keys and shards",
-  "dek": "What to decide in an interview and when, choosing a database model, from requirements to tables, keys and relationships, indexes and normalisation, and splitting the data when one database isn't enough. Told through one Zotato order.",
+  "dek": "What to decide in an interview and when, choosing a database model, from requirements to tables, keys and relationships, indexes and normalisation, and splitting the data when one database isn't enough. Told through one Uber Eats order.",
   "sources": [
     {
       "label": "PostgreSQL documentation: transactions",
@@ -104,7 +104,7 @@
     },
     {
       "t": "p",
-      "x": "Priya is in New York. At 7:30 pm she orders dinner on Zotato from Casa Verde, restaurant 42: two Margherita pizzas and a tiramisu, $24.90, order 9101. Four people read and write that one order: three in the next forty minutes, and one a week later. Sofia's tablet at Casa Verde shows it and marks it ready. Leo's rider app picks it up and reports where he is every few seconds. Priya's app shows its status. A week later Kenji, in support, opens it to refund the tiramisu."
+      "x": "Priya is in New York. At 7:30 pm she orders dinner on Uber Eats from Casa Verde, restaurant 42: two Margherita pizzas and a tiramisu, $24.90, order 9101. Four people read and write that one order: three in the next forty minutes, and one a week later. Sofia's tablet at Casa Verde shows it and marks it ready. Leo's rider app picks it up and reports where he is every few seconds. Priya's app shows its status. A week later Kenji, in support, opens it to refund the tiramisu."
     },
     {
       "t": "p",
@@ -163,7 +163,7 @@
     },
     {
       "t": "table",
-      "label": "Zotato's access patterns in Virginia",
+      "label": "Uber Eats' access patterns in Virginia",
       "head": [
         "Who asks",
         "Question",
@@ -281,7 +281,7 @@
     },
     {
       "t": "p",
-      "x": "Choose it for anything with money, stock or many links between things. That is most of Zotato: customers, restaurants, menus, orders and payments."
+      "x": "Choose it for anything with money, stock or many links between things. That is most of Uber Eats: customers, restaurants, menus, orders and payments."
     },
     {
       "t": "h3",
@@ -296,7 +296,7 @@
       "items": [
         "Restaurant 42 with its whole menu in one document is one read for the menu page, with no join.",
         "The cost is in the writes. Data copied into many documents has to be changed in all of them, and an array that keeps growing (every order a restaurant ever took) runs into the size limit.",
-        "It fits records that really differ in shape. Zotato's rider sign-up papers differ by country and vehicle: a scooter licence in Mumbai, nothing for a bicycle in Paris.",
+        "It fits records that really differ in shape. Uber Eats' rider sign-up papers differ by country and vehicle: a scooter licence in Mumbai, nothing for a bicycle in Paris.",
         "In an interview the requirements are fixed, so \"the schema might change\" is a weak reason. Name the shape that varies."
       ]
     },
@@ -316,7 +316,7 @@
     {
       "t": "list",
       "items": [
-        "Zotato keeps Casa Verde's menu page in Redis under `menu:42`, and carts by customer (`cart:77`).",
+        "Uber Eats keeps Casa Verde's menu page in Redis under `menu:42`, and carts by customer (`cart:77`).",
         "The database stays the source of truth. When Sofia raises the Margherita's price, the database is updated and `menu:42` is deleted; the next read fills it again.",
         "Model by key: choose the keys from the reads, and accept that nothing can be found except by its key."
       ]
@@ -360,7 +360,7 @@
       "t": "list",
       "items": [
         "\"Customers who order from Casa Verde also order from…\" is two hops: from the restaurant to its customers, then to their other restaurants. A table of edges with an index on each end answers it well.",
-        "Propose a graph database only when the questions go many hops deep and are central to the product. Zotato has none, and every new database is one more system to run and keep in step."
+        "Propose a graph database only when the questions go many hops deep and are central to the product. Uber Eats has none, and every new database is one more system to run and keep in step."
       ]
     },
     {
@@ -374,7 +374,7 @@
         "Model",
         "Good at",
         "Costs",
-        "At Zotato"
+        "At Uber Eats"
       ],
       "rows": [
         [
@@ -427,13 +427,13 @@
     },
     {
       "t": "p",
-      "x": "Each entity becomes a table, and each table gets the columns its screens and rules need, and no more. Zotato's core tables, as they go on the whiteboard:"
+      "x": "Each entity becomes a table, and each table gets the columns its screens and rules need, and no more. Uber Eats' core tables, as they go on the whiteboard:"
     },
     {
       "t": "code",
-      "label": "Zotato's core tables",
+      "label": "Uber Eats' core tables",
       "x": "customers    id PK · name · email UNIQUE · home_region · created_at\nrestaurants  id PK · name · city\ndishes       id PK · restaurant_id FK · name · price_cents CHECK > 0\norders       id PK · customer_id FK · restaurant_id FK · status · total_cents · created_at\norder_items  (order_id FK, dish_id FK) PK · qty CHECK >= 1 · price_cents\npayments     id PK · order_id FK · kind (capture, refund) · provider_ref UNIQUE · amount_cents · status\nriders       id PK · name · city\ndeliveries   order_id PK, FK · rider_id FK · picked_up_at · delivered_at",
-      "say": "Zotato's core tables. Customers, with an id, a name, a unique email, a home region and a sign-up time. Restaurants, with an id, a name and a city. Dishes, each belonging to a restaurant, with a name and a price in cents above zero. Orders, linking a customer and a restaurant, with a status, a total in cents and a time. Order items, keyed by the order and the dish, with a quantity of at least one and the price paid. Payments, each with its own id, pointing at the order, saying whether it is a capture or a refund, with the provider's unique reference, an amount and a status. Riders, with an id, a name and a city. And deliveries, keyed by the order, with the rider and the pickup and delivery times."
+      "say": "Uber Eats' core tables. Customers, with an id, a name, a unique email, a home region and a sign-up time. Restaurants, with an id, a name and a city. Dishes, each belonging to a restaurant, with a name and a price in cents above zero. Orders, linking a customer and a restaurant, with a status, a total in cents and a time. Order items, keyed by the order and the dish, with a quantity of at least one and the price paid. Payments, each with its own id, pointing at the order, saying whether it is a capture or a refund, with the provider's unique reference, an amount and a status. Riders, with an id, a name and a city. And deliveries, keyed by the order, with the rider and the pickup and delivery times."
     },
     {
       "t": "h3",
@@ -443,7 +443,7 @@
       "t": "list",
       "items": [
         "Money as whole cents (`price_cents` 1090 for $10.90) or an exact decimal type. PostgreSQL's documentation recommends `numeric` for money and warns that floating-point values are stored as approximations.",
-        "Times in one zone, UTC, converted for display. Zotato's three regions must agree on when order 9101 was placed: 00:30 UTC, which is 7:30 pm in New York.",
+        "Times in one zone, UTC, converted for display. Uber Eats' three regions must agree on when order 9101 was placed: 00:30 UTC, which is 7:30 pm in New York.",
         "A status with a fixed set of values, checked by the database: placed, cooking, ready, picked up, on the way and delivered, the six steps of an order, or cancelled.",
         "A payment is a row of its own, not a column of the order: Kenji's $3.10 refund is a new payments row next to the $24.90 capture, so the history of the money stays.",
         "The price paid, on the order item. When Sofia later raises the Margherita from $10.90 to $11.50, order 9101 must still say $10.90."
@@ -496,7 +496,7 @@
       "items": [
         "One-to-many: Casa Verde has many dishes, and Priya has many orders. The key goes on the many side: `dishes.restaurant_id`.",
         "Many-to-many: an order holds many dishes, and a dish is in many orders. That needs a table of its own, order_items, with one row for each pair and the facts about that pair: the quantity and the price paid.",
-        "One-to-one: an order has at most one delivery. Ask whether it should simply be columns of orders. Zotato keeps deliveries apart because the Dispatch service writes them, at another time, and pickup orders have none."
+        "One-to-one: an order has at most one delivery. Ask whether it should simply be columns of orders. Uber Eats keeps deliveries apart because the Dispatch service writes them, at another time, and pickup orders have none."
       ]
     },
     {
@@ -552,7 +552,7 @@
     },
     {
       "t": "table",
-      "label": "Zotato's endpoints and their indexes",
+      "label": "Uber Eats' endpoints and their indexes",
       "head": [
         "Endpoint",
         "Query",
@@ -702,7 +702,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato is already split once, by region. Each region has its own database for the restaurants it serves: Casa Verde and its orders live in Virginia, and a London restaurant's orders live in Frankfurt. An order is written and read near its restaurant, its rider and usually its customer. Reading across the Atlantic costs about 80 ms a round trip, so nothing on an order's busy path crosses regions."
+      "x": "Uber Eats is already split once, by region. Each region has its own database for the restaurants it serves: Casa Verde and its orders live in Virginia, and a London restaurant's orders live in Frankfurt. An order is written and read near its restaurant, its rider and usually its customer. Reading across the Atlantic costs about 80 ms a round trip, so nothing on an order's busy path crosses regions."
     },
     {
       "t": "fig",
@@ -731,7 +731,7 @@
       "items": [
         "restaurant_id: Casa Verde's live orders, the tablet's constant question, are on one shard. To keep an order, its items and its payments on that shard, each of those tables needs a restaurant_id column of its own, and their keys must include it: orders keyed by (restaurant_id, id), order_items by (restaurant_id, order_id, dish_id), payments by (restaurant_id, id), and the provider reference unique per restaurant. Then placing an order is still one transaction on one shard.",
         "customer_id: Priya's history is on one shard, but every restaurant's live orders are spread across all of them, and the tablets ask every few seconds.",
-        "Zotato picks restaurant_id, and keeps a smaller copy of each order keyed by customer for the history screen, filled from the stream of changes a few seconds behind. The tracking screen reads the order itself, so the delay never shows.",
+        "Uber Eats picks restaurant_id, and keeps a smaller copy of each order keyed by customer for the history screen, filled from the stream of changes a few seconds behind. The tracking screen reads the order itself, so the delay never shows.",
         "Order numbers need a route too: Kenji types 9101 with no restaurant. Either the order id carries its shard number, or a small table maps each order id to its shard."
       ]
     },
@@ -741,7 +741,7 @@
     },
     {
       "t": "p",
-      "x": "Foreign keys change too. Citus supports a foreign key between two distributed tables only when they are co-located and the key includes the distribution column, or from a distributed table to a reference table, which is copied to every node. Restaurants and dishes can be sharded by the same restaurant id, so the keys from orders and order_items to them stay. orders.customer_id cannot point at a customers table sharded another way. Either customers becomes a reference table, copied to every node, which suits a table read often and written rarely, or the foreign key is dropped after the split and the Orders service checks that the customer exists when it places an order. Zotato does the second, and never deletes a customer, only closes the account, so every order still points at a real customer."
+      "x": "Foreign keys change too. Citus supports a foreign key between two distributed tables only when they are co-located and the key includes the distribution column, or from a distributed table to a reference table, which is copied to every node. Restaurants and dishes can be sharded by the same restaurant id, so the keys from orders and order_items to them stay. orders.customer_id cannot point at a customers table sharded another way. Either customers becomes a reference table, copied to every node, which suits a table read often and written rarely, or the foreign key is dropped after the split and the Orders service checks that the customer exists when it places an order. Uber Eats does the second, and never deletes a customer, only closes the account, so every order still points at a real customer."
     },
     {
       "t": "fig",

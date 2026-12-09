@@ -44,7 +44,7 @@
     {
       "t": "list",
       "items": [
-        "Many reads: 'Zotato has 1 crore daily users making about 20 reads each: 20 crore reads a day, around 2,300 a second on average and 12,000 at dinner. Even with indexes, at dinner each takes 10 to 30 ms. A cache answers in under 2 ms and keeps most of them off the database.'",
+        "Many reads: 'Uber Eats has 1 crore daily users making about 20 reads each: 20 crore reads a day, around 2,300 a second on average and 12,000 at dinner. Even with indexes, at dinner each takes 10 to 30 ms. A cache answers in under 2 ms and keeps most of them off the database.'",
         "An expensive query: 'The home screen's 'popular near you' list joins orders, restaurants and ratings and takes 200 ms. Compute it once a minute per area, keep it in Redis, and serve it in 1 ms.'",
         "A busy database: 'The database CPU sits at 80% at dinner, almost all of it the same menu queries over and over. Caching them should cut its load by 70 to 80%.'",
         "A latency target: 'The menu API must answer in under 10 ms, and the database takes 30 to 50. A cache is the only way to meet it.'"
@@ -64,7 +64,7 @@
       "head": [
         "Step",
         "What to say",
-        "Zotato"
+        "Uber Eats"
       ],
       "rows": [
         [
@@ -143,7 +143,7 @@
     },
     {
       "t": "p",
-      "x": "Most engineers hear 'cache' and picture Redis or Memcached between the application and the database, and that is the one interviewers care about most. But a single Zotato menu view can be served from four caches before the database is ever asked: the phone's own copy, a CDN edge for the dish photos, the app server's memory, and Redis. Even the database keeps its most-used pages in memory (Postgres's shared buffers), which is why a repeated query is faster than the first."
+      "x": "Most engineers hear 'cache' and picture Redis or Memcached between the application and the database, and that is the one interviewers care about most. But a single Uber Eats menu view can be served from four caches before the database is ever asked: the phone's own copy, a CDN edge for the dish photos, the app server's memory, and Redis. Even the database keeps its most-used pages in memory (Postgres's shared buffers), which is why a repeated query is faster than the first."
     },
     {
       "t": "fig",
@@ -451,7 +451,7 @@
         "Who reads or writes the database",
         "Good at",
         "Watch out for",
-        "Zotato"
+        "Uber Eats"
       ],
       "rows": [
         [
@@ -641,7 +641,7 @@
     },
     {
       "t": "p",
-      "x": "For example, Zotato caches the 'popular near you' list for each area with a 60-second TTL. At 20:01:00, at the dinner peak, the list for a busy area expires; every request in that instant misses and runs the same 200 ms query. If enough arrive, the database slows, more requests pile up behind it, and the slowdown spreads to everything else that database serves."
+      "x": "For example, Uber Eats caches the 'popular near you' list for each area with a 60-second TTL. At 20:01:00, at the dinner peak, the list for a busy area expires; every request in that instant misses and runs the same 200 ms query. If enough arrive, the database slows, more requests pile up behind it, and the slowdown spreads to everything else that database serves."
     },
     {
       "t": "list",
@@ -720,7 +720,7 @@
     },
     {
       "t": "p",
-      "x": "For example, during a cricket final Zotato's home banner, the key promo:final-night, is read by every user who opens the app: lakhs of reads a second, all on one Redis node. Everything is working as designed, and that node is still the bottleneck."
+      "x": "For example, during a cricket final Uber Eats' home banner, the key promo:final-night, is read by every user who opens the app: lakhs of reads a second, all on one Redis node. Everything is working as designed, and that node is still the bottleneck."
     },
     {
       "t": "fig",
