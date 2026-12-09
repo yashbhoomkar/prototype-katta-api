@@ -88,7 +88,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato keeps a writable copy of its orders and its restaurant stock in two regions. A region is a group of data centres in one part of the world. Virginia (US East) is the home region. Frankfurt serves Europe. Each copy is called a replica, and each replica accepts writes. A third region, Mumbai, joins later, when a side must win a vote."
+      "x": "Zotato runs three regions. A region is a group of data centres in one part of the world. Virginia (US East) is the home region, Frankfurt serves Europe and Mumbai serves Asia. For its London restaurants, Zotato keeps a writable copy of the orders and the stock in two of them: Frankfurt, near the diners, and Virginia, where the partner service that restaurant tills talk to runs. Each copy is called a replica, and each replica accepts writes. Mumbai comes into this story later, when a side must win a vote."
     },
     {
       "t": "p",
@@ -345,7 +345,7 @@
       "t": "list",
       "items": [
         "Say that refusing is not enough by itself. The system needs a rule that lets only one side write: a majority of voters.",
-        "Point out that two regions can't form a majority. Ask for a third voter, in a third region.",
+        "Point out that two regions can't keep a majority when the link between them drops: each side holds 1 of 2. Ask for a third voter, in a third region.",
         "Name the cost: users on the minority side get errors. Say who they are and what the app shows them.",
         "If leaders come up, mention terms or fencing numbers, which stop an old leader from writing after a new one is elected."
       ]
@@ -430,7 +430,7 @@
         },
         {
           "t": "p",
-          "x": "Taking the furthest order status works for the same reason. The result does not depend on the order in which states arrive, and repeating a state changes nothing. The limit is that a CRDT can only express rules like these. \"Never sell more portions than we have\" is not one of them, because it depends on the total, which no replica sees alone. Such rules need the refusing design, or the escrow described below."
+          "x": "Taking the furthest order status goes one step further. The result does not depend on the order in which states arrive, and repeating a state changes nothing. The counter can't say the second part: it needs each +1 delivered exactly once, or a resent update is counted twice. The limit is that a CRDT can only express rules like these. \"Never sell more portions than we have\" is not one of them, because it depends on the total, which no replica sees alone. Such rules need the refusing design, or the escrow described below."
         }
       ]
     },
@@ -583,7 +583,7 @@
     {
       "t": "list",
       "items": [
-        "Synchronous: Frankfurt writes locally (about 2 ms), then waits until Virginia confirms (about 80 ms round trip). Priya's app waits about 82 ms. When she gets \"OK\", both copies hold the order, so a reader in Virginia sees it at once.",
+        "Synchronous: Frankfurt writes locally (about 2 ms), then waits until Virginia confirms (about 80 ms round trip). Priya's app waits about 82 ms. When she gets \"OK\", both copies hold the order. A reader in Virginia sees it at once only if Virginia confirmed after applying the write, not just after storing it (PostgreSQL's `remote_apply`, below).",
         "Asynchronous: Frankfurt writes locally and answers after about 2 ms. The copy travels to Virginia in the background. Priya's app is fast, but for a moment a reader in Virginia, such as Nadia's partner service, still sees the old stock."
       ]
     },
@@ -649,7 +649,7 @@
     },
     {
       "t": "p",
-      "x": "Priya needs read-your-writes and monotonic reads. She doesn't need strong consistency. If her order doesn't show in \"My orders\" a second after she placed it, she will think it failed and order again. If the status goes from \"preparing\" back to \"placed\", she will think something is wrong. Nadia, on the other side, can see the order a moment later without any harm, and eventual is enough."
+      "x": "Priya needs read-your-writes and monotonic reads. She doesn't need strong consistency. If her order doesn't show in \"My orders\" a second after she placed it, she will think it failed and order again. If the status goes from \"preparing\" back to \"placed\", she will think something is wrong. Nadia's order screen, on the other side, can show the order a moment later without any harm, and eventual is enough there. Her stock count is different: the last portions need the refuse or escrow choice from the per-feature section."
     },
     {
       "t": "fig",
