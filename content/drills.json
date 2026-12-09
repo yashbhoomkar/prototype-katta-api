@@ -155,9 +155,9 @@
     {
       "id": "cap-choice",
       "q": "When do you choose consistency over availability?",
-      "a": "When showing stale data would be a disaster: seat booking, stock, money. For each feature ask: would it be a disaster if users briefly saw inconsistent data? If yes, choose consistency; if not, stay available.",
+      "a": "Ask per feature: if the regions can't talk, which is worse for the user, an error or a wrong answer? Refuse where a wrong answer costs money: payment, the last units of stock, an account balance. Accept where a stale answer is fine: menus, order status, ratings.",
       "article": "concepts/cap-theorem",
-      "section": "The three letters",
+      "section": "Refuse where a wrong answer costs money",
       "problem": "ticket-booking"
     },
     {

@@ -92,7 +92,7 @@
     },
     {
       "t": "p",
-      "x": "Priya, user 77, lives in New York and is in London for work. Her app talks to Frankfurt, the nearest region. Sofia runs restaurant 42 in London. Her till syncs stock through Zotato's partner service, and that service runs in the home region, Virginia. So Priya's writes land in Frankfurt, and the restaurant's writes land in Virginia."
+      "x": "Priya, user 77, lives in New York and is in London for work. Her app talks to Frankfurt, the nearest region. Nadia runs Olive & Thyme, restaurant 58, in London. Her till syncs stock through Zotato's partner service, and that service runs in the home region, Virginia. So Priya's writes land in Frankfurt, and the restaurant's writes land in Virginia."
     },
     {
       "t": "h3",
@@ -105,7 +105,7 @@
     {
       "t": "fig",
       "id": "cap-normal",
-      "cap": "Two regions, each with a copy: order 9101 is written in Frankfurt and copied to Virginia over a link with a round trip of about 80 ms."
+      "cap": "Two regions, each with a copy: order 9214 is written in Frankfurt and copied to Virginia over a link with a round trip of about 80 ms."
     },
     {
       "t": "h3",
@@ -117,12 +117,12 @@
     },
     {
       "t": "p",
-      "x": "At that moment two things happen. Priya orders the last portion of the day's special, mushroom risotto: order 9101, $24.90. Frankfurt reads the stock, sees 1, and sets it to 0. At the same moment, Sofia sells the same last portion to a walk-in diner at the till. The partner service in Virginia reads the stock, sees 1, and sets it to 0. One portion, two buyers, and neither region knows about the other sale."
+      "x": "At that moment two things happen. Priya orders the last portion of the day's special, mushroom risotto: order 9214, $18.40. Frankfurt reads the stock, sees 1, and sets it to 0. At the same moment, Nadia sells the same last portion to a walk-in diner at the till. The partner service in Virginia reads the stock, sees 1, and sets it to 0. One portion, two buyers, and neither region knows about the other sale."
     },
     {
       "t": "fig",
       "id": "cap-partition",
-      "cap": "At 19:30 the link between Virginia and Frankfurt is cut: Priya's order sets stock 1 to 0 in Frankfurt, Sofia's sale sets stock 1 to 0 in Virginia, and the copies of each write are lost."
+      "cap": "At 19:30 the link between Virginia and Frankfurt is cut: Priya's order sets stock 1 to 0 in Frankfurt, Nadia's sale sets stock 1 to 0 in Virginia, and the copies of each write are lost."
     },
     {
       "t": "h3",
@@ -283,7 +283,7 @@
     },
     {
       "t": "p",
-      "x": "Now take a cut that leaves Frankfurt unable to reach Virginia or Mumbai. Virginia and Mumbai hold 2 of 3 votes. They carry on. Frankfurt holds 1 of 3, so it refuses. Priya's request fails with \"Can't place your order right now, try again\". Sofia's sale of the last portion goes through in Virginia. When the link returns, Frankfurt catches up, and Priya learns that the portion is gone. Nothing was sold twice."
+      "x": "Now take a cut that leaves Frankfurt unable to reach Virginia or Mumbai. Virginia and Mumbai hold 2 of 3 votes. They carry on. Frankfurt holds 1 of 3, so it refuses. Priya's request fails with \"Can't place your order right now, try again\". Nadia's sale of the last portion goes through in Virginia. When the link returns, Frankfurt catches up, and Priya learns that the portion is gone. Nothing was sold twice."
     },
     {
       "t": "fig",
@@ -296,7 +296,7 @@
     },
     {
       "t": "p",
-      "x": "Users on the minority side get errors, for as long as the partition lasts. A write from Frankfurt also has to reach the leader, so in normal running it pays the 80 ms round trip to Virginia. That is the price of one truth. The section on the price when nothing is broken comes back to it."
+      "x": "Users on the minority side get errors, for as long as the partition lasts. Writes cost time too, even in normal running. Say the leader is in Virginia. A write from Frankfurt travels to the leader (about 40 ms one way). The leader needs a second voter to acknowledge it, and Frankfurt can be that voter (about 80 ms round trip). Then the reply travels back (about 40 ms). The write takes about 160 ms, two cross-region round trips. That is the price of one truth. The section on the price when nothing is broken comes back to it."
     },
     {
       "t": "h3",
@@ -461,7 +461,7 @@
     },
     {
       "t": "p",
-      "x": "Taking payment is first. Priya's card must be charged $24.90 exactly once. Charging twice is worse than telling her to try again. The last units of stock come next. Selling one that is not there means a refund, a cancelled meal and a lost customer. A user's account balance is the third: a balance that two regions change at once can go negative."
+      "x": "Taking payment is first. Priya's card must be charged $18.40 exactly once. Charging twice is worse than telling her to try again. The last units of stock come next. Selling one that is not there means a refund, a cancelled meal and a lost customer. A user's account balance is the third: a balance that two regions change at once can go negative."
     },
     {
       "t": "h3",
@@ -469,7 +469,7 @@
     },
     {
       "t": "p",
-      "x": "The menu and the photos can be a minute old. Nobody is hurt by a dish that has just been renamed. The order status can lag. It only moves forward, so two copies merge by taking the furthest. Ratings can arrive late, and the average is a sum. Kenji's rider location is sent every few seconds. A late ping is useless anyway, so the newest one wins and a lost one costs nothing."
+      "x": "The menu and the photos can be a minute old. Nobody is hurt by a dish that has just been renamed. The order status can lag. It only moves forward, so two copies merge by taking the furthest. Ratings can arrive late. Each region keeps the sum of its ratings and their count, and the average is their ratio, so merging adds the sums and the counts. The rider's location is sent every few seconds. A late ping is useless anyway, so the newest one wins and a lost one costs nothing."
     },
     {
       "t": "table",
@@ -482,7 +482,7 @@
       ],
       "rows": [
         [
-          "Payment of $24.90 for order 9101",
+          "Payment of $18.40 for order 9214",
           "Refuse",
           "A double charge or a lost charge costs real money",
           "Priya sees \"Can't place your order right now, try again\""
@@ -514,11 +514,11 @@
         [
           "Ratings",
           "Accept",
-          "Late ratings can be added in afterwards",
+          "Each region keeps a sum and a count, and the average is their ratio, so late ratings add in afterwards",
           "The average updates a few minutes later"
         ],
         [
-          "Kenji's rider location",
+          "The rider's location",
           "Accept",
           "The newest ping wins, and a missed one is replaced in seconds",
           "The map dot may pause, then jump"
@@ -528,7 +528,7 @@
     {
       "t": "fig",
       "id": "cap-per-feature",
-      "cap": "Zotato's data sorted by what a wrong answer costs: refuse for payment of $24.90, the last units of stock and account balance; accept for menu, photos, order status, ratings and rider location."
+      "cap": "Zotato's data sorted by what a wrong answer costs: refuse for payment of $18.40, the last units of stock and account balance; accept for menu, photos, order status, ratings and rider location."
     },
     {
       "t": "h3",
@@ -536,7 +536,7 @@
     },
     {
       "t": "p",
-      "x": "Between refusing and accepting there is a third way for counted stock: split it in advance. At 18:00 restaurant 42 has 10 portions of the special. Zotato gives 6 to Virginia and 4 to Frankfurt. Each region sells from its own share and needs no conversation with the other. During a partition each region keeps selling until its share runs out, and the total can never go above 10, because no portion belongs to two regions."
+      "x": "Between refusing and accepting there is a third way for counted stock: split it in advance. At 18:00 Olive & Thyme (restaurant 58) has 10 portions of the special. Zotato gives 6 to Virginia and 4 to Frankfurt. Each region sells from its own share and needs no conversation with the other. During a partition each region keeps selling until its share runs out, and the total can never go above 10, because no portion belongs to two regions."
     },
     {
       "t": "p",
@@ -584,7 +584,7 @@
       "t": "list",
       "items": [
         "Synchronous: Frankfurt writes locally (about 2 ms), then waits until Virginia confirms (about 80 ms round trip). Priya's app waits about 82 ms. When she gets \"OK\", both copies hold the order, so a reader in Virginia sees it at once.",
-        "Asynchronous: Frankfurt writes locally and answers after about 2 ms. The copy travels to Virginia in the background. Priya's app is fast, but for a moment a reader in Virginia, such as Sofia's partner service, still sees the old stock."
+        "Asynchronous: Frankfurt writes locally and answers after about 2 ms. The copy travels to Virginia in the background. Priya's app is fast, but for a moment a reader in Virginia, such as Nadia's partner service, still sees the old stock."
       ]
     },
     {
@@ -633,7 +633,7 @@
       "t": "list",
       "items": [
         "Linearisable (strong): every read sees the latest write, as if there were one copy. This is the consistency the theorem means, and the most expensive.",
-        "Read your writes: a user always sees her own writes. Priya places order 9101 and sees it in her list at once, even if other people would not see it for a moment.",
+        "Read your writes: a user always sees her own writes. Priya places order 9214 and sees it in her list at once, even if other people would not see it for a moment.",
         "Monotonic reads: a user's reads never go back in time. Once Priya has seen \"preparing\", she doesn't see \"placed\" again.",
         "Causal: if one write could have influenced another, everyone sees them in that order. A rating appears after the order it rates, never before.",
         "Eventual: if the writes stop, all copies end up equal. Until then, different readers can see different things."
@@ -649,7 +649,7 @@
     },
     {
       "t": "p",
-      "x": "Priya needs read-your-writes and monotonic reads. She doesn't need strong consistency. If her order doesn't show in \"My orders\" a second after she placed it, she will think it failed and order again. If the status goes from \"preparing\" back to \"placed\", she will think something is wrong. Sofia, on the other side, can see the order a moment later without any harm, and eventual is enough."
+      "x": "Priya needs read-your-writes and monotonic reads. She doesn't need strong consistency. If her order doesn't show in \"My orders\" a second after she placed it, she will think it failed and order again. If the status goes from \"preparing\" back to \"placed\", she will think something is wrong. Nadia, on the other side, can see the order a moment later without any harm, and eventual is enough."
     },
     {
       "t": "fig",
@@ -717,7 +717,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato's example has N = 3 copies of restaurant 42's stock, in Virginia, Frankfurt and Mumbai, with W = 2 and R = 2. Since 2 + 2 > 3, the read set always includes at least one copy that has the latest value. The reader compares versions and takes the newest."
+      "x": "Zotato's example has N = 3 copies of restaurant 58's stock, in Virginia, Frankfurt and Mumbai, with W = 2 and R = 2. Since 2 + 2 > 3, the read set always includes at least one copy that has the latest value. The reader compares versions and takes the newest."
     },
     {
       "t": "fig",
@@ -764,7 +764,7 @@
     },
     {
       "t": "p",
-      "x": "A global table copies a table across regions. It has two modes, chosen when the table is created. The default, multi-Region eventual consistency (MREC), replicates asynchronously, typically within a second, and resolves conflicts by last writer wins per item. In this mode, a strongly consistent read can still be stale if the item was last written in another region. The other mode, multi-Region strong consistency (MRSC), replicates each change to at least one other region before the write returns, so strongly consistent reads on any replica return the latest version. It needs exactly three regions, or two plus a witness in a third. This is the majority rule from refusing writes, and it costs a cross-region round trip on writes."
+      "x": "A global table copies a table across regions. It has two modes, chosen when the table is created. The default, multi-Region eventual consistency (MREC), replicates asynchronously, typically within a second, and resolves conflicts by last writer wins per item. In this mode, a strongly consistent read can still be stale if the item was last written in another region. The other mode, multi-Region strong consistency (MRSC), replicates each change to at least one other region before the write returns, so strongly consistent reads on any replica return the latest version. It needs exactly three regions, or two plus a witness in a third. This is the majority rule from refusing writes, and it adds cross-region latency to writes and to strongly consistent reads."
     },
     {
       "t": "h3",
@@ -780,7 +780,7 @@
     },
     {
       "t": "p",
-      "x": "Streaming replication in PostgreSQL is asynchronous by default. To make a commit wait for a standby, set `synchronous_standby_names` to a non-empty list, and then choose `synchronous_commit`. The values are `remote_apply` (the standby has applied the change, so queries there see it), `on` (the default: the standby has flushed it to disk), `remote_write` (the standby has written it to the file system), `local` (wait only for the local flush) and `off`. With several standbys, `FIRST 1 (s1, s2)` waits for the first in the list, and `ANY 1 (s1, s2)` waits for any one of them, which is a quorum."
+      "x": "Streaming replication in PostgreSQL is asynchronous by default. To make a commit wait for a standby, set `synchronous_standby_names` to a non-empty list, and then choose `synchronous_commit`. The values are `remote_apply` (the standby has applied the change, so queries there see it), `on` (the default: the standby has flushed it to disk), `remote_write` (the standby has written it to the file system), `local` (wait only for the local flush) and `off`. With several standbys, `FIRST 1 (s1, s2)` waits for the highest-priority standby that is connected and streaming (s1, or s2 if s1 is down), and `ANY 1 (s1, s2)` waits for any one of them, which is a quorum."
     },
     {
       "t": "table",
@@ -799,7 +799,7 @@
         [
           "DynamoDB",
           "ConsistentRead on a read; MREC or MRSC on a global table",
-          "Strong reads cost more latency; MRSC adds a cross-region round trip to writes and needs three regions"
+          "Strong reads cost more latency; MRSC adds cross-region latency to writes and to strongly consistent reads, and needs three regions"
         ],
         [
           "Spanner",
@@ -832,15 +832,15 @@
     },
     {
       "t": "p",
-      "x": "At 19:33 the link between Virginia and Frankfurt returns. The partition is over, but the work is not. Brewer's 2012 article describes three steps for a system that can partition: detect the partition, enter an explicit partition mode, and then recover. Recovery means restoring consistency and compensating for mistakes made during the partition."
+      "x": "At 19:33 the link between Virginia and Frankfurt returns. The partition is over, but the work is not. Brewer's 2012 article describes three steps for a system that can partition: detect the start of a partition, so that the system enters an explicit partition mode, and then recover. At 19:30 the timeouts fire and both regions detect the partition. For the three minutes that follow they run in partition mode, with the rules chosen for each feature. At 19:33 recovery begins. Recovery means restoring consistency and compensating for mistakes made during the partition."
     },
     {
       "t": "h3",
-      "x": "Detect, then exchange"
+      "x": "Exchange what each side missed"
     },
     {
       "t": "p",
-      "x": "First, the regions notice that they can talk again. Each region then sends the writes that the other missed during the three minutes. Frankfurt holds the writes made for users in London, including order 9101. Virginia holds the writes from the partner service, including Sofia's sale at the till."
+      "x": "First, at 19:33, the regions notice that they can talk again. Each region then sends the writes that the other missed during the three minutes. Frankfurt holds the writes made for users in London, including order 9214. Virginia holds the writes from the partner service, including Nadia's sale at the till."
     },
     {
       "t": "h3",
@@ -848,7 +848,7 @@
     },
     {
       "t": "p",
-      "x": "Each kind of data merges by the rule picked per feature. Order statuses take the furthest state. Ratings are added. Rider locations keep the newest ping. The rules are written down before any partition happens, so both regions reach the same result without discussion."
+      "x": "Each kind of data merges by the rule picked per feature. Order statuses take the furthest state. Ratings are merged by adding the sums and the counts per region. Rider locations keep the newest ping. The rules are written down before any partition happens, so both regions reach the same result without discussion."
     },
     {
       "t": "h3",
@@ -856,7 +856,7 @@
     },
     {
       "t": "p",
-      "x": "Say Zotato had kept accepting the last portions, as in the accepting design above. The merge now finds one portion with two buyers. No rule can merge that. The rule agreed in advance says that the sale at the till stands, because the kitchen has already started on it. Priya's order 9101 is cancelled. Her $24.90 is refunded, and she gets a voucher with an apology. The compensation is part of the design, not an accident."
+      "x": "Say Zotato had kept accepting the last portions, as in the accepting design above. The stock merge is silent: both sides wrote \"set stock to 0\", so the copies agree and show no conflict. The double sale shows up when Zotato reconciles the order records, which hold two confirmed orders for one portion. No rule can merge that. The rule agreed in advance says that the sale at the till stands, because the kitchen has already started on it. Priya's order 9214 is cancelled. Her $18.40 is refunded, and she gets a voucher with an apology. The compensation is part of the design, not an accident."
     },
     {
       "t": "fig",
@@ -886,7 +886,7 @@
     {
       "t": "list",
       "items": [
-        "Describe recovery in order: detect the end of the partition, exchange the missed writes, merge by the agreed rules, compensate the rest.",
+        "Describe it in order: detect the start of the partition, run in partition mode, then at the end exchange the missed writes, merge by the agreed rules, compensate the rest.",
         "Say the merge rules are chosen in advance, per kind of data.",
         "Give one compensation: a refund and a voucher for the second buyer of the last portion.",
         "Close with the question: if the regions can't talk, should this feature refuse or accept?"
