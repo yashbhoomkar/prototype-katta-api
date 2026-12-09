@@ -7,7 +7,7 @@
   "access": "paid",
   "date": "9 Dec 2026",
   "title": "CAP theorem: when two copies can't talk",
-  "dek": "What a partition is, why a system must refuse or accept while one lasts, who may write, how copies are merged afterwards, choosing per feature, the latency price when nothing is broken, the levels between strong and eventual, how real databases expose the choice, and recovery. Told through one Zotato order.",
+  "dek": "What a partition is, why a system must refuse or accept while one lasts, who may write, how copies are merged afterwards, choosing per feature, the latency price when nothing is broken, the levels between strong and eventual, how real databases expose the choice, and recovery. Told through one Uber Eats order.",
   "sources": [
     {
       "label": "Brewer (2000): Towards robust distributed systems (PODC keynote slides)",
@@ -88,11 +88,11 @@
     },
     {
       "t": "p",
-      "x": "Zotato runs three regions. A region is a group of data centres in one part of the world. Virginia (US East) is the home region, Frankfurt serves Europe and Mumbai serves Asia. For its London restaurants, Zotato keeps a writable copy of the orders and the stock in two of them: Frankfurt, near the diners, and Virginia, where the partner service that restaurant tills talk to runs. Each copy is called a replica, and each replica accepts writes. Mumbai comes into this story later, when a side must win a vote."
+      "x": "Uber Eats runs three regions in this story. The numbers and design here are our own estimates, not Uber's. A region is a group of data centres in one part of the world. Virginia (US East) is the home region, Frankfurt serves Europe and Mumbai serves Asia. For its London restaurants, Uber Eats keeps a writable copy of the orders and the stock in two of them: Frankfurt, near the diners, and Virginia, where the partner service that restaurant tills talk to runs. Each copy is called a replica, and each replica accepts writes. Mumbai comes into this story later, when a side must win a vote."
     },
     {
       "t": "p",
-      "x": "Priya, user 77, lives in New York and is in London for work. Her app talks to Frankfurt, the nearest region. Nadia runs Olive & Thyme, restaurant 58, in London. Her till syncs stock through Zotato's partner service, and that service runs in the home region, Virginia. So Priya's writes land in Frankfurt, and the restaurant's writes land in Virginia."
+      "x": "Priya, user 77, lives in New York and is in London for work. Her app talks to Frankfurt, the nearest region. Nadia runs Olive & Thyme, restaurant 58, in London. Her till syncs stock through Uber Eats' partner service, and that service runs in the home region, Virginia. So Priya's writes land in Frankfurt, and the restaurant's writes land in Virginia."
     },
     {
       "t": "h3",
@@ -255,7 +255,7 @@
     },
     {
       "t": "p",
-      "x": "Suppose Zotato chooses consistency for the stock count. The refusing side must still be sure that it is the only side writing. Otherwise, each side may write alone, and the two copies drift apart."
+      "x": "Suppose Uber Eats chooses consistency for the stock count. The refusing side must still be sure that it is the only side writing. Otherwise, each side may write alone, and the two copies drift apart."
     },
     {
       "t": "h3",
@@ -279,7 +279,7 @@
     },
     {
       "t": "p",
-      "x": "Two regions can't do this on their own. If Virginia and Frankfurt are the only voters, then when the link drops each side holds 1 of 2, which is not more than half. Both refuse, and Zotato can't take any order at all. The fix is a third voter. Zotato adds Mumbai."
+      "x": "Two regions can't do this on their own. If Virginia and Frankfurt are the only voters, then when the link drops each side holds 1 of 2, which is not more than half. Both refuse, and Uber Eats can't take any order at all. The fix is a third voter. Uber Eats adds Mumbai."
     },
     {
       "t": "p",
@@ -312,7 +312,7 @@
     },
     {
       "t": "p",
-      "x": "In Zotato's case, the old leader in Frankfurt is at term 4 and the new one in Virginia at term 5. A stock write tagged 4 arrives after the storage has seen term 5, and it is rejected."
+      "x": "In Uber Eats' case, the old leader in Frankfurt is at term 4 and the new one in Virginia at term 5. A stock write tagged 4 arrives after the storage has seen term 5, and it is rejected."
     },
     {
       "t": "fig",
@@ -356,7 +356,7 @@
     },
     {
       "t": "p",
-      "x": "Suppose Zotato chooses availability for the stock count instead. Both regions keep accepting orders. Nobody sees an error. The price comes at 19:33."
+      "x": "Suppose Uber Eats chooses availability for the stock count instead. Both regions keep accepting orders. Nobody sees an error. The price comes at 19:33."
     },
     {
       "t": "h3",
@@ -393,7 +393,7 @@
     },
     {
       "t": "p",
-      "x": "Dynamo tracks versions with vector clocks, which are lists of (node, counter) pairs. They show whether one version came after another, or whether the two happened independently. Independent versions are the ones the application has to merge. For Zotato's cart, merging means taking the union of items, which is safe for adding dishes and risky for removing them."
+      "x": "Dynamo tracks versions with vector clocks, which are lists of (node, counter) pairs. They show whether one version came after another, or whether the two happened independently. Independent versions are the ones the application has to merge. For Uber Eats' cart, merging means taking the union of items, which is safe for adding dishes and risky for removing them."
     },
     {
       "t": "h3",
@@ -449,11 +449,11 @@
     },
     {
       "t": "h2",
-      "x": "Which Zotato data needs which"
+      "x": "Which Uber Eats data needs which"
     },
     {
       "t": "p",
-      "x": "Zotato does not have to choose once for the whole system. Brewer's 2012 article says the choice can differ by subsystem, operation and data. So decide per feature, with one question: if the regions can't talk, which is worse for the user, an error or a wrong answer?"
+      "x": "Uber Eats does not have to choose once for the whole system. Brewer's 2012 article says the choice can differ by subsystem, operation and data. So decide per feature, with one question: if the regions can't talk, which is worse for the user, an error or a wrong answer?"
     },
     {
       "t": "h3",
@@ -473,9 +473,9 @@
     },
     {
       "t": "table",
-      "label": "Zotato data, what each region does during a partition, and what the user sees",
+      "label": "Uber Eats data, what each region does during a partition, and what the user sees",
       "head": [
-        "Zotato data",
+        "Uber Eats data",
         "Refuse or accept",
         "Why",
         "What the user sees"
@@ -528,7 +528,7 @@
     {
       "t": "fig",
       "id": "cap-per-feature",
-      "cap": "Zotato's data sorted by what a wrong answer costs: refuse for payment of $18.40, the last units of stock and account balance; accept for menu, photos, order status, ratings and rider location."
+      "cap": "Uber Eats' data sorted by what a wrong answer costs: refuse for payment of $18.40, the last units of stock and account balance; accept for menu, photos, order status, ratings and rider location."
     },
     {
       "t": "h3",
@@ -536,7 +536,7 @@
     },
     {
       "t": "p",
-      "x": "Between refusing and accepting there is a third way for counted stock: split it in advance. At 18:00 Olive & Thyme (restaurant 58) has 10 portions of the special. Zotato gives 6 to Virginia and 4 to Frankfurt. Each region sells from its own share and needs no conversation with the other. During a partition each region keeps selling until its share runs out, and the total can never go above 10, because no portion belongs to two regions."
+      "x": "Between refusing and accepting there is a third way for counted stock: split it in advance. At 18:00 Olive & Thyme (restaurant 58) has 10 portions of the special. Uber Eats gives 6 to Virginia and 4 to Frankfurt. Each region sells from its own share and needs no conversation with the other. During a partition each region keeps selling until its share runs out, and the total can never go above 10, because no portion belongs to two regions."
     },
     {
       "t": "p",
@@ -549,7 +549,7 @@
     },
     {
       "t": "p",
-      "x": "Escrow has a cost. One region can run out while the other still has portions, and customers there see \"sold out\" for something that exists. Zotato has to move shares between regions when the link works. It trades some availability of stock for a guarantee against overselling."
+      "x": "Escrow has a cost. One region can run out while the other still has portions, and customers there see \"sold out\" for something that exists. Uber Eats has to move shares between regions when the link works. It trades some availability of stock for a guarantee against overselling."
     },
     {
       "t": "h3",
@@ -594,7 +594,7 @@
     },
     {
       "t": "p",
-      "x": "The bill is paid on every write, every day. A checkout that makes five synchronous writes in a row waits about 5 times 80 ms, or 400 ms, more than one that answers locally. A write that needs a majority vote pays more: about 160 ms from Frankfurt when the leader is in Virginia, as the refusing design showed. This is the cost Zotato pays all day, not for three minutes. It is why the choice matters in the interview."
+      "x": "The bill is paid on every write, every day. A checkout that makes five synchronous writes in a row waits about 5 times 80 ms, or 400 ms, more than one that answers locally. A write that needs a majority vote pays more: about 160 ms from Frankfurt when the leader is in Virginia, as the refusing design showed. This is the cost Uber Eats pays all day, not for three minutes. It is why the choice matters in the interview."
     },
     {
       "t": "h3",
@@ -717,7 +717,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato's example has N = 3 copies of restaurant 58's stock, in Virginia, Frankfurt and Mumbai, with W = 2 and R = 2. Since 2 + 2 > 3, the read set always includes at least one copy that has the latest value. The reader compares versions and takes the newest."
+      "x": "Uber Eats' example has N = 3 copies of restaurant 58's stock, in Virginia, Frankfurt and Mumbai, with W = 2 and R = 2. Since 2 + 2 > 3, the read set always includes at least one copy that has the latest value. The reader compares versions and takes the newest."
     },
     {
       "t": "fig",
@@ -752,7 +752,7 @@
     },
     {
       "t": "p",
-      "x": "Take Zotato with copies in each region. A write at LOCAL_QUORUM in Frankfurt answers in about 2 ms and doesn't wait for Virginia. A write at EACH_QUORUM waits for a majority in every region, so it takes at least one round trip, about 80 ms, and can't complete while the link is down."
+      "x": "Take Uber Eats with copies in each region. A write at LOCAL_QUORUM in Frankfurt answers in about 2 ms and doesn't wait for Virginia. A write at EACH_QUORUM waits for a majority in every region, so it takes at least one round trip, about 80 ms, and can't complete while the link is down."
     },
     {
       "t": "h3",
@@ -856,7 +856,7 @@
     },
     {
       "t": "p",
-      "x": "Say Zotato had kept accepting the last portions, as in the accepting design above. The stock merge is silent: both sides wrote \"set stock to 0\", so the copies agree and show no conflict. The double sale shows up when Zotato reconciles the order records, which hold two confirmed orders for one portion. No rule can merge that. The rule agreed in advance says that the sale at the till stands, because the kitchen has already started on it. Priya's order 9214 is cancelled. Her $18.40 is refunded, and she gets a voucher with an apology. The compensation is part of the design, not an accident."
+      "x": "Say Uber Eats had kept accepting the last portions, as in the accepting design above. The stock merge is silent: both sides wrote \"set stock to 0\", so the copies agree and show no conflict. The double sale shows up when Uber Eats reconciles the order records, which hold two confirmed orders for one portion. No rule can merge that. The rule agreed in advance says that the sale at the till stands, because the kitchen has already started on it. Priya's order 9214 is cancelled. Her $18.40 is refunded, and she gets a voucher with an apology. The compensation is part of the design, not an accident."
     },
     {
       "t": "fig",
@@ -869,7 +869,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato keeps a record of each conflict: the order, the rule that ran, and the compensation given. Support can then explain to Priya what happened, and the team can count how often it happens. If it happens often, the choice for that feature may need to change, toward refusing or escrow."
+      "x": "Uber Eats keeps a record of each conflict: the order, the rule that ran, and the compensation given. Support can then explain to Priya what happened, and the team can count how often it happens. If it happens often, the choice for that feature may need to change, toward refusing or escrow."
     },
     {
       "t": "h3",
