@@ -5,387 +5,892 @@
   "no": "CONCEPT // 07",
   "tag": "CAP THEOREM",
   "access": "paid",
-  "date": "9 Nov 2026",
-  "title": "CAP theorem: what to do when copies can't talk",
-  "dek": "The first question of your non-functional requirements, designing for consistency or for availability, and choosing consistency per feature, with the levels between strong and eventual.",
+  "date": "9 Dec 2026",
+  "title": "CAP theorem: when two copies can't talk",
+  "dek": "What a partition is, why a system must refuse or accept while one lasts, who may write, how copies are merged afterwards, choosing per feature, the latency price when nothing is broken, the levels between strong and eventual, how real databases expose the choice, and recovery. Told through one Uber Eats order.",
+  "sources": [
+    {
+      "label": "Brewer (2000): Towards robust distributed systems (PODC keynote slides)",
+      "url": "https://people.eecs.berkeley.edu/~brewer/cs262b-2004/PODC-keynote.pdf"
+    },
+    {
+      "label": "Gilbert and Lynch (2002): Brewer's conjecture and the feasibility of consistent, available, partition-tolerant web services",
+      "url": "https://doi.org/10.1145/564585.564601"
+    },
+    {
+      "label": "Herlihy and Wing (1990): Linearizability: a correctness condition for concurrent objects",
+      "url": "https://doi.org/10.1145/78969.78972"
+    },
+    {
+      "label": "Brewer (2012): CAP twelve years later: how the \"rules\" have changed",
+      "url": "https://doi.org/10.1109/MC.2012.37"
+    },
+    {
+      "label": "Brewer (2012): CAP twelve years later (InfoQ copy of the IEEE Computer article)",
+      "url": "https://www.infoq.com/articles/cap-twelve-years-later-how-the-rules-have-changed/"
+    },
+    {
+      "label": "Ongaro and Ousterhout (2014): In search of an understandable consensus algorithm",
+      "url": "https://raft.github.io/raft.pdf"
+    },
+    {
+      "label": "DeCandia et al. (2007): Dynamo: Amazon's highly available key-value store",
+      "url": "https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf"
+    },
+    {
+      "label": "Shapiro, Preguica, Baquero and Zawirski (2011): Conflict-free replicated data types",
+      "url": "https://inria.hal.science/inria-00609399"
+    },
+    {
+      "label": "Abadi (2012): Consistency tradeoffs in modern distributed database system design",
+      "url": "https://doi.org/10.1109/MC.2012.33"
+    },
+    {
+      "label": "Terry et al. (1994): Session guarantees for weakly consistent replicated data",
+      "url": "https://doi.org/10.1109/PDIS.1994.331722"
+    },
+    {
+      "label": "Apache Cassandra documentation: Dynamo (tunable consistency and consistency levels)",
+      "url": "https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html"
+    },
+    {
+      "label": "Amazon DynamoDB documentation: Read consistency",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html"
+    },
+    {
+      "label": "Amazon DynamoDB documentation: How global tables work (consistency modes)",
+      "url": "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/V2globaltables_HowItWorks.html"
+    },
+    {
+      "label": "Google Cloud: Spanner TrueTime and external consistency",
+      "url": "https://docs.cloud.google.com/spanner/docs/true-time-external-consistency"
+    },
+    {
+      "label": "Brewer (2017): Spanner, TrueTime and the CAP theorem",
+      "url": "https://static.googleusercontent.com/media/research.google.com/en//pubs/archive/45855.pdf"
+    },
+    {
+      "label": "PostgreSQL documentation: Log-shipping standby servers (streaming and synchronous replication)",
+      "url": "https://www.postgresql.org/docs/current/warm-standby.html#SYNCHRONOUS-REPLICATION"
+    },
+    {
+      "label": "PostgreSQL documentation: Write-ahead log settings (synchronous_commit)",
+      "url": "https://www.postgresql.org/docs/current/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT"
+    }
+  ],
   "body": [
     {
       "t": "example"
     },
     {
       "t": "h2",
-      "x": "CAP in an interview"
+      "x": "The link drops at dinner time"
+    },
+    {
+      "t": "p",
+      "x": "Uber Eats runs three regions in this story. The numbers and design here are our own estimates, not Uber's. A region is a group of data centres in one part of the world. Virginia (US East) is the home region, Frankfurt serves Europe and Mumbai serves Asia. For its London restaurants, Uber Eats keeps a writable copy of the orders and the stock in two of them: Frankfurt, near the diners, and Virginia, where the partner service that restaurant tills talk to runs. Each copy is called a replica, and each replica accepts writes. Mumbai comes into this story later, when a side must win a vote."
+    },
+    {
+      "t": "p",
+      "x": "Priya, user 77, lives in New York and is in London for work. Her app talks to Frankfurt, the nearest region. Nadia runs Olive & Thyme, restaurant 58, in London. Her till syncs stock through Uber Eats' partner service, and that service runs in the home region, Virginia. So Priya's writes land in Frankfurt, and the restaurant's writes land in Virginia."
+    },
+    {
+      "t": "h3",
+      "x": "A normal evening"
+    },
+    {
+      "t": "p",
+      "x": "Every write is copied to the other region. A write that stays inside one region takes about 2 ms. The round trip between Frankfurt and Virginia takes about 80 ms. When the copy arrives, both regions hold the same data, and a reader in either city sees the same stock."
+    },
+    {
+      "t": "fig",
+      "id": "cap-normal",
+      "cap": "Two regions, each with a copy: order 9214 is written in Frankfurt and copied to Virginia over a link with a round trip of about 80 ms."
+    },
+    {
+      "t": "h3",
+      "x": "19:30: the link drops"
+    },
+    {
+      "t": "p",
+      "x": "At 19:30 London time, the link between Virginia and Frankfurt drops. This is a network partition: messages between machines are lost or delayed, while the machines on each side keep running. Nothing is down. Each region is healthy and can still talk to its own users. It just can't hear the other region. A cut cable, a faulty router or an overloaded link can all cause it. It lasts three minutes, until 19:33."
+    },
+    {
+      "t": "p",
+      "x": "At that moment two things happen. Priya orders the last portion of the day's special, mushroom risotto: order 9214, $18.40. Frankfurt reads the stock, sees 1, and sets it to 0. At the same moment, Nadia sells the same last portion to a walk-in diner at the till. The partner service in Virginia reads the stock, sees 1, and sets it to 0. One portion, two buyers, and neither region knows about the other sale."
+    },
+    {
+      "t": "fig",
+      "id": "cap-partition",
+      "cap": "At 19:30 the link between Virginia and Frankfurt is cut: Priya's order sets stock 1 to 0 in Frankfurt, Nadia's sale sets stock 1 to 0 in Virginia, and the copies of each write are lost."
+    },
+    {
+      "t": "h3",
+      "x": "Slow or dead? Only a timeout tells"
+    },
+    {
+      "t": "p",
+      "x": "Frankfurt copies Priya's write to Virginia and waits for an answer. None comes. Is Virginia down? Was the message lost? Or is the link only slow? From inside the system these look the same. The only tool is a timeout: wait a set time, then decide that the other side is unreachable."
+    },
+    {
+      "t": "p",
+      "x": "The timeout is a trade-off. A short one gives false alarms on a slow evening. A long one leaves users waiting. Either way, a message that arrives later than you can wait counts as lost. That is why a design must treat a very slow link like a dead one."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say what a partition is in one sentence: the machines work, but the messages between them are lost or delayed.",
+        "Remind the interviewer that a partition is not a crash: both sides are alive and both can take requests.",
+        "Say that a slow link and a dead link look the same, so the system decides with a timeout.",
+        "Ask which two writes could arrive on opposite sides at the same moment. That is where the design breaks."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Each side must choose: refuse, or accept"
+    },
+    {
+      "t": "p",
+      "x": "Now Frankfurt receives Priya's request while it can't reach Virginia. It has two possible answers. It can refuse, or it can accept and sort out the mess later. The CAP theorem says there is no third answer that is always right."
     },
     {
       "t": "h3",
       "x": "The three letters"
     },
     {
+      "t": "p",
+      "x": "Eric Brewer made the claim in a keynote in 2000. Seth Gilbert and Nancy Lynch proved it in 2002. Their paper fixes what each word means:"
+    },
+    {
       "t": "list",
       "items": [
-        "Consistency: all servers show the same data at the same time. Once a write has succeeded, every later read, from any server, returns it.",
-        "Availability: every request that reaches a server that is up gets a response, without a promise that the response holds the latest data.",
-        "Partition tolerance: the system keeps working when messages between its servers are lost or delayed, that is, when the network splits the servers into groups that can't talk to each other."
+        "Consistency (C): every read sees the latest write, as if there were one copy of the data and the operations happened one at a time. The formal name is linearisability (Herlihy and Wing, 1990); Gilbert and Lynch call it atomic consistency. It is not the \"C\" of ACID transactions.",
+        "Availability (A): every request that reaches a working machine gets a real answer, not an error. The paper sets no time limit, but the answer must come eventually. In practice a user gives up long before that.",
+        "Partition tolerance (P): the system keeps working when the network loses messages between its machines."
       ]
     },
     {
       "t": "p",
-      "x": "The classic statement is that a distributed system can have only two of the three. Note that the C here is not the C in ACID: in ACID, consistency means a transaction leaves the data obeying its rules (no negative stock, every order has a customer). CAP's consistency is about copies agreeing. Same word, different idea."
+      "x": "The theorem, in plain words: when messages between two copies are lost, a system can't be both consistent and available. The result is for a single read/write object, such as the stock count of one dish."
     },
     {
       "t": "h3",
-      "x": "Why it's really one choice"
+      "x": "Refuse, or accept"
     },
     {
       "t": "p",
-      "x": "Any system with more than one server talks over a network, and networks fail: a cable is cut, a router reboots, a data centre loses its link. So partition tolerance is not something you can decline. The question CAP actually asks is narrower: while the network is split, do you keep answering (availability) or do you keep the data correct (consistency)? You can't have both during the split. When the network is healthy, you can have both."
-    },
-    {
-      "t": "h3",
-      "x": "An example"
-    },
-    {
-      "t": "p",
-      "x": "Zotato runs servers in Mumbai and in Singapore for its Southeast Asian users. A restaurant owner in Mumbai renames their restaurant from 'Spice Route' to 'Masala House'. The change is written in Mumbai and copied to Singapore, and a user in Singapore opening the restaurant sees the new name."
-    },
-    {
-      "t": "fig",
-      "id": "cp-replicate",
-      "cap": "Normally a change made in Mumbai is copied to Singapore within a fraction of a second, and readers on both sides see the same name."
-    },
-    {
-      "t": "p",
-      "x": "Then the link between Mumbai and Singapore goes down. The Singapore server can't tell whether the name has changed since it last heard from Mumbai. A user there opens the restaurant. Should Singapore:"
+      "x": "During the partition, Frankfurt can take one of two paths."
     },
     {
       "t": "list",
       "items": [
-        "refuse, with an error, because it can't be sure its copy is current (choosing consistency), or",
-        "show the name it has, which might be out of date (choosing availability)?"
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "cp-partition",
-      "cap": "With the link down, Singapore must choose: an error, to stay consistent, or the name it has, to stay available. For a restaurant's name, the old name is clearly better than an error."
-    },
-    {
-      "t": "p",
-      "x": "Here the answer is easy: showing 'Spice Route' for a few more minutes is far better than an error page. A stale name harms nobody. That is the kind of judgement CAP asks you to make for each part of a system."
-    },
-    {
-      "t": "h3",
-      "x": "When to choose consistency"
-    },
-    {
-      "t": "p",
-      "x": "Some features must never show stale data, even if that means refusing requests during a split:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Seat booking: if one fan books seat 14 in block C for the final, and during a split another fan's server still shows it free and sells it too, two people turn up for one seat.",
-        "Stock: if one plate of the day's special is left and two servers each believe it is available, both customers are charged for one plate.",
-        "Money: a wallet balance, a payment or a trading order book shown out of date leads to spending money twice or trading at a wrong price."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "double-accept",
-      "cap": "If each copy decides on its own, two riders can both accept the same order. Anything only one person may have needs one decision, and so consistency."
-    },
-    {
-      "t": "h3",
-      "x": "When to choose availability"
-    },
-    {
-      "t": "p",
-      "x": "Most features can show slightly old data for a while, and should keep answering. The data catches up when the network recovers (eventual consistency), within seconds or minutes:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Profiles: if a user changes their photo, others seeing the old one for a few minutes is fine.",
-        "Content: a dish description or a match preview shown out of date for a moment harms nobody.",
-        "Listings and reviews: a restaurant's opening hours or rating a little behind is far better than no page at all."
+        "Refuse. Frankfurt returns an error, or waits until the link is back. The copies still agree, because nothing changed. This keeps consistency and gives up availability. Priya sees \"Can't place your order right now, try again\".",
+        "Accept. Frankfurt sells the portion and answers at once. This keeps availability and gives up consistency. Priya gets her confirmation, and the two copies now disagree."
       ]
     },
     {
       "t": "p",
-      "x": "The question to ask for each feature: 'Would it be a disaster if users briefly saw inconsistent data?' If yes, choose consistency. If not, choose availability."
+      "x": "Waiting counts as refusing. If Priya's app spins for three minutes, she is not being served, even though no error message appears."
     },
     {
       "t": "fig",
-      "id": "cp-choose",
-      "cap": "One question per feature: would briefly stale data be a disaster? Seats, stock and money say yes; profiles, menus and reviews say no."
+      "id": "cap-choice",
+      "cap": "One side of a partition has two paths: refuse, which returns an error but keeps the copies in agreement (C), or accept, which answers but leaves the copies disagreeing (A)."
     },
     {
       "t": "h3",
-      "x": "Where it goes in the interview"
+      "x": "Why \"pick two of three\" misleads"
     },
     {
       "t": "p",
-      "x": "A design interview usually starts by agreeing the functional requirements (what the system does) and then the non-functional ones (how well: scale, latency, availability, durability). CAP belongs at the start of the non-functional list, because it changes what you build: ask 'Does this system need consistency or availability when the network fails?', and if the answer differs by feature, say so. The parts 'Designing for consistency or for availability' and 'Consistency per feature' below show how the answer shapes the design."
+      "x": "The slogan says to pick two of consistency, availability and partition tolerance. Brewer himself wrote in 2012 that this oversimplifies the tensions. Across regions, partition tolerance is not something you can drop. The link between Virginia and Frankfurt will fail at some point, whatever you decide. A design that ignores partitions still gets them, and then behaves in a way nobody chose."
+    },
+    {
+      "t": "p",
+      "x": "So the real choice is narrower: while a partition lasts, choose consistency or availability. When the network is healthy, which is nearly always, a system can offer both. Brewer adds that the choice can differ by part of the system, by operation and by piece of data. The per-feature choice later in this article uses exactly that."
+    },
+    {
+      "t": "fig",
+      "id": "cap-two-of-three",
+      "cap": "Why \"pick two\" misleads: partitions are not a choice across regions, so the real decision is consistency or availability while partitioned, and with no partition a system can have both."
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: why no design can have both (a proof sketch)",
+      "body": [
+        {
+          "t": "p",
+          "x": "The argument fits in a few lines. Take two replicas of the stock of the risotto, Virginia and Frankfurt, both showing 1. Cut the link between them, so no message passes."
+        },
+        {
+          "t": "p",
+          "x": "A write arrives at Frankfurt: set stock to 0. If the system is available, Frankfurt must answer, and it can't wait for Virginia, which it can't reach. So it answers \"done\". Then a read arrives at Virginia, after that write finished. If the system is available, Virginia must answer too. It has heard nothing, so the only value it knows is 1."
+        },
+        {
+          "t": "p",
+          "x": "The read started after the write finished, yet it returned the old value. That breaks consistency. The system could avoid this only by making Virginia or Frankfurt wait or fail, which breaks availability. Gilbert and Lynch prove this for any algorithm, in a network that may lose messages. The argument assumes nothing about how clever the replicas are."
+        }
+      ]
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "State CAP in one line: during a network split, choose consistency or availability.",
-        "Decide per feature with the 'would stale data be a disaster?' question, and say the answer out loud.",
-        "Don't recite 'pick two of three'; P is not optional."
+        "State the theorem precisely: during a partition, choose between consistency and availability. Say that consistency here means linearisability.",
+        "Say that the \"pick two\" slogan misleads: partitions will happen, so the real choice is made while one is happening.",
+        "Add that when nothing is broken you can have both, but you still pay in latency.",
+        "Ask for the consequence per feature: what should the user see if this request can't be completed?"
       ]
     },
     {
       "t": "h2",
-      "x": "Designing for consistency or for availability"
-    },
-    {
-      "t": "h3",
-      "x": "If you choose consistency"
-    },
-    {
-      "t": "list",
-      "items": [
-        "One source of truth: keep the data that must be exact in a single primary database. Every write and every read that must be current goes to it. Nothing can disagree because there is only one copy that counts. It limits how far that part scales, but often that part is small: bookings and payments, not menus. Its weak point is failover: if the primary dies and an asynchronous replica takes over, writes the replica had not yet received are lost, even though they were acknowledged. A synchronous replica or a quorum is what keeps acknowledged writes safe.",
-        "Coordinated writes: when several stores must agree, for example the bookings database and a seat-map cache, coordinate them, with a distributed transaction such as two-phase commit, or by writing through a consensus-based store. Every write now waits for several machines, so latency rises, and during a split the system refuses writes it can't coordinate.",
-        "Strongly consistent databases: PostgreSQL and MySQL with reads from the primary; Google Spanner, which keeps strong consistency across regions using synchronised clocks and consensus; DynamoDB with strongly consistent reads (ConsistentRead: true), which read from the partition's leader; and coordination services like etcd or ZooKeeper for small, critical data."
-      ]
-    },
-    {
-      "t": "h3",
-      "x": "If you choose availability"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Read replicas with asynchronous replication: any replica can answer reads, even if it is a little behind. Reads scale out and keep working when the primary or a link is down, at the cost of possibly stale data.",
-        "Change data capture (CDC): the primary database stays the place where changes are made, and a stream of its changes updates caches, search indexes and other stores in the background. Each of them keeps serving while the updates flow through, a little later.",
-        "Databases built for it: Cassandra, which accepts writes on any replica and reconciles later; DynamoDB with eventually consistent reads and global tables across regions; Redis with replicas; and caches and CDNs in general."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "cp-designs",
-      "cap": "Consistency first: every write and every exact read goes through one source of truth. Availability first: replicas and caches fed by a change stream answer on their own, a little behind."
-    },
-    {
-      "t": "h3",
-      "x": "Most databases let you choose"
+      "x": "Refusing: only a majority may write"
     },
     {
       "t": "p",
-      "x": "The line between 'consistent' and 'available' databases is blurrier than lists suggest, because many let you choose per request:"
-    },
-    {
-      "t": "list",
-      "items": [
-        "Cassandra: each read and write names a consistency level. ONE answers from a single replica (fast, available, maybe stale); QUORUM needs a majority, and with QUORUM on both reads and writes a read always sees the latest successful write (a write that failed to reach its quorum can still surface later, and concurrent writes are settled by timestamp); ALL needs every replica.",
-        "DynamoDB: reads are eventually consistent by default and half the cost; ConsistentRead gives the latest data from the leader. Global tables replicate across regions asynchronously by default; since 2025 a multi-Region strong consistency mode makes a write wait for another Region too, at the cost of latency.",
-        "MongoDB: write concern (how many replicas must confirm) and read concern (whether a read may return data that could still be rolled back) are set per operation.",
-        "PostgreSQL: reads from the primary are current; reads from asynchronous replicas may lag; synchronous replication makes a commit wait for a replica."
-      ]
-    },
-    {
-      "t": "fig",
-      "id": "quorum-split",
-      "cap": "With five copies and majority quorums, the side of a split that holds three can keep going; the side with two must refuse, which is consistency chosen per operation."
-    },
-    {
-      "t": "table",
-      "label": "Choosing consistency or availability",
-      "head": [
-        "Compared",
-        "Consistency first",
-        "Availability first"
-      ],
-      "rows": [
-        [
-          "During a network split",
-          "Some requests fail or wait",
-          "Every working server answers, maybe with old data"
-        ],
-        [
-          "Normal latency",
-          "Higher: writes wait for agreement",
-          "Lower: the nearest copy answers"
-        ],
-        [
-          "Building blocks",
-          "One primary, consensus, distributed transactions",
-          "Async replicas, CDC, caches, multi-region writes"
-        ],
-        [
-          "Examples",
-          "PostgreSQL primary, Spanner, DynamoDB ConsistentRead, etcd",
-          "Cassandra at ONE, DynamoDB global tables, Redis replicas"
-        ],
-        [
-          "Zotato",
-          "Payments, wallet, order placement, coupon redemption",
-          "Menus, ratings, search, restaurant pages"
-        ]
-      ]
-    },
-    {
-      "t": "p",
-      "x": "Even with a healthy network, waiting for copies to agree costs time. PACELC names that everyday half of the trade-off: if there's a Partition, Availability or Consistency; Else, Latency or Consistency."
+      "x": "Suppose Uber Eats chooses consistency for the stock count. The refusing side must still be sure that it is the only side writing. Otherwise, each side may write alone, and the two copies drift apart."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "A side must know it is alone"
+    },
+    {
+      "t": "p",
+      "x": "Frankfurt can't tell whether Virginia is down or cut off. If Frankfurt carries on alone and Virginia does too, there are two truths. If both stop, nobody can order anything. A rule is needed that lets at most one side continue."
+    },
+    {
+      "t": "h3",
+      "x": "The majority rule"
+    },
+    {
+      "t": "p",
+      "x": "The rule is a vote. A group of machines that holds more than half of the voters may choose a leader and accept writes. All other groups refuse. Brewer's 2000 slides call this making minority partitions unavailable. Raft, a well-known consensus algorithm, uses it: a candidate becomes the leader only when it gets votes from a majority of the full cluster, not just of the machines it can reach."
+    },
+    {
+      "t": "p",
+      "x": "Two groups can't both hold more than half of the same voters, so at most one side can write. That is the guarantee."
+    },
+    {
+      "t": "p",
+      "x": "Two regions can't do this on their own. If Virginia and Frankfurt are the only voters, then when the link drops each side holds 1 of 2, which is not more than half. Both refuse, and Uber Eats can't take any order at all. The fix is a third voter. Uber Eats adds Mumbai."
+    },
+    {
+      "t": "p",
+      "x": "Now take a cut that leaves Frankfurt unable to reach Virginia or Mumbai. Virginia and Mumbai hold 2 of 3 votes. They carry on. Frankfurt holds 1 of 3, so it refuses. Priya's request fails with \"Can't place your order right now, try again\". Nadia's sale of the last portion goes through in Virginia. When the link returns, Frankfurt catches up, and Priya learns that the portion is gone. Nothing was sold twice."
+    },
+    {
+      "t": "fig",
+      "id": "cap-majority",
+      "cap": "Three voters, Virginia, Frankfurt and Mumbai: Frankfurt is cut off, Virginia and Mumbai hold 2 of 3 and keep writing, and Frankfurt holds 1 of 3 and refuses, so Priya sees an error."
+    },
+    {
+      "t": "h3",
+      "x": "The cost"
+    },
+    {
+      "t": "p",
+      "x": "Users on the minority side get errors, for as long as the partition lasts. Writes cost time too, even in normal running. Say the leader is in Virginia. A write from Frankfurt travels to the leader (about 40 ms one way). The leader needs a second voter to acknowledge it, and Frankfurt can be that voter (about 80 ms round trip). Then the reply travels back (about 40 ms). The write takes about 160 ms, two cross-region round trips. That is the price of one truth. The section on the price when nothing is broken comes back to it, with what each kind of copy costs."
+    },
+    {
+      "t": "h3",
+      "x": "Split brain: two leaders at once"
+    },
+    {
+      "t": "p",
+      "x": "Now say the leader was in Frankfurt when a cut like the one above isolated it from both other regions. Virginia and Mumbai stop hearing from it and elect a new leader in Virginia. Frankfurt has heard nothing about the vote, so it still believes it leads. A leader that only paused for a few seconds ends up in the same place. Now two machines think they may accept writes. This is split brain."
+    },
+    {
+      "t": "p",
+      "x": "Raft gives every election a number, a term. Terms work as a logical clock, so servers can detect stale leaders. A server that receives a request with an old term rejects it, and a leader that sees a higher term steps down at once. The same idea protects storage: every write carries the term of the leader that sent it, and storage rejects a write with an older term. Some systems call this number a fencing number."
+    },
+    {
+      "t": "p",
+      "x": "In Uber Eats' case, the old leader in Frankfurt is at term 4 and the new one in Virginia at term 5. A stock write tagged 4 arrives after the storage has seen term 5, and it is rejected."
+    },
+    {
+      "t": "fig",
+      "id": "cap-split-brain",
+      "cap": "An old leader at term 4 and a new leader at term 5 both believe they lead, and the storage rejects the write tagged term 4."
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: how a majority is counted",
+      "body": [
+        {
+          "t": "p",
+          "x": "A majority is more than half of all voters, not of the voters you can reach. With 3 voters, 2 is a majority, so the cluster survives 1 failure. With 5 voters, 3 is a majority, so it survives 2. Even numbers add little: 4 voters still need 3, so they survive only 1 failure, like 3 voters."
+        },
+        {
+          "t": "p",
+          "x": "Any two majorities of the same voters share at least one voter. This is what makes the rule safe. A new leader's majority always includes a voter that knew about the old leader's term, so the new leader learns it must use a higher term."
+        },
+        {
+          "t": "p",
+          "x": "The third voter should sit in a different place from the other two. Three voters in one data centre do not help when the link between regions drops. A voter does not always have to hold a full copy: DynamoDB's strongest global-table mode accepts two replicas and a witness in a third region (more on that below, with the databases)."
+        }
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "After choosing consistency or availability, name the building blocks that deliver it: one primary or consensus for consistency; replicas, CDC and caches for availability.",
-        "Name a database and its setting, not just its brand: 'DynamoDB with strongly consistent reads for bookings, eventually consistent reads for match pages.'",
-        "Say what the user sees during a split: an error, a wait, or slightly old data."
+        "Say that refusing is not enough by itself. The system needs a rule that lets only one side write: a majority of voters.",
+        "Point out that two regions can't keep a majority when the link between them drops: each side holds 1 of 2. Ask for a third voter, in a third region.",
+        "Name the cost: users on the minority side get errors. Say who they are and what the app shows them.",
+        "If leaders come up, mention terms or fencing numbers, which stop an old leader from writing after a new one is elected."
       ]
     },
     {
       "t": "h2",
-      "x": "Consistency per feature, and the levels between strong and eventual"
-    },
-    {
-      "t": "h3",
-      "x": "Both, in one system"
+      "x": "Accepting: two truths to merge later"
     },
     {
       "t": "p",
-      "x": "Most products contain features of both kinds. Two examples:"
+      "x": "Suppose Uber Eats chooses availability for the stock count instead. Both regions keep accepting orders. Nobody sees an error. The price comes at 19:33."
+    },
+    {
+      "t": "h3",
+      "x": "Two copies, two stories"
+    },
+    {
+      "t": "p",
+      "x": "Frankfurt has stock 0, sold to Priya. Virginia has stock 0, sold at the till. Both copies show the same number, and both customers hold a confirmation. Yet the kitchen can cook only one portion. The copies don't look different, but reality contradicts them. When the link returns, something must decide what to do with such writes."
+    },
+    {
+      "t": "fig",
+      "id": "cap-diverge",
+      "cap": "Both sides accept: Frankfurt sets stock to 0 for Priya, Virginia sets stock to 0 for the walk-in diner, and one portion now has two buyers."
+    },
+    {
+      "t": "p",
+      "x": "Look at what each side wrote: \"set stock to 0\". Two identical writes merge into one without a conflict, and the second sale vanishes. If each side had written \"subtract 1\", the merge would show stock -1, and the problem would be visible. The way you write matters as much as the merge rule."
+    },
+    {
+      "t": "h3",
+      "x": "Last writer wins"
+    },
+    {
+      "t": "p",
+      "x": "The easiest rule keeps the write with the later timestamp and drops the other. It is easy to build, and it loses a write without telling anyone. It also depends on the clocks of two machines in two regions. Clocks drift, so \"later\" can be wrong by more than the time between the writes."
+    },
+    {
+      "t": "h3",
+      "x": "Keep both, and let the application merge"
+    },
+    {
+      "t": "p",
+      "x": "Amazon's Dynamo database keeps both versions of a conflicting item and gives them to the application to merge. Its shopping cart shows how this works. If two copies of a cart differ, the client can merge them, and an \"add to cart\" is never lost. The cost is that a deleted item can come back."
+    },
+    {
+      "t": "p",
+      "x": "Dynamo tracks versions with vector clocks, which are lists of (node, counter) pairs. They show whether one version came after another, or whether the two happened independently. Independent versions are the ones the application has to merge. For Uber Eats' cart, merging means taking the union of items, which is safe for adding dishes and risky for removing them."
+    },
+    {
+      "t": "h3",
+      "x": "Data that merges by itself"
+    },
+    {
+      "t": "p",
+      "x": "Some data can be designed so any order of merging gives the same answer. A counter of likes can be kept per region, and the total is the sum, so no like is lost. An order status that only moves forward (placed, then preparing, then picked up) can be merged by taking the furthest state: if Frankfurt shows \"preparing\" and Virginia still shows \"placed\", the merged status is \"preparing\" whichever copy arrives first. Data types built on this idea are called CRDTs."
+    },
+    {
+      "t": "fig",
+      "id": "cap-merge",
+      "cap": "Three merge rules side by side: last writer wins (one write is lost), keep both versions and let the app merge, and merge by type, where order status moves forward from placed to preparing to picked up."
+    },
+    {
+      "t": "h3",
+      "x": "When the business has to fix it"
+    },
+    {
+      "t": "p",
+      "x": "Some conflicts can't be merged by code. One portion can't be cooked twice. These are fixed outside the database: one diner is served, and the other gets a refund and an apology. Brewer's 2012 article gives similar examples, an airline that overbooks a flight and an ATM that caps withdrawals during a partition. Accepting is a business decision as much as a technical one: how often will this happen, and what does the fix cost?"
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: how a CRDT converges",
+      "body": [
+        {
+          "t": "p",
+          "x": "A conflict-free replicated data type, or CRDT, is a data type designed so that replicas can update on their own and still agree later. Shapiro and his co-authors show that replicas of a CRDT are guaranteed to converge, whatever failures happen. Each update runs at one replica, without waiting for the others, and the updates are then sent to the rest."
+        },
+        {
+          "t": "p",
+          "x": "A counter that supports increment and decrement is their example. It converges because the operations commute: applying +1 and then -1 gives the same total as -1 and then +1, so replicas that receive the same updates in different orders still end up equal."
+        },
+        {
+          "t": "p",
+          "x": "Taking the furthest order status goes one step further. The result does not depend on the order in which states arrive, and repeating a state changes nothing. The counter can't say the second part: it needs each +1 delivered exactly once, or a resent update is counted twice. The limit is that a CRDT can only express rules like these. \"Never sell more portions than we have\" is not one of them, because it depends on the total, which no replica sees alone. Such rules need the refusing design, or the escrow described below."
+        }
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "A cricket ticketing app. Booking a seat needs strong consistency, so no seat is sold twice. Viewing the match page, the teams, the venue, the preview, can favour availability: a description that is a minute out of date harms nobody. In an interview: 'For this ticketing system I'll keep booking strongly consistent and let browsing favour availability.'",
-        "A dating app. A match needs consistency: if two people swipe right on each other at almost the same moment, both should see the match, once. Viewing a profile can favour availability: an old photo for a minute after it changed is fine. In an interview: 'Consistency for matching, availability for viewing profiles.'"
+        "Say what accepting costs: copies that disagree, and a merge rule you must choose in advance.",
+        "Name the rule for each kind of data: last writer wins, keep both versions, or a type that merges by itself.",
+        "Warn about last writer wins: it can drop a write, and clocks in two regions disagree.",
+        "Say that some conflicts are fixed by the business, with a refund, an apology or a voucher. Ask what that costs."
       ]
     },
     {
-      "t": "fig",
-      "id": "cp-per-feature",
-      "cap": "One ticketing app, two choices: booking a seat goes through one consistent store and may refuse during a split; browsing matches is served by replicas and caches and keeps working."
+      "t": "h2",
+      "x": "Which Uber Eats data needs which"
     },
     {
       "t": "p",
-      "x": "Zotato is the same: placing an order and paying need consistency; menus, ratings and search favour availability. Splitting the system by feature this way is normal, and saying it explicitly is what interviewers look for at senior level."
-    },
-    {
-      "t": "fig",
-      "id": "cap-split",
-      "cap": "During a split between Mumbai and Hyderabad, a wallet top-up is refused because the balance can't be confirmed, while a menu edit is accepted and merged later: two features, two choices, in one system."
+      "x": "Uber Eats does not have to choose once for the whole system. Brewer's 2012 article says the choice can differ by subsystem, operation and data. So decide per feature, with one question: if the regions can't talk, which is worse for the user, an error or a wrong answer?"
     },
     {
       "t": "h3",
-      "x": "Levels of consistency"
+      "x": "Refuse where a wrong answer costs money"
     },
     {
       "t": "p",
-      "x": "When people say 'consistency' in CAP, they mean strong consistency. But there is a range between strong and eventual, and the levels in the middle often give users what they need for much less cost:"
+      "x": "Taking payment is first. Priya's card must be charged $18.40 exactly once. Charging twice is worse than telling her to try again. The last units of stock come next. Selling one that is not there means a refund, a cancelled meal and a lost customer. A user's account balance is the third: a balance that two regions change at once can go negative."
     },
     {
-      "t": "list",
-      "items": [
-        "Strong consistency: every read sees the latest write, as if there were one copy. The most expensive in latency and availability, and necessary where exactness matters: account balances, seat bookings, stock.",
-        "Causal consistency: if one event caused another, everyone sees them in that order. A reply never appears before the comment it answers; a 'delivered' status never shows before 'picked up'. Unrelated events may appear in different orders to different people.",
-        "Read-your-own-writes: you always see your own changes immediately, even if others see them a little later. After you edit your profile you see the new version, which is what users actually notice. Common in social and content products.",
-        "Monotonic reads: once you have seen a newer value you never see an older one. Without it, two reads that land on different replicas can show an order shipped and then, a moment later, not shipped. Pinning a user to one replica, or remembering the latest position they have seen, provides it.",
-        "Eventual consistency: if writes stop, all copies eventually agree; until then a read may be old. The weakest and cheapest, and the default of many distributed databases. DNS is the classic example: a changed record reaches everyone within minutes or hours. It is what you get when you choose availability."
-      ]
+      "t": "h3",
+      "x": "Accept where a stale answer is fine"
     },
     {
-      "t": "fig",
-      "id": "consistency-timeline",
-      "cap": "A biryani's price changes from ₹250 to ₹280 at 100 ms. A strong read shows ₹280 at once, and so does the owner reading their own change; a customer on a lagging replica sees the old price for a while, and one bouncing between replicas can even see it go backwards."
+      "t": "p",
+      "x": "The menu and the photos can be a minute old. Nobody is hurt by a dish that has just been renamed. The order status can lag. It only moves forward, so two copies merge by taking the furthest. Ratings can arrive late. Each region keeps the sum of its ratings and their count, and the average is their ratio, so merging adds the sums and the counts. The rider's location is sent every few seconds. A late ping is useless anyway, so the newest one wins and a lost one costs nothing."
     },
     {
       "t": "table",
-      "label": "Levels of consistency",
+      "label": "Uber Eats data, what each region does during a partition, and what the user sees",
       "head": [
-        "Level",
-        "Promise",
-        "Cost",
-        "Use it for"
+        "Uber Eats data",
+        "Refuse or accept",
+        "Why",
+        "What the user sees"
       ],
       "rows": [
         [
-          "Strong",
-          "Every read sees the latest write",
-          "Highest: waits, refuses during splits",
-          "Balances, seat booking, stock"
+          "Payment of $18.40 for order 9214",
+          "Refuse",
+          "A double charge or a lost charge costs real money",
+          "Priya sees \"Can't place your order right now, try again\""
         ],
         [
-          "Causal",
-          "Effects never appear before causes",
-          "Moderate: track what depends on what",
-          "Comments and replies, order status"
+          "Last units of stock, such as the last risotto",
+          "Refuse, or escrow",
+          "Selling a portion that doesn't exist means a refund",
+          "Priya sees an error, or \"sold out\" if the other region holds the last portion"
         ],
         [
-          "Read-your-own-writes",
-          "You always see your own changes",
-          "Low: route a user's reads sensibly",
-          "Profiles, posts, settings"
+          "Account balance",
+          "Refuse",
+          "Two regions spending the same credit can make it negative",
+          "An error on the payment screen"
         ],
         [
-          "Monotonic reads",
-          "You never see data go backwards",
-          "Low: stick the user to one replica",
-          "Feeds, order status, counters on screen"
+          "Menu and photos",
+          "Accept",
+          "A minute-old menu does no harm",
+          "The menu loads as normal, perhaps slightly old"
         ],
         [
-          "Eventual",
-          "Copies agree once writes stop",
-          "Lowest",
-          "Counts, feeds, search, DNS"
+          "Order status",
+          "Accept",
+          "It only moves forward, so a merge takes the furthest state",
+          "Status may lag, and never goes backwards"
+        ],
+        [
+          "Ratings",
+          "Accept",
+          "Each region keeps a sum and a count, and the average is their ratio, so late ratings add in afterwards",
+          "The average updates a few minutes later"
+        ],
+        [
+          "The rider's location",
+          "Accept",
+          "The newest ping wins, and a missed one is replaced in seconds",
+          "The map dot may pause, then jump"
+        ]
+      ]
+    },
+    {
+      "t": "fig",
+      "id": "cap-per-feature",
+      "cap": "Uber Eats' data sorted by what a wrong answer costs: refuse for payment of $18.40, the last units of stock and account balance; accept for menu, photos, order status, ratings and rider location."
+    },
+    {
+      "t": "h3",
+      "x": "Escrow: each region sells its own share"
+    },
+    {
+      "t": "p",
+      "x": "Between refusing and accepting there is a third way for counted stock: split it in advance. At 18:00 Olive & Thyme (restaurant 58) has 10 portions of the special. Uber Eats gives 6 to Virginia and 4 to Frankfurt. Each region sells from its own share and needs no conversation with the other. During a partition each region keeps selling until its share runs out, and the total can never go above 10, because no portion belongs to two regions."
+    },
+    {
+      "t": "p",
+      "x": "This also settles the 19:30 conflict. The last portion belongs to one region's share. The other region sees its own share at 0 and says \"sold out\". Both answers are true, with no double sale."
+    },
+    {
+      "t": "fig",
+      "id": "cap-escrow",
+      "cap": "10 portions at 18:00 are split 6 for Virginia and 4 for Frankfurt: each region sells only its own share during the partition, and nothing is oversold."
+    },
+    {
+      "t": "p",
+      "x": "Escrow has a cost. One region can run out while the other still has portions, and customers there see \"sold out\" for something that exists. Uber Eats has to move shares between regions when the link works. It trades some availability of stock for a guarantee against overselling."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Decide per feature, not per system. Name two features that refuse and two that accept, and give the reason for each.",
+        "Start from the cost of a wrong answer: money and stock refuse; menus, status and location accept.",
+        "For counted stock, suggest escrow: split the units between regions in advance so each sells its own share.",
+        "Say what the user sees in each case. A choice without a screen is not a design."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "The price when nothing is broken"
+    },
+    {
+      "t": "p",
+      "x": "Partitions are rare, but the trade-off doesn't wait for one. Daniel Abadi's 2012 paper adds the other half of the story, a rule he calls PACELC: if there is a partition (P), the system chooses between availability and consistency (A or C). Else (E), when running normally, it chooses between latency and consistency (L or C). The second half applies to every system that keeps copies of its data."
+    },
+    {
+      "t": "h3",
+      "x": "Wait for the other region, or answer first"
+    },
+    {
+      "t": "p",
+      "x": "Take one write: Priya's order in Frankfurt. There are two ways to copy it to Virginia."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Synchronous: Frankfurt writes locally (about 2 ms), then waits until Virginia confirms (about 80 ms round trip). Priya's app waits about 82 ms. When she gets \"OK\", both copies hold the order. A reader in Virginia sees it at once only if Virginia confirmed after applying the write, not just after storing it (PostgreSQL's `remote_apply`, below).",
+        "Asynchronous: Frankfurt writes locally and answers after about 2 ms. The copy travels to Virginia in the background. Priya's app is fast, but for a moment a reader in Virginia, such as Nadia's partner service, still sees the old stock."
+      ]
+    },
+    {
+      "t": "fig",
+      "id": "cap-pacelc",
+      "cap": "The same write two ways: wait for Frankfurt and Virginia before answering (about 2 ms plus about 80 ms), or answer at once (about 2 ms) and leave a short window in which Virginia reads the old value."
+    },
+    {
+      "t": "p",
+      "x": "The bill is paid on every write, every day. A checkout that makes five synchronous writes in a row waits about 5 times 80 ms, or 400 ms, more than one that answers locally. A write that needs a majority vote pays more: about 160 ms from Frankfurt when the leader is in Virginia, as the refusing design showed. This is the cost Uber Eats pays all day, not for three minutes. It is why the choice matters in the interview."
+    },
+    {
+      "t": "h3",
+      "x": "Where real systems sit"
+    },
+    {
+      "t": "p",
+      "x": "Abadi sorted databases by their defaults. Dynamo, Cassandra and Riak are PA/EL: they stay available in a partition and answer quickly otherwise, with weaker consistency. Fully ACID systems such as VoltDB are PC/EC. MongoDB is PA/EC. PNUTS is PC/EL: it refuses in a partition, but replicates asynchronously in normal running. These are defaults, and a label does not describe every setting the product offers."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Say that the consistency choice has a cost even without a partition: latency. Put a number on it: about 80 ms between Frankfurt and Virginia.",
+        "Contrast the two ways of replicating: wait for the other region, or answer first and copy afterwards.",
+        "Say what an asynchronous copy risks: a reader in the other region sees an old value for a moment.",
+        "Use PACELC in one line: if partitioned, A or C; else, latency or consistency."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What users see: levels between strong and eventual"
+    },
+    {
+      "t": "p",
+      "x": "Consistency is not a switch. Between strong and eventual there are levels, and most features need one in the middle."
+    },
+    {
+      "t": "h3",
+      "x": "From strong to eventual"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Linearisable (strong): every read sees the latest write, as if there were one copy. This is the consistency the theorem means, and the most expensive.",
+        "Causal: if one write could have influenced another, everyone sees them in that order. A rating appears after the order it rates, never before. Causal consistency includes the two guarantees below.",
+        "Read your writes (per session): a user always sees her own writes. Priya places order 9214 and sees it in her list at once, even if other people would not see it for a moment.",
+        "Monotonic reads (per session): a user's reads never go back in time. Once Priya has seen \"preparing\", she doesn't see \"placed\" again.",
+        "Eventual: if the writes stop, all copies end up equal. Until then, different readers can see different things."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Terry and colleagues defined read-your-writes and monotonic reads, among other guarantees, for weakly consistent replicas. They are requested per session, which fits the idea of one user and one screen."
+    },
+    {
+      "t": "h3",
+      "x": "What Priya needs"
+    },
+    {
+      "t": "p",
+      "x": "Priya needs read-your-writes and monotonic reads. She doesn't need strong consistency. If her order doesn't show in \"My orders\" a second after she placed it, she will think it failed and order again. If the status goes from \"preparing\" back to \"placed\", she will think something is wrong. Nadia's order screen, on the other side, can show the order a moment later without any harm, and eventual is enough there. Her stock count is different: the last portions need the refuse or escrow choice from the per-feature section."
+    },
+    {
+      "t": "fig",
+      "id": "cap-levels",
+      "cap": "Priya's screen over time: read-your-writes (she sees her own order at once), monotonic reads (the status never goes back), and eventual consistency (another reader catches up a moment later)."
+    },
+    {
+      "t": "h3",
+      "x": "Getting the level you need"
+    },
+    {
+      "t": "p",
+      "x": "Most of these levels cost little. To give Priya read-your-writes, send her reads to the region where she wrote: Frankfurt. The app can also keep the version number of her last write and refuse any replica that is behind it. The same trick gives monotonic reads: keep her on one replica for the session, or pass the newest version she has seen along with each read."
+    },
+    {
+      "t": "p",
+      "x": "Another way is a quorum: write to and read from enough copies that the two sets overlap. The databases section below shows how, and its limits."
+    },
+    {
+      "t": "p",
+      "x": "This is cheaper than strong consistency for everyone. Only Priya's own reads need a stricter route, and the rest of the traffic can read from the nearest copy."
+    },
+    {
+      "t": "more",
+      "label": "Go deeper: how a session keeps its place",
+      "body": [
+        {
+          "t": "p",
+          "x": "A session guarantee needs the system to remember what this client has already seen or written. One common way is to hand the client a token, such as the version of its last write, with each response, and to send the token back with the next request. A replica serves the request only if it has applied at least that version. If it is behind, it waits for the copy to arrive, or the request goes to a replica that is up to date."
+        },
+        {
+          "t": "p",
+          "x": "This is why the choice is per session, not per system. The token travels with Priya, and nobody else pays for it."
+        }
+      ]
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Don't jump to strong consistency. Ask which level the feature needs, and name read-your-writes first.",
+        "Show what goes wrong without it: a user who does not see her own write places it again.",
+        "Give the cheap fix: send a user's reads to the region she wrote to, or carry a version number in her session.",
+        "Name the levels from strongest: linearisable, causal, then the per-session guarantees (read your writes, monotonic reads), then eventual."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "How databases let you choose"
+    },
+    {
+      "t": "p",
+      "x": "Real databases expose the choice as settings. The words differ, but the idea is the same: how many copies must take part before the database answers."
+    },
+    {
+      "t": "h3",
+      "x": "Quorums: N, W and R"
+    },
+    {
+      "t": "p",
+      "x": "A quorum system keeps N copies of each item. A write must reach W copies, and a read must ask R copies. When R + W > N, any set of copies that took the write and any set that is read must share at least one copy."
+    },
+    {
+      "t": "p",
+      "x": "Uber Eats' example has N = 3 copies of restaurant 58's stock, in Virginia, Frankfurt and Mumbai, with W = 2 and R = 2. Since 2 + 2 > 3, the read set always includes at least one copy that has the latest value. The reader compares versions and takes the newest."
+    },
+    {
+      "t": "fig",
+      "id": "cap-quorum",
+      "cap": "N = 3, W = 2, R = 2: the two copies written and the two copies read overlap in at least one copy that holds the latest value."
+    },
+    {
+      "t": "p",
+      "x": "The numbers set the trade-off. W = 3 and R = 1 makes reads fast and writes slow, and a write fails when any copy is unreachable. W = 1 and R = 3 does the opposite. W = 2 and R = 2 tolerates one unreachable copy on both sides."
+    },
+    {
+      "t": "p",
+      "x": "There is a limit. R + W > N gives the latest acknowledged write only when the quorum is strict. Dynamo calls its own scheme quorum-like: with sloppy quorums (a write may land on stand-in nodes outside the item's usual copies) and hinted handoff (those nodes pass the write back later), it does not give that guarantee. Abadi notes that Dynamo-style systems can't reach full linearisability, even when R + W > N."
+    },
+    {
+      "t": "h3",
+      "x": "Cassandra: a level per query"
+    },
+    {
+      "t": "p",
+      "x": "Apache Cassandra lets each query choose its consistency level, which its documentation calls a per-operation trade-off between consistency and availability. The main levels are:"
+    },
+    {
+      "t": "list",
+      "items": [
+        "ONE: one replica is enough. It is fast, and it can read an old value.",
+        "QUORUM: a majority of all replicas.",
+        "LOCAL_QUORUM: a majority of the replicas in the coordinator's own data centre. Other data centres do not count.",
+        "EACH_QUORUM: a majority in every data centre.",
+        "ALL: every replica."
+      ]
+    },
+    {
+      "t": "p",
+      "x": "Take Uber Eats with copies in each region. A write at LOCAL_QUORUM in Frankfurt answers in about 2 ms and doesn't wait for Virginia. A write at EACH_QUORUM waits for a majority in every region, so it pays the round trip to the farthest one: at least about 80 ms to Virginia, more with copies in Mumbai, which is farther still. It can't complete while any of those links is down."
+    },
+    {
+      "t": "h3",
+      "x": "DynamoDB: read consistency, and global tables"
+    },
+    {
+      "t": "p",
+      "x": "DynamoDB reads are eventually consistent by default. A read can set ConsistentRead to true to get the most up-to-date data, on a table or a local secondary index. A read from a global secondary index is always eventually consistent."
+    },
+    {
+      "t": "p",
+      "x": "A global table copies a table across regions. It has two modes, chosen when the table is created. The default, multi-Region eventual consistency (MREC), replicates asynchronously, typically within a second, and resolves conflicts by last writer wins per item. In this mode, a strongly consistent read can still be stale if the item was last written in another region. The other mode, multi-Region strong consistency (MRSC), replicates each change to at least one other region before the write returns, so strongly consistent reads on any replica return the latest version. It needs exactly three regions, or two plus a witness (a voter that holds no full copy of the data) in a third. This is the majority rule from refusing writes, and it adds cross-region latency to writes and to strongly consistent reads."
+    },
+    {
+      "t": "h3",
+      "x": "Spanner: strong by design"
+    },
+    {
+      "t": "p",
+      "x": "Google Cloud Spanner uses TrueTime to generate timestamps that increase steadily. This keeps the order of transactions consistent with the order in which clients see them commit. That property is called external consistency. Brewer wrote in 2017 that, during some partitions, Spanner chooses consistency and gives up availability, so technically it is a CP system. In practice, he argues, it can be called effectively CA, because it is so highly available and most outages are not partitions."
+    },
+    {
+      "t": "h3",
+      "x": "PostgreSQL: asynchronous unless you ask"
+    },
+    {
+      "t": "p",
+      "x": "Streaming replication in PostgreSQL is asynchronous by default. To make a commit wait for a standby, set `synchronous_standby_names` to a non-empty list, and then choose `synchronous_commit`. The values are `remote_apply` (the standby has applied the change, so queries there see it), `on` (the default: the standby has flushed it to disk), `remote_write` (the standby has written it to the file system), `local` (wait only for the local flush) and `off`. With several standbys, `FIRST 1 (s1, s2)` waits for the highest-priority standby that is connected and streaming (s1, or s2 if s1 is down), and `ANY 1 (s1, s2)` waits for any one of them, which is a quorum."
+    },
+    {
+      "t": "table",
+      "label": "Database settings that choose between consistency, availability and latency",
+      "head": [
+        "Database",
+        "The setting",
+        "What it trades"
+      ],
+      "rows": [
+        [
+          "Cassandra",
+          "Consistency level per query: ONE, QUORUM, LOCAL_QUORUM, EACH_QUORUM, ALL",
+          "From fast and possibly stale (ONE) to every replica must answer (ALL), per query"
+        ],
+        [
+          "DynamoDB",
+          "ConsistentRead on a read; MREC or MRSC on a global table",
+          "Strong reads cost more latency; MRSC adds cross-region latency to writes and to strongly consistent reads, and needs three regions"
+        ],
+        [
+          "Spanner",
+          "Strong by design, with TrueTime",
+          "External consistency; in some partitions it chooses C and gives up A"
+        ],
+        [
+          "PostgreSQL",
+          "`synchronous_standby_names` and `synchronous_commit`",
+          "Commits wait for standbys (slower, safer) or return after the local write (faster, a standby may lag)"
         ]
       ]
     },
     {
       "t": "h3",
-      "x": "Copies, failover and split brain"
-    },
-    {
-      "t": "p",
-      "x": "Most of this article assumes data has several copies. How they are kept is the part interviewers push on."
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Leader and followers: one copy takes every write and ships it to the others. Reads from followers may lag by the time the shipping takes (replication lag).",
-        "Synchronous or not: a synchronous follower must have the write before the leader answers, so nothing acknowledged is lost, at the price of slower writes and a stall if that follower is down. An asynchronous one answers first, so a failover can lose the last moments of writes.",
-        "Failover: when the leader dies, a follower is promoted. Doing that safely needs agreement on who is alive and who leads, which is what a consensus group (a quorum, as in ZooKeeper, etcd or Raft) or a managed service provides. PostgreSQL covers its own tools.",
-        "Split brain: if two nodes both believe they lead, both accept writes and the copies diverge. The cure is a majority vote or a lease, plus fencing: the store behind the leader rejects writes that carry an old leader's number. The Contention concept shows fencing tokens."
+        "Explain R + W > N with real numbers: N = 3, W = 2, R = 2 means a read meets the latest write.",
+        "Add the caveat: it holds for a strict quorum. Dynamo's quorum is looser, and such systems don't give full linearisability.",
+        "Name the knob in the database you would use: Cassandra's level per query, DynamoDB's ConsistentRead, or PostgreSQL's synchronous_commit.",
+        "Say that stronger settings cost latency, and that some of them fail while a region is cut off."
       ]
     },
     {
-      "t": "h3",
-      "x": "The one question"
+      "t": "h2",
+      "x": "When the link comes back"
     },
     {
       "t": "p",
-      "x": "CAP matters because it sets the direction of the design, and it shouldn't be skipped. But it doesn't need to be complicated. For each feature ask: 'Does every read need to see the most recent write?' If yes, prioritise consistency. If not, prioritise availability, and pick the weakest level of consistency your users won't notice."
+      "x": "At 19:33 the link between Virginia and Frankfurt returns. The partition is over, but the work is not. Brewer's 2012 article describes three steps for a system that can partition: detect the partition, enter an explicit partition mode that limits some operations, and then recover. At 19:30 the timeouts fire and both regions detect the partition. For the three minutes that follow they run in partition mode, with the rules chosen for each feature. At 19:33 recovery begins. Recovery means restoring consistency and compensating for mistakes made during the partition."
     },
     {
       "t": "h3",
-      "x": "In an interview"
+      "x": "Exchange what each side missed"
+    },
+    {
+      "t": "p",
+      "x": "First, at 19:33, the regions notice that they can talk again. Each region then sends the writes that the other missed during the three minutes. Frankfurt holds the writes made for users in London, including order 9214. Virginia holds the writes from the partner service, including Nadia's sale at the till."
+    },
+    {
+      "t": "h3",
+      "x": "Merge by rules chosen in advance"
+    },
+    {
+      "t": "p",
+      "x": "Each kind of data merges by the rule picked per feature. Order statuses take the furthest state. Ratings are merged by adding the sums and the counts per region. Rider locations keep the newest ping. The rules are written down before any partition happens, so both regions reach the same result without discussion."
+    },
+    {
+      "t": "h3",
+      "x": "Compensate what can't merge"
+    },
+    {
+      "t": "p",
+      "x": "Say Uber Eats had kept accepting the last portions, as in the accepting design above. The stock merge is silent: both sides wrote \"set stock to 0\", so the copies agree and show no conflict. The double sale shows up when Uber Eats reconciles the order records, which hold two confirmed orders for one portion. No rule can merge that. The rule agreed in advance says that the sale at the till stands, because the kitchen has already started on it. Priya's order 9214 is cancelled. Her $18.40 is refunded, and she gets a voucher with an apology. The compensation is part of the design, not an accident."
+    },
+    {
+      "t": "fig",
+      "id": "cap-recovery",
+      "cap": "At 19:33 the link is back: the regions exchange the writes they missed, merge them by the agreed rules, compensate what can't merge with a refund and a voucher, and the copies agree again."
+    },
+    {
+      "t": "h3",
+      "x": "Record what happened"
+    },
+    {
+      "t": "p",
+      "x": "Uber Eats keeps a record of each conflict: the order, the rule that ran, and the compensation given. Support can then explain to Priya what happened, and the team can count how often it happens. If it happens often, the choice for that feature may need to change, toward refusing or escrow."
+    },
+    {
+      "t": "h3",
+      "x": "The question to ask for every feature"
+    },
+    {
+      "t": "p",
+      "x": "The 19:30 story reduces to one question. Ask it for each feature, before the first partition and not during it: if the regions can't talk, should this refuse or accept? Refuse, and the answer is an error, and the cost is lost sales. Accept, and the answer is a decision about merging, and the cost is a fix after the fact. Either is fine when it is chosen on purpose and the user sees a sensible screen."
+    },
+    {
+      "t": "h3",
+      "x": "In the interview"
     },
     {
       "t": "list",
       "items": [
-        "Split the system by feature and give each its choice in one sentence.",
-        "Use the middle levels: read-your-own-writes for a user's own changes, causal for conversations and status updates.",
-        "Close with the one question, applied to the system in front of you."
+        "Describe it in order: detect the start of the partition, run in partition mode, then at the end exchange the missed writes, merge by the agreed rules, compensate the rest.",
+        "Say the merge rules are chosen in advance, per kind of data.",
+        "Give one compensation: a refund and a voucher for the second buyer of the last portion.",
+        "Close with the question: if the regions can't talk, should this feature refuse or accept?"
       ]
-    }
-  ],
-  "sources": [
-    {
-      "label": "Gilbert and Lynch: Brewer's conjecture and the feasibility of consistent, available, partition-tolerant web services (2002)",
-      "url": "https://users.ece.cmu.edu/~adrian/731-sp04/readings/GL-cap.pdf"
     }
   ]
 }
