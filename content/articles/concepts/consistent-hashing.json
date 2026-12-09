@@ -315,7 +315,7 @@
     {
       "t": "fig",
       "id": "ch-vnodes",
-      "cap": "Each node has 8 points on the ring: the arcs interleave, and the load bars come out nearly even."
+      "cap": "Each node has 8 points on the ring: the arcs interleave, and the load bars come out closer to even than with one point each."
     },
     {
       "t": "p",
