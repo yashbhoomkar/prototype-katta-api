@@ -289,7 +289,7 @@
     {
       "t": "fig",
       "id": "redis-evict",
-      "cap": "At maxmemory, allkeys-lru removes the key nobody has read for longest, and the new write goes through. With noeviction the write is refused instead."
+      "cap": "At maxmemory, allkeys-lru removes the key nobody has used for longest, and the new write goes through. With noeviction the write is refused instead."
     },
     {
       "t": "table",
@@ -518,12 +518,12 @@
     },
     {
       "t": "p",
-      "x": "A Redis call inside a region takes under a millisecond. The same call from Frankfurt to Virginia crosses the Atlantic: about 90 ms, more than the database query the cache was meant to save. So a cache lives in the region that reads it. A customer in London reads Frankfurt's Redis, filled from Frankfurt's database."
+      "x": "A Redis call inside a region takes under a millisecond. The same call from Frankfurt to Virginia crosses the Atlantic: about 80 ms, more than the database query the cache was meant to save. So a cache lives in the region that reads it. A customer in London reads Frankfurt's Redis, filled from Frankfurt's database."
     },
     {
       "t": "fig",
       "id": "redis-regions",
-      "cap": "Each region reads its own Redis in under a millisecond. Reading Virginia's Redis from Frankfurt would cost about 90 ms a call, so a change every region needs is published, and each region deletes its own copy."
+      "cap": "Each region reads its own Redis in under a millisecond. Reading Virginia's Redis from Frankfurt would cost about 80 ms a call, so a change every region needs is published, and each region deletes its own copy."
     },
     {
       "t": "h3",
@@ -618,7 +618,7 @@
         ],
         [
           "A call from Frankfurt to Virginia",
-          "about 90 ms"
+          "about 80 ms"
         ]
       ]
     },
