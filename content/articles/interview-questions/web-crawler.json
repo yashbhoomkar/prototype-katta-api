@@ -7,7 +7,7 @@
   "access": "paid",
   "date": "6 Nov 2026",
   "title": "Design a web crawler",
-  "dek": "Zotato wants its food search to know what India's restaurant sites and food blogs say: menus, timings, reviews. That means fetching about 100 crore public pages a month, without ever hammering a small restaurant's website or fetching the same page twice.",
+  "dek": "Uber Eats wants its food search to know what India's restaurant sites and food blogs say: menus, timings, reviews. That means fetching about 100 crore public pages a month, without ever hammering a small restaurant's website or fetching the same page twice.",
   "body": [
     {
       "t": "example"
@@ -120,7 +120,7 @@
       "what": "Put every URL on one queue; fetchers take the next one.",
       "use": "Simple, and fast at first.",
       "avoid": "Links on a page mostly point to the same site. A big blog's 10 lakh URLs end up side by side, and 50 fetchers hit that one site at once. Its owner blocks you, or their small server falls over.",
-      "ex": "A dhaba's site on a ₹200-a-month host gets 50 requests a second from Zotato's crawler and goes down at lunchtime.",
+      "ex": "A dhaba's site on a ₹200-a-month host gets 50 requests a second from Uber Eats' crawler and goes down at lunchtime.",
       "like": "Fifty delivery riders all ringing the same doorbell."
     },
     {
@@ -142,7 +142,7 @@
       "t": "list",
       "items": [
         "Fetch each site's robots.txt before its first page, cache it for a day, and skip anything it disallows.",
-        "Send a clear user agent with a page explaining the crawler and how to contact Zotato.",
+        "Send a clear user agent with a page explaining the crawler and how to contact Uber Eats.",
         "Slow down when a site answers slowly or with errors; stop for a while when it says \"too many requests\" (and wait as long as its Retry-After asks)."
       ]
     },

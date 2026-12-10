@@ -23,7 +23,7 @@
     {
       "t": "list",
       "items": [
-        "Pay: a payer app sends money from one UPI address (VPA) to another, for example ₹480 to Zotato.",
+        "Pay: a payer app sends money from one UPI address (VPA) to another, for example ₹480 to Uber Eats.",
         "Check: if the app times out, it can ask what happened to its payment and always gets one honest answer.",
         "Reverse: if the payer's bank debited but the payee's bank could not credit, the money goes back to the payer.",
         "Never debit twice for the same payment, even if the app, the network or a bank repeats a call.",
@@ -84,7 +84,7 @@
     {
       "t": "code",
       "label": "API",
-      "x": "POST /upi/pay            { \"request_id\": \"rq_3\", \"payer\": \"ravi@zbank\", \"payee\": \"zotato@ybank\", \"amount\": 48000 }   → 202 { \"txn_id\": \"tx_3\", \"status\": \"pending\" }\nGET  /upi/status/rq_3    → 200 { \"txn_id\": \"tx_3\", \"status\": \"success\" }\nPOST /upi/callback/credit-failed   (from a bank) { \"txn_id\": \"tx_2\", \"status\": \"credit_failed\" }   → 200",
+      "x": "POST /upi/pay            { \"request_id\": \"rq_3\", \"payer\": \"ravi@zbank\", \"payee\": \"ubereats@ybank\", \"amount\": 48000 }   → 202 { \"txn_id\": \"tx_3\", \"status\": \"pending\" }\nGET  /upi/status/rq_3    → 200 { \"txn_id\": \"tx_3\", \"status\": \"success\" }\nPOST /upi/callback/credit-failed   (from a bank) { \"txn_id\": \"tx_2\", \"status\": \"credit_failed\" }   → 200",
       "say": "Pay with a request id from the app and get back a pending payment. Ask for its status by the same request id. A bank calls back when a credit fails."
     },
     {
@@ -235,7 +235,7 @@
             "txn_id": "tx_2",
             "request_id": "rq_2",
             "payer_vpa": "ravi@zbank",
-            "payee_vpa": "zotato@ybank",
+            "payee_vpa": "ubereats@ybank",
             "amount": 48000,
             "status": "debited",
             "at": "2026-12-01T10:02:03Z"
@@ -319,7 +319,7 @@
           "body": {
             "request_id": "rq_3",
             "payer": "ravi@zbank",
-            "payee": "zotato@ybank",
+            "payee": "ubereats@ybank",
             "amount": 48000
           }
         },
@@ -337,7 +337,7 @@
               "txn_id": "tx_3",
               "request_id": "rq_3",
               "payer_vpa": "ravi@zbank",
-              "payee_vpa": "zotato@ybank",
+              "payee_vpa": "ubereats@ybank",
               "amount": 48000,
               "status": "pending",
               "at": "2026-12-01T10:02:03Z"
@@ -481,8 +481,8 @@
     "tests": [
       {
         "id": "api-pay",
-        "name": "Pay ₹480 to Zotato",
-        "desc": "Ravi pays Zotato ₹480 (tx_3). The payment is saved once, by the app's request id, as pending; the banks are asked afterwards, so the app is not kept waiting on them.",
+        "name": "Pay ₹480 to Uber Eats",
+        "desc": "Ravi pays Uber Eats ₹480 (tx_3). The payment is saved once, by the app's request id, as pending; the banks are asked afterwards, so the app is not kept waiting on them.",
         "sample": true,
         "op": "pay"
       },

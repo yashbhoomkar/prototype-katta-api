@@ -10,7 +10,7 @@
   ],
   "companies": [],
   "free": true,
-  "statement": "Zotato's engineers paste logs and config snippets to share in chats. A paste is about **10 KB** of text with a short id, and it never changes after it is created.\n\nDesign the service that **creates** pastes (a few hundred a minute) and **opens** them (thousands a second when an incident link goes round every team).\n\nPastes are opened far more than they are made, and the same pastes are opened again and again in the first day. Ids must never repeat, a created paste must never be lost, and an opened paste may be up to a day old (nothing changes anyway). The budget is ₹1.5 lakh a month.",
+  "statement": "Uber Eats' engineers paste logs and config snippets to share in chats. A paste is about **10 KB** of text with a short id, and it never changes after it is created.\n\nDesign the service that **creates** pastes (a few hundred a minute) and **opens** them (thousands a second when an incident link goes round every team).\n\nPastes are opened far more than they are made, and the same pastes are opened again and again in the first day. Ids must never repeat, a created paste must never be lost, and an opened paste may be up to a day old (nothing changes anyway). The budget is ₹1.5 lakh a month.",
   "constraints": [
     "Up to 5 crore pastes in total",
     "About 10 lakh pastes opened in a day, 10 KB each",

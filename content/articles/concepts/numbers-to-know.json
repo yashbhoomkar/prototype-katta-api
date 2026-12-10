@@ -279,12 +279,12 @@
     },
     {
       "t": "p",
-      "x": "The most common mistake is splitting the database before the numbers call for it. Work it out: Zotato with 5 crore users at 5 KB each is 250 GB of user data. Even at 50 crore users it is 2.5 TB, well within one large machine with SSD. Orders at 2 KB, 1 crore a day, are about 7 TB a year, so a couple of years fit before archiving or sharding is needed."
+      "x": "The most common mistake is splitting the database before the numbers call for it. Work it out: Uber Eats with 5 crore users at 5 KB each is 250 GB of user data. Even at 50 crore users it is 2.5 TB, well within one large machine with SSD. Orders at 2 KB, 1 crore a day, are about 7 TB a year, so a couple of years fit before archiving or sharding is needed."
     },
     {
       "t": "fig",
       "id": "nm-shard-math",
-      "cap": "Data sizes against what one machine holds: Zotato's users and a year of orders fit on one large database many times over. Sharding starts to make sense only for many years of history or far higher write rates."
+      "cap": "Data sizes against what one machine holds: Uber Eats' users and a year of orders fit on one large database many times over. Sharding starts to make sense only for many years of history or far higher write rates."
     },
     {
       "t": "list",
@@ -339,7 +339,7 @@
       "t": "list",
       "items": [
         "A day is 86,400 seconds, call it 10⁵: a million requests a day is about 12 a second, and a crore a day about 120.",
-        "Peak traffic is 2 to 3 times the day's average, and for an evening-heavy app like Zotato 4 to 5 times at dinner.",
+        "Peak traffic is 2 to 3 times the day's average, and for an evening-heavy app like Uber Eats 4 to 5 times at dinner.",
         "1 KB × a million is 1 GB; 1 KB × a billion is 1 TB. Multiply by 3 for copies, and say so.",
         "Reads outnumber writes 10 to 1 or 100 to 1 for most products; say your own ratio and why."
       ]

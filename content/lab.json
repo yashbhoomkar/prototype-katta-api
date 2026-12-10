@@ -1173,7 +1173,7 @@
     }
   ],
   "example": {
-    "name": "Zotato order API",
+    "name": "Uber Eats order API",
     "nodes": [
       {
         "id": "clients",
@@ -1232,7 +1232,7 @@
       "id": "one-server",
       "level": "beginner",
       "title": "Too much for one server",
-      "brief": "Zotato's order API runs on one server, and 2,000 requests a second are arriving. Keep orders flowing for six hours.",
+      "brief": "Uber Eats' order API runs on one server, and 2,000 requests a second are arriving. Keep orders flowing for six hours.",
       "hint": "One server handles about 600 requests a second. Add instances, put a load balancer in front so the calls spread over all of them, and check that the database can take the queries they send.",
       "v": 2,
       "hours": 6,
@@ -1503,7 +1503,7 @@
       "id": "first-rush",
       "level": "beginner",
       "title": "Lunch and dinner rush",
-      "brief": "A full day of Zotato traffic: quiet at night, busy at lunch, busiest at 8:30 pm with 3,000 requests a second.",
+      "brief": "A full day of Uber Eats traffic: quiet at night, busy at lunch, busiest at 8:30 pm with 3,000 requests a second.",
       "hint": "Size for the dinner peak, or let autoscaling follow the day. Look at what the API Gateway costs at this traffic.",
       "v": 2,
       "hours": 24,
@@ -1786,7 +1786,7 @@
       "id": "flash-sale",
       "level": "intermediate",
       "title": "The 8 pm flash sale",
-      "brief": "At 8 pm Zotato runs a 15-minute flash sale: 8,000 requests a second, five times the usual. Survive it.",
+      "brief": "At 8 pm Uber Eats runs a 15-minute flash sale: 8,000 requests a second, five times the usual. Survive it.",
       "hint": "New instances take 4 minutes to boot and the sale lasts 15. Most requests open a menu; one in five saves an order.",
       "v": 2,
       "hours": 3,
@@ -2437,7 +2437,7 @@
       "id": "sms-link",
       "level": "intermediate",
       "title": "The link in 10 crore SMS",
-      "brief": "At 8 pm Zotato texts a promo link to 10 crore phones. For 15 minutes, 30,000 people a second tap zot.to links, five times the evening's usual. Every tap is one lookup of a short code.",
+      "brief": "At 8 pm Uber Eats texts a promo link to 10 crore phones. For 15 minutes, 30,000 people a second tap zot.to links, five times the evening's usual. Every tap is one lookup of a short code.",
       "hint": "No database here answers 30,000 lookups a second, and new servers take 4 minutes to boot. The same few codes are read over and over: almost every lookup can come from a cache.",
       "v": 2,
       "hours": 3,
@@ -2458,11 +2458,11 @@
           "sample": [
             {
               "code": "dosa50",
-              "url": "https://zotato.example/offer/dosa"
+              "url": "https://ubereats.example/offer/dosa"
             },
             {
               "code": "x7k2",
-              "url": "https://zotato.example/r/r2"
+              "url": "https://ubereats.example/r/r2"
             }
           ]
         }
@@ -2825,7 +2825,7 @@
       "id": "cache-restart",
       "level": "advanced",
       "title": "The cache restarts at dinner",
-      "brief": "At 8:15 pm, in the middle of the dinner rush, Zotato's cache crashes. When it comes back it is empty. Keep the database standing.",
+      "brief": "At 8:15 pm, in the middle of the dinner rush, Uber Eats' cache crashes. When it comes back it is empty. Keep the database standing.",
       "hint": "While the cache is down, its reads go to the database, and for 10 minutes after it comes back most still do. Size the database for that, or give the cache a replica in another zone (even then, the database takes its reads for the minute the replica takes over).",
       "v": 2,
       "hours": 4,
@@ -3204,7 +3204,7 @@
       "id": "lost-orders",
       "level": "advanced",
       "title": "Don't lose an order",
-      "brief": "Zotato's cache takes writes too (four calls in ten save an order) and saves them to the database later. Half an hour in, the cache crashes.",
+      "brief": "Uber Eats' cache takes writes too (four calls in ten save an order) and saves them to the database later. Half an hour in, the cache crashes.",
       "hint": "Write-back is fast until the cache crashes with writes it has not passed on. What does write-through ask of the database?",
       "v": 2,
       "hours": 2,

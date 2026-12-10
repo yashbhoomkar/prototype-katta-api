@@ -30,7 +30,7 @@
     "Every read",
     "Goes to the database"
    ],
-   "text": "Zotato’s menus are read thousands of times a second at dinner and changed a few times a day. Without a cache, each read is a database query of tens of milliseconds."
+   "text": "Uber Eats’ menus are read thousands of times a second at dinner and changed a few times a day. Without a cache, each read is a database query of tens of milliseconds."
   },
   {
    "words": [
@@ -185,7 +185,7 @@
     "When one database isn't enough",
     "Regions first, then a shard key"
    ],
-   "text": "Use indexes, a cache, replicas and partitions first. Zotato splits by region; inside a region it shards orders by restaurant_id and keeps a copy keyed by customer for order history."
+   "text": "Use indexes, a cache, replicas and partitions first. Uber Eats splits by region; inside a region it shards orders by restaurant_id and keeps a copy keyed by customer for order history."
   }
  ],
  "database-indexing": [
@@ -233,7 +233,7 @@
     "Most features fit",
     "Shard when the numbers say so"
    ],
-   "text": "Zotato’s users and a year of orders fit on one large database many times over. Sharding makes sense only for many years of history or far higher write rates."
+   "text": "Uber Eats’ users and a year of orders fit on one large database many times over. Sharding makes sense only for many years of history or far higher write rates."
   }
  ],
  "real-time-updates": [

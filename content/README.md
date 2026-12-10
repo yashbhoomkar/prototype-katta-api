@@ -11,7 +11,7 @@ content/
 ├── guides.json                  the decision guides (Redis or Kafka?, SQL or NoSQL? …)               → GET /v1/guides, /v1/guides/<slug>
 ├── eval.json                    the v2 evaluator's catalogue (served inside /v1/lab as `eval`); see below
 ├── examples/
-│   └── zotato.json              the example system articles explain things through
+│   └── ubereats.json            the example system articles explain things through
 └── articles/
     ├── index.json               which articles exist, in site order: ["concepts/networking-essentials", …]
     └── <section>/<slug>.json    one article                               → GET /v1/articles/<slug>
@@ -33,12 +33,12 @@ A release is validated (`node backend/scripts/check-content.mjs <dir>`) before `
 ## Article blocks
 
 Our own structure (owner, 2026-12-06; this replaces the rule of 2026-11-09 that the articles follow another site's
-library): each article is planned from our own outline, told through our own examples (Zotato) and figures, and cites
+library): each article is planned from our own outline, told through our own examples (Uber Eats) and figures, and cites
 primary sources (standards, official documentation, companies' own engineering posts). It must not follow another
 site's article: not its title, its order of topics or the examples and side remarks it chose, and it doesn't name
 other learning sites. Networking for system design (2026-12-06) is the first article rewritten this way.
 
-International (owner, 2026-12-06): Tech Katta is for engineers anywhere, so the stories are too. Zotato is an
+International (owner, 2026-12-06): Tech Katta is for engineers anywhere, so the stories are too. Uber Eats is an
 international food delivery app: its home region is US East (Virginia), with regions in Europe (Frankfurt) and Asia
 (Mumbai). Use US dollars, names and places from more than one country, and example IP addresses from the ranges
 reserved for documentation (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). Networking for system design is the first

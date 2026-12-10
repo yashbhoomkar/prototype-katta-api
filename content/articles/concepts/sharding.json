@@ -48,7 +48,7 @@
     {
       "t": "list",
       "items": [
-        "Storage: 'Zotato keeps about 2 KB per order and takes 1 crore orders a day: 20 GB a day, about 7 TB a year. One Postgres can hold a year or two, but not five years of history with indexes. Old orders can be archived, or the table sharded.'",
+        "Storage: 'Uber Eats keeps about 2 KB per order and takes 1 crore orders a day: 20 GB a day, about 7 TB a year. One Postgres can hold a year or two, but not five years of history with indexes. Old orders can be archived, or the table sharded.'",
         "Write throughput: 'At the dinner peak we expect about a lakh writes a second: orders, status changes and 75,000 rider pings, each updating several indexes and shipped to replicas. That is more than one primary can sustain with headroom, however big. We need to split the writes.'",
         "Read throughput, the weakest reason: replicas and a cache fix most read problems first, so only argue it when they fall short: 'Even with read replicas and a cache, the reads that must be fresh (a customer's own orders) are more than one primary can serve, so we spread them across shards.'"
       ]
@@ -71,7 +71,7 @@
       "head": [
         "Step",
         "What to say",
-        "Zotato orders"
+        "Uber Eats orders"
       ],
       "rows": [
         [
@@ -99,7 +99,7 @@
     {
       "t": "list",
       "items": [
-        "Step 1: 'Most of Zotato's order reads are about one customer: their history, their current order, their receipts. So I'd shard orders by customer_id.'",
+        "Step 1: 'Most of Uber Eats' order reads are about one customer: their history, their current order, their receipts. So I'd shard orders by customer_id.'",
         "Step 2: 'Hash the customer_id so customers spread evenly, using consistent hashing or a fixed set of buckets so adding shards later is cheap.'",
         "Step 3: 'The cost: a restaurant's live orders are spread over every shard. I'll keep a second, smaller table of live orders keyed by restaurant_id, updated from the main one, and cache the restaurant dashboard.'",
         "Step 4: 'Start with 64 buckets on 8 machines. To grow, move some buckets to new machines; only those buckets move, not the whole dataset.'"
@@ -111,7 +111,7 @@
     },
     {
       "t": "p",
-      "x": "Customer is not the only defensible key for Zotato's orders. If live, local operations dominate (a restaurant's kitchen screen, a rider's assignments), sharding by city keeps those on one shard and makes order history the expensive query instead; the Data modelling concept takes that route in its last part, 'When one database isn't enough'. Either is a good answer if you say which queries you are optimising for."
+      "x": "Customer is not the only defensible key for Uber Eats' orders. If live, local operations dominate (a restaurant's kitchen screen, a rider's assignments), sharding by city keeps those on one shard and makes order history the expensive query instead; the Data modelling concept takes that route in its last part, 'When one database isn't enough'. Either is a good answer if you say which queries you are optimising for."
     },
     {
       "t": "h3",
@@ -144,7 +144,7 @@
     },
     {
       "t": "p",
-      "x": "Take Zotato's orders table after a few years: 50 crore rows and 2 TB. A query for last month's orders has to search the whole table unless an index narrows it, and the indexes themselves are enormous. Routine maintenance, such as vacuuming, refreshing statistics or rebuilding an index, works on the whole table at once and can slow everything else down."
+      "x": "Take Uber Eats' orders table after a few years: 50 crore rows and 2 TB. A query for last month's orders has to search the whole table unless an index narrows it, and the indexes themselves are enormous. Routine maintenance, such as vacuuming, refreshing statistics or rebuilding an index, works on the whole table at once and can slow everything else down."
     },
     {
       "t": "p",
@@ -223,7 +223,7 @@
           "Routing, cross-shard queries, harder transactions, rebalancing"
         ],
         [
-          "Zotato",
+          "Uber Eats",
           "orders partitioned by month",
           "orders sharded by customer_id when one machine isn't enough"
         ]
@@ -268,7 +268,7 @@
       "t": "list",
       "items": [
         "Many distinct values (high cardinality). A boolean such as is_premium allows at most two shards. A customer id with crores of values leaves plenty of room.",
-        "Even spread. Values should be spread evenly across data and traffic. Shard Zotato's users by city and Mumbai's shard is many times larger than Kochi's. Customer ids usually spread well. Creation time works only if new rows don't all pile onto the newest shard, which they usually do.",
+        "Even spread. Values should be spread evenly across data and traffic. Shard Uber Eats' users by city and Mumbai's shard is many times larger than Kochi's. Customer ids usually spread well. Creation time works only if new rows don't all pile onto the newest shard, which they usually do.",
         "Matches the queries. The most common queries should include the key, so they go to one shard. Sharded by customer_id, 'this customer's profile' and 'this customer's orders' each touch one shard; a query without the key has to ask them all."
       ]
     },
@@ -279,7 +279,7 @@
     },
     {
       "t": "table",
-      "label": "Shard keys for Zotato",
+      "label": "Shard keys for Uber Eats",
       "head": [
         "Key",
         "Verdict",
@@ -458,7 +458,7 @@
     {
       "t": "list",
       "items": [
-        "The celebrity problem: shard users by user_id and a famous account's shard takes a thousand times the traffic of the others, because everyone viewing, following or messaging that account lands on the same shard. Hashing doesn't help: the problem isn't how keys are spread, it's that one key is far busier than the rest. At Zotato, the same happens to a restaurant chain on a match night if orders are keyed by restaurant.",
+        "The celebrity problem: shard users by user_id and a famous account's shard takes a thousand times the traffic of the others, because everyone viewing, following or messaging that account lands on the same shard. Hashing doesn't help: the problem isn't how keys are spread, it's that one key is far busier than the rest. At Uber Eats, the same happens to a restaurant chain on a match night if orders are keyed by restaurant.",
         "The time problem: shard by creation date and every new write lands on the newest shard, while older shards serve only the occasional read of history."
       ]
     },

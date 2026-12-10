@@ -7,7 +7,7 @@
   "access": "paid",
   "date": "7 Dec 2026",
   "title": "API design: the contract every app depends on",
-  "dek": "Who calls the API and which style fits them, REST resources and methods, requests, responses and errors, pages, retries and concurrent edits, changing an API without breaking apps, GraphQL, gRPC, and who may do what. Told through one Zotato order.",
+  "dek": "Who calls the API and which style fits them, REST resources and methods, requests, responses and errors, pages, retries and concurrent edits, changing an API without breaking apps, GraphQL, gRPC, and who may do what. Told through one Uber Eats order.",
   "sources": [
     {
       "label": "RFC 9110: HTTP semantics",
@@ -80,7 +80,7 @@
     },
     {
       "t": "p",
-      "x": "Priya is in New York. At 7:30 pm she orders dinner on Zotato from Casa Verde, restaurant 42: two pizzas and a tiramisu, $24.90, order 9101. Her phone never touches Zotato's database. It sends requests to an API, and the API is the only thing her app knows about Zotato's backend."
+      "x": "Priya is in New York. At 7:30 pm she orders dinner on Uber Eats from Casa Verde, restaurant 42: two pizzas and a tiramisu, $24.90, order 9101. Her phone never touches Uber Eats' database. It sends requests to an API, and the API is the only thing her app knows about Uber Eats' backend."
     },
     {
       "t": "p",
@@ -88,11 +88,11 @@
     },
     {
       "t": "h3",
-      "x": "Who calls Zotato"
+      "x": "Who calls Uber Eats"
     },
     {
       "t": "p",
-      "x": "Start by listing the callers, because they decide almost everything else. Zotato has four kinds:"
+      "x": "Start by listing the callers, because they decide almost everything else. Uber Eats has four kinds:"
     },
     {
       "t": "list",
@@ -100,12 +100,12 @@
         "Priya's customer app, on Android, iOS and the web: browse, order, pay, track.",
         "The restaurant app on Casa Verde's tablet: accept order 9101, mark it ready, change the menu.",
         "The rider app on Leo's phone: take the delivery, pick up, deliver.",
-        "Partners: a restaurant chain's own ordering system that sends menus and reads orders, written by people who will never see Zotato's code."
+        "Partners: a restaurant chain's own ordering system that sends menus and reads orders, written by people who will never see Uber Eats' code."
       ]
     },
     {
       "t": "p",
-      "x": "Behind the API, Zotato's own services (Orders, Payments, Dispatch, Menu) also call each other. Those calls are a separate, internal API, and they can make different choices."
+      "x": "Behind the API, Uber Eats' own services (Orders, Payments, Dispatch, Menu) also call each other. Those calls are a separate, internal API, and they can make different choices."
     },
     {
       "t": "h3",
@@ -117,9 +117,9 @@
     },
     {
       "t": "code",
-      "label": "Zotato's API, first sketch",
+      "label": "Uber Eats' API, first sketch",
       "x": "GET    /v1/restaurants?near=40.74,-73.99      restaurants near Priya\nGET    /v1/restaurants/42/menu                Casa Verde's menu\nPOST   /v1/orders                             place order -> 201 Created\nGET    /v1/orders/9101                        order and status\nPOST   /v1/orders/9101/cancellation           cancel it\nPATCH  /v1/deliveries/9101  {status}          Leo: picked up, delivered\n\nEvery request carries a token. POST /v1/orders takes an\nIdempotency-Key, so a retry can't place a second order.",
-      "say": "A first sketch of Zotato's API: list restaurants near Priya, read Casa Verde's menu, place an order, which returns 201 Created, read order 9101, cancel it, and let Leo's app update the delivery. Every request carries a token, and placing an order takes an idempotency key."
+      "say": "A first sketch of Uber Eats' API: list restaurants near Priya, read Casa Verde's menu, place an order, which returns 201 Created, read order 9101, cancel it, and let Leo's app update the delivery. Every request carries a token, and placing an order takes an idempotency key."
     },
     {
       "t": "p",
@@ -157,7 +157,7 @@
         "Style",
         "Shape",
         "Best caller",
-        "Zotato example"
+        "Uber Eats example"
       ],
       "rows": [
         [
@@ -192,7 +192,7 @@
     },
     {
       "t": "p",
-      "x": "One system often uses three styles at once. Zotato's apps call REST at the edge, its services call each other over gRPC, and the tracking screen keeps one server-sent events stream open. Saying that out loud shows you chose each one on purpose."
+      "x": "One system often uses three styles at once. Uber Eats' apps call REST at the edge, its services call each other over gRPC, and the tracking screen keeps one server-sent events stream open. Saying that out loud shows you chose each one on purpose."
     },
     {
       "t": "h3",
@@ -220,9 +220,9 @@
     },
     {
       "t": "code",
-      "label": "Zotato's resources",
+      "label": "Uber Eats' resources",
       "x": "GET    /v1/restaurants                  list (filtered, in pages)\nGET    /v1/restaurants/42               one restaurant\nGET    /v1/restaurants/42/menu          its menu\nPOST   /v1/orders                       create an order\nGET    /v1/orders/9101                  one order\nGET    /v1/users/77/orders              Priya's orders\nPOST   /v1/orders/9101/payments         pay for order 9101",
-      "say": "Zotato's resources: the list of restaurants, one restaurant, its menu, creating an order, reading order 9101, Priya's orders as user 77, and paying for order 9101."
+      "say": "Uber Eats' resources: the list of restaurants, one restaurant, its menu, creating an order, reading order 9101, Priya's orders as user 77, and paying for order 9101."
     },
     {
       "t": "list",
@@ -395,7 +395,7 @@
       "head": [
         "Code",
         "Means",
-        "Zotato"
+        "Uber Eats"
       ],
       "rows": [
         [
@@ -480,12 +480,12 @@
     },
     {
       "t": "p",
-      "x": "The status code says what kind of failure it was; the body should say exactly which one, in the same shape on every endpoint. RFC 9457 defines such a shape, 'problem details', with the media type application/problem+json. Zotato adds a short code that never changes."
+      "x": "The status code says what kind of failure it was; the body should say exactly which one, in the same shape on every endpoint. RFC 9457 defines such a shape, 'problem details', with the media type application/problem+json. Uber Eats adds a short code that never changes."
     },
     {
       "t": "code",
       "label": "One error shape for every endpoint",
-      "x": "HTTP/1.1 409 Conflict\nContent-Type: application/problem+json\n\n{\n  \"type\": \"https://api.zotato.com/problems/restaurant-closed\",\n  \"title\": \"The restaurant is closed\",\n  \"status\": 409,\n  \"detail\": \"Casa Verde stopped taking orders at 10:30 pm.\",\n  \"code\": \"RESTAURANT_CLOSED\"\n}",
+      "x": "HTTP/1.1 409 Conflict\nContent-Type: application/problem+json\n\n{\n  \"type\": \"https://api.ubereats.example/problems/restaurant-closed\",\n  \"title\": \"The restaurant is closed\",\n  \"status\": 409,\n  \"detail\": \"Casa Verde stopped taking orders at 10:30 pm.\",\n  \"code\": \"RESTAURANT_CLOSED\"\n}",
       "say": "An error response: status 409 Conflict, with a problem details body: a type link that identifies the problem, a title, the status, a detail message for people saying Casa Verde stopped taking orders at 10:30 pm, and a stable code, RESTAURANT_CLOSED."
     },
     {
@@ -519,7 +519,7 @@
     },
     {
       "t": "p",
-      "x": "A handful of patterns appear in almost every API. Each one answers a problem that Zotato hits in its first month."
+      "x": "A handful of patterns appear in almost every API. Each one answers a problem that Uber Eats hits in its first month."
     },
     {
       "t": "h3",
@@ -571,17 +571,17 @@
     },
     {
       "t": "p",
-      "x": "Priya taps Place order. The request reaches Zotato and the order is created, but her train enters a tunnel before the answer comes back. Her app can't tell whether the first attempt worked, so it retries. Without protection, she now has two orders and two charges of $24.90."
+      "x": "Priya taps Place order. The request reaches Uber Eats and the order is created, but her train enters a tunnel before the answer comes back. Her app can't tell whether the first attempt worked, so it retries. Without protection, she now has two orders and two charges of $24.90."
     },
     {
       "t": "list",
       "items": [
         "The app makes a unique key for each order attempt (not for each HTTP request) and sends it with every retry in an `Idempotency-Key` header.",
-        "Zotato stores the key with the result of the first request. A repeat with the same key gets the stored response: nothing is created or charged again.",
+        "Uber Eats stores the key with the result of the first request. A repeat with the same key gets the stored response: nothing is created or charged again.",
         "Two copies can arrive at the same moment, so the first claims the key before it starts working, and the second waits or gets 409 until the result is stored.",
         "Keys are kept for a limited time, such as 24 hours, which covers any realistic retry.",
         "Keep the key in the region that owns the order: Priya's in Virginia. A key checked in two regions at once can't stop a double.",
-        "Payment providers work the same way (Stripe documents its idempotency keys), so Zotato passes its own key on to the provider."
+        "Payment providers work the same way (Stripe documents its idempotency keys), so Uber Eats passes its own key on to the provider."
       ]
     },
     {
@@ -639,7 +639,7 @@
     },
     {
       "t": "p",
-      "x": "When Zotato ships version 5.2 of its app, version 3.1 is still on phones that never update, and the restaurant chain's integration was written two years ago. The API serves all of them at once, so every change must be one that old callers can live with."
+      "x": "When Uber Eats ships version 5.2 of its app, version 3.1 is still on phones that never update, and the restaurant chain's integration was written two years ago. The API serves all of them at once, so every change must be one that old callers can live with."
     },
     {
       "t": "fig",
@@ -682,7 +682,7 @@
     },
     {
       "t": "p",
-      "x": "Zotato runs the same API in Virginia, Frankfurt and Mumbai, and a new release goes out one region at a time. For an hour, Frankfurt may run the new code while Mumbai runs the old, and the same app talks to both when Priya travels. So a change must work in both directions: new apps against the old API, and old apps against the new one. Add the field first, start using it in the apps later."
+      "x": "Uber Eats runs the same API in Virginia, Frankfurt and Mumbai, and a new release goes out one region at a time. For an hour, Frankfurt may run the new code while Mumbai runs the old, and the same app talks to both when Priya travels. So a change must work in both directions: new apps against the old API, and old apps against the new one. Add the field first, start using it in the apps later."
     },
     {
       "t": "h3",
@@ -718,7 +718,7 @@
     },
     {
       "t": "p",
-      "x": "Facebook built GraphQL in 2012 for its mobile apps and released it in 2015. Zotato meets the same problem on its home screen. To draw it, Priya's app needs nearby restaurants, today's offers, her last order and its rider. With REST that is four requests, and some depend on others: the rider can only be fetched after the order. On 4G at about 60 ms a round trip, the chain costs a quarter of a second before any server work. Each response also carries every field of its resource, whether the screen shows it or not."
+      "x": "Facebook built GraphQL in 2012 for its mobile apps and released it in 2015. Uber Eats meets the same problem on its home screen. To draw it, Priya's app needs nearby restaurants, today's offers, her last order and its rider. With REST that is four requests, and some depend on others: the rider can only be fetched after the order. On 4G at about 60 ms a round trip, the chain costs a quarter of a second before any server work. Each response also carries every field of its resource, whether the screen shows it or not."
     },
     {
       "t": "fig",
@@ -745,7 +745,7 @@
     },
     {
       "t": "code",
-      "label": "Part of Zotato's schema",
+      "label": "Part of Uber Eats' schema",
       "x": "type Order {\n  id: ID!\n  status: OrderStatus!\n  eta: DateTime\n  restaurant: Restaurant!\n  rider: Rider\n  items: [OrderItem!]!\n}\n\ntype Query {\n  order(id: ID!): Order\n  restaurants(near: GeoPoint!, first: Int, after: String): RestaurantConnection!\n}",
       "say": "Part of a GraphQL schema: an Order type with an id, a status, an arrival time, its restaurant, an optional rider and a list of items, and a Query type with entry points for one order and for a page of nearby restaurants."
     },
@@ -785,7 +785,7 @@
     },
     {
       "t": "p",
-      "x": "In REST you protect an endpoint. In GraphQL one query can reach many types through their links, so checks live in the resolvers: anyone may see Casa Verde's name and rating, but its payout bank account resolves only for Sofia and Zotato's finance team. A check forgotten on one field exposes it through every query that can reach it."
+      "x": "In REST you protect an endpoint. In GraphQL one query can reach many types through their links, so checks live in the resolvers: anyone may see Casa Verde's name and rating, but its payout bank account resolves only for Sofia and Uber Eats' finance team. A check forgotten on one field exposes it through every query that can reach it."
     },
     {
       "t": "h3",
@@ -832,7 +832,7 @@
     },
     {
       "t": "p",
-      "x": "A REST API asks 'which thing, and what to do to it?'. A remote procedure call asks 'which function, with which arguments?'. Between Zotato's own services, actions are often the natural fit: Orders doesn't want to create a 'charge resource', it wants Payments to charge order 9101."
+      "x": "A REST API asks 'which thing, and what to do to it?'. A remote procedure call asks 'which function, with which arguments?'. Between Uber Eats' own services, actions are often the natural fit: Orders doesn't want to create a 'charge resource', it wants Payments to charge order 9101."
     },
     {
       "t": "code",
@@ -937,17 +937,17 @@
     },
     {
       "t": "p",
-      "x": "When Priya signs in, Zotato's auth service issues an access token holding a few claims (her user id, her role, an expiry) and signs it. A common format is the JSON Web Token (RFC 7519), sent as a bearer token in the Authorization header (RFC 6750). Any service with the verification key can check the signature and read the claims without asking anyone."
+      "x": "When Priya signs in, Uber Eats' auth service issues an access token holding a few claims (her user id, her role, an expiry) and signs it. A common format is the JSON Web Token (RFC 7519), sent as a bearer token in the Authorization header (RFC 6750). Any service with the verification key can check the signature and read the claims without asking anyone."
     },
     {
       "t": "code",
       "label": "The claims inside Priya's token",
-      "x": "{\n  \"sub\": \"user_77\",\n  \"role\": \"customer\",\n  \"iss\": \"https://auth.zotato.com\",\n  \"exp\": 1796691600\n}",
-      "say": "The claims in Priya's token: subject user 77, the role customer, the issuer, Zotato's auth service, and an expiry time."
+      "x": "{\n  \"sub\": \"user_77\",\n  \"role\": \"customer\",\n  \"iss\": \"https://auth.ubereats.example\",\n  \"exp\": 1796691600\n}",
+      "say": "The claims in Priya's token: subject user 77, the role customer, the issuer, Uber Eats' auth service, and an expiry time."
     },
     {
       "t": "p",
-      "x": "That matters across regions. Priya's account lives in Virginia. On a work trip to London her app talks to Zotato in Frankfurt; if every request had to look up her session in Virginia, each would pay about 80 ms more. A signed token is checked in Frankfurt, locally."
+      "x": "That matters across regions. Priya's account lives in Virginia. On a work trip to London her app talks to Uber Eats in Frankfurt; if every request had to look up her session in Virginia, each would pay about 80 ms more. A signed token is checked in Frankfurt, locally."
     },
     {
       "t": "fig",
@@ -968,7 +968,7 @@
     },
     {
       "t": "table",
-      "label": "Zotato's roles",
+      "label": "Uber Eats' roles",
       "head": [
         "Role",
         "May",
@@ -1019,7 +1019,7 @@
     },
     {
       "t": "p",
-      "x": "A rate limit caps how many requests a caller may make in a window. It protects Zotato from scripts, scraping and app bugs that loop."
+      "x": "A rate limit caps how many requests a caller may make in a window. It protects Uber Eats from scripts, scraping and app bugs that loop."
     },
     {
       "t": "list",

@@ -10,7 +10,7 @@
   ],
   "companies": [],
   "free": true,
-  "statement": "IND vs PAK, last over. Three crore fans have the Zotato app open, and about one in twelve of them is on the live-score screen, which refreshes every 5 seconds: 25 lakh phones, about **5 lakh reads a second**. The scorer **updates** the score once a ball.\n\nDesign the score service. There are only a handful of matches, so almost every read asks for the same few scores. A score may be at most **5 seconds** old: fans watching on TV notice anything slower.\n\nThe spike is extreme and the origin must survive it, including when its cache restarts mid-over. The median read must be instant (under 10 ms), and no score update may be lost. The budget is ₹3.8 lakh a month.",
+  "statement": "IND vs PAK, last over. Three crore fans have the Uber Eats app open, and about one in twelve of them is on the live-score screen, which refreshes every 5 seconds: 25 lakh phones, about **5 lakh reads a second**. The scorer **updates** the score once a ball.\n\nDesign the score service. There are only a handful of matches, so almost every read asks for the same few scores. A score may be at most **5 seconds** old: fans watching on TV notice anything slower.\n\nThe spike is extreme and the origin must survive it, including when its cache restarts mid-over. The median read must be instant (under 10 ms), and no score update may be lost. The budget is ₹3.8 lakh a month.",
   "constraints": [
     "A handful of matches, 3 crore viewers",
     "Peak: 5,00,000 score reads a second, one update a second",
