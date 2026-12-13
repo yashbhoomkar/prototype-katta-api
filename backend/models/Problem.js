@@ -1,0 +1,83 @@
+// model: the problem format and a plain validator (no database, no Mongoose)
+const { isText, isObject, isDate, isSlug } = require('./rules')
+const { validateBlocks } = require('./blocks')
+
+// the only values the frontend can filter by; the order is also the learning order for the list
+const DIFFICULTIES = ['easy', 'medium', 'hard']
+
+// one entry per format version, so a future version is one new entry; the input and output of problems will change
+// required sections come first and in this order; other sections may follow
+const FORMATS = {
+  1: { required: ['brief', 'requirements', 'constraints'] },
+}
+
+// collects every error instead of stopping at the first, so one deploy attempt shows all problems
+// file is the path under the content dir, like "restaurant-search.json"
+const validateProblem = (obj, file) => {
+  const errors = []
+  // prefix with the file so each error says where to look
+  const fail = (msg) => errors.push(`${file}: ${msg}`)
+  // nothing below works on a non-object, so stop here
+  if (!isObject(obj)) return [`${file}: must be a JSON object`]
+
+  // the slug is tied to the file name so URLs and files can never disagree
+  const name = file.replace(/\.json$/, '')
+  if (!isSlug(obj.slug)) fail('slug must match ^[a-z0-9][a-z0-9-]{0,63}$')
+  else if (obj.slug !== name) fail(`slug "${obj.slug}" must equal the file name "${name}"`)
+
+  // the format decides which sections are required, so an unknown one can't be checked and must stop the deploy
+  const format = FORMATS[obj.format]
+  if (!format) fail(`format must be one of ${Object.keys(FORMATS).join(', ')}`)
+
+  if (!isText(obj.title)) fail('title must be a non-empty string')
+  if (!DIFFICULTIES.includes(obj.difficulty)) fail(`difficulty must be one of ${DIFFICULTIES.join(', ')}`)
+  // topics drive the list filter, so at least one and each URL-safe
+  if (!Array.isArray(obj.topics) || obj.topics.length === 0 || !obj.topics.every(isSlug)) {
+    fail('topics must be a non-empty array of lowercase slugs')
+  }
+  if (!isDate(obj.updated)) fail('updated must be a YYYY-MM-DD date')
+
+  // shape is checked here, existence in validateProblemLinks once the articles have loaded
+  if (!isObject(obj.related) || !Array.isArray(obj.related.articles) || !obj.related.articles.every(isSlug)) {
+    fail('related must be { articles: [slugs] }')
+  }
+
+  // a problem with no sections has nothing to show
+  if (!Array.isArray(obj.sections) || obj.sections.length === 0) {
+    fail('sections must be a non-empty array')
+    return errors
+  }
+  const ids = new Set()
+  obj.sections.forEach((s, i) => {
+    if (!isObject(s) || !isSlug(s.id) || !isText(s.title)) {
+      return fail(`sections[${i}] needs a lowercase id and a title`)
+    }
+    // ids are anchors on the page, so a repeat would link to the wrong section
+    if (ids.has(s.id)) fail(`sections[${i}] duplicate section id "${s.id}"`)
+    ids.add(s.id)
+    // an empty section would render a heading with nothing under it
+    if (!Array.isArray(s.blocks) || s.blocks.length === 0) fail(`sections[${i}].blocks must be a non-empty array`)
+    else validateBlocks(s.blocks, `sections[${i}].blocks`).forEach(fail)
+  })
+
+  // required sections must lead in order so every problem page reads the same way
+  if (format) {
+    const lead = obj.sections.slice(0, format.required.length).map((s) => s && s.id)
+    if (lead.join() !== format.required.join()) fail(`sections must start with ${format.required.join(', ')} in that order`)
+  }
+
+  return errors
+}
+
+// needs both stores, so it runs after articles and problems have loaded; a dangling link would be a dead end for readers
+const validateProblemLinks = (problems, articleSlugs) => {
+  const errors = []
+  for (const p of problems) {
+    for (const slug of p.related.articles) {
+      if (!articleSlugs.has(slug)) errors.push(`${p.slug}.json: related.articles slug "${slug}" does not exist`)
+    }
+  }
+  return errors
+}
+
+module.exports = { DIFFICULTIES, FORMATS, validateProblem, validateProblemLinks }

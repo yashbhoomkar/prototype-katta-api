@@ -11,7 +11,7 @@ const createAuthRoutes = require('./routes/auth')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
-const createApp = ({ store, verifyToken, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
+const createApp = ({ store, problemStore, verifyToken, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(jwtSecret)
@@ -31,7 +31,7 @@ const createApp = ({ store, verifyToken, jwtSecret, clientOrigin, signinRequired
   app.use('/auth', createAuthRoutes({ verifyToken, jwtSecret, secureCookie }, requireAuth))
   app.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in
-  app.use('/problems', createProblemRoutes())
+  app.use('/problems', createProblemRoutes(problemStore))
 
   // anything unmatched gets a JSON 404, so clients never see Express's HTML page
   app.use((req, res) => res.status(404).json({ error: 'Not found' }))

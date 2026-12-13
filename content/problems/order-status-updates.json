@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "slug": "order-status-updates",
+  "title": "Design Uber Eats order status updates",
+  "difficulty": "easy",
+  "topics": ["real-time", "notifications"],
+  "updated": "2026-12-13",
+  "related": { "articles": ["caching"] },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        { "t": "p", "text": "After a customer places an Uber Eats order, the app shows its status as it moves from placed to preparing, picked up and delivered. Design the system that pushes these updates to the customer." }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Show the current status within 2 seconds of a change",
+            "Show the full status history of an order",
+            "Keep working when the customer briefly loses connection"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            { "label": "Active orders at peak", "value": "1 million", "note": "Every one of them has a customer watching." },
+            { "label": "Status changes per order", "value": "about 5", "note": "Placed, preparing, picked up, on the way, delivered." },
+            { "label": "Cost of one push notification", "value": "about $0.0001", "note": "Sending every update as a push adds up at this scale." }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,20 +1,10 @@
 // model: the article format and a plain validator (no database, no Mongoose)
+const { isText, isObject, isDate, isSlug } = require('./rules')
+const { BLOCK_TYPES, validateBlocks } = require('./blocks')
 // the four article kinds; each is also a folder name under content/articles
 const TYPES = ['concept', 'component', 'design', 'real-system']
-// the block kinds the frontend knows how to render; anything else would break the page, so reject it at load
-const BLOCK_TYPES = ['p', 'h3', 'list', 'code', 'figure', 'table', 'numbers', 'pitfall', 'options', 'lab']
-// lowercase URL-safe slug, no leading hyphen, max 64 chars, so slugs are safe in URLs and file names
-const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,63}$/
 // "04.01" style: the sort key that orders articles into a reading path
 const SERIES_REGEX = /^\d{2}\.\d{2}$/
-// strict YYYY-MM-DD so dates sort and display consistently (Date.parse alone accepts many formats)
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
-
-// whitespace-only strings count as empty, so blank content can't pass validation
-const isText = (v) => typeof v === 'string' && v.trim() !== ''
-// arrays and null are typeof 'object' too, so exclude them explicitly
-const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
-
 // collects every error instead of stopping at the first, so one deploy attempt shows all problems
 // file is the path under the content dir, like "concept/caching.json"
 const validateArticle = (obj, file) => {
@@ -29,7 +19,7 @@ const validateArticle = (obj, file) => {
   const name = base.replace(/\.json$/, '')
 
   // a bad slug is checked first; the name match only makes sense for a valid one
-  if (!isText(obj.slug) || !SLUG_REGEX.test(obj.slug)) fail('slug must match ^[a-z0-9][a-z0-9-]{0,63}$')
+  if (!isSlug(obj.slug)) fail('slug must match ^[a-z0-9][a-z0-9-]{0,63}$')
   else if (obj.slug !== name) fail(`slug "${obj.slug}" must equal the file name "${name}"`)
 
   // same pairing for type and folder
@@ -38,9 +28,7 @@ const validateArticle = (obj, file) => {
 
   // series and updated feed sorting and display, so malformed values fail the deploy
   if (typeof obj.series !== 'string' || !SERIES_REGEX.test(obj.series)) fail('series must look like "04.01"')
-  if (typeof obj.updated !== 'string' || !DATE_REGEX.test(obj.updated) || Number.isNaN(Date.parse(obj.updated))) {
-    fail('updated must be a YYYY-MM-DD date')
-  }
+  if (!isDate(obj.updated)) fail('updated must be a YYYY-MM-DD date')
   // the page header needs these; empty text would render a blank card
   for (const key of ['title', 'dek', 'scenario']) {
     if (!isText(obj[key])) fail(`${key} must be a non-empty string`)
@@ -53,11 +41,8 @@ const validateArticle = (obj, file) => {
       if (!isObject(s) || !isText(s.heading) || !Array.isArray(s.blocks)) {
         return fail(`sections[${i}] needs a heading string and a blocks array`)
       }
-      s.blocks.forEach((b, j) => {
-        if (!isObject(b) || !BLOCK_TYPES.includes(b.t)) {
-          fail(`sections[${i}].blocks[${j}].t must be one of ${BLOCK_TYPES.join(', ')}`)
-        }
-      })
+      // block types come from the shared registry so articles and problems accept the same kinds
+      validateBlocks(s.blocks, `sections[${i}].blocks`).forEach(fail)
     })
   }
 
@@ -109,4 +94,17 @@ const validateRelated = (articles) => {
   return errors
 }
 
-module.exports = { TYPES, BLOCK_TYPES, validateArticle, validateRelated }
+// a lab block opens a problem in the canvas; a dangling slug would be a dead button, so check it once problems have loaded
+const validateLabProblems = (articles, problemSlugs) => {
+  const errors = []
+  for (const a of articles) {
+    a.sections.forEach((s, i) => s.blocks.forEach((b, j) => {
+      if (b.t === 'lab' && !problemSlugs.has(b.problem)) {
+        errors.push(`${a.type}/${a.slug}.json: sections[${i}].blocks[${j}] lab problem "${b.problem}" does not exist`)
+      }
+    }))
+  }
+  return errors
+}
+
+module.exports = { TYPES, BLOCK_TYPES, validateArticle, validateRelated, validateLabProblems }

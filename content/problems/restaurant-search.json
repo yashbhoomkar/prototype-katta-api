@@ -1,0 +1,94 @@
+{
+  "format": 1,
+  "slug": "restaurant-search",
+  "title": "Design Uber Eats restaurant search",
+  "difficulty": "medium",
+  "topics": [
+    "search",
+    "geo"
+  ],
+  "updated": "2026-12-13",
+  "related": {
+    "articles": [
+      "caching"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "A customer types \"pad thai\" into Uber Eats. Design the search that returns open restaurants that can deliver to their address, ranked by relevance and delivery time."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Return results in under 300 ms at the 95th percentile",
+            "Only show restaurants that are open and deliver to the customer address",
+            "Rank by text match, distance and estimated delivery time"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Restaurants indexed",
+              "value": "500 thousand",
+              "note": "Each has its own menu."
+            },
+            {
+              "label": "Dishes indexed",
+              "value": "50 million",
+              "note": "About 100 per restaurant."
+            },
+            {
+              "label": "Peak search traffic",
+              "value": "20 thousand requests a second",
+              "note": "At dinner time."
+            },
+            {
+              "label": "Menu change to searchable",
+              "value": "under 1 minute",
+              "note": "A sold-out dish should not keep showing up."
+            }
+          ]
+        },
+        {
+          "t": "table",
+          "rows": [
+            [
+              "Text match",
+              "The customer asked for pad thai, not just any food."
+            ],
+            [
+              "Distance",
+              "Far restaurants deliver slower and cost more."
+            ],
+            [
+              "Estimated delivery time",
+              "Customers pick the one that arrives soonest."
+            ]
+          ],
+          "columns": [
+            "Ranking signal",
+            "Why it matters"
+          ]
+        }
+      ]
+    }
+  ]
+}

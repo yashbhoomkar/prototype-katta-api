@@ -5,6 +5,8 @@ const mongoose = require('mongoose')
 const { OAuth2Client } = require('google-auth-library')
 const createApp = require('./app')
 const { loadArticles } = require('./services/articleStore')
+const { loadProblems } = require('./services/problemStore')
+const { checkCrossRefs } = require('./services/crossRefs')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
 for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI']) {
@@ -20,6 +22,12 @@ const start = async () => {
   const contentDir = process.env.CONTENT_DIR || path.join(__dirname, '..', 'content', 'articles')
   const store = loadArticles(contentDir)
   console.log(`Loaded ${store.list.length} articles`)
+  // problems are files too, for the same reasons; the env override lets tests and previews point elsewhere
+  const problemsDir = process.env.PROBLEMS_DIR || path.join(__dirname, '..', 'content', 'problems')
+  const problemStore = loadProblems(problemsDir)
+  console.log(`Loaded ${problemStore.list.length} problems`)
+  // links between the two stores can only be checked once both have loaded
+  checkCrossRefs(store, problemStore)
 
   // dbName is explicit so users land in the same database the live prototype already uses, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_proto' })
@@ -34,6 +42,7 @@ const start = async () => {
   // dependencies are passed in (not imported) so tests can inject a fake verifier
   const app = createApp({
     store,
+    problemStore,
     verifyToken,
     jwtSecret: process.env.SESSION_SECRET,
     clientOrigin: process.env.FRONTEND_ORIGIN,

@@ -12,10 +12,11 @@ The site is free for now: there is no free/paid logic. Articles are JSON files i
 | `backend/routes/` | Which URL maps to which controller |
 | `backend/controllers/` | What to do when a route is hit |
 | `backend/middleware/` | Code that runs before the routes (logger, `requireAuth`) |
-| `backend/models/` | `Article.js` (plain validator) and `User.js` (Mongoose) |
-| `backend/services/` | `articleStore.js` loads and indexes the article files |
+| `backend/models/` | `Article.js` and `Problem.js` (plain validators), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js` (Mongoose) |
+| `backend/services/` | `contentStore.js` is the generic file loader; `articleStore.js` and `problemStore.js` use it; `crossRefs.js` checks links between the two |
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
 | `content/articles/<type>/<slug>.json` | The articles |
+| `content/problems/<slug>.json` | The problems |
 
 ## Run
 
@@ -41,6 +42,7 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | `FRONTEND_ORIGIN` | Frontend origin allowed by CORS, with credentials |
 | `SIGNIN_REQUIRED` | `1` requires sign-in for `/articles` (default off) |
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
+| `PROBLEMS_DIR` | Problem directory (default `content/problems` at the repo root) |
 | `NODE_ENV` | `production` makes the session cookie `Secure` |
 
 ## Routes
@@ -50,13 +52,13 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | `GET /hello-world` | `200` `{"message":"Hello, World!"}` |
 | `GET /articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
 | `GET /articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
-| `GET /problems` | STUB: `200` `{"problems":[{slug,title,difficulty,summary}]}`. Optional `?difficulty=easy\|medium\|hard`; an unknown difficulty is `400`. |
-| `GET /problems/:slug` | STUB: `200` `{"problem":{...}}`, or `404` `{"error":"Problem not found"}` |
+| `GET /problems` | `200` `{"problems":[{slug,title,difficulty,topics,updated}]}` (header fields only), easy first. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
+| `GET /problems/:slug` | `200` `{"problem":{...full problem}}`, or `404` `{"error":"Problem not found"}` |
 | `POST /auth/google` | Body `{credential}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential, `401` failed verification or unverified email. |
 | `GET /auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
 | `POST /auth/signout` | `204`, clears the cookie |
 
-Article responses carry an `ETag` and `Cache-Control: public, max-age=300, stale-while-revalidate=86400`, and answer `If-None-Match` with `304`. When `SIGNIN_REQUIRED=1` they use `private` instead of `public`. Anything else returns `404` `{"error":"Not found"}`.
+Article and problem responses carry an `ETag` and `Cache-Control: public, max-age=300, stale-while-revalidate=86400`, and answer `If-None-Match` with `304`. When `SIGNIN_REQUIRED=1` they use `private` instead of `public`. Anything else returns `404` `{"error":"Not found"}`.
 
 ## Adding an article
 
@@ -71,6 +73,20 @@ Article responses carry an `ETag` and `Cache-Control: public, max-age=300, stale
 
    Block `t` is one of: `p`, `h3`, `list`, `code`, `figure`, `table`, `numbers`, `pitfall`, `options`, `lab`. Every `related` slug must be an existing article.
 3. Restart the server. A bad article stops startup with every problem listed, so broken content is never served. `readingMinutes` (words / 230, rounded up, minimum 1), the JSON body and the ETag are computed once at load.
+
+## Adding a problem
+
+1. Create `content/problems/<slug>.json`; the file name must equal `slug`.
+2. Use this shape (see `content/problems/restaurant-search.json`):
+
+```
+{ "format": 1, "slug", "title", "difficulty" (easy|medium|hard), "topics": [1+ lowercase slugs], "updated" (YYYY-MM-DD),
+  "related": { "articles": [slugs] },
+  "sections": [{ "id", "title", "blocks": [...] }] }
+```
+
+   `format` must be a known version. Format 1 requires the sections `brief`, `requirements` and `constraints`, first and in that order; more sections may follow, with unique lowercase ids and non-empty blocks. The required sections per version live in `FORMATS` in `backend/models/Problem.js`, so a new version is one entry. Block types come from the shared registry in `backend/models/blocks.js` (the same list articles use; a new type is one entry there).
+3. Every `related.articles` slug must be an existing article, and every article `lab` block's `problem` must be an existing problem. Restart the server: any error stops startup with every problem listed.
 
 ## Google sign-in flow
 

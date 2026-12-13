@@ -415,11 +415,6 @@
           "src": "/figures/url-shortener/final-design.svg",
           "alt": "Final design: CDN, redirect service, cache and table in each of three regions, a links service and counter in Virginia, and a click stream feeding a counts table.",
           "caption": "The final design. Each region answers its own cities; new links are written once in Virginia and copied."
-        },
-        {
-          "t": "lab",
-          "problem": "url-shortener",
-          "x": "Build it on the canvas. Start with a service and a database, then add a cache and see the evening peak pass. Then try a promo notification at 8 pm that sends 60,000 requests a second for 15 minutes, and a zone that goes dark."
         }
       ]
     },
