@@ -38,7 +38,7 @@ const createAuthController = ({ verifyToken, sessionSecret, secureCookie, google
     }
 
     // upsert on googleSub so a second sign-in doesn't duplicate; $setOnInsert keeps createdAt from the first visit
-    let user = await User.findOneAndUpdate(
+    const upsertUser = () => User.findOneAndUpdate(
       { googleSub: payload.sub },
       {
         $set: { email: payload.email, name: payload.name, picture: payload.picture, lastLoginAt: new Date() },
@@ -46,6 +46,15 @@ const createAuthController = ({ verifyToken, sessionSecret, secureCookie, google
       },
       { upsert: true, returnDocument: 'after' }
     )
+    // WHY: two first sign-ins at once (two tabs) can both try to insert; the loser gets a duplicate-key error (11000),
+    // and a retry then finds the winner's row and updates it, so the person is signed in instead of seeing a 500
+    let user
+    try {
+      user = await upsertUser()
+    } catch (err) {
+      if (err && err.code === 11000) user = await upsertUser()
+      else throw err
+    }
 
     // record acceptance only when missing or for a new version, so terms.at stays the moment they first accepted this version
     // a separate conditional update (not part of the upsert) because $set would overwrite `at` on every sign-in

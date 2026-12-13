@@ -8,14 +8,14 @@ const { TYPES } = require('../models/Article')
 const createArticleController = (store, gated = false) => {
   // `private` when gated, so shared caches don't keep gated content
   const scope = gated ? 'private' : 'public'
-  // the list never changes after startup, so build it once per type
+  // builds the header-only list for one type (or all); it runs at most once per type because listFor caches the result
   const summaries = (type) =>
     store.list
       .filter((a) => !type || a.type === type)
       .map(({ slug, type, series, title, dek, updated, readingMinutes }) => ({
         slug, type, series, title, dek, updated, readingMinutes,
       }))
-  // lazy per-type cache: the store is immutable after startup, so each list is built and hashed once
+  // lazy per-type cache: the store is immutable after startup, so each list is serialized and hashed on first request only
   const lists = new Map()
   const listFor = (type) => {
     if (!lists.has(type)) {

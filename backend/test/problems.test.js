@@ -28,7 +28,7 @@ const makeDir = (files) => {
 
 // one-field tweaks of a known-good problem keep each failure case about a single rule
 const withChange = (change) => ({ ...sample, ...change })
-const block = { t: 'p', text: 'x' }
+const block = { t: 'p', x: 'x' }
 const section = (id) => ({ id, title: id, blocks: [block] })
 const sections = (...ids) => ids.map(section)
 
@@ -220,4 +220,14 @@ test('problem routes', async (t) => {
       assert.strictEqual(second.status, 304)
     }
   })
+})
+
+// WHY: lab blocks inside problems open other problems, so a dangling slug there must stop startup like it does in articles
+test('cross-refs fail on a lab block in a problem that names a missing problem', () => {
+  const lab = withChange({
+    sections: [...sample.sections, { id: 'extra', title: 'Extra', blocks: [{ t: 'lab', problem: 'ghost', x: 'try' }] }],
+    related: { articles: [] },
+  })
+  const dir = makeDir({ 'restaurant-search.json': lab })
+  assert.throws(() => checkCrossRefs(loadArticles(realArticles), loadProblems(dir)), /lab problem "ghost"/)
 })

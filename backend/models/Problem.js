@@ -69,6 +69,19 @@ const validateProblem = (obj, file) => {
   return errors
 }
 
+// a lab block in a problem opens another problem in the canvas; a dangling slug would be a dead button
+const validateProblemLabs = (problems, problemSlugs) => {
+  const errors = []
+  for (const p of problems) {
+    p.sections.forEach((s, i) => s.blocks.forEach((b, j) => {
+      if (b.t === 'lab' && !problemSlugs.has(b.problem)) {
+        errors.push(`${p.slug}.json: sections[${i}].blocks[${j}] lab problem "${b.problem}" does not exist`)
+      }
+    }))
+  }
+  return errors
+}
+
 // needs both stores, so it runs after articles and problems have loaded; a dangling link would be a dead end for readers
 const validateProblemLinks = (problems, articleSlugs) => {
   const errors = []
@@ -80,4 +93,4 @@ const validateProblemLinks = (problems, articleSlugs) => {
   return errors
 }
 
-module.exports = { DIFFICULTIES, FORMATS, validateProblem, validateProblemLinks }
+module.exports = { DIFFICULTIES, FORMATS, validateProblem, validateProblemLinks, validateProblemLabs }

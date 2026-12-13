@@ -20,7 +20,7 @@
       "blocks": [
         {
           "t": "p",
-          "text": "A customer types \"pad thai\" into Uber Eats. Design the search that returns open restaurants that can deliver to their address, ranked by relevance and delivery time."
+          "x": "A customer types \"pad thai\" into Uber Eats. Design the search that returns open restaurants that can deliver to their address, ranked by relevance and delivery time."
         }
       ]
     },

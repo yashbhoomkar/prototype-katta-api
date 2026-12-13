@@ -1,8 +1,8 @@
 // model: the site config format and a plain validator (no database, no Mongoose)
 const { isText, isObject, isDate } = require('./rules')
 
-// nav hrefs are site-relative paths so a typo or a pasted external link can't send readers off the site
-const isPath = (v) => isText(v) && v.startsWith('/')
+// nav hrefs are site paths or https links; "//host" is protocol-relative and "javascript:" would run code, so both are rejected
+const isPath = (v) => isText(v) && /^(\/(?!\/)|https:\/\/)/.test(v)
 
 // collects every error instead of stopping at the first, so one deploy attempt shows all problems
 // file is the config file name, used to say where to look
@@ -18,7 +18,7 @@ const validateSite = (obj, file) => {
   if (!Array.isArray(obj.nav) || obj.nav.length === 0) fail('nav must be a non-empty array')
   else {
     obj.nav.forEach((item, i) => {
-      if (!isObject(item) || !isText(item.label) || !isPath(item.href)) fail(`nav[${i}] needs a label and an href starting with /`)
+      if (!isObject(item) || !isText(item.label) || !isPath(item.href)) fail(`nav[${i}] needs a label and a / path or https:// href`)
     })
   }
   // the disclaimer is shown beside every example, so both fields are required

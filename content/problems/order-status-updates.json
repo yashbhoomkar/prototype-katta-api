@@ -11,7 +11,7 @@
       "id": "brief",
       "title": "Brief",
       "blocks": [
-        { "t": "p", "text": "After a customer places an Uber Eats order, the app shows its status as it moves from placed to preparing, picked up and delivered. Design the system that pushes these updates to the customer." }
+        { "t": "p", "x": "After a customer places an Uber Eats order, the app shows its status as it moves from placed to preparing, picked up and delivered. Design the system that pushes these updates to the customer." }
       ]
     },
     {

@@ -4,7 +4,6 @@ const cors = require('cors')
 const cookieParser = require('cookie-parser')
 const logger = require('./middleware/logger')
 const { createRequireAuth, sessionCookieOptions } = require('./middleware/requireAuth')
-const helloWorldRoutes = require('./routes/helloWorld')
 const createArticleRoutes = require('./routes/articles')
 const createProblemRoutes = require('./routes/problems')
 const createAuthRoutes = require('./routes/auth')
@@ -29,7 +28,6 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   app.get('/health', (req, res) => res.json({ status: 'ok', articles: store.list.length, ...(release && { release }) }))
 
   // routes are mounted per feature; articles are gated only when sign-in is required
-  app.use('/hello-world', helloWorldRoutes)
   // site config is public and loaded first by the frontend; skipped when no store is injected (older tests build apps without one)
   if (siteStore) app.use('/site', createSiteRoutes(siteStore))
   app.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired }, requireAuth))
@@ -44,7 +42,13 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
 
   // last stop for thrown errors: log it, never send the stack to the client; only errors marked expose may show their message
   app.use((err, req, res, next) => {
-    console.error(err)
+    // WHY: body-parser attaches the raw request body (here a Google ID token) to its errors, so it must never be logged;
+    // client errors (expose set, like bad JSON) log only their type and status, others log the stack with body removed
+    if (err.expose) console.error(`Client error: ${err.type || 'unknown'} ${err.status}`)
+    else {
+      delete err.body
+      console.error(err)
+    }
     res.status(err.status || 500).json({ error: err.expose ? err.message : 'Something went wrong' })
   })
 

@@ -73,6 +73,8 @@ const validateArticle = (obj, file) => {
   else {
     obj.sources.forEach((s, i) => {
       if (!isObject(s) || !isText(s.title) || !isText(s.url)) fail(`sources[${i}] needs a title and a url`)
+      // WHY: the url becomes a link readers click, so "javascript:" and similar schemes must not load
+      else if (!/^https:\/\//.test(s.url)) fail(`sources[${i}].url must start with https://`)
     })
   }
 

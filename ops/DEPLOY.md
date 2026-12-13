@@ -17,7 +17,7 @@ Why this file exists: the deploy is a GitHub Actions workflow, and this explains
 | Service (port 5200) | `prototype-katta-api` |
 
 `api.env` holds `GOOGLE_CLIENT_ID`, `MONGODB_URI`, `SESSION_SECRET`, `FRONTEND_ORIGIN`, `SIGNIN_REQUIRED` (default 0),
-`ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR` (`.../current/articles`) and
+`ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR`, `PROBLEMS_DIR` and `SITE_FILE` (`.../current/articles`, `.../current/problems`, `.../current/site.json`, so a rollback restores all content) and
 `RELEASE_NAME` (shown by `/health`). The old `AI_*` and `JUDGE_*` settings are gone; nothing reads them.
 
 **Service entry.** The unit already on the server runs `node backend/src/server.js`, which no longer exists. The deploy
@@ -33,6 +33,9 @@ Nginx and the Cloudflare certificate are not managed here; they were set up by t
 
 ## Before the first deploy
 
+- Create a GitHub environment named `production` (Settings, Environments) with "Deployment branches: main only", and
+  move the secrets `VPS_SSH_KEY` and `MONGODB_URI` (and `SESSION_SECRET` if used) into it. The deploy job runs in that
+  environment and only on `main`, so no other branch can read them.
 - Secrets: `VPS_SSH_KEY`, `MONGODB_URI`; optional `SESSION_SECRET`.
 - Variables (all optional): `VPS_HOST`, `VPS_USER`, `VPS_FINGERPRINT`, `GOOGLE_CLIENT_ID`, `FRONTEND_ORIGIN`,
   `ACCOUNTS_DB`, `SIGNIN_REQUIRED`. Delete leftover `AI_*` and `JUDGE_WORKERS` variables; they are ignored.

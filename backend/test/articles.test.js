@@ -159,12 +159,6 @@ test('article routes', async (t) => {
     }
   })
 
-  // regression check that adding article routes didn't break the original endpoint
-  await t.test('hello-world still works', async () => {
-    const res = await fetch(`${url}/hello-world`)
-    assert.deepStrictEqual(await res.json(), { message: 'Hello, World!' })
-  })
-
   // the deploy's health check and rollback depend on this exact shape
   await t.test('health reports ok and the article count', async () => {
     const res = await fetch(`${url}/health`)
@@ -186,4 +180,40 @@ test('health includes the release when set', async () => {
   } finally {
     server.close()
   }
+})
+
+// WHY: one valid and one invalid shape per block type, so each field schema is proven to accept the spec shape and reject a broken one
+const { validateBlocks } = require('../models/blocks')
+const blockCases = {
+  p: [{ t: 'p', x: 'text' }, { t: 'p', text: 'old field name' }],
+  h3: [{ t: 'h3', x: 'text' }, { t: 'h3', x: '' }],
+  list: [{ t: 'list', items: ['a', 'b'], ordered: true }, { t: 'list', items: [] }],
+  code: [{ t: 'code', lang: 'sql', x: 'select 1' }, { t: 'code', x: 'no lang' }],
+  figure: [{ t: 'figure', src: '/figures/a.svg', alt: 'a', caption: 'c' }, { t: 'figure', src: 'javascript:alert(1)', alt: 'a' }],
+  table: [{ t: 'table', columns: ['a', 'b'], rows: [['1', '2']] }, { t: 'table', columns: ['a', 'b'], rows: [['1']] }],
+  numbers: [{ t: 'numbers', items: [{ label: 'l', value: 'v', note: 'n' }] }, { t: 'numbers', items: [{ label: 'l' }] }],
+  pitfall: [{ t: 'pitfall', title: 't', x: 'text' }, { t: 'pitfall', x: 'no title' }],
+  options: [
+    { t: 'options', question: 'q', options: [{ name: 'n', how: 'h', pros: ['p'], cons: ['c'], cloud: 'x' }], pick: 'n', why: 'w' },
+    { t: 'options', question: 'q', options: [{ name: 'n', how: 'h', pros: 'not a list', cons: [] }], pick: 'n', why: 'w' },
+  ],
+  lab: [{ t: 'lab', problem: 'restaurant-search', x: 'try it' }, { t: 'lab', x: 'no problem' }],
+}
+for (const [type, [good, bad]] of Object.entries(blockCases)) {
+  test(`block ${type}: valid shape passes, invalid shape fails`, () => {
+    assert.deepStrictEqual(validateBlocks([good], 'b'), [])
+    assert.ok(validateBlocks([bad], 'b').length > 0)
+  })
+}
+
+// WHY: sources become links readers click, so only https may load
+test('fails fast: article source url that is not https', () => {
+  const bad = withChange({ sources: [{ title: 't', url: 'javascript:alert(1)' }] })
+  assert.throws(() => loadArticles(makeDir({ 'concept/caching.json': bad })), /sources\[0\]\.url/)
+})
+
+// WHY: a figure src that leaves the site or runs code must stop the deploy
+test('fails fast: article figure with an unsafe src', () => {
+  const bad = withChange({ sections: [{ heading: 'H', blocks: [{ t: 'figure', src: '//evil.example/a.svg', alt: 'a' }] }] })
+  assert.throws(() => loadArticles(makeDir({ 'concept/caching.json': bad })), /figure/)
 })

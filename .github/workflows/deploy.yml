@@ -63,6 +63,10 @@ jobs:
   deploy:
     name: Deploy to the VPS
     needs: test
+    # only main may deploy, even when the workflow is started by hand from another branch
+    if: github.ref == 'refs/heads/main'
+    # the secrets live in this GitHub environment, which is limited to main, so no other branch can read them
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -187,10 +191,12 @@ jobs:
             PREV_SHA=$(app git -C "$APP" rev-parse HEAD)
             PREV_REL=$(app readlink "$BASE/current" || true)
             echo "previous: code $PREV_SHA, content ${PREV_REL:-none}"
-            STARTED=0; DEPLOYED=0
+            STARTED=0; DEPLOYED=0; T=''
             # puts back the previous code, release, settings and service entry when this deploy fails after changing the server
             rollback() {
               rc=$?
+              # WHY: the settings temp file (set later) is removed on every exit, success or failure; a second EXIT trap would replace this one and lose the rollback
+              rm -f "${T:-}"
               if [ "$DEPLOYED" = 1 ] || [ "$STARTED" = 0 ]; then exit "$rc"; fi
               set +e
               echo "Deploy of $SHA failed. Rolling back to $PREV_SHA."
@@ -228,12 +234,15 @@ jobs:
 
             # Settings: the whole file is rebuilt from GitHub on every deploy, plus the kept session secret when
             # GitHub has none. Values never reach the log. The previous file is kept for rollback.
-            printf %s "$API_ENV_B64" | base64 -d > /tmp/proto-api.env; chmod 600 /tmp/proto-api.env
-            grep -q '^SESSION_SECRET=' /tmp/proto-api.env || sudo -n sh -c "printf 'SESSION_SECRET=\"%s\"\n' \"\$(cat '$ETC/session.secret')\"" >> /tmp/proto-api.env
-            # where the articles are and which release this is (/health echoes it), known only on the server
-            printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "RELEASE_NAME=\"$NAME\"" >> /tmp/proto-api.env
-            sudo -n sh -c "umask 077; if [ -e '$ETC/api.env' ]; then cp -a '$ETC/api.env' '$ETC/api.env.prev'; fi; cat /tmp/proto-api.env > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
-            rm -f /tmp/proto-api.env
+            # the temp file is private (umask 077, unique name) and removed on every exit, so the secrets never sit in /tmp
+            # umask only inside the subshell so later files (the systemd drop-in) keep their normal permissions; mktemp is 0600 anyway
+            T=$(umask 077; mktemp)
+            printf %s "$API_ENV_B64" | base64 -d > "$T"
+            grep -q '^SESSION_SECRET=' "$T" || sudo -n sh -c "printf 'SESSION_SECRET=\"%s\"\n' \"\$(cat '$ETC/session.secret')\"" >> "$T"
+            # where the articles, problems and site file are (all inside this release, so a rollback covers them too) and which release this is (/health echoes it), known only on the server
+            printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "PROBLEMS_DIR=\"$BASE/current/problems\"" "SITE_FILE=\"$BASE/current/site.json\"" "RELEASE_NAME=\"$NAME\"" >> "$T"
+            sudo -n sh -c "umask 077; if [ -e '$ETC/api.env' ]; then cp -a '$ETC/api.env' '$ETC/api.env.prev'; fi; cat '$T' > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
+            rm -f "$T"
             # service entry: keep the old drop-in for rollback, then point systemd at backend/server.js
             sudo -n mkdir -p "/etc/systemd/system/$SVC.service.d"
             if sudo -n test -e "$DROPIN"; then sudo -n cp -a "$DROPIN" "$DROPIN.prev"; fi

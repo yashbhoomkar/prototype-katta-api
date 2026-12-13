@@ -135,7 +135,7 @@ test('missing or bad credential is 400', async () => {
   assert.strictEqual((await signIn(url, 123)).status, 400)
 })
 
-// gating is opt-in, covers private caching and that non-article routes stay open
+// gating is opt-in, covers private caching and that non-article routes (health) stay open
 test('SIGNIN_REQUIRED gates the articles', async () => {
   const open = await serve()
   assert.strictEqual((await fetch(`${open}/articles`)).status, 200)
@@ -143,7 +143,7 @@ test('SIGNIN_REQUIRED gates the articles', async () => {
   const gated = await serve({ signinRequired: true })
   assert.strictEqual((await fetch(`${gated}/articles`)).status, 401)
   assert.strictEqual((await fetch(`${gated}/articles/caching`)).status, 401)
-  assert.strictEqual((await fetch(`${gated}/hello-world`)).status, 200)
+  assert.strictEqual((await fetch(`${gated}/health`)).status, 200)
 
   const cookie = cookieOf(await signIn(gated, 'good'))
   const res = await fetch(`${gated}/articles/caching`, { headers: { Cookie: cookie } })
@@ -155,7 +155,7 @@ test('SIGNIN_REQUIRED gates the articles', async () => {
 // the frontend is on another origin and needs credentials to send the cookie
 test('CORS allows the client origin with credentials', async () => {
   const url = await serve({ clientOrigin: 'http://localhost:5173' })
-  const res = await fetch(`${url}/hello-world`, { headers: { Origin: 'http://localhost:5173' } })
+  const res = await fetch(`${url}/health`, { headers: { Origin: 'http://localhost:5173' } })
   assert.strictEqual(res.headers.get('access-control-allow-origin'), 'http://localhost:5173')
   assert.strictEqual(res.headers.get('access-control-allow-credentials'), 'true')
 })
@@ -309,4 +309,76 @@ test('renewal re-sets the cookie with a new Max-Age, and only when due', async (
   assert.match(setCookie, /HttpOnly/)
   const maxAge = Number(setCookie.match(/Max-Age=(\d+)/)[1])
   assert.ok(Math.abs(maxAge - 30 * 24 * 60 * 60) < 30)
+})
+
+// WHY: the Google ID token arrives in the request body; body-parser errors carry that body, and logging it would leak a live credential
+test('malformed JSON to /auth/google is 400 and the token never reaches the logs', async () => {
+  const url = await serve()
+  const secret = 'SECRET-ID-TOKEN-abc123'
+  const logged = []
+  const origError = console.error
+  console.error = (...args) => logged.push(args.map((a) => (a instanceof Error ? `${a.stack} ${JSON.stringify(a)}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
+  try {
+    const res = await fetch(`${url}/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: `{"credential":"${secret}",`,
+    })
+    assert.strictEqual(res.status, 400)
+  } finally {
+    console.error = origError
+  }
+  assert.ok(logged.length > 0, 'the error was still logged')
+  assert.ok(!logged.join('\n').includes(secret), 'the token must not appear in the logs')
+})
+
+// WHY: a 500 must not show its message to the client (it can name a path, query or key); only expose-marked errors may
+test('the error handler hides the message of a non-exposed error', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  const original = User.findById
+  User.findById = () => { throw new Error('secret internal detail') }
+  const origError = console.error
+  console.error = () => {}
+  try {
+    const res = await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+    assert.strictEqual(res.status, 500)
+    assert.deepStrictEqual(await res.json(), { error: 'Something went wrong' })
+  } finally {
+    User.findById = original
+    console.error = origError
+  }
+})
+
+// WHY: when sign-in is required, a revalidation without a cookie must still be 401, never a 304 that confirms the content
+test('304 on /articles/:slug works with a session and is 401 without one when sign-in is required', async () => {
+  const gated = await serve({ signinRequired: true })
+  const cookie = cookieOf(await signIn(gated, 'good'))
+  const first = await fetch(`${gated}/articles/caching`, { headers: { Cookie: cookie } })
+  const etag = first.headers.get('etag')
+  const second = await fetch(`${gated}/articles/caching`, { headers: { Cookie: cookie, 'If-None-Match': etag } })
+  assert.strictEqual(second.status, 304)
+  assert.match(second.headers.get('cache-control'), /^private/)
+  const anon = await fetch(`${gated}/articles/caching`, { headers: { 'If-None-Match': etag } })
+  assert.strictEqual(anon.status, 401)
+})
+
+// WHY: two tabs signing in for the first time race on the insert; one gets a duplicate-key error and must be retried, not shown a 500
+test('a duplicate-key error on the first sign-in upsert is retried once', async () => {
+  const url = await serve()
+  const original = User.findOneAndUpdate
+  let calls = 0
+  User.findOneAndUpdate = function (...args) {
+    // WHY: only the googleSub upsert counts; the terms update runs through the same method later
+    if (args[0] && args[0].googleSub) calls += 1
+    if (calls === 1 && args[0] && args[0].googleSub) return Promise.reject(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }))
+    return original.apply(this, args)
+  }
+  try {
+    const res = await signIn(url, 'good')
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual(calls, 2)
+  } finally {
+    User.findOneAndUpdate = original
+  }
 })

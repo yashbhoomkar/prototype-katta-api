@@ -82,6 +82,20 @@ test('an invalid site.json fails fast with every problem listed', () => {
   })
   assert.throws(() => loadSite(makeFile('{ nope'), articles, problems), /invalid JSON/)
   assert.throws(() => loadSite(path.join(os.tmpdir(), 'katta-missing', 'site.json'), articles, problems), /not found/)
-  assert.throws(() => loadSite(makeFile({ ...good, nav: [{ label: 'x', href: 'https://evil.example' }] }), articles, problems), /nav\[0\]/)
+  assert.throws(() => loadSite(makeFile({ ...good, nav: [{ label: 'x', href: 'http://evil.example' }] }), articles, problems), /nav\[0\]/)
   assert.throws(() => loadSite(makeFile({ ...good, example: { name: 'Uber Eats' } }), articles, problems), /example/)
+})
+
+// WHY: nav hrefs become links on every page, so protocol-relative and script schemes must stop the deploy
+for (const href of ['//evil.example', 'javascript:alert(1)', 'http://plain.example']) {
+  test(`fails fast: nav href ${href}`, () => {
+    const bad = { ...good, nav: [{ label: 'X', href }] }
+    assert.throws(() => loadSite(makeFile(bad), articles, problems), /nav\[0\]/)
+  })
+}
+
+// WHY: an https link is a legitimate nav target (for example a docs site) and must keep working
+test('nav accepts a path and an https link', () => {
+  const ok = { ...good, nav: [{ label: 'A', href: '/articles' }, { label: 'B', href: 'https://example.com/x' }] }
+  assert.doesNotThrow(() => loadSite(makeFile(ok), articles, problems))
 })

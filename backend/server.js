@@ -62,7 +62,14 @@ const start = async () => {
   })
 
   const port = process.env.PORT || 4000
-  app.listen(port, () => console.log(`Listening on port ${port}`))
+  // WHY: Express 5 passes listen errors (port in use) to this callback; without the exit the process would idle, serve nothing and still look started
+  app.listen(port, (err) => {
+    if (err) {
+      console.error(err.message)
+      process.exit(1)
+    }
+    console.log(`Listening on port ${port}`)
+  })
 }
 
 // any startup failure (bad article, no database) exits non-zero so the deploy stops; only the message is logged, never a stack

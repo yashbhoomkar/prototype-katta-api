@@ -10,7 +10,7 @@
     {
       "heading": "Why cache",
       "blocks": [
-        { "t": "p", "text": "A cache is a small, fast store that holds copies of data that is read often and changes rarely." },
+        { "t": "p", "x": "A cache is a small, fast store that holds copies of data that is read often and changes rarely." },
         { "t": "list", "items": ["Lower latency", "Less load on the database", "Cheaper at scale"] }
       ]
     }

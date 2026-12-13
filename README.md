@@ -45,13 +45,13 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
 | `PROBLEMS_DIR` | Problem directory (default `content/problems` at the repo root) |
 | `SITE_FILE` | Site config file (default `content/site.json` at the repo root) |
+| `RELEASE_NAME` | Release folder name echoed by `/health` (set by the deploy) |
 | `NODE_ENV` | `production` makes the session cookie `Secure` |
 
 ## Routes
 
 | Route | Result |
 | --- | --- |
-| `GET /hello-world` | `200` `{"message":"Hello, World!"}` |
 | `GET /site` | `200` the site config `{name,tagline,nav,example,updated}` plus `counts` `{articles:{total,byType},problems:{total,byDifficulty}}` computed at startup. Always public; `ETag`/`304`. |
 | `GET /articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
 | `GET /articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
@@ -76,7 +76,7 @@ Article and problem responses carry an `ETag` and `Cache-Control: public, max-ag
   "takeaways":[3..5 strings], "related":{"before":[slugs],"next":[slugs]}, "sources":[{"title","url"}] }
 ```
 
-   Block `t` is one of: `p`, `h3`, `list`, `code`, `figure`, `table`, `numbers`, `pitfall`, `options`, `lab`. Every `related` slug must be an existing article.
+   Block `t` is one of: `p`, `h3`, `list`, `code`, `figure`, `table`, `numbers`, `pitfall`, `options`, `lab`, each with its own fields (the text field is `x` in `p`, `h3`, `code` and `pitfall`; the shapes are in `backend/models/blocks.js`). `sources[].url` must be `https://`; figure `src` must be `/...` or `https://`. Every `related` slug must be an existing article.
 3. Restart the server. A bad article stops startup with every problem listed, so broken content is never served. `readingMinutes` (words / 230, rounded up, minimum 1), the JSON body and the ETag are computed once at load.
 
 ## Adding a problem
