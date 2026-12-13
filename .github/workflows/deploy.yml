@@ -1,0 +1,267 @@
+name: Deploy prototype API
+
+# Why this file exists: it puts main on the live prototype API (prototype-api.katta.cc) after the tests pass.
+# It is the old deploy's mechanics (release folders, env file, systemd, health check, rollback) adapted to the
+# small Express app (backend/server.js + content/articles). See ops/DEPLOY.md.
+#
+#   /opt/prototype-katta                  checkout of main (the code)
+#   /var/lib/prototype-katta/content      releases/<time>-<sha>/ (a copy of content/) and current -> newest release
+#   /etc/prototype-katta/api.env          the settings, rebuilt from GitHub on every deploy
+#   /etc/prototype-katta/session.secret   the session secret kept on the server when GitHub has none
+#   service prototype-katta-api, port 5200, behind the existing Nginx site prototype-api
+#
+# Nothing here touches a production (tech-katta) path, service or Nginx site.
+#
+# Secrets and variables (Settings -> Secrets and variables -> Actions):
+#   VPS_SSH_KEY (secret, required)             the deploy key
+#   MONGODB_URI (secret, required)             accounts; the app exits at startup without it
+#   SESSION_SECRET (secret, optional)          32+ characters; without it the server makes one and keeps it
+#   VPS_HOST, VPS_USER, VPS_FINGERPRINT (variables, optional)  default to the current server
+#   GOOGLE_CLIENT_ID (variable, optional)      defaults to the production client (it is public)
+#   FRONTEND_ORIGIN, ACCOUNTS_DB, SIGNIN_REQUIRED (variables, optional)  default to https://prototype.katta.cc, techkatta_proto, 0
+on:
+  # deploy whenever the backend, the content or this file changes on main
+  push:
+    branches: [main]
+    paths: ['backend/**', 'content/**', '.github/workflows/deploy.yml']
+  # lets the owner redeploy by hand (for example after changing a secret)
+  workflow_dispatch:
+
+# read-only token: the deploy reaches the server over SSH, not through the GitHub API
+permissions:
+  contents: read
+
+# one deploy at a time, and never cancel one halfway through a restart
+concurrency:
+  group: prototype-api
+  cancel-in-progress: false
+
+jobs:
+  # the gate: a failing test stops the deploy before the server is touched
+  test:
+    name: Test backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # gets the code (pinned commit)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Node 22, the same as the server
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      # exact versions from the lockfile
+      - run: npm ci
+      # the full test suite, including article validation
+      - run: npm test
+      # catches a syntax error in the entry file
+      - run: node --check server.js
+
+  deploy:
+    name: Deploy to the VPS
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # builds the settings file text from GitHub, so the server never holds hand-edited settings; values stay masked
+      - name: Prepare API settings
+        env:
+          HAS_KEY: ${{ secrets.VPS_SSH_KEY != '' }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID || '1084375438071-8ssv8q2lmh8odjb1vsms7va7bpcjmjn8.apps.googleusercontent.com' }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN || 'https://prototype.katta.cc' }}
+          # sign-in is optional for now (articles are public); a variable set to 1 turns it on
+          SIGNIN_REQUIRED: ${{ vars.SIGNIN_REQUIRED || '0' }}
+          ACCOUNTS_DB: ${{ vars.ACCOUNTS_DB || 'techkatta_proto' }}
+          NODE_ENV: production
+          PORT: '5200'
+          NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT
+        run: |
+          set -eu
+          # stop before touching the server when the key is missing
+          [ "$HAS_KEY" = true ] || { echo "::error::Add the repository secret VPS_SSH_KEY (the deploy key; see the header of this workflow)."; exit 1; }
+          # the new app exits at startup without a database, which would roll the deploy back: fail early and clearly instead
+          [ -n "$MONGODB_URI" ] || { echo "::error::Add the repository secret MONGODB_URI; the API cannot start without it."; exit 1; }
+          # The settings file (systemd EnvironmentFile lines NAME="value"), from GitHub only. Values travel
+          # base64-encoded and masked; only names are printed.
+          node -e '
+            // collects NAME="value" lines, escaping the characters systemd would otherwise interpret
+            const lines = [], set = [];
+            for (const n of process.env.NAMES.split(/\s+/).filter(Boolean)) {
+              const v = process.env[n];
+              if (!v) continue;
+              if (/[\r\n]/.test(v)) { console.log("::error::Setting " + n + " has a line break; settings are one line each."); process.exit(1); }
+              lines.push(n + "=\"" + v.replace(/[\\"$]/g, "\\$&") + "\"");
+              set.push(n);
+            }
+            // masks the encoded text so it cannot show in logs, then hands it to the next step through the job environment
+            const b64 = Buffer.from(lines.join("\n") + "\n").toString("base64");
+            console.log("::add-mask::" + b64);
+            require("fs").appendFileSync(process.env.GITHUB_ENV, "API_ENV_B64=" + b64 + "\n");
+            console.log("API settings from GitHub (names only): " + set.join(" "));'
+
+      # does the whole server side over SSH, with the same pinned action the old deploy used
+      - name: Set up and deploy on the VPS
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          envs: API_ENV_B64
+          host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
+          username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          fingerprint: ${{ vars.VPS_FINGERPRINT || secrets.VPS_FINGERPRINT }}
+          port: 22
+          command_timeout: 12m
+          script_stop: false # the script sets -eu itself and rolls back on any failure
+          script: |
+            set -eu
+            SHA='${{ github.sha }}'
+            REPO='https://github.com/${{ github.repository }}.git'
+            APP=/opt/prototype-katta
+            DATA=/var/lib/prototype-katta
+            BASE=$DATA/content
+            ETC=/etc/prototype-katta
+            SVC=prototype-katta-api
+            PORT=5200
+            HOST_NAME=prototype-api.katta.cc
+            SITE=/etc/nginx/sites-available/prototype-api
+            DROPIN=/etc/systemd/system/$SVC.service.d/prototype.conf
+
+            # runs a command as the service user, so files in the app and data folders keep one owner
+            app() { sudo -u techkatta "$@"; }
+            # switches the content release atomically (new symlink, then rename), so the API never sees a half-switched folder
+            point() { app ln -sfn "$1" "$BASE/current.next" && app mv -Tf "$BASE/current.next" "$BASE/current"; }
+            # waits up to 30 s for /health to answer ok AND name release $1, proving the new version (not the old one) is serving
+            healthy() { for attempt in $(seq 1 30); do
+                if curl --fail --silent --show-error "http://127.0.0.1:$PORT/health" >/tmp/proto-health.json 2>/dev/null && grep -q "\"release\":\"$1\"" /tmp/proto-health.json; then cat /tmp/proto-health.json; echo; return 0; fi
+                sleep 1; done; return 1; }
+            # writes the systemd drop-in that points the service at the new entry; the empty ExecStart= first clears the
+            # old path ("node backend/src/server.js") that the first-run unit on this server still has, with no edit to the unit file
+            write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; } | sudo -n tee "$DROPIN" >/dev/null; }
+
+            # Never touch production: refuse if any prototype path equals a production one.
+            for p in "$APP" "$DATA" "$ETC" "$SVC" "$SITE"; do case "$p" in *tech-katta*|*tech-api*) echo "refusing: $p is a production name"; exit 1;; esac; done
+            [ "$PORT" != 5000 ] || { echo 'refusing: port 5000 is production'; exit 1; }
+            # Other sites on this server forward to their own ports: refuse a port any other Nginx site forwards to.
+            if sudo -n nginx -T 2>/dev/null | awk '/server_name/{n=$2} /proxy_pass/{print n, $2}' | grep -v "^$HOST_NAME;" | grep -q "127.0.0.1:$PORT;"; then
+              echo "::error::Another Nginx site forwards to port $PORT:"; sudo -n nginx -T 2>/dev/null | grep -n "127.0.0.1:$PORT" || true; exit 1
+            fi
+
+            echo '=== Setup (first run only; every step is skipped when already done) ==='
+            # the service user must exist, otherwise this is not the API server
+            id techkatta >/dev/null 2>&1 || { echo 'The user techkatta is missing: this is not the API server.'; exit 1; }
+            # folders for releases and settings, created once
+            sudo -n install -d -o techkatta -g techkatta "$DATA" "$BASE" "$BASE/releases"
+            sudo -n install -d -m 755 "$ETC"
+            # checkout of the repository, cloned once, updated by every deploy
+            if [ ! -d "$APP/.git" ]; then
+              sudo -n install -d -o techkatta -g techkatta "$APP"
+              app git clone --quiet "$REPO" "$APP"
+              echo "cloned $REPO into $APP"
+            fi
+            # base unit for a brand-new server; an existing unit is left alone and the drop-in below overrides its ExecStart
+            if [ ! -f "/etc/systemd/system/$SVC.service" ]; then
+              printf '%s\n' '[Unit]' 'Description=Tech Katta prototype API' 'After=network-online.target' 'Wants=network-online.target' '' \
+                '[Service]' 'User=techkatta' 'Group=techkatta' "WorkingDirectory=$APP/backend" "ExecStart=/usr/bin/node $APP/backend/server.js" \
+                'Restart=always' 'RestartSec=2' 'NoNewPrivileges=true' 'PrivateTmp=true' 'ProtectSystem=full' 'MemoryMax=400M' '' \
+                '[Install]' 'WantedBy=multi-user.target' | sudo -n tee "/etc/systemd/system/$SVC.service" >/dev/null
+              sudo -n systemctl daemon-reload
+              sudo -n systemctl enable "$SVC" >/dev/null 2>&1
+              echo "service $SVC created"
+            fi
+            # A session secret that stays the same across deploys (so sign-ins survive), made once on the server
+            # and used only when GitHub has no SESSION_SECRET.
+            if ! sudo -n test -s "$ETC/session.secret"; then
+              sudo -n sh -c "umask 077; openssl rand -hex 32 > '$ETC/session.secret'"
+            fi
+
+            # refuses to start when something else owns the port, so a deploy cannot fight another service
+            if ss -ltnp 2>/dev/null | grep -q "127.0.0.1:$PORT \|:$PORT " && ! sudo -n systemctl is-active --quiet "$SVC"; then
+              echo "::error::Port $PORT is already used by something else on this server:"; sudo -n ss -ltnp | grep ":$PORT " || true; exit 1
+            fi
+
+            echo '=== Deploy ==='
+            PREV_SHA=$(app git -C "$APP" rev-parse HEAD)
+            PREV_REL=$(app readlink "$BASE/current" || true)
+            echo "previous: code $PREV_SHA, content ${PREV_REL:-none}"
+            STARTED=0; DEPLOYED=0
+            # puts back the previous code, release, settings and service entry when this deploy fails after changing the server
+            rollback() {
+              rc=$?
+              if [ "$DEPLOYED" = 1 ] || [ "$STARTED" = 0 ]; then exit "$rc"; fi
+              set +e
+              echo "Deploy of $SHA failed. Rolling back to $PREV_SHA."
+              sudo -n systemctl status "$SVC" --no-pager
+              sudo -n journalctl -u "$SVC" -n 80 --no-pager
+              app git -C "$APP" reset --hard "$PREV_SHA"
+              app bash -c "cd $APP/backend && npm ci --omit=dev"
+              if [ -n "$PREV_REL" ]; then point "$PREV_REL"; fi
+              # the previous version may have a different entry file, content path and settings (the first deploy of
+              # the new app replaces the old one), so its saved settings and drop-in come back with its code
+              if sudo -n test -e "$ETC/api.env.prev"; then sudo -n mv -f "$ETC/api.env.prev" "$ETC/api.env"; fi
+              if sudo -n test -e "$DROPIN.prev"; then sudo -n mv -f "$DROPIN.prev" "$DROPIN"; fi
+              sudo -n systemctl daemon-reload
+              sudo -n systemctl restart "$SVC"
+              if [ -n "$PREV_REL" ] && healthy "$(basename "$PREV_REL")"; then echo "Rolled back to $PREV_SHA."; else echo 'The previous release did not come back either (or there was none).'; fi
+              exit 1
+            }
+            trap rollback EXIT
+
+            # only commits that are on main may be deployed, even if the workflow is started from another branch
+            app git -C "$APP" fetch --quiet origin main
+            app git -C "$APP" merge-base --is-ancestor "$SHA" origin/main || { echo "$SHA is not on main; refusing to deploy."; exit 1; }
+            STARTED=1
+            # puts the exact tested commit on disk and installs only runtime dependencies (backend/ and content/ are what runs)
+            app git -C "$APP" reset --hard "$SHA"
+            app bash -c "cd $APP/backend && npm ci --omit=dev --silent"
+
+            # a new release folder with a copy of content/, named by time and commit, kept 5 deep for rollback
+            NAME="$(date -u +%Y%m%dT%H%M%SZ)-$(printf %.7s "$SHA")"
+            REL="$BASE/releases/$NAME"
+            app mkdir -p "$REL"
+            app cp -a "$APP/content/." "$REL/"
+            [ -d "$REL/articles" ] || { echo "content/articles is missing from this commit."; exit 1; }
+            point "$REL"
+
+            # Settings: the whole file is rebuilt from GitHub on every deploy, plus the kept session secret when
+            # GitHub has none. Values never reach the log. The previous file is kept for rollback.
+            printf %s "$API_ENV_B64" | base64 -d > /tmp/proto-api.env; chmod 600 /tmp/proto-api.env
+            grep -q '^SESSION_SECRET=' /tmp/proto-api.env || sudo -n sh -c "printf 'SESSION_SECRET=\"%s\"\n' \"\$(cat '$ETC/session.secret')\"" >> /tmp/proto-api.env
+            # where the articles are and which release this is (/health echoes it), known only on the server
+            printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "RELEASE_NAME=\"$NAME\"" >> /tmp/proto-api.env
+            sudo -n sh -c "umask 077; if [ -e '$ETC/api.env' ]; then cp -a '$ETC/api.env' '$ETC/api.env.prev'; fi; cat /tmp/proto-api.env > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
+            rm -f /tmp/proto-api.env
+            # service entry: keep the old drop-in for rollback, then point systemd at backend/server.js
+            sudo -n mkdir -p "/etc/systemd/system/$SVC.service.d"
+            if sudo -n test -e "$DROPIN"; then sudo -n cp -a "$DROPIN" "$DROPIN.prev"; fi
+            write_dropin
+            sudo -n systemctl daemon-reload
+            sudo -n systemctl restart "$SVC"
+            # success means the new release answers /health; anything else triggers the rollback trap
+            healthy "$NAME" || { echo "The prototype API did not come back serving $NAME."; exit 1; }
+            DEPLOYED=1
+            # the new version is serving, so the rollback copies are no longer needed
+            sudo -n rm -f "$ETC/api.env.prev" "$DROPIN.prev"
+            # keeps the five newest releases and removes older ones
+            app bash -c "ls -1d $BASE/releases/*/ | sort -r | tail -n +6 | xargs -r rm -rf --" || true
+            echo "deployed $SHA, content $NAME"
+
+            echo '=== Nginx site (checked only; not changed) ==='
+            # the Nginx site and Cloudflare certificate already exist and are left alone; this warns if the site is gone
+            sudo -n nginx -T 2>/dev/null | grep -q "server_name $HOST_NAME;" || echo "::warning::Nginx has no site for $HOST_NAME; set it up as in ops/DEPLOY.md."
+
+      # proves the live address, through Cloudflare, serves this release
+      - name: Check the public address
+        run: |
+          # retries because Cloudflare and Nginx may lag the restart by a few seconds
+          for _ in $(seq 1 10); do
+            if curl --fail --silent --show-error https://prototype-api.katta.cc/health >/tmp/health.json 2>/tmp/err; then
+              cat /tmp/health.json; echo
+              grep -q "\"release\":\"20[0-9TZ]*-${GITHUB_SHA:0:7}\"" /tmp/health.json && { echo 'prototype-api.katta.cc serves this release.'; exit 0; }
+            fi
+            sleep 3
+          done
+          echo "::warning::prototype-api.katta.cc does not serve this release yet ($(cat /tmp/err 2>/dev/null))."

@@ -41,6 +41,8 @@ const start = async () => {
     signinRequired: process.env.SIGNIN_REQUIRED === '1',
     // Secure cookies need HTTPS, which local dev lacks, so only enforce it in production
     secureCookie: process.env.NODE_ENV === 'production',
+    // set by the deploy to the release folder name so /health proves which version is serving
+    release: process.env.RELEASE_NAME,
   })
 
   const port = process.env.PORT || 4000

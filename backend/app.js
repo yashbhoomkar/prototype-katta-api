@@ -10,7 +10,7 @@ const createAuthRoutes = require('./routes/auth')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
-const createApp = ({ store, verifyToken, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false }) => {
+const createApp = ({ store, verifyToken, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(jwtSecret)
@@ -20,6 +20,10 @@ const createApp = ({ store, verifyToken, jwtSecret, clientOrigin, signinRequired
   app.use(express.json())
   app.use(cookieParser())
   if (!quiet) app.use(logger)
+
+  // health check for the deploy and rollback: public, no database call, so it only says the process is up with its articles loaded;
+  // release (the deployed folder name) lets the deploy confirm the new version, not the old one, is answering
+  app.get('/health', (req, res) => res.json({ status: 'ok', articles: store.list.length, ...(release && { release }) }))
 
   // routes are mounted per feature; articles are gated only when sign-in is required
   app.use('/hello-world', helloWorldRoutes)

@@ -164,4 +164,26 @@ test('article routes', async (t) => {
     const res = await fetch(`${url}/hello-world`)
     assert.deepStrictEqual(await res.json(), { message: 'Hello, World!' })
   })
+
+  // the deploy's health check and rollback depend on this exact shape
+  await t.test('health reports ok and the article count', async () => {
+    const res = await fetch(`${url}/health`)
+    assert.strictEqual(res.status, 200)
+    assert.deepStrictEqual(await res.json(), { status: 'ok', articles: 2 })
+  })
+})
+
+// the deploy waits for its own release name, so /health must echo it when the server is given one
+test('health includes the release when set', async () => {
+  const dir = makeDir({ 'concept/caching.json': sample })
+  const app = createApp({ store: loadArticles(dir), verifyToken: async () => ({}), jwtSecret: 'test', quiet: true, release: '20261213T000000Z-abc1234' })
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s))
+  })
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/health`)
+    assert.deepStrictEqual(await res.json(), { status: 'ok', articles: 1, release: '20261213T000000Z-abc1234' })
+  } finally {
+    server.close()
+  }
 })

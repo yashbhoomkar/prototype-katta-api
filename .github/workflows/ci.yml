@@ -1,0 +1,38 @@
+name: CI
+
+# Why this file exists: tests must run on every pull request, before a broken change reaches main, and on main itself.
+# deploy.yml runs the same tests again and refuses to deploy if they fail.
+on:
+  # pull requests: catch a broken change before merge
+  pull_request:
+  # pushes to main: confirm main stays green after a merge
+  push:
+    branches: [main]
+
+# read-only token: tests never need to write to the repository
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test backend
+    runs-on: ubuntu-latest
+    # every command runs in backend/, where package.json lives
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # gets the code to test (pinned to a commit so a moved tag cannot change what runs)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Node 22 is what the VPS runs; the npm cache keeps installs fast
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      # exact versions from the lockfile, so CI tests what production installs
+      - run: npm ci
+      # node:test with an in-memory MongoDB; also validates every article in content/
+      - run: npm test
+      # catches a syntax error in the entry file that the tests might not import
+      - run: node --check server.js
