@@ -1,0 +1,17 @@
+// routes: decide which URL goes to which controller
+const express = require('express')
+const { createProblemController } = require('../controllers/problemController')
+
+// no guards: the site is free, so anyone can read problems without signing in
+const createProblemRoutes = () => {
+  const { getProblems, getProblem } = createProblemController()
+  const router = express.Router()
+
+  // keep the fixed list route ahead of /:slug so a future literal path can never be captured as a slug
+  router.get('/', getProblems)
+  router.get('/:slug', getProblem)
+
+  return router
+}
+
+module.exports = createProblemRoutes

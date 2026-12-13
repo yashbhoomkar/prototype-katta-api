@@ -50,6 +50,8 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | `GET /hello-world` | `200` `{"message":"Hello, World!"}` |
 | `GET /articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
 | `GET /articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
+| `GET /problems` | STUB: `200` `{"problems":[{slug,title,difficulty,summary}]}`. Optional `?difficulty=easy\|medium\|hard`; an unknown difficulty is `400`. |
+| `GET /problems/:slug` | STUB: `200` `{"problem":{...}}`, or `404` `{"error":"Problem not found"}` |
 | `POST /auth/google` | Body `{credential}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential, `401` failed verification or unverified email. |
 | `GET /auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
 | `POST /auth/signout` | `204`, clears the cookie |

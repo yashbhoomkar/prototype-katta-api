@@ -6,6 +6,7 @@ const logger = require('./middleware/logger')
 const { createRequireAuth } = require('./middleware/requireAuth')
 const helloWorldRoutes = require('./routes/helloWorld')
 const createArticleRoutes = require('./routes/articles')
+const createProblemRoutes = require('./routes/problems')
 const createAuthRoutes = require('./routes/auth')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
@@ -29,6 +30,8 @@ const createApp = ({ store, verifyToken, jwtSecret, clientOrigin, signinRequired
   app.use('/hello-world', helloWorldRoutes)
   app.use('/auth', createAuthRoutes({ verifyToken, jwtSecret, secureCookie }, requireAuth))
   app.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
+  // problems are always public: the site is free, so reading never needs sign-in
+  app.use('/problems', createProblemRoutes())
 
   // anything unmatched gets a JSON 404, so clients never see Express's HTML page
   app.use((req, res) => res.status(404).json({ error: 'Not found' }))
