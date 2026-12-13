@@ -1,0 +1,13 @@
+{
+  "name": "Tech Katta",
+  "tagline": "System design, explained one real system at a time.",
+  "nav": [
+    { "label": "Articles", "href": "/articles" },
+    { "label": "Problems", "href": "/problems" }
+  ],
+  "example": {
+    "name": "Uber Eats",
+    "disclaimer": "The numbers and designs are our own estimates, not Uber's."
+  },
+  "updated": "2026-12-13"
+}

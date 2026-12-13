@@ -1,7 +1,7 @@
 // controller: Google sign-in, who am I, and sign-out
 const jwt = require('jsonwebtoken')
 const User = require('../models/User')
-const { COOKIE_NAME } = require('../middleware/requireAuth')
+const { COOKIE_NAME, sessionCookieOptions } = require('../middleware/requireAuth')
 
 // matches the JWT expiresIn of 7d so the cookie and the token expire together
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
@@ -10,9 +10,9 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, picture: u.picture })
 
 // verifyToken(credential) returns the Google payload, or throws
-const createAuthController = ({ verifyToken, jwtSecret, secureCookie }) => {
-  // httpOnly so page scripts (and any XSS) can't read the session; Lax so it isn't sent on cross-site POSTs; Secure only over HTTPS
-  const cookieOptions = { httpOnly: true, sameSite: 'lax', secure: secureCookie, path: '/' }
+const createAuthController = ({ verifyToken, jwtSecret, secureCookie, googleClientId, signinRequired = false }) => {
+  // shared with DELETE /me so sign-in, sign-out and account deletion all use identical cookie options
+  const cookieOptions = sessionCookieOptions(secureCookie)
 
   // the browser only ever sends us a Google ID token; we verify it and issue our own session
   const googleSignIn = async (req, res) => {
@@ -59,7 +59,15 @@ const createAuthController = ({ verifyToken, jwtSecret, secureCookie }) => {
     res.status(204).end()
   }
 
-  return { googleSignIn, getMe, signOut }
+  // public so the frontend knows how to render sign-in before anyone is signed in
+  // a Google client ID is public by design (it is embedded in every page that shows the Google button), so returning it leaks nothing; the secret never leaves the server
+  const getConfig = (req, res) => {
+    // short shared cache: it only changes on deploy, but a flipped SIGNIN_REQUIRED should reach readers within minutes
+    res.set('Cache-Control', 'public, max-age=300')
+    res.status(200).json({ enabled: true, provider: 'google', clientId: googleClientId, signinRequired })
+  }
+
+  return { googleSignIn, getMe, signOut, getConfig }
 }
 
 module.exports = { createAuthController }

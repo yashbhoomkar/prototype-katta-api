@@ -17,6 +17,7 @@ The site is free for now: there is no free/paid logic. Articles are JSON files i
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
 | `content/articles/<type>/<slug>.json` | The articles |
 | `content/problems/<slug>.json` | The problems |
+| `content/site.json` | Site name, tagline, nav and example disclaimer (validated at startup) |
 
 ## Run
 
@@ -43,6 +44,7 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | `SIGNIN_REQUIRED` | `1` requires sign-in for `/articles` (default off) |
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
 | `PROBLEMS_DIR` | Problem directory (default `content/problems` at the repo root) |
+| `SITE_FILE` | Site config file (default `content/site.json` at the repo root) |
 | `NODE_ENV` | `production` makes the session cookie `Secure` |
 
 ## Routes
@@ -50,13 +52,16 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | Route | Result |
 | --- | --- |
 | `GET /hello-world` | `200` `{"message":"Hello, World!"}` |
+| `GET /site` | `200` the site config `{name,tagline,nav,example,updated}` plus `counts` `{articles:{total,byType},problems:{total,byDifficulty}}` computed at startup. Always public; `ETag`/`304`. |
 | `GET /articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
 | `GET /articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
 | `GET /problems` | `200` `{"problems":[{slug,title,difficulty,topics,updated}]}` (header fields only), easy first. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
 | `GET /problems/:slug` | `200` `{"problem":{...full problem}}`, or `404` `{"error":"Problem not found"}` |
 | `POST /auth/google` | Body `{credential}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential, `401` failed verification or unverified email. |
+| `GET /auth/config` | `200` `{enabled:true,provider:'google',clientId,signinRequired}`. Public (a Google client ID is public by design), `Cache-Control: public, max-age=300`. |
 | `GET /auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
 | `POST /auth/signout` | `204`, clears the cookie |
+| `DELETE /me` | Signed in only. Body `{"confirm":"delete my account"}` (otherwise `400`). Deletes the account and all its data (`services/accountDeletion.js`), clears the cookie, `204`. `401` without a session. |
 
 Article and problem responses carry an `ETag` and `Cache-Control: public, max-age=300, stale-while-revalidate=86400`, and answer `If-None-Match` with `304`. When `SIGNIN_REQUIRED=1` they use `private` instead of `public`. Anything else returns `404` `{"error":"Not found"}`.
 

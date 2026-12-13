@@ -5,6 +5,10 @@ const User = require('../models/User')
 // shared by sign-in, sign-out and this guard so they always agree on the cookie
 const COOKIE_NAME = 'tk_session'
 
+// one definition of the cookie's options: setting and clearing must match exactly, or the browser keeps a stale session
+// httpOnly so page scripts (and any XSS) can't read it; Lax so it isn't sent on cross-site POSTs; Secure only over HTTPS
+const sessionCookieOptions = (secure) => ({ httpOnly: true, sameSite: 'lax', secure, path: '/' })
+
 // the secret is injected so tests and prod can use different keys
 const createRequireAuth = (jwtSecret) => async (req, res, next) => {
   const token = req.cookies && req.cookies[COOKIE_NAME]
@@ -32,4 +36,4 @@ const createRequireAuth = (jwtSecret) => async (req, res, next) => {
   }
 }
 
-module.exports = { createRequireAuth, COOKIE_NAME }
+module.exports = { createRequireAuth, COOKIE_NAME, sessionCookieOptions }

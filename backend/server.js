@@ -6,6 +6,7 @@ const { OAuth2Client } = require('google-auth-library')
 const createApp = require('./app')
 const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
+const { loadSite } = require('./services/siteStore')
 const { checkCrossRefs } = require('./services/crossRefs')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
@@ -28,6 +29,9 @@ const start = async () => {
   console.log(`Loaded ${problemStore.list.length} problems`)
   // links between the two stores can only be checked once both have loaded
   checkCrossRefs(store, problemStore)
+  // the site config is a file too; it needs both stores for its counts, so it loads last
+  const siteFile = process.env.SITE_FILE || path.join(__dirname, '..', 'content', 'site.json')
+  const siteStore = loadSite(siteFile, store, problemStore)
 
   // dbName is explicit so users land in the same database the live prototype already uses, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_proto' })
@@ -43,7 +47,10 @@ const start = async () => {
   const app = createApp({
     store,
     problemStore,
+    siteStore,
     verifyToken,
+    // public by design; /auth/config hands it to the frontend
+    googleClientId: process.env.GOOGLE_CLIENT_ID,
     jwtSecret: process.env.SESSION_SECRET,
     clientOrigin: process.env.FRONTEND_ORIGIN,
     // sign-in is optional; articles are public during the free month

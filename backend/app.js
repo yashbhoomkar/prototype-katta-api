@@ -3,15 +3,17 @@ const express = require('express')
 const cors = require('cors')
 const cookieParser = require('cookie-parser')
 const logger = require('./middleware/logger')
-const { createRequireAuth } = require('./middleware/requireAuth')
+const { createRequireAuth, sessionCookieOptions } = require('./middleware/requireAuth')
 const helloWorldRoutes = require('./routes/helloWorld')
 const createArticleRoutes = require('./routes/articles')
 const createProblemRoutes = require('./routes/problems')
 const createAuthRoutes = require('./routes/auth')
+const createMeRoutes = require('./routes/me')
+const createSiteRoutes = require('./routes/site')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
-const createApp = ({ store, problemStore, verifyToken, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
+const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(jwtSecret)
@@ -28,7 +30,11 @@ const createApp = ({ store, problemStore, verifyToken, jwtSecret, clientOrigin, 
 
   // routes are mounted per feature; articles are gated only when sign-in is required
   app.use('/hello-world', helloWorldRoutes)
-  app.use('/auth', createAuthRoutes({ verifyToken, jwtSecret, secureCookie }, requireAuth))
+  // site config is public and loaded first by the frontend; skipped when no store is injected (older tests build apps without one)
+  if (siteStore) app.use('/site', createSiteRoutes(siteStore))
+  app.use('/auth', createAuthRoutes({ verifyToken, jwtSecret, secureCookie, googleClientId, signinRequired }, requireAuth))
+  // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
+  app.use('/me', createMeRoutes({ cookieOptions: sessionCookieOptions(secureCookie) }, requireAuth))
   app.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in
   app.use('/problems', createProblemRoutes(problemStore))
