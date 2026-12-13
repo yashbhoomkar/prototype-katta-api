@@ -1,0 +1,36 @@
+{
+  "slug": "caching",
+  "type": "concept",
+  "series": "04.01",
+  "title": "Caching",
+  "dek": "Keep hot data close so most requests never touch the slow store.",
+  "updated": "2026-12-13",
+  "scenario": "Uber Eats shows the same popular restaurant menus to thousands of hungry people at once. Reading each menu from the database every time would crush it, so the menu is kept in a cache.",
+  "sections": [
+    {
+      "heading": "Why cache",
+      "blocks": [
+        { "t": "p", "text": "A cache is a small, fast store that holds copies of data that is read often and changes rarely." },
+        { "t": "list", "items": ["Lower latency", "Less load on the database", "Cheaper at scale"] }
+      ]
+    }
+  ],
+  "onTheCloud": [
+    {
+      "need": "Managed Redis cache",
+      "aws": "ElastiCache",
+      "gcp": "Memorystore",
+      "azure": "Azure Cache for Redis",
+      "note": "All three run Redis; pick the one in your cloud."
+    }
+  ],
+  "takeaways": [
+    "Cache data that is read often and changes rarely.",
+    "Every cache needs an expiry or invalidation plan.",
+    "A cache is a copy, never the source of truth."
+  ],
+  "related": { "before": [], "next": [] },
+  "sources": [
+    { "title": "Placeholder source", "url": "https://example.com/caching" }
+  ]
+}

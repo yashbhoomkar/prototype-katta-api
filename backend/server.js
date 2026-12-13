@@ -1,17 +1,46 @@
-// server: wires the app together (env, middleware, routes, listen)
+// server: loads env, connects the database, loads the articles, listens
 require('dotenv').config()
-const express = require('express')
-const logger = require('./middleware/logger')
-const helloWorldRoutes = require('./routes/helloWorld')
+const path = require('path')
+const mongoose = require('mongoose')
+const { OAuth2Client } = require('google-auth-library')
+const createApp = require('./app')
+const { loadArticles } = require('./services/articleStore')
 
-const app = express()
+// fail at startup naming the variable (never its value)
+for (const name of ['GOOGLE_CLIENT_ID', 'JWT_SECRET', 'MONGO_URI']) {
+  if (!process.env[name]) {
+    console.error(`Missing required environment variable: ${name}`)
+    process.exit(1)
+  }
+}
 
-app.use(express.json())
-app.use(logger)
+const start = async () => {
+  const contentDir = process.env.CONTENT_DIR || path.join(__dirname, '..', 'content', 'articles')
+  const store = loadArticles(contentDir)
+  console.log(`Loaded ${store.list.length} articles`)
 
-app.use('/hello-world', helloWorldRoutes)
+  await mongoose.connect(process.env.MONGO_URI)
 
-app.use((req, res) => res.status(404).json({ error: 'Not found' }))
+  const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
+  const verifyToken = async (credential) => {
+    const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID })
+    return ticket.getPayload()
+  }
 
-const port = process.env.PORT || 4000
-app.listen(port, () => console.log(`Listening on port ${port}`))
+  const app = createApp({
+    store,
+    verifyToken,
+    jwtSecret: process.env.JWT_SECRET,
+    clientOrigin: process.env.CLIENT_ORIGIN,
+    signinRequired: process.env.SIGNIN_REQUIRED === '1',
+    secureCookie: process.env.NODE_ENV === 'production',
+  })
+
+  const port = process.env.PORT || 4000
+  app.listen(port, () => console.log(`Listening on port ${port}`))
+}
+
+start().catch((err) => {
+  console.error(err.message)
+  process.exit(1)
+})
