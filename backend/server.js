@@ -6,33 +6,40 @@ const { OAuth2Client } = require('google-auth-library')
 const createApp = require('./app')
 const { loadArticles } = require('./services/articleStore')
 
-// fail at startup naming the variable (never its value)
-for (const name of ['GOOGLE_CLIENT_ID', 'JWT_SECRET', 'MONGO_URI']) {
+// fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
+for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI']) {
   if (!process.env[name]) {
     console.error(`Missing required environment variable: ${name}`)
     process.exit(1)
   }
 }
 
+// start is async because the database connection must be up before we accept traffic
 const start = async () => {
+  // articles are files loaded at startup, not a database: benchmarked faster, and content is reviewed in git
   const contentDir = process.env.CONTENT_DIR || path.join(__dirname, '..', 'content', 'articles')
   const store = loadArticles(contentDir)
   console.log(`Loaded ${store.list.length} articles`)
 
-  await mongoose.connect(process.env.MONGO_URI)
+  // dbName is explicit so users land in the same database the live prototype already uses, whatever the URI path says
+  await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_proto' })
 
+  // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
   const verifyToken = async (credential) => {
     const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID })
     return ticket.getPayload()
   }
 
+  // dependencies are passed in (not imported) so tests can inject a fake verifier
   const app = createApp({
     store,
     verifyToken,
-    jwtSecret: process.env.JWT_SECRET,
-    clientOrigin: process.env.CLIENT_ORIGIN,
+    jwtSecret: process.env.SESSION_SECRET,
+    clientOrigin: process.env.FRONTEND_ORIGIN,
+    // sign-in is optional; articles are public during the free month
     signinRequired: process.env.SIGNIN_REQUIRED === '1',
+    // Secure cookies need HTTPS, which local dev lacks, so only enforce it in production
     secureCookie: process.env.NODE_ENV === 'production',
   })
 
@@ -40,6 +47,7 @@ const start = async () => {
   app.listen(port, () => console.log(`Listening on port ${port}`))
 }
 
+// any startup failure (bad article, no database) exits non-zero so the deploy stops; only the message is logged, never a stack
 start().catch((err) => {
   console.error(err.message)
   process.exit(1)

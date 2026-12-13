@@ -7,6 +7,7 @@ const path = require('path')
 const { loadArticles } = require('../services/articleStore')
 const createApp = require('../app')
 
+// the real content is the fixture, so a bad article committed to git fails the tests too
 const realDir = path.join(__dirname, '..', '..', 'content', 'articles')
 const sample = JSON.parse(fs.readFileSync(path.join(realDir, 'concept', 'caching.json'), 'utf8'))
 
@@ -20,8 +21,10 @@ const makeDir = (files) => {
   return dir
 }
 
+// one-field tweaks of a known-good article keep each failure case about a single rule
 const withChange = (change) => ({ ...sample, ...change })
 
+// guards the deploy: if any committed article is invalid, startup would fail in production
 test('every article in the real content dir is valid and loads', () => {
   const store = loadArticles(realDir)
   assert.ok(store.list.length >= 1)
@@ -31,6 +34,7 @@ test('every article in the real content dir is valid and loads', () => {
   assert.strictEqual(JSON.parse(entry.json).article.slug, 'caching')
 })
 
+// series order is the reading path, so it must beat file or alphabetical order
 test('sorts by series', () => {
   const dir = makeDir({
     'concept/caching.json': sample,
@@ -39,6 +43,7 @@ test('sorts by series', () => {
   assert.deepStrictEqual(loadArticles(dir).list.map((a) => a.slug), ['queues', 'caching'])
 })
 
+// one case per validation rule, so each rule is proven to stop the deploy
 const failures = {
   'slug breaks the regex': { 'concept/Bad_Slug.json': withChange({ slug: 'Bad_Slug' }) },
   'slug differs from the file name': { 'concept/caching.json': withChange({ slug: 'other' }) },
@@ -55,12 +60,14 @@ const failures = {
   },
   'invalid JSON': { 'concept/caching.json': '{ nope' },
 }
+// generated from the table above so adding a rule means adding one line
 for (const [name, files] of Object.entries(failures)) {
   test(`fails fast: ${name}`, () => {
     assert.throws(() => loadArticles(makeDir(files)), /Article load failed/)
   })
 }
 
+// reviewers need all problems at once, not one per deploy
 test('fails fast with every error listed', () => {
   const dir = makeDir({
     'concept/caching.json': withChange({ title: '', takeaways: [] }),
@@ -76,10 +83,12 @@ test('fails fast with every error listed', () => {
   }
 })
 
+// a wrong CONTENT_DIR must not boot an empty-but-healthy site
 test('fails when the content dir is missing', () => {
   assert.throws(() => loadArticles('/no/such/dir'), /content directory not found/)
 })
 
+// real port plus global fetch, because the 304 logic depends on the headers fetch actually sends
 // the routes, on a real port with the global fetch
 const serve = async () => {
   const dir = makeDir({
@@ -97,6 +106,7 @@ test('article routes', async (t) => {
   const { server, url } = await serve()
   t.after(() => server.close())
 
+  // pins the public Cache-Control value, since the CDN depends on it
   await t.test('list has summaries only, with cache headers', async () => {
     const res = await fetch(`${url}/articles`)
     assert.strictEqual(res.status, 200)
@@ -109,16 +119,19 @@ test('article routes', async (t) => {
     )
   })
 
+  // the frontend lists one type per page
   await t.test('?type= filters', async () => {
     const { articles } = await (await fetch(`${url}/articles?type=concept`)).json()
     assert.deepStrictEqual(articles.map((a) => a.slug), ['caching'])
   })
 
+  // a typo should be an error, not a silently empty list
   await t.test('bad type is 400', async () => {
     const res = await fetch(`${url}/articles?type=nonsense`)
     assert.strictEqual(res.status, 400)
   })
 
+  // the detail page needs the full body and an ETag to revalidate
   await t.test('one article', async () => {
     const res = await fetch(`${url}/articles/caching`)
     assert.strictEqual(res.status, 200)
@@ -128,12 +141,14 @@ test('article routes', async (t) => {
     assert.ok(article.sections.length > 0)
   })
 
+  // missing articles must be a JSON 404 the frontend can show, not an HTML error page
   await t.test('unknown slug is 404', async () => {
     const res = await fetch(`${url}/articles/ghost`)
     assert.strictEqual(res.status, 404)
     assert.deepStrictEqual(await res.json(), { error: 'Article not found' })
   })
 
+  // proves our own If-None-Match comparison works with fetch (which breaks req.fresh)
   await t.test('If-None-Match gives 304', async () => {
     for (const path of ['/articles/caching', '/articles']) {
       const first = await fetch(url + path)
@@ -144,6 +159,7 @@ test('article routes', async (t) => {
     }
   })
 
+  // regression check that adding article routes didn't break the original endpoint
   await t.test('hello-world still works', async () => {
     const res = await fetch(`${url}/hello-world`)
     assert.deepStrictEqual(await res.json(), { message: 'Hello, World!' })

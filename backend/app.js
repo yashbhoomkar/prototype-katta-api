@@ -8,23 +8,28 @@ const helloWorldRoutes = require('./routes/helloWorld')
 const createArticleRoutes = require('./routes/articles')
 const createAuthRoutes = require('./routes/auth')
 
+// createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
 const createApp = ({ store, verifyToken, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false }) => {
   const app = express()
+  // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(jwtSecret)
 
+  // global middleware: allow only our own frontend origin (false = none) and let it send the session cookie
   app.use(cors({ origin: clientOrigin || false, credentials: true }))
   app.use(express.json())
   app.use(cookieParser())
   if (!quiet) app.use(logger)
 
+  // routes are mounted per feature; articles are gated only when sign-in is required
   app.use('/hello-world', helloWorldRoutes)
   app.use('/auth', createAuthRoutes({ verifyToken, jwtSecret, secureCookie }, requireAuth))
   app.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
 
+  // anything unmatched gets a JSON 404, so clients never see Express's HTML page
   app.use((req, res) => res.status(404).json({ error: 'Not found' }))
 
-  // last stop for thrown errors: log it, never send the stack to the client
+  // last stop for thrown errors: log it, never send the stack to the client; only errors marked expose may show their message
   app.use((err, req, res, next) => {
     console.error(err)
     res.status(err.status || 500).json({ error: err.expose ? err.message : 'Something went wrong' })

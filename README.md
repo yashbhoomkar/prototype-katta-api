@@ -27,17 +27,18 @@ npm run dev            # or: npm start
 npm test
 ```
 
-The server refuses to start if `GOOGLE_CLIENT_ID`, `JWT_SECRET` or `MONGO_URI` is missing, or if any article is invalid (every error is listed).
+The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_URI` is missing, or if any article is invalid (every error is listed).
 
 ## Environment variables
 
 | Name | Purpose |
 | --- | --- |
 | `PORT` | Port to listen on (default 4000) |
-| `MONGO_URI` | MongoDB connection string (required) |
+| `MONGODB_URI` | MongoDB connection string (required) |
+| `ACCOUNTS_DB` | Database that holds users (optional, default `techkatta_proto`) |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID, used as the ID token audience (required) |
-| `JWT_SECRET` | Secret that signs the session cookie (required) |
-| `CLIENT_ORIGIN` | Frontend origin allowed by CORS, with credentials |
+| `SESSION_SECRET` | Secret that signs the session cookie (required) |
+| `FRONTEND_ORIGIN` | Frontend origin allowed by CORS, with credentials |
 | `SIGNIN_REQUIRED` | `1` requires sign-in for `/articles` (default off) |
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
 | `NODE_ENV` | `production` makes the session cookie `Secure` |
@@ -75,4 +76,8 @@ Article responses carry an `ETag` and `Cache-Control: public, max-age=300, stale
 2. It sends `POST /auth/google` with `{ "credential": "<token>" }` and `credentials: 'include'`.
 3. The API verifies the token with `google-auth-library` (audience `GOOGLE_CLIENT_ID`), requires `email_verified`, upserts the user by Google ID and sets `lastLoginAt`.
 4. It sets an httpOnly `tk_session` cookie (JWT, 7 days, `{sub: userId}`, SameSite=Lax, path `/`, `Secure` in production) and returns the user.
-5. The frontend calls `GET /auth/me` to restore the session and `POST /auth/signout` to sign out. All calls must use `credentials: 'include'`, and `CLIENT_ORIGIN` must match the frontend origin.
+5. The frontend calls `GET /auth/me` to restore the session and `POST /auth/signout` to sign out. All calls must use `credentials: 'include'`, and `FRONTEND_ORIGIN` must match the frontend origin.
+
+## Code comments
+
+Every code block (function, middleware group, non-trivial guard, chosen constant, schema, test) carries a short comment explaining why it exists: the decision, risk or requirement, not a restatement of the code. This helps code reviewers.
