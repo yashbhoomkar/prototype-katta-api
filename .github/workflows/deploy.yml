@@ -18,7 +18,7 @@ name: Deploy prototype API
 #   SESSION_SECRET (secret, optional)          32+ characters; without it the server makes one and keeps it
 #   VPS_HOST, VPS_USER, VPS_FINGERPRINT (variables, optional)  default to the current server
 #   GOOGLE_CLIENT_ID (variable, optional)      defaults to the production client (it is public)
-#   FRONTEND_ORIGIN, ACCOUNTS_DB, SIGNIN_REQUIRED (variables, optional)  default to https://prototype.katta.cc, techkatta_proto, 0
+#   FRONTEND_ORIGIN, ACCOUNTS_DB, SIGNIN_REQUIRED (variables, optional)  default to https://prototype.katta.cc, techkatta_v2, 0
 on:
   # deploy whenever the backend, the content or this file changes on main
   push:
@@ -76,7 +76,7 @@ jobs:
           FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN || 'https://prototype.katta.cc' }}
           # sign-in is optional for now (articles are public); a variable set to 1 turns it on
           SIGNIN_REQUIRED: ${{ vars.SIGNIN_REQUIRED || '0' }}
-          ACCOUNTS_DB: ${{ vars.ACCOUNTS_DB || 'techkatta_proto' }}
+          ACCOUNTS_DB: ${{ vars.ACCOUNTS_DB || 'techkatta_v2' }}
           NODE_ENV: production
           PORT: '5200'
           NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT

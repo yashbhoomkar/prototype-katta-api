@@ -37,7 +37,7 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | --- | --- |
 | `PORT` | Port to listen on (default 4000) |
 | `MONGODB_URI` | MongoDB connection string (required) |
-| `ACCOUNTS_DB` | Database that holds users (optional, default `techkatta_proto`) |
+| `ACCOUNTS_DB` | Database that holds users and sessions (optional, default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration) |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID, used as the ID token audience (required) |
 | `SESSION_SECRET` | Secret that signs the session cookie (required) |
 | `FRONTEND_ORIGIN` | Frontend origin allowed by CORS, with credentials |
@@ -96,10 +96,10 @@ Article and problem responses carry an `ETag` and `Cache-Control: public, max-ag
 ## Google sign-in flow
 
 1. The frontend shows the Google Identity Services button and receives an ID token (`credential`) in the browser.
-2. It sends `POST /auth/google` with `{ "credential": "<token>" }` and `credentials: 'include'`.
-3. The API verifies the token with `google-auth-library` (audience `GOOGLE_CLIENT_ID`), requires `email_verified`, upserts the user by Google ID and sets `lastLoginAt`.
-4. It sets an httpOnly `tk_session` cookie (JWT, 7 days, `{sub: userId}`, SameSite=Lax, path `/`, `Secure` in production) and returns the user.
-5. The frontend calls `GET /auth/me` to restore the session and `POST /auth/signout` to sign out. All calls must use `credentials: 'include'`, and `FRONTEND_ORIGIN` must match the frontend origin.
+2. It shows "By signing in you accept the Terms and Privacy Policy" and sends `POST /auth/google` with `{ "credential": "<token>", "termsAccepted": "<termsVersion from GET /auth/config>" }` (a wrong or missing version is `400 terms_required`) and `credentials: 'include'`.
+3. The API verifies the token with `google-auth-library` (audience `GOOGLE_CLIENT_ID`), requires `email_verified`, upserts the user by Google ID, sets `lastLoginAt` and records `terms` (version and time, kept unchanged on a repeat sign-in of the same version).
+4. It sets an httpOnly `tk_session` cookie (a random token; the database stores only its HMAC in `sessions`, 30 days sliding, capped at 90 days from sign-in, SameSite=Lax, path `/`, `Secure` in production) and returns the user.
+5. The frontend calls `GET /auth/me` to restore the session `POST /auth/signout` to sign out this browser and `POST /auth/signout-all` to sign out everywhere. All calls must use `credentials: 'include'`, and `FRONTEND_ORIGIN` must match the frontend origin.
 
 ## Code comments
 

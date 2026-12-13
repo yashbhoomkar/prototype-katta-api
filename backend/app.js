@@ -13,10 +13,10 @@ const createSiteRoutes = require('./routes/site')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
-const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, jwtSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
+const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
-  const requireAuth = createRequireAuth(jwtSecret)
+  const requireAuth = createRequireAuth(sessionSecret, secureCookie)
 
   // global middleware: allow only our own frontend origin (false = none) and let it send the session cookie
   app.use(cors({ origin: clientOrigin || false, credentials: true }))
@@ -32,9 +32,9 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   app.use('/hello-world', helloWorldRoutes)
   // site config is public and loaded first by the frontend; skipped when no store is injected (older tests build apps without one)
   if (siteStore) app.use('/site', createSiteRoutes(siteStore))
-  app.use('/auth', createAuthRoutes({ verifyToken, jwtSecret, secureCookie, googleClientId, signinRequired }, requireAuth))
+  app.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired }, requireAuth))
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
-  app.use('/me', createMeRoutes({ cookieOptions: sessionCookieOptions(secureCookie) }, requireAuth))
+  app.use('/me', createMeRoutes({ cookieOptions: sessionCookieOptions(secureCookie), sessionSecret }, requireAuth))
   app.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in
   app.use('/problems', createProblemRoutes(problemStore))

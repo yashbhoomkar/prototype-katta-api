@@ -1,11 +1,13 @@
 // tests: /auth/config and DELETE /me with a fake verifier and an in-memory MongoDB
-const { test, before, after } = require('node:test')
+const { test, before, beforeEach, after } = require('node:test')
 const assert = require('node:assert')
 const path = require('path')
 const mongoose = require('mongoose')
 const { MongoMemoryServer } = require('mongodb-memory-server')
 const createApp = require('../app')
 const User = require('../models/User')
+const Session = require('../models/Session')
+const { TERMS_VERSION } = require('../config')
 const { loadArticles } = require('../services/articleStore')
 
 const store = loadArticles(path.join(__dirname, '..', '..', 'content', 'articles'))
@@ -23,6 +25,11 @@ before(async () => {
   mongod = await MongoMemoryServer.create()
   await mongoose.connect(mongod.getUri())
 })
+// every test starts from empty users and sessions, so no test depends on another's leftovers or on run order
+beforeEach(async () => {
+  await Session.deleteMany({})
+  await User.deleteMany({})
+})
 after(async () => {
   servers.forEach((s) => s.close())
   await mongoose.disconnect()
@@ -31,7 +38,7 @@ after(async () => {
 
 // each test gets its own app on a free port
 const serve = async (options = {}) => {
-  const app = createApp({ store, verifyToken, jwtSecret: 'test-secret', googleClientId: 'client-123.apps.example', quiet: true, ...options })
+  const app = createApp({ store, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', quiet: true, ...options })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -44,7 +51,7 @@ const signIn = async (url) => {
   const res = await fetch(`${url}/auth/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credential: 'good' }),
+    body: JSON.stringify({ credential: 'good', termsAccepted: TERMS_VERSION }),
   })
   return res.headers.get('set-cookie').split(';')[0]
 }
@@ -61,7 +68,7 @@ test('GET /auth/config is public and returns the Google settings', async () => {
   const res = await fetch(`${url}/auth/config`)
   assert.strictEqual(res.status, 200)
   assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300')
-  assert.deepStrictEqual(await res.json(), { enabled: true, provider: 'google', clientId: 'client-123.apps.example', signinRequired: false })
+  assert.deepStrictEqual(await res.json(), { enabled: true, provider: 'google', clientId: 'client-123.apps.example', signinRequired: false, termsVersion: TERMS_VERSION })
 })
 
 // the flag must follow config, or the frontend would gate (or not gate) the wrong pages
@@ -98,6 +105,7 @@ test('DELETE /me deletes the user, clears the cookie and invalidates the old ses
   assert.match(res.headers.get('set-cookie'), /^tk_session=;/)
   assert.match(res.headers.get('set-cookie'), /Expires=Thu, 01 Jan 1970/)
 
-  // the JWT is still validly signed, so only requireAuth's missing-user check stops it
+  // the session rows are deleted with the account, so the old cookie finds nothing
+  assert.strictEqual(await Session.countDocuments({}), 0)
   assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 401)
 })

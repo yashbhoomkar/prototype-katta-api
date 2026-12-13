@@ -28,7 +28,7 @@ const servers = []
 after(() => servers.forEach((s) => s.close()))
 // a free port per test so tests don't affect each other
 const serve = async () => {
-  const app = createApp({ store: articles, problemStore: problems, siteStore: loadSite(siteFile, articles, problems), verifyToken: async () => ({}), jwtSecret: 'test', quiet: true })
+  const app = createApp({ store: articles, problemStore: problems, siteStore: loadSite(siteFile, articles, problems), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })

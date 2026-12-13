@@ -151,7 +151,7 @@ const serve = async () => {
     store: loadArticles(realArticles),
     problemStore: loadProblems(realProblems),
     verifyToken: async () => ({}),
-    jwtSecret: 'test',
+    sessionSecret: 'test',
     quiet: true,
   })
   const server = await new Promise((resolve) => {

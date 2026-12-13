@@ -95,7 +95,7 @@ const serve = async () => {
     'concept/caching.json': sample,
     'design/url-shortener.json': withChange({ slug: 'url-shortener', type: 'design', series: '02.01' }),
   })
-  const app = createApp({ store: loadArticles(dir), verifyToken: async () => ({}), jwtSecret: 'test', quiet: true })
+  const app = createApp({ store: loadArticles(dir), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -176,7 +176,7 @@ test('article routes', async (t) => {
 // the deploy waits for its own release name, so /health must echo it when the server is given one
 test('health includes the release when set', async () => {
   const dir = makeDir({ 'concept/caching.json': sample })
-  const app = createApp({ store: loadArticles(dir), verifyToken: async () => ({}), jwtSecret: 'test', quiet: true, release: '20261213T000000Z-abc1234' })
+  const app = createApp({ store: loadArticles(dir), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true, release: '20261213T000000Z-abc1234' })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })

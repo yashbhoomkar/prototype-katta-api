@@ -1,11 +1,15 @@
 // tests: Google sign-in with a fake verifier and an in-memory MongoDB
-const { test, before, after } = require('node:test')
+const { test, before, beforeEach, after } = require('node:test')
 const assert = require('node:assert')
 const path = require('path')
 const mongoose = require('mongoose')
 const { MongoMemoryServer } = require('mongodb-memory-server')
 const createApp = require('../app')
+const crypto = require('crypto')
 const User = require('../models/User')
+const Session = require('../models/Session')
+const { TERMS_VERSION } = require('../config')
+const { SESSION_MS } = require('../services/sessions')
 const { loadArticles } = require('../services/articleStore')
 
 // the real articles, so the gating tests exercise real routes
@@ -29,6 +33,11 @@ before(async () => {
   mongod = await MongoMemoryServer.create()
   await mongoose.connect(mongod.getUri())
 })
+// every test starts from empty users and sessions, so no test depends on another's leftovers or on run order
+beforeEach(async () => {
+  await Session.deleteMany({})
+  await User.deleteMany({})
+})
 after(async () => {
   servers.forEach((s) => s.close())
   await mongoose.disconnect()
@@ -37,7 +46,7 @@ after(async () => {
 
 // each test gets its own app with its own options, on a free port, so tests don't affect each other
 const serve = async (options = {}) => {
-  const app = createApp({ store, verifyToken, jwtSecret: 'test-secret', quiet: true, ...options })
+  const app = createApp({ store, verifyToken, sessionSecret: 'test-secret', quiet: true, ...options })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -46,11 +55,12 @@ const serve = async (options = {}) => {
 }
 
 // helper so tests read as intent, not fetch boilerplate
-const signIn = (url, credential) =>
+// termsAccepted defaults to the current version because most tests are not about the Terms
+const signIn = (url, credential, termsAccepted = TERMS_VERSION) =>
   fetch(`${url}/auth/google`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify({ credential, termsAccepted }),
   })
 // just name=value, the form a browser sends back in a Cookie header
 const cookieOf = (res) => res.headers.get('set-cookie').split(';')[0]
@@ -155,7 +165,7 @@ test('database error in requireAuth is 500, not 401', async () => {
   const url = await serve()
   const cookie = cookieOf(await signIn(url, 'good'))
   const original = User.findById
-  // stubbed to simulate the database going down after a valid token is presented
+  // stubbed to simulate the database going down after a valid session is presented
   User.findById = () => { throw new Error('db down') }
   const origError = console.error
   console.error = () => {} // the app error handler logs; keep test output clean
@@ -166,4 +176,137 @@ test('database error in requireAuth is 500, not 401', async () => {
     User.findById = original
     console.error = origError
   }
+})
+
+// the raw token lives only in the cookie; the database must hold just its HMAC so a leak gives no working cookies
+test('sign-in stores a hashed token, not the raw one', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  const raw = cookie.split('=')[1]
+  const user = await User.findOne({ googleSub: 'g-1' })
+  const rows = await Session.find({ userId: user._id })
+  assert.strictEqual(rows.length, 1)
+  assert.notStrictEqual(rows[0].tokenHash, raw)
+  assert.strictEqual(rows[0].tokenHash, crypto.createHmac('sha256', 'test-secret').update(raw).digest('hex'))
+  assert.ok(Math.abs(rows[0].expiresAt.getTime() - rows[0].createdAt.getTime() - SESSION_MS) < 5000)
+})
+
+// an expired row can linger until the TTL sweep, so requireAuth must check expiry itself
+test('an expired session is 401', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  await Session.updateMany({}, { expiresAt: new Date(Date.now() - 1000) })
+  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 401)
+})
+
+// active users stay signed in, but never beyond 90 days from sign-in
+test('sliding renewal extends expiry and caps at 90 days from creation', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  const day = 24 * 60 * 60 * 1000
+
+  // used 2 days ago and about to expire: renewal pushes it out to 30 days from now
+  await Session.updateMany({}, { lastUsedAt: new Date(Date.now() - 2 * day), expiresAt: new Date(Date.now() + day) })
+  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 200)
+  let row = await Session.findOne({})
+  assert.ok(Math.abs(row.expiresAt.getTime() - (Date.now() + 30 * day)) < 10000)
+
+  // created 80 days ago: 30 more days would pass the ceiling, so it stops at createdAt + 90 days
+  const createdAt = new Date(Date.now() - 80 * day)
+  await Session.updateMany({}, { createdAt, lastUsedAt: new Date(Date.now() - 2 * day), expiresAt: new Date(Date.now() + day) })
+  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 200)
+  row = await Session.findOne({})
+  assert.strictEqual(row.expiresAt.getTime(), createdAt.getTime() + 90 * day)
+
+  // used within the last day: no write, so expiry is unchanged
+  const before = row.expiresAt.getTime()
+  await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+  assert.strictEqual((await Session.findOne({})).expiresAt.getTime(), before)
+})
+
+// signing out must really end the session server-side, not just ask the browser to forget it
+test('signout deletes the session and the old cookie is 401', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  const before = await Session.countDocuments({})
+  const res = await fetch(`${url}/auth/signout`, { method: 'POST', headers: { Cookie: cookie } })
+  assert.strictEqual(res.status, 204)
+  assert.strictEqual(await Session.countDocuments({}), before - 1)
+  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 401)
+  // signing out again with the dead cookie still succeeds
+  assert.strictEqual((await fetch(`${url}/auth/signout`, { method: 'POST', headers: { Cookie: cookie } })).status, 204)
+})
+
+// "sign out everywhere" must remove every device's session, not just the current one
+test('signout-all deletes every session of the user', async () => {
+  const url = await serve()
+  const first = cookieOf(await signIn(url, 'good'))
+  const second = cookieOf(await signIn(url, 'good'))
+  const user = await User.findOne({ googleSub: 'g-1' })
+  assert.ok((await Session.countDocuments({ userId: user._id })) >= 2)
+
+  assert.strictEqual((await fetch(`${url}/auth/signout-all`, { method: 'POST' })).status, 401)
+  const res = await fetch(`${url}/auth/signout-all`, { method: 'POST', headers: { Cookie: first } })
+  assert.strictEqual(res.status, 204)
+  assert.strictEqual(await Session.countDocuments({ userId: user._id }), 0)
+  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: second } })).status, 401)
+})
+
+// the Terms gate comes before Google and the database, so a refused sign-in leaves no trace
+test('missing or wrong termsAccepted is 400 terms_required and creates no user', async () => {
+  const url = await serve()
+  for (const accepted of [null, '', '1999-01-01', true]) {
+    const res = await signIn(url, 'good', accepted)
+    assert.strictEqual(res.status, 400)
+    assert.deepStrictEqual(await res.json(), { error: 'terms_required', termsVersion: TERMS_VERSION })
+  }
+  // even a bad credential gets terms_required first, proving Google is not asked
+  assert.strictEqual((await signIn(url, 'forged', null)).status, 400)
+  assert.strictEqual(await User.countDocuments({ googleSub: 'g-1' }), 0)
+})
+
+// terms.at is evidence of when they first accepted this version, so a repeat sign-in must not move it
+test('accepting the Terms is saved and a second sign-in keeps terms.at', async () => {
+  const url = await serve()
+  await signIn(url, 'good')
+  const first = await User.findOne({ googleSub: 'g-1' })
+  assert.strictEqual(first.terms.version, TERMS_VERSION)
+  assert.ok(first.terms.at instanceof Date)
+
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  await signIn(url, 'good')
+  const second = await User.findOne({ googleSub: 'g-1' })
+  assert.strictEqual(second.terms.at.getTime(), first.terms.at.getTime())
+
+  // a user who accepted an older version is asked again and the record moves to the new version
+  await User.updateOne({ googleSub: 'g-1' }, { terms: { at: new Date(0), version: 'old' } })
+  await signIn(url, 'good')
+  const third = await User.findOne({ googleSub: 'g-1' })
+  assert.strictEqual(third.terms.version, TERMS_VERSION)
+  assert.ok(third.terms.at.getTime() > 0)
+})
+
+// the client must learn the version to show and send back
+test('/auth/config includes termsVersion', async () => {
+  const url = await serve()
+  assert.strictEqual((await (await fetch(`${url}/auth/config`)).json()).termsVersion, TERMS_VERSION)
+})
+
+// the cookie's maxAge is fixed at sign-in, so a renewed session must re-set it or an active user is logged out at day 30
+test('renewal re-sets the cookie with a new Max-Age, and only when due', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  const day = 24 * 60 * 60 * 1000
+
+  // just signed in: renewal not due, so no Set-Cookie
+  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).headers.get('set-cookie'), null)
+
+  // last used 2 days ago: renewal is due, so the same token comes back with a fresh 30-day Max-Age
+  await Session.updateMany({}, { lastUsedAt: new Date(Date.now() - 2 * day) })
+  const res = await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+  const setCookie = res.headers.get('set-cookie')
+  assert.ok(setCookie.startsWith(cookie + ';'))
+  assert.match(setCookie, /HttpOnly/)
+  const maxAge = Number(setCookie.match(/Max-Age=(\d+)/)[1])
+  assert.ok(Math.abs(maxAge - 30 * 24 * 60 * 60) < 30)
 })

@@ -33,8 +33,8 @@ const start = async () => {
   const siteFile = process.env.SITE_FILE || path.join(__dirname, '..', 'content', 'site.json')
   const siteStore = loadSite(siteFile, store, problemStore)
 
-  // dbName is explicit so users land in the same database the live prototype already uses, whatever the URI path says
-  await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_proto' })
+  // dbName is explicit so users land in the build's own database, whatever the URI path says
+  await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
 
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
@@ -51,7 +51,7 @@ const start = async () => {
     verifyToken,
     // public by design; /auth/config hands it to the frontend
     googleClientId: process.env.GOOGLE_CLIENT_ID,
-    jwtSecret: process.env.SESSION_SECRET,
+    sessionSecret: process.env.SESSION_SECRET,
     clientOrigin: process.env.FRONTEND_ORIGIN,
     // sign-in is optional; articles are public during the free month
     signinRequired: process.env.SIGNIN_REQUIRED === '1',

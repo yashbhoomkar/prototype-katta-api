@@ -9,6 +9,10 @@ const userSchema = new mongoose.Schema({
   picture: { type: String },
   createdAt: { type: Date, default: Date.now },
   lastLoginAt: { type: Date, default: Date.now },
+  // which Terms version the person accepted and when; names match the live database so a later migration is a copy
+  terms: { at: { type: Date }, version: { type: String } },
+  // admin flag for later; optional with no default so ordinary users carry no role
+  role: { type: String },
 })
 
 module.exports = mongoose.model('User', userSchema)

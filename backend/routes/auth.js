@@ -3,7 +3,7 @@ const express = require('express')
 const { createAuthController } = require('../controllers/authController')
 
 const createAuthRoutes = (options, requireAuth) => {
-  const { googleSignIn, getMe, signOut, getConfig } = createAuthController(options)
+  const { googleSignIn, getMe, signOut, signOutAll, getConfig } = createAuthController(options)
   const router = express.Router()
 
   // public: the frontend reads this before it knows whether anyone is signed in
@@ -12,6 +12,8 @@ const createAuthRoutes = (options, requireAuth) => {
   router.post('/google', googleSignIn)
   router.get('/me', requireAuth, getMe)
   router.post('/signout', signOut)
+  // signing out everywhere needs to know whose sessions to delete, so it is guarded
+  router.post('/signout-all', requireAuth, signOutAll)
 
   return router
 }
