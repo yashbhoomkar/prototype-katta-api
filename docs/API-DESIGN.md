@@ -1,0 +1,165 @@
+# API design: articles, the problem workspace, and progress that brings people back
+
+Status: **proposal, waiting for the owner** (2026-12-15). Nothing here is built yet beyond the routes marked "exists".
+Branch: `claude/local-workspace` (the new backend). The frontend will be rebuilt against this contract; the old
+`/v1/...` calls of the current site are not a constraint.
+
+## 1. What the product needs
+
+From tech.katta.cc and the owner (2026-12-15):
+
+- **Articles** on system design: concepts, components, designs, real systems (`14-SYLLABUS.md`).
+- **HLD problems solved like LeetCode solves DSA**: a list of problems, and a workspace per problem with the
+  description on one side and the reader's work on the other. LLD comes later.
+- **Free, for as long as the owner wants.** No paid fields, no gating, no previews.
+- **Retention:** people should want to come back tomorrow. Progress, a streak, a daily problem and "continue where
+  you left off" carry that.
+- **Not now:** list filters, hints, solutions, submissions, a server-side judge.
+
+## 2. Rules for every route
+
+1. **REST and JSON.** No GraphQL: LeetCode's web app runs on GraphQL, but its useful split (below) works as plain
+   routes, and plain routes cache at the CDN.
+2. **Public content is separate from personal state** (LeetCode's main lesson). `/site`, `/articles`, `/problems` and
+   `/daily` never read the cookie, are the same for everyone, and are cached (`ETag`, `304`, `max-age=300`).
+   Everything about one person lives under `/me/...`, is `Cache-Control: no-store`, and needs sign-in.
+3. **Sign-in stays optional.** A signed-out reader keeps the same data in `localStorage`, in the same shapes as the
+   `/me` responses. On sign-in, `POST /me/sync` uploads it once. So the frontend has one data model, not two.
+4. **Slugs in URLs; numbers only for display.** A problem keeps its slug forever; its `number` (Problem 01) can
+   change with the order.
+5. **Few, cheap calls per page.** The problem page is two calls: the problem (public, cached) and the workspace
+   (`/me`). Lists get ticks from one `/me/progress` call, not one call per row.
+6. **Errors** are JSON: `{ "error": "<code or message>" }`, as the existing routes do. 400 bad input, 401 signed out,
+   404 unknown slug, 409 conflict, 413 too large, 429 too many writes.
+7. **Writes** (`PUT`, `POST`, `DELETE` under `/me`) need the session cookie and an `Origin` equal to
+   `FRONTEND_ORIGIN`, and are rate limited per user.
+
+## 3. Routes
+
+### 3.1 Public (no sign-in)
+
+| Route | Returns | State |
+|---|---|---|
+| `GET /health` | `{ status, articles, release }` | exists |
+| `GET /site` | Site config and counts | exists |
+| `GET /articles` | `{ articles: [{ slug, type, series, title, dek, updated, readingMinutes }] }` | exists |
+| `GET /articles/:slug` | `{ article }` | exists |
+| `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated }] }` | exists; add `number` |
+| `GET /problems/:slug` | `{ problem }` (brief, requirements, constraints, other sections) | exists; add `number` |
+| `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
+
+- **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list
+  is sorted by it. Filters stay out of the contract for now: the list is small, so the page can group by difficulty
+  on its own. (The existing `?difficulty=` and `?topic=` keep working; nothing new is added.)
+- **`/daily`:** the same pick for everyone on a UTC date, chosen by a fixed rotation over the problems and the
+  articles, so it needs no database and caches until midnight UTC. The rotation is a pure function of the date, so a
+  test can check it.
+
+### 3.2 Sign-in (exists, unchanged)
+
+`GET /auth/config` · `POST /auth/google` · `GET /auth/me` · `POST /auth/signout` · `POST /auth/signout-all` ·
+`DELETE /me`.
+
+### 3.3 The problem workspace (signed in)
+
+LeetCode keeps the reader's editor contents on the server per problem (`syncedCode` / `updateSyncedCode`). Ours is
+the same idea for a design instead of code.
+
+| Route | Body / returns | Notes |
+|---|---|---|
+| `GET /me/problems/:slug/workspace` | `{ workspace: { answer, design, version, updatedAt } }`, or `{ workspace: null }` | One per user per problem |
+| `PUT /me/problems/:slug/workspace` | Body `{ answer, design, version }`. Returns the saved workspace with `version + 1` | Autosave target |
+| `DELETE /me/problems/:slug/workspace` | `204` | "Start over" |
+
+- **`answer`** is the "Your answer" tab: an object of named text fields, for example
+  `{ requirements, numbers, api, dataModel, design, deepDives }`, each Markdown, each at most 20,000 characters.
+  The field names are a list in one place on the server, so adding one is one line.
+- **`design`** is the canvas, stored as opaque JSON the server does not read (at most 200 KB). It is `null` if the
+  workspace has no canvas. The server never judges it.
+- **`version`** stops two tabs from overwriting each other. A `PUT` with an old version gets `409` and the current
+  workspace, and the page asks which copy to keep. A first save sends `version: 0`.
+- **Autosave** is debounced in the browser (about every 5 seconds while typing, and on leaving the page).
+- Saving a workspace marks the problem `attempted` (3.4) and counts as activity for today (3.5) in the same request.
+
+### 3.4 Progress (signed in)
+
+| Route | Body / returns | Notes |
+|---|---|---|
+| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }` | One call gives every tick on every list |
+| `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
+| `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
+| `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
+
+- **"Solved" is the reader's own word** until submissions exist: there is no judge on the server, nobody else sees
+  it, and nothing is ranked by it. It never goes back to `attempted` by itself.
+- Unknown slugs are `404`, so a list can never fill with ticks for content that doesn't exist.
+
+### 3.5 Coming back: streak, stats, what next (signed in)
+
+| Route | Returns |
+|---|---|
+| `GET /me/stats` | `{ streak: { current, longest, today }, problems: { solved: { easy, medium, hard }, attempted, total }, articles: { read, total }, daily: { done } }` |
+| `GET /me/activity?days=365` | `{ days: [{ date, count }] }` for a calendar heatmap |
+| `GET /me/next` | `{ continue: { problem slug and updatedAt } \| null, nextArticle: slug \| null, nextProblem: slug \| null }` |
+| `PATCH /me` | Body `{ timezone }` (IANA, like `Asia/Kolkata`) |
+
+- **A day counts** when the reader reads an article, saves a workspace, or changes a problem's status. The streak is
+  days in a row in the reader's own time zone; it starts at their first sign-in and is set on `PATCH /me`.
+- **`today`** says whether today already counts, so the page can say "keep your 4-day streak".
+- **`daily.done`** is whether they touched today's daily problem or article.
+- **`next`** is "continue where you left off": the workspace changed last and not solved, then the first unread
+  article and the first unsolved problem in syllabus order.
+
+### 3.6 Signed out, then signed in
+
+| Route | Body / returns |
+|---|---|
+| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer, design, updatedAt } }, activity: [dates] }` from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
+
+- Merge rules: a tick is kept if either side has it (the higher status wins); a workspace keeps the newer
+  `updatedAt`; activity dates are joined.
+- One request and one batched write per collection, whatever the size (at most 1 MB).
+
+## 4. Storage (MongoDB, database `techkatta_v2`)
+
+The Dec 13 decision already names `progress`; these are the collections the routes need.
+
+| Collection | One row per | Fields | Index |
+|---|---|---|---|
+| `users` (exists) | person | adds `timezone`, `streak { current, longest, lastDay }` | `googleSub` unique |
+| `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` | unique `(userId, kind, slug)` |
+| `workspaces` | user, problem | `userId, problem, answer, design, version, updatedAt` | unique `(userId, problem)` |
+| `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
+
+- The streak is kept on the user row and updated in the same request that records the activity, so
+  `GET /me/stats` reads one user row and two small counts, not a year of days.
+- **Account deletion** gets one line each for `progress`, `workspaces` and `activity` in
+  `services/accountDeletion.js`.
+
+## 5. Order of work
+
+1. **The workspace:** `number` on problems, the workspace routes, `GET/PUT/DELETE` progress, the `progress` and
+   `workspaces` collections, and account deletion.
+2. **Coming back:** activity, the streak, `/me/stats`, `/me/activity`, `/me/next`, `PATCH /me`, `/daily`.
+3. **Signed out to signed in:** `POST /me/sync`.
+
+Each step is one PR into `claude/local-workspace`, with tests (in-memory MongoDB) and a why-comment on every code
+block.
+
+## 6. Later, not in this contract
+
+- **Hints and the solution:** `GET /problems/:slug/hints`, `GET /problems/:slug/solution`, separate from the problem
+  so the problem response never carries them (`13-PROBLEM-FORMAT.md` §4).
+- **Submissions and a judge:** `POST /me/problems/:slug/submissions` and the history. A judged "solved" makes a
+  leaderboard possible.
+- **Filters and search** on the list, bookmarks and lists, notes per problem, milestones (first problem solved,
+  7-day streak), reminder emails (only with consent), LLD problems.
+
+## 7. Open questions for the owner
+
+1. **The canvas:** does the new workspace keep the canvas (drawn design, saved in `design`), or is it the written
+   answer only? The contract allows both; the frontend decides what to show.
+2. **Fields of the written answer:** the six named in 3.3, or one free Markdown box?
+3. **"Solved"** marked by the reader until there is a judge, as proposed?
+4. **A `/v1` prefix** on every route now, while no frontend uses this API yet? It costs nothing today and makes a
+   breaking change possible later.
