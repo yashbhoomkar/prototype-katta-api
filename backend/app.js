@@ -13,7 +13,8 @@ const createSiteRoutes = require('./routes/site')
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
 // meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
-const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit }) => {
+// deleteSweepDelayMs is the wait before account deletion's second sweep; an option so a test need not wait 10 s
+const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, deleteSweepDelayMs }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(sessionSecret, secureCookie)
@@ -23,7 +24,8 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   // the default 100 KB body limit for every route except the workspace save, which sets its own bigger limit in routes/me.js;
   // this parser must skip it, or it would reject a 150 KB canvas with 413 before that route's parser (and sign-in) ever ran
   const parseJson = express.json()
-  const WORKSPACE_PATH = /^\/v1\/me\/problems\/[^/]+\/workspace\/?$/
+  // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace reaches the route and must skip this parser too
+  const WORKSPACE_PATH = /^\/v1\/me\/problems\/[^/]+\/workspace\/?$/i
   app.use((req, res, next) => (WORKSPACE_PATH.test(req.path) ? next() : parseJson(req, res, next)))
   app.use(cookieParser())
   if (!quiet) app.use(logger)
@@ -42,7 +44,7 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
-    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore,
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, deleteSweepDelayMs, articleStore: store, problemStore,
   }, requireAuth))
   v1.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in

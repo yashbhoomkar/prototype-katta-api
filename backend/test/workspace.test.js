@@ -1,9 +1,10 @@
 // tests: the problem workspace routes (GET/PUT/DELETE /v1/me/problems/:slug/workspace) with an in-memory MongoDB
 const { test } = require('node:test')
 const assert = require('node:assert')
+const mongoose = require('mongoose')
 const Progress = require('../models/Progress')
 const Workspace = require('../models/Workspace')
-const { useDatabase, serveApp, signIn, call } = require('./helpers')
+const { ORIGIN, useDatabase, serveApp, signIn, call } = require('./helpers')
 
 const servers = useDatabase()
 const serve = (options) => serveApp(servers, options)
@@ -36,12 +37,12 @@ test('PUT and DELETE with a wrong or missing Origin are 403 and change nothing',
   assert.strictEqual(await Workspace.countDocuments({}), 0)
 })
 
-// Intent: slugs that are not problems must not create rows, whatever the method
-test('an unknown problem slug is 404 on every method', async () => {
+// Intent: slugs that are not problems must not create rows; GET and PUT refuse them (DELETE is covered by its own test)
+test('an unknown problem slug is 404 on GET and PUT', async () => {
   const url = await serve()
   const cookie = await signIn(url)
   const body = { answer: '', design: null, version: 0 }
-  for (const res of [await get(url, cookie, 'ghost'), await save(url, cookie, body, 'ghost'), await call(url, 'DELETE', route('ghost'), { cookie })]) {
+  for (const res of [await get(url, cookie, 'ghost'), await save(url, cookie, body, 'ghost')]) {
     assert.strictEqual(res.status, 404)
     assert.deepStrictEqual(await res.json(), { error: 'Problem not found' })
   }
@@ -99,12 +100,14 @@ test('a stale version is 409 with the current workspace, and nothing is overwrit
   const url = await serve()
   const cookie = await signIn(url)
   await save(url, cookie, { answer: 'one', design: null, version: 0 })
-  await save(url, cookie, { answer: 'two', design: null, version: 1 })
+  await save(url, cookie, { answer: 'two', design: { shape: 'box' }, version: 1 })
   const res = await save(url, cookie, { answer: 'stale tab', design: null, version: 1 })
   assert.strictEqual(res.status, 409)
   const body = await res.json()
   assert.strictEqual(body.error, 'version_conflict')
   assert.strictEqual(body.workspace.answer, 'two')
+  // the stored text is parsed back, so the conflict copy has the same object shape as every other response
+  assert.deepStrictEqual(body.workspace.design, { shape: 'box' })
   assert.strictEqual(body.workspace.version, 2)
   assert.strictEqual((await Workspace.findOne({}).lean()).answer, 'two')
 })
@@ -188,13 +191,14 @@ test('an answer of 50,000 characters and a design just under 200,000 bytes are a
 test('a body over the route limit is 413, and a 150 KB canvas is not', async () => {
   const url = await serve()
   const cookie = await signIn(url)
-  const big = await call(url, 'PUT', route(), { cookie, raw: JSON.stringify({ answer: 'a'.repeat(400 * 1024), design: null, version: 0 }) })
+  // 600 KB is over the computed limit (about 510 KB)
+  const big = await call(url, 'PUT', route(), { cookie, raw: JSON.stringify({ answer: 'a'.repeat(600 * 1024), design: null, version: 0 }) })
   assert.strictEqual(big.status, 413)
   const medium = await save(url, cookie, { answer: '', design: { b: 'z'.repeat(150000) }, version: 0 })
   assert.strictEqual(medium.status, 200)
 })
 
-// Intent: the 300 KB allowance is only for this route: every other write keeps the 100 KB default
+// Intent: the bigger allowance is only for this route: every other write keeps the 100 KB default
 test('other routes keep the default body limit', async () => {
   const url = await serve()
   const cookie = await signIn(url)
@@ -228,8 +232,8 @@ test('DELETE leaves the progress row as it is', async () => {
   assert.strictEqual((await progressOf()).status, 'attempted')
 })
 
-// Intent: API-DESIGN 3.3: saving counts as an attempt, in the same request
-test('saving marks the problem attempted, and later saves keep that one row', async () => {
+// Intent: API-DESIGN 3.3: the first save counts as an attempt, in the same request, and later saves leave the tick alone
+test('the first save marks the problem attempted; later saves do not touch the row', async () => {
   const url = await serve()
   const cookie = await signIn(url)
   assert.strictEqual(await progressOf(), null)
@@ -243,7 +247,17 @@ test('saving marks the problem attempted, and later saves keep that one row', as
   assert.strictEqual(second.at.getTime(), first.at.getTime())
 })
 
-// Intent: "solved" is the reader's word and must never go back to attempted because they kept editing
+// Intent: undo must hold: a reader who unticks a problem must not get the tick back from the next autosave
+test('a later save after DELETE /progress does not re-add the tick', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  await save(url, cookie, { answer: 'x', design: null, version: 0 })
+  assert.strictEqual((await call(url, 'DELETE', '/progress/problems/restaurant-search', { cookie })).status, 204)
+  assert.strictEqual((await save(url, cookie, { answer: 'xy', design: null, version: 1 })).status, 200)
+  assert.strictEqual(await progressOf(), null)
+})
+
+// Intent: "solved" is the reader's word and must never go back to attempted, whether they keep editing or start over and save a first time again
 test('saving after solved keeps solved', async () => {
   const url = await serve()
   const cookie = await signIn(url)
@@ -251,6 +265,10 @@ test('saving after solved keeps solved', async () => {
   const put = await call(url, 'PUT', '/progress/problems/restaurant-search', { cookie, body: { status: 'solved' } })
   assert.strictEqual(put.status, 200)
   assert.strictEqual((await save(url, cookie, { answer: 'xy', design: null, version: 1 })).status, 200)
+  assert.strictEqual((await progressOf()).status, 'solved')
+  // "start over" then a new first save runs the attempted upsert again; it must not downgrade
+  await call(url, 'DELETE', route(), { cookie })
+  assert.strictEqual((await save(url, cookie, { answer: 'again', design: null, version: 0 })).status, 200)
   assert.strictEqual((await progressOf()).status, 'solved')
 })
 
@@ -261,4 +279,60 @@ test('a 409 or a 400 does not mark the problem attempted', async () => {
   assert.strictEqual((await save(url, cookie, { answer: 5, design: null, version: 0 })).status, 400)
   assert.strictEqual((await save(url, cookie, { answer: 'x', design: null, version: 3 })).status, 409)
   assert.strictEqual(await progressOf(), null)
+})
+
+// Intent: a 40,000-character non-Latin answer (3 bytes a character) plus a 190 KB canvas is over 300 KB and must still save
+test('a Devanagari answer of 40,000 characters and a 190 KB canvas are accepted', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const answer = '\u092e\u0930\u093e\u0920\u0940'.repeat(8000)
+  assert.strictEqual(answer.length, 40000)
+  const design = { b: 'y'.repeat(190000 - 8) }
+  const body = JSON.stringify({ answer, design, version: 0 })
+  assert.ok(Buffer.byteLength(body) > 300 * 1024, 'the case must exceed the old 300 KB limit')
+  const res = await call(url, 'PUT', route(), { cookie, raw: body })
+  assert.strictEqual(res.status, 200)
+  assert.strictEqual((await (await get(url, cookie)).json()).workspace.answer, answer)
+})
+
+// Intent: canvas keys starting with $ or containing a dot are legal JSON; MongoDB rejects them inside $set, so the canvas is stored as text and every autosave must keep working
+test('a design with $ and dotted keys survives versions 0, 1 and 2 unchanged', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const design = { $type: 'rect', 'a.b': 1, nested: { $x: [{ 'c.d': 2 }] } }
+  const first = await save(url, cookie, { answer: '', design, version: 0 })
+  assert.strictEqual(first.status, 200)
+  assert.deepStrictEqual((await first.json()).workspace.design, design)
+  const second = await save(url, cookie, { answer: '', design, version: 1 })
+  assert.strictEqual(second.status, 200)
+  assert.strictEqual((await second.json()).workspace.version, 2)
+  const third = await save(url, cookie, { answer: 'again', design: { ...design, $more: true }, version: 2 })
+  assert.strictEqual(third.status, 200)
+  assert.deepStrictEqual((await (await get(url, cookie)).json()).workspace.design, { ...design, $more: true })
+})
+
+// Intent: Express routing ignores case, so a mixed-case path reaches the workspace route and must get its bigger body limit too, not the 100 KB default
+test('a mixed-case workspace path still accepts a 150 KB canvas', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const res = await fetch(`${url}/V1/ME/problems/restaurant-search/WorkSpace`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: ORIGIN },
+    body: JSON.stringify({ answer: '', design: { b: 'z'.repeat(150000) }, version: 0 }),
+  })
+  assert.strictEqual(res.status, 200)
+})
+
+// Intent: a reader must be able to delete saved work for a problem that was later removed from the content
+test('DELETE works for a slug that is no longer a problem, and a malformed slug is 404', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const me = await mongoose.model('User').findOne({})
+  await Workspace.create({ userId: me._id, problem: 'removed-problem', version: 1, updatedAt: new Date() })
+  assert.strictEqual((await call(url, 'DELETE', route('removed-problem'), { cookie })).status, 204)
+  assert.strictEqual(await Workspace.countDocuments({ problem: 'removed-problem' }), 0)
+  // GET and PUT still refuse it, so nothing new can be saved for it
+  assert.strictEqual((await get(url, cookie, 'removed-problem')).status, 404)
+  const bad = await call(url, 'DELETE', route('bad_slug'), { cookie })
+  assert.strictEqual(bad.status, 404)
 })

@@ -40,9 +40,9 @@ const createProgressController = ({ articleStore, problemStore }) => {
   // 204 whether or not a tick existed, so "undo" is safe to repeat
   // an unknown kind is a wrong URL, so it gets the generic 404 like any unmatched route
   const deleteProgress = async (req, res) => {
-    const kind = KINDS[req.params.kind]
-    if (!kind) return res.status(404).json({ error: 'Not found' })
-    await Progress.deleteOne({ userId: req.user._id, kind, slug: req.params.slug })
+    // hasOwn, not a plain lookup: names like constructor or __proto__ exist on every object and would otherwise pass as a kind and reach the database as a 500
+    if (!Object.hasOwn(KINDS, req.params.kind)) return res.status(404).json({ error: 'Not found' })
+    await Progress.deleteOne({ userId: req.user._id, kind: KINDS[req.params.kind], slug: req.params.slug })
     res.status(204).end()
   }
 

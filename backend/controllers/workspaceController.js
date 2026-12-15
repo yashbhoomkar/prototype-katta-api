@@ -2,24 +2,28 @@
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
 const { MAX_ANSWER_LENGTH, MAX_DESIGN_BYTES } = require('../models/Workspace')
-const { isObject } = require('../models/rules')
+const { isObject, isSlug } = require('../models/rules')
 
 // the fields the client may see; a whitelist so userId and _id never leak
-const publicWorkspace = (w) => (w ? { answer: w.answer, design: w.design, version: w.version, updatedAt: w.updatedAt } : null)
+// design is stored as JSON text (see models/Workspace.js), so it is parsed back here and the API shape stays an object
+const publicWorkspace = (w) => (w ? { answer: w.answer, design: w.design === null ? null : JSON.parse(w.design), version: w.version, updatedAt: w.updatedAt } : null)
 const FIELDS = { _id: 0, answer: 1, design: 1, version: 1, updatedAt: 1 }
 
-// each rule names its field, so an autosave failure tells the page what to fix; returns a message, or null when the body is fine
-const validateBody = (body) => {
+// each rule names its field, so an autosave failure tells the page what to fix
+// returns { message } for a bad body, or the checked values with design already serialized: it must be stringified to measure
+// its size, so the same text is what gets stored (one stringify per save, not two)
+const checkBody = (body) => {
   const { answer, design, version } = body || {}
-  if (typeof answer !== 'string') return 'answer must be a string'
+  if (typeof answer !== 'string') return { message: 'answer must be a string' }
   // length counts UTF-16 units, which is cheap and never lets through more than the limit
-  if (answer.length > MAX_ANSWER_LENGTH) return `answer must be at most ${MAX_ANSWER_LENGTH} characters`
+  if (answer.length > MAX_ANSWER_LENGTH) return { message: `answer must be at most ${MAX_ANSWER_LENGTH} characters` }
   // an array or a number would be valid JSON but is not a canvas; null means nothing drawn yet
-  if (design !== null && !isObject(design)) return 'design must be null or an object'
-  // bytes, not characters, because the stored size is what we bound; serialized once here
-  if (design !== null && Buffer.byteLength(JSON.stringify(design)) > MAX_DESIGN_BYTES) return `design must be at most ${MAX_DESIGN_BYTES} bytes`
-  if (!Number.isInteger(version) || version < 0) return 'version must be an integer of 0 or more'
-  return null
+  if (design !== null && !isObject(design)) return { message: 'design must be null or an object' }
+  // bytes, not characters, because the stored size is what we bound
+  const designText = design === null ? null : JSON.stringify(design)
+  if (designText !== null && Buffer.byteLength(designText) > MAX_DESIGN_BYTES) return { message: `design must be at most ${MAX_DESIGN_BYTES} bytes` }
+  if (!Number.isInteger(version) || version < 0) return { message: 'version must be an integer of 0 or more' }
+  return { answer, design, designText, version }
 }
 
 // problemStore is the loaded problem files, used only to refuse slugs that are not problems
@@ -28,6 +32,13 @@ const createWorkspaceController = (problemStore) => {
   // 404 (not an empty workspace) so the table can never fill with rows for problems that don't exist
   const requireProblem = (req, res, next) => {
     if (!problemStore.bySlug.has(req.params.slug)) return res.status(404).json({ error: 'Problem not found' })
+    next()
+  }
+
+  // for DELETE only: any well-formed slug is allowed even if the problem was removed from the content, so the reader can
+  // clear the data they saved for it; the shape check keeps junk out of the filter
+  const requireSlugShape = (req, res, next) => {
+    if (!isSlug(req.params.slug)) return res.status(404).json({ error: 'Problem not found' })
     next()
   }
 
@@ -44,9 +55,9 @@ const createWorkspaceController = (problemStore) => {
   }
 
   const putWorkspace = async (req, res) => {
-    const message = validateBody(req.body)
-    if (message) return res.status(400).json({ error: message })
-    const { answer, design, version } = req.body
+    const checked = checkBody(req.body)
+    if (checked.message) return res.status(400).json({ error: checked.message })
+    const { answer, design, designText, version } = checked
     const userId = req.user._id
     const problem = req.params.slug
     const updatedAt = new Date()
@@ -55,32 +66,33 @@ const createWorkspaceController = (problemStore) => {
     if (version === 0) {
       // a first save is one insert guarded by the unique index, not "look, then insert", so two tabs can't both win
       try {
-        saved = await Workspace.create({ userId, problem, answer, design, version: 1, updatedAt })
+        saved = await Workspace.create({ userId, problem, answer, design: designText, version: 1, updatedAt })
       } catch (err) {
         // 11000 = duplicate key: another tab saved first
         if (err && err.code === 11000) return conflict(res, userId, problem)
         throw err
       }
+      // the first save is what marks the problem attempted; $setOnInsert never touches an existing row, so a solved problem stays solved
+      // only here, not on every autosave: otherwise a reader who unticked the problem would have the tick put back by the next autosave
+      // runs after the save, not alongside it: a rejected (409) or failed save must not tick the problem
+      await Progress.updateOne(
+        { userId, kind: 'problem', slug: problem },
+        { $setOnInsert: { status: 'attempted', at: updatedAt } },
+        { upsert: true }
+      )
     } else {
       // the version is part of the filter and is bumped in the same update, so the check and the write are one atomic step
       saved = await Workspace.findOneAndUpdate(
         { userId, problem, version },
-        { $set: { answer, design, updatedAt }, $inc: { version: 1 } },
+        { $set: { answer, design: designText, updatedAt }, $inc: { version: 1 } },
         { returnDocument: 'after' }
       ).lean()
       // no match = a newer save exists, or the row was deleted meanwhile
       if (!saved) return conflict(res, userId, problem)
     }
 
-    // marks the problem attempted but never touches an existing row ($setOnInsert), so a solved problem stays solved
-    // runs after the save, not alongside it: a rejected (409) or failed save must not tick the problem, and the extra
-    // round trip is paid once per debounced autosave (about every 5 s), not per keystroke
-    await Progress.updateOne(
-      { userId, kind: 'problem', slug: problem },
-      { $setOnInsert: { status: 'attempted', at: updatedAt } },
-      { upsert: true }
-    )
-    res.status(200).json({ workspace: publicWorkspace(saved) })
+    // the request's own design object is what was stored, so it is sent back as is instead of parsing the text again
+    res.status(200).json({ workspace: { answer: saved.answer, design, version: saved.version, updatedAt: saved.updatedAt } })
   }
 
   // "start over": 204 whether or not a row existed, so a double click or retry is harmless; progress stays as it is
@@ -89,7 +101,7 @@ const createWorkspaceController = (problemStore) => {
     res.status(204).end()
   }
 
-  return { requireProblem, getWorkspace, putWorkspace, deleteWorkspace }
+  return { requireProblem, requireSlugShape, getWorkspace, putWorkspace, deleteWorkspace }
 }
 
 module.exports = { createWorkspaceController }

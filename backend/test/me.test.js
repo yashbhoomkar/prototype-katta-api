@@ -225,3 +225,21 @@ test('the write limit is counted per user', async () => {
   const b = await signIn(url, 'good-2')
   assert.strictEqual((await put(b)).status, 200)
 })
+
+// Intent: an autosave already past sign-in when the delete came can write a row after the first sweep; the second sweep must remove it
+test('DELETE /v1/me sweeps again later and removes a row written after the first sweep', async () => {
+  const url = await serve({ deleteSweepDelayMs: 100 })
+  const cookie = await signIn(url)
+  const me = await User.findOne({ googleSub: 'g-del' })
+  assert.strictEqual((await del(url, cookie, { confirm: 'delete my account' })).status, 204)
+  // the straggler: written after the response, i.e. after the first sweep
+  await Workspace.create({ userId: me._id, problem: 'restaurant-search', version: 1, updatedAt: new Date() })
+  await Progress.create({ userId: me._id, kind: 'problem', slug: 'restaurant-search', status: 'attempted', at: new Date() })
+  // poll instead of one fixed sleep so a slow machine doesn't make the test flaky
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline && (await Workspace.countDocuments({ userId: me._id })) + (await Progress.countDocuments({ userId: me._id })) > 0) {
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  assert.strictEqual(await Workspace.countDocuments({ userId: me._id }), 0)
+  assert.strictEqual(await Progress.countDocuments({ userId: me._id }), 0)
+})

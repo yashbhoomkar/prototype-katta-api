@@ -93,7 +93,8 @@ test('an unknown slug is 404 with the kind in the message', async () => {
 test('DELETE with a bad kind is 404 Not found', async () => {
   const url = await serve()
   const cookie = await signIn(url)
-  for (const kind of ['article', 'users', 'workspaces']) {
+  // constructor, toString and __proto__ exist on every object, so a plain lookup would let them through
+  for (const kind of ['article', 'users', 'workspaces', 'constructor', 'toString', '__proto__']) {
     const res = await call(url, 'DELETE', `/progress/${kind}/caching`, { cookie })
     assert.strictEqual(res.status, 404)
     assert.deepStrictEqual(await res.json(), { error: 'Not found' })
