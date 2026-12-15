@@ -3,7 +3,7 @@ const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
 const { MAX_ANSWER_LENGTH, MAX_DESIGN_BYTES } = require('../models/Workspace')
 const { isObject, isSlug } = require('../models/rules')
-const { userExists } = require('../services/accountDeletion')
+const { signedOutAfterWrite } = require('../services/accountDeletion')
 
 // the fields the client may see; a whitelist so userId and _id never leak
 // design is stored as JSON text (see models/Workspace.js), so it is parsed back here and the API shape stays an object
@@ -107,14 +107,13 @@ const createWorkspaceController = (problemStore) => {
       if (!saved) return conflict(res, userId, problem)
     }
 
-    // the user may have been deleted while this request was running (it passed sign-in before the delete started); the deletion removes
-    // the user before the data, so checking after the writes is airtight: if the user still exists the data sweep comes later and removes
-    // these rows, and if not, this request removes them itself; one cheap query per save, never on reads
-    if (!(await userExists(userId))) {
-      await Promise.all([
-        Workspace.deleteOne({ userId, problem }),
-        Progress.deleteOne({ userId, kind: 'problem', slug: problem }),
-      ])
+    // the user may have been deleted while this request was running (it passed sign-in before the delete committed); checking after the
+    // writes sees any deletion that committed before they finished, and then this request removes its own rows (the fast path); anything
+    // it misses is swept by the deletion retry during the grace period; one cheap query per save, never on reads
+    if (await signedOutAfterWrite(userId, () => Promise.all([
+      Workspace.deleteOne({ userId, problem }),
+      Progress.deleteOne({ userId, kind: 'problem', slug: problem }),
+    ]))) {
       return res.status(401).json({ error: 'Signed out' })
     }
 

@@ -29,7 +29,7 @@ npm run dev            # or: npm start
 npm test
 ```
 
-The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_URI` is missing, or if any article is invalid (every error is listed).
+The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `MONGODB_URI` or `FRONTEND_ORIGIN` is missing, or if any article is invalid (every error is listed).
 
 ## Environment variables
 
@@ -40,7 +40,7 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | `ACCOUNTS_DB` | Database that holds users and sessions (optional, default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration) |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID, used as the ID token audience (required) |
 | `SESSION_SECRET` | Secret that signs the session cookie (required) |
-| `FRONTEND_ORIGIN` | Frontend origin allowed by CORS, with credentials. Also the only `Origin` that `/v1/me` writes accept: if it is not set, those writes are refused (`403 bad_origin`) |
+| `FRONTEND_ORIGIN` | Frontend origin allowed by CORS, with credentials (required: the server will not start without it). Also the only `Origin` that sign-in, sign-out and `/v1/me` writes accept (`403 bad_origin` otherwise); trailing slashes in the value are ignored |
 | `SIGNIN_REQUIRED` | `1` requires sign-in for `/v1/articles` (default off) |
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
 | `PROBLEMS_DIR` | Problem directory (default `content/problems` at the repo root) |
@@ -64,7 +64,7 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 | `GET /v1/auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
 | `POST /v1/auth/signout` | `204`, clears the cookie. Needs the `Origin` (else `403` `bad_origin`). |
 | `POST /v1/auth/signout-all` | Signed in only. Deletes every session of the user (every browser), clears the cookie, `204`. `401` without a session. Needs the `Origin` (else `403` `bad_origin`). |
-| `DELETE /v1/me` | Signed in only. Body `{"confirm":"delete my account"}` (otherwise `400`). Deletes the account and all its data (`services/accountDeletion.js`): first the user and sessions, so nothing can sign in, then workspaces and progress. A pending-deletion note is written first and removed last, so a failure leaves it and the server finishes the deletion at startup and then hourly (`retryPendingDeletions`). A save that was already running when the delete came checks, after its write, that the user still exists and removes its own rows if not (`401`). Clears the cookie, `204`. `401` without a session. |
+| `DELETE /v1/me` | Signed in only. Body `{"confirm":"delete my account"}` (otherwise `400`). Deletes the account and all its data (`services/accountDeletion.js`). The commit point is deleting the user row: before it nothing is deleted and a failure is a `500` you can repeat; after it, sessions, workspaces and progress are cleanup that the server retries (at startup and hourly, `retryPendingDeletions`) until it works. A pending-deletion note stays for a 24 h grace period, so a late save's stray rows are swept too; a note whose user row still exists (the delete never committed) is just dropped and the person's data is left alone. A save that was already running when the delete committed checks, after its write, that the user still exists and removes its own rows if not (`401`). Clears the cookie, `204`. `401` without a session. |
 | `GET /v1/me/problems/:slug/workspace` | Signed in. `200` `{workspace:{answer,design,version,updatedAt}}`, or `{workspace:null}` before the first save. Unknown problem `404` `{"error":"Problem not found"}`. |
 | `PUT /v1/me/problems/:slug/workspace` | Signed in. Body `{answer,design,version}`: `answer` a string of at most 50,000 characters, `design` `null` or a JSON object (not an array) of at most 200,000 bytes serialized, `version` an integer of 0 or more (`0` = first save, otherwise the version last seen). `200` `{workspace}` with `version + 1`. `400` names the bad field, `413` over about 510 KB (200,000 bytes of design + 6 bytes for each of 50,000 answer characters + 10 KB, computed in `models/Workspace.js`; clients must send compact JSON, `JSON.stringify`'s default output without `\uXXXX` escaping of non-ASCII text, because that limit is sized for it), `400` `design is too deeply nested` for a canvas the server cannot serialize, `409` `{error:"version_conflict",workspace}` (current copy, or `null` if deleted) when the version is stale or another tab saved first. The first save (`version: 0`) also marks the problem `attempted` unless it already has a status; later saves leave the tick alone, so unticking a problem sticks. `design` is kept as JSON text, so keys like `$type` or `a.b` are fine. |
 | `DELETE /v1/me/problems/:slug/workspace` | Signed in. `204`, also when there was none. Progress is left as it is. Works for any well-formed slug (`^[a-z0-9][a-z0-9-]{0,63}$`, otherwise `404`), even for a problem since removed from the content, so saved work can always be deleted. |

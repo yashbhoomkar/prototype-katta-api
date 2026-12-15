@@ -8,67 +8,80 @@ const PendingDeletion = require('../models/PendingDeletion')
 // one deleter per collection that stores user data, so a new collection (sessions, progress, submissions) is one line here
 // and account deletion can never silently leave a user's data behind
 // each takes an array of user ids (one id for a normal delete, many for the retry, so the retry is one query per collection)
-// and returns a promise; stopsAccess marks the rows that let a request sign in, which must go first
-// PendingDeletion is deliberately not in this list: it must outlive the data deleters, so deleteAccount removes it itself, last
+// and returns a promise
+// commit marks the one deleter that IS the deletion: once the user row is gone the account is deleted and everything else is
+// cleanup that may be repeated until it works; it must be first in the list and the only one marked
+// PendingDeletion is deliberately not in this list: it is the retry's own bookkeeping, not user data
 const deleters = [
-  { stopsAccess: true, deleteFor: (ids) => User.deleteMany({ _id: { $in: ids } }) },
+  { commit: true, deleteFor: (ids) => User.deleteMany({ _id: { $in: ids } }) },
   // sessions go too so no cookie outlives the account
-  { stopsAccess: true, deleteFor: (ids) => Session.deleteMany({ userId: { $in: ids } }) },
+  { commit: false, deleteFor: (ids) => Session.deleteMany({ userId: { $in: ids } }) },
   // the reader's saved work and ticks are personal data, so they go with the account
-  { stopsAccess: false, deleteFor: (ids) => Workspace.deleteMany({ userId: { $in: ids } }) },
-  { stopsAccess: false, deleteFor: (ids) => Progress.deleteMany({ userId: { $in: ids } }) },
+  { commit: false, deleteFor: (ids) => Workspace.deleteMany({ userId: { $in: ids } }) },
+  { commit: false, deleteFor: (ids) => Progress.deleteMany({ userId: { $in: ids } }) },
 ]
+const commitDeleter = deleters.find((d) => d.commit)
+// the cleanup deleters, in parallel because the collections are independent
+const cleanup = (ids) => Promise.all(deleters.filter((d) => !d.commit).map((d) => d.deleteFor(ids)))
 
-// the order is what closes the race with a save that is already running (see controllers/workspaceController.js):
-// 1. note the deletion, so a crash from here on is finished later;
-// 2. remove sign-in (user, sessions), so no new request can authenticate;
-// 3. remove the data, in parallel because the collections are independent;
-// 4. drop the note, only now that nothing is left.
-// a save that wrote after step 3 sees the user is gone (it checks after writing) and removes its own rows
-// if a step throws, the note stays and the error goes up to the caller as before
-const runDeleters = async (ids) => {
-  await Promise.all(deleters.filter((d) => d.stopsAccess).map((d) => d.deleteFor(ids)))
-  await Promise.all(deleters.filter((d) => !d.stopsAccess).map((d) => d.deleteFor(ids)))
-}
-
-// the stop-access step is settled in full (allSettled, not all) before judging it, so "did the user row go?" is asked only after
-// the user delete has finished either way; with all, a failing session delete could report while the user delete was still in flight
+// WHY one commit point: whether a deletion "happened" must not depend on cleanup steps that can themselves fail, so it is defined as
+// "the user row is gone". Before that nothing has been deleted and a failure just means "try again"; after it, the retry finishes
+// the cleanup however many times it takes
+// 1. note the attempt (at is refreshed on a repeat attempt, so the retry doesn't mistake a live attempt for an old failed one);
+// 2. delete the user row: the commit, after which no new request can sign in;
+// 3. delete sessions and data;
+// the note is NOT removed at the end: it stays through a grace period so the retry sweeps rows a late save may still write
+// any failure is just rethrown (a 500): the retry works out from the user row which case it was
 const deleteAccount = async (userId) => {
-  await PendingDeletion.updateOne({ userId }, { $setOnInsert: { at: new Date() } }, { upsert: true })
-  const results = await Promise.allSettled(deleters.filter((d) => d.stopsAccess).map((d) => d.deleteFor([userId])))
-  const failed = results.find((r) => r.status === 'rejected')
-  if (failed) {
-    // WHY: if the user row survived, nothing was deleted and the person can keep using the account, so the request fails (500)
-    // and the note must go; left behind, the hourly retry would later delete work they saved after this failure
-    // if the row is gone the deletion is committed, so the note stays and the retry finishes it
-    // an error in this check counts as "gone": keeping the note is the safe side for the person's data
-    const survived = await userExists(userId).catch(() => false)
-    if (survived) {
-      await PendingDeletion.deleteOne({ userId }).catch((err) => console.error(`Removing a pending deletion note failed: ${err && err.name}`))
-    }
-    throw failed.reason
-  }
-  await Promise.all(deleters.filter((d) => !d.stopsAccess).map((d) => d.deleteFor([userId])))
-  await PendingDeletion.deleteOne({ userId })
+  await PendingDeletion.updateOne({ userId }, { $set: { at: new Date() } }, { upsert: true })
+  await commitDeleter.deleteFor([userId])
+  await cleanup([userId])
 }
 
-// finishes deletions that never completed (a crash, or a database error halfway); safe to run any time because every delete is idempotent
-// minAgeMs leaves alone a deletion that started a moment ago and is probably still running; injectable so a test can use 0
-// batched: one find, then one deleteMany per collection over all ids, not a query per user
-// all-or-nothing per run: if any collection fails, every note stays and the next run tries again
-// returns how many deletions it finished
-const retryPendingDeletions = async ({ minAgeMs = 5 * 60 * 1000 } = {}) => {
-  const pending = await PendingDeletion.find({ at: { $lte: new Date(Date.now() - minAgeMs) } }, { userId: 1, _id: 0 }).lean()
-  if (pending.length === 0) return 0
-  const ids = pending.map((p) => p.userId)
-  await runDeleters(ids)
-  await PendingDeletion.deleteMany({ userId: { $in: ids } })
-  return ids.length
+// the one job of this function is to settle every note, in a few batched queries however many there are
+// it splits the notes by the only fact that matters, whether the user row exists:
+// - user gone: the deletion committed; sweep sessions and data for all of them (idempotent and cheap, and it also removes an orphan
+//   row from a save that landed after the first sweep); the note is dropped only after graceMs, so late saves are still swept
+// - user exists and the note is older than minAgeMs: the deletion never committed (the delete failed or the process died first),
+//   so only the note goes; the person's data is never touched, including work saved after the failure
+// - user exists and the note is young: a deletion may be running right now, so leave it
+// minAgeMs and graceMs are injectable so tests need not wait; returns counts for the log
+const retryPendingDeletions = async ({ minAgeMs = 5 * 60 * 1000, graceMs = 24 * 60 * 60 * 1000 } = {}) => {
+  const now = Date.now()
+  const notes = await PendingDeletion.find({}).lean()
+  if (notes.length === 0) return { finished: 0, abandoned: 0 }
+
+  // one query for all of them, then Set lookups, not a query per user
+  const existing = new Set((await User.find({ _id: { $in: notes.map((n) => n.userId) } }, { _id: 1 }).lean()).map((u) => String(u._id)))
+  const gone = notes.filter((n) => !existing.has(String(n.userId)))
+  const abandoned = notes.filter((n) => existing.has(String(n.userId)) && n.at.getTime() <= now - minAgeMs)
+
+  if (abandoned.length) await PendingDeletion.deleteMany({ userId: { $in: abandoned.map((n) => n.userId) } })
+  if (gone.length) {
+    await cleanup(gone.map((n) => n.userId))
+    const expired = gone.filter((n) => n.at.getTime() <= now - graceMs)
+    if (expired.length) await PendingDeletion.deleteMany({ userId: { $in: expired.map((n) => n.userId) } })
+  }
+  return { finished: gone.length, abandoned: abandoned.length }
 }
 
 // the save routes call this after every write: if the user was deleted meanwhile, they clean up what they just wrote
-// one query by the _id index; it runs after the write (not before), because the deletion removes the user before the data,
-// so either this sees the user (and the deletion's data sweep comes later and removes the row) or it doesn't (and the caller removes it)
+// one query by the _id index; it runs after the write (not before), so it sees any deletion that committed before the write finished
 const userExists = async (userId) => !!(await User.exists({ _id: userId }))
 
-module.exports = { deleteAccount, retryPendingDeletions, userExists, deleters }
+// the shared post-write guard of the save routes; returns true when the caller must answer 401 "Signed out"
+// removeOwnRows deletes the rows the request just wrote; it is the fast path, not the guarantee: the retry sweeps anything left
+// for the grace period, so a failed cleanup is logged by error name only and still answers 401
+// a failed existence check is NOT caught: the save most likely worked for a live account, so "signed out" would be a false claim
+// that sends the person to sign in; it surfaces as a plain 500, and if the account was in fact gone the retry sweeps the rows
+const signedOutAfterWrite = async (userId, removeOwnRows) => {
+  if (await userExists(userId)) return false
+  try {
+    await removeOwnRows()
+  } catch (err) {
+    console.error(`Post-write cleanup failed: ${err && err.name}`)
+  }
+  return true
+}
+
+module.exports = { deleteAccount, retryPendingDeletions, userExists, signedOutAfterWrite, deleters }

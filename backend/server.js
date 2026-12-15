@@ -14,7 +14,9 @@ const PendingDeletion = require('./models/PendingDeletion')
 const { retryPendingDeletions } = require('./services/accountDeletion')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
-for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI']) {
+// FRONTEND_ORIGIN is required because without it sign-in and every /v1/me write fail closed (403 bad_origin), so a deploy missing it
+// would start fine and then refuse every reader; failing here makes the mistake obvious (the deploy workflow always sets it)
+for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI', 'FRONTEND_ORIGIN']) {
   if (!process.env[name]) {
     console.error(`Missing required environment variable: ${name}`)
     process.exit(1)
@@ -51,7 +53,7 @@ const start = async () => {
   const retryDeletions = async (minAgeMs) => {
     try {
       const done = await retryPendingDeletions({ minAgeMs })
-      if (done) console.log(`Finished ${done} pending account deletions`)
+      if (done.finished || done.abandoned) console.log(`Pending account deletions: ${done.finished} finished, ${done.abandoned} abandoned`)
     } catch (err) {
       console.error(`Pending account deletion retry failed: ${err && err.name}`)
     }

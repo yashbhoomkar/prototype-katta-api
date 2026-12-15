@@ -1,6 +1,9 @@
-// tests: account deletion is durable: a failed delete leaves a note, and the retry finishes it
+// tests: account deletion has one commit point (the user row); a retry finishes or abandons what was left
 const { test } = require('node:test')
 const assert = require('node:assert')
+const path = require('path')
+const os = require('os')
+const { spawnSync } = require('child_process')
 const User = require('../models/User')
 const Session = require('../models/Session')
 const Workspace = require('../models/Workspace')
@@ -10,6 +13,8 @@ const { deleteAccount, retryPendingDeletions } = require('../services/accountDel
 const { useDatabase } = require('./helpers')
 
 useDatabase()
+
+const HOUR = 60 * 60 * 1000
 
 // a user with one row in every collection, so a deletion that misses a collection shows up
 const seed = async (googleSub) => {
@@ -23,93 +28,100 @@ const seed = async (googleSub) => {
 const rowsOf = async (userId) =>
   (await User.countDocuments({ _id: userId })) + (await Session.countDocuments({ userId })) +
   (await Workspace.countDocuments({ userId })) + (await Progress.countDocuments({ userId }))
+const rejection = (message) => Promise.reject(Object.assign(new Error(message), { name: 'MongoServerError' }))
 
-// Intent: the normal path leaves nothing behind, including the note
-test('deleteAccount removes every row and its pending note', async () => {
+// Intent: a completed deletion removes every row, and its note stays through the grace period so a late save can still be swept
+test('deleteAccount removes every row and keeps its note for the grace period', async () => {
   const id = await seed('g-a')
   await deleteAccount(id)
   assert.strictEqual(await rowsOf(id), 0)
-  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
 })
 
-// Intent: a data delete that fails once must leave the note (the user row is already gone), and the retry must finish the job and clear the note
-test('a failed data delete leaves a pending note, and retryPendingDeletions finishes it', async (t) => {
+// Intent: if the user delete (the commit) fails, nothing was deleted: the retry only drops the note and never touches the person's data, old or new
+test('a failed user delete, then retry: note removed, the account and all data survive', async (t) => {
   const id = await seed('g-a')
-  const original = Workspace.deleteMany
-  let failed = false
-  t.mock.method(Workspace, 'deleteMany', function (...args) {
-    if (!failed) {
-      failed = true
-      return Promise.reject(Object.assign(new Error('disk full'), { name: 'MongoServerError' }))
-    }
-    return original.apply(this, args)
-  })
-
-  await assert.rejects(() => deleteAccount(id), /disk full/)
+  t.mock.method(User, 'deleteMany', () => rejection('user delete failed'))
+  await assert.rejects(() => deleteAccount(id), /user delete failed/)
+  t.mock.restoreAll()
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
-  // sign-in is already gone, only data remains
+  // work saved after the failure
+  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
+
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 0, abandoned: 1 })
+  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
+  assert.strictEqual(await User.countDocuments({ _id: id }), 1)
+  assert.strictEqual(await Session.countDocuments({ userId: id }), 1)
+  assert.strictEqual(await Workspace.countDocuments({ userId: id }), 2)
+  assert.strictEqual(await Progress.countDocuments({ userId: id }), 1)
+})
+
+// Intent: a cleanup step that fails after the commit is finished by the retry, and the note stays because the grace period has not passed
+test('a failed data delete after the commit, then retry: data gone, note kept inside the grace period', async (t) => {
+  const id = await seed('g-a')
+  t.mock.method(Workspace, 'deleteMany', () => rejection('disk full'))
+  await assert.rejects(() => deleteAccount(id), /disk full/)
+  t.mock.restoreAll()
   assert.strictEqual(await User.countDocuments({ _id: id }), 0)
   assert.strictEqual(await Workspace.countDocuments({ userId: id }), 1)
 
-  assert.strictEqual(await retryPendingDeletions({ minAgeMs: 0 }), 1)
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 1, abandoned: 0 })
   assert.strictEqual(await rowsOf(id), 0)
-  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
-  // nothing pending now, so a second run does nothing
-  assert.strictEqual(await retryPendingDeletions({ minAgeMs: 0 }), 0)
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
 })
 
-// Intent: the retry is batched and must clear several users at once without touching anyone else
-test('retryPendingDeletions clears many pending users and leaves other users alone', async () => {
-  const [a, b, keep] = [await seed('g-a'), await seed('g-b'), await seed('g-keep')]
-  await PendingDeletion.create([{ userId: a, at: new Date() }, { userId: b, at: new Date() }])
-  assert.strictEqual(await retryPendingDeletions({ minAgeMs: 0 }), 2)
-  assert.strictEqual(await rowsOf(a) + await rowsOf(b), 0)
-  assert.strictEqual(await rowsOf(keep), 4)
-  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
+// Intent: a row written by a save that landed after the sweep (and whose own cleanup failed) must still be removed while the note exists
+test('an orphan workspace for a gone user with a note is swept by the retry', async () => {
+  const id = await seed('g-a')
+  await deleteAccount(id)
+  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
+  await retryPendingDeletions({ minAgeMs: 0 })
+  assert.strictEqual(await Workspace.countDocuments({ userId: id }), 0)
 })
 
-// Intent: a deletion that started a moment ago may still be running, so the default retry must not touch it
-test('retryPendingDeletions leaves a note younger than the minimum age alone', async () => {
+// Intent: after the grace period nothing can still be writing, so the note itself is dropped (and not before)
+test('a note older than the grace period with the user gone is removed, a younger one is kept', async () => {
+  const old = await seed('g-old')
+  const fresh = await seed('g-fresh')
+  await deleteAccount(old)
+  await deleteAccount(fresh)
+  await PendingDeletion.updateOne({ userId: old }, { $set: { at: new Date(Date.now() - 25 * HOUR) } })
+
+  await retryPendingDeletions({ minAgeMs: 0 })
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: old }), 0)
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: fresh }), 1)
+})
+
+// Intent: a deletion that started a moment ago may still be running, so the default retry must not touch a young note for a live user
+test('a note for an existing user younger than the minimum age is untouched', async () => {
   const id = await seed('g-a')
   await PendingDeletion.create({ userId: id, at: new Date() })
-  assert.strictEqual(await retryPendingDeletions(), 0)
+  assert.deepStrictEqual(await retryPendingDeletions(), { finished: 0, abandoned: 0 })
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
   assert.strictEqual(await rowsOf(id), 4)
 })
 
-// Intent: if the user row survives a failed stop-access step, nothing was deleted: the call fails, no note is left for the hourly retry to act on later, and the account still works
-test('a failed user delete with the user still present leaves no note and the account intact', async (t) => {
-  const id = await seed('g-a')
-  t.mock.method(User, 'deleteMany', () => Promise.reject(Object.assign(new Error('user delete failed'), { name: 'MongoServerError' })))
-
-  await assert.rejects(() => deleteAccount(id), /user delete failed/)
-  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
-  assert.strictEqual(await User.countDocuments({ _id: id }), 1)
-  // work saved after the failure must survive the retry, which now has nothing to retry
-  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
-  assert.strictEqual(await retryPendingDeletions({ minAgeMs: 0 }), 0)
-  assert.strictEqual(await Workspace.countDocuments({ userId: id, problem: 'order-status-updates' }), 1)
+// Intent: the retry is batched and handles a mix at once: gone users swept, live users' notes dropped, a bystander untouched
+test('retryPendingDeletions settles a mix of gone and live users in one run', async () => {
+  const [gone1, gone2, live, bystander] = [await seed('g-1'), await seed('g-2'), await seed('g-3'), await seed('g-4')]
+  await deleteAccount(gone1)
+  await deleteAccount(gone2)
+  await PendingDeletion.create({ userId: live, at: new Date() })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 2, abandoned: 1 })
+  assert.strictEqual(await rowsOf(gone1) + await rowsOf(gone2), 0)
+  assert.strictEqual(await rowsOf(live), 4)
+  assert.strictEqual(await rowsOf(bystander), 4)
 })
 
-// Intent: if the user row is already gone when the sessions delete fails, the deletion is committed: the note stays and the retry finishes it
-test('a failed session delete after the user is gone keeps the note, and the retry finishes', async (t) => {
-  const id = await seed('g-a')
-  const original = Session.deleteMany
-  let failed = false
-  t.mock.method(Session, 'deleteMany', function (...args) {
-    if (!failed) {
-      failed = true
-      return Promise.reject(Object.assign(new Error('session delete failed'), { name: 'MongoServerError' }))
-    }
-    return original.apply(this, args)
+// Intent: with no FRONTEND_ORIGIN the API would start but refuse every sign-in and write, so the server must exit at startup naming the variable
+test('server.js exits at startup when FRONTEND_ORIGIN is missing', () => {
+  const run = spawnSync(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    // an empty temp dir as cwd so a developer's own .env file can't supply the variable; a minimal env for the other required ones
+    cwd: os.tmpdir(),
+    env: { PATH: process.env.PATH, GOOGLE_CLIENT_ID: 'x', SESSION_SECRET: 'x', MONGODB_URI: 'mongodb://127.0.0.1:1/x' },
+    encoding: 'utf8',
+    timeout: 20000,
   })
-
-  await assert.rejects(() => deleteAccount(id), /session delete failed/)
-  assert.strictEqual(await User.countDocuments({ _id: id }), 0)
-  assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
-  // the data steps never ran, so everything but the user is still there
-  assert.strictEqual(await Workspace.countDocuments({ userId: id }), 1)
-
-  assert.strictEqual(await retryPendingDeletions({ minAgeMs: 0 }), 1)
-  assert.strictEqual(await rowsOf(id), 0)
-  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
+  assert.strictEqual(run.status, 1)
+  assert.match(run.stderr, /Missing required environment variable: FRONTEND_ORIGIN/)
 })

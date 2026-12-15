@@ -421,3 +421,18 @@ test('a design nested 100,000 levels deep is 400 design is too deeply nested', a
   assert.deepStrictEqual(await res.json(), { error: 'design is too deeply nested' })
   assert.strictEqual(await Workspace.countDocuments({}), 0)
 })
+
+// Intent: a failed post-write check must not claim "signed out" for what is most likely a live account; it is a plain 500
+test('a save answers 500, not 401, when the post-write user check throws', async (t) => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  t.mock.method(User, 'exists', () => Promise.reject(Object.assign(new Error('db down'), { name: 'MongoNetworkError' })))
+  const origError = console.error
+  console.error = () => {}
+  try {
+    const res = await save(url, cookie, { answer: 'x', design: null, version: 0 })
+    assert.strictEqual(res.status, 500)
+  } finally {
+    console.error = origError
+  }
+})
