@@ -25,7 +25,9 @@ From tech.katta.cc and the owner (2026-12-15):
 2. **REST and JSON.** No GraphQL: LeetCode's web app runs on GraphQL, but its useful split (below) works as plain
    routes, and plain routes cache at the CDN.
 3. **Public content is separate from personal state** (LeetCode's main lesson). `/site`, `/articles`, `/problems` and
-   `/daily` never read the cookie, are the same for everyone, and are cached (`ETag`, `304`, `max-age=300`).
+   `/daily` never read the cookie, are the same for everyone, and are cached (`ETag`, `304`, `max-age=300`). The one
+   exception is the `SIGNIN_REQUIRED=1` switch (off on the site), which gates `/articles` and makes those responses
+   `private`.
    Everything about one person lives under `/me/...`, is `Cache-Control: no-store`, and needs sign-in.
 4. **Sign-in stays optional.** A signed-out reader keeps the same data in `localStorage`, in the same shapes as the
    `/me` responses. On sign-in, `POST /me/sync` uploads it once. So the frontend has one data model, not two.
@@ -84,7 +86,9 @@ the same idea for a design instead of code.
 - **`version`** stops two tabs from overwriting each other. A `PUT` with an old version gets `409` and the current
   workspace, and the page asks which copy to keep. A first save sends `version: 0`.
 - **Autosave** is debounced in the browser (about every 5 seconds while typing, and on leaving the page).
-- Saving a workspace marks the problem `attempted` (3.4) and counts as activity for today (3.5) in the same request.
+- The **first** save of a workspace (version 0) marks the problem `attempted` (3.4), never downgrading `solved`. Later
+  saves leave the tick alone, so a reader who unticks a problem keeps it unticked. Every save counts as activity for
+  today (3.5, step 2).
 
 ### 3.4 Progress (signed in)
 
