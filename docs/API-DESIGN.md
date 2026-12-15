@@ -71,8 +71,10 @@ From tech.katta.cc and the owner (2026-12-15):
   session cookie is `SameSite=Lax`, which does not stop a request from a sibling subdomain.
 - Responses that carry the user (`/auth/me`, `/auth/google`, the sign-outs) are `no-store`. `/auth/config` holds
   nothing personal and stays cacheable.
-- Deleting an account first records a pending deletion, then removes sign-in, then the data; a deletion that fails
-  part-way is retried at startup and every hour, so no personal data outlives the account.
+- Deleting an account records a pending deletion, then removes the user row (the point of no return), then sessions
+  and data. If the user row survives a failure, nothing was deleted and the note is dropped. Once it is gone, a retry at
+  startup and every hour sweeps that user's data for 24 hours, catching a late autosave too, so no personal data
+  outlives the account.
 
 ### 3.3 The problem workspace (signed in)
 
@@ -95,7 +97,8 @@ the same idea for a design instead of code.
   workspace, and the page asks which copy to keep. A first save sends `version: 0`.
 - **Autosave** is debounced in the browser (about every 5 seconds while typing, and on leaving the page).
 - The **first** save of a workspace (version 0) marks the problem `attempted` (3.4), never downgrading `solved`. Later
-  saves leave the tick alone, so a reader who unticks a problem keeps it unticked. Every save counts as activity for
+  saves leave the tick alone, so a reader who unticks a problem keeps it unticked. "Start over" (`DELETE`) ends the
+  workspace, so the next save is a first save again and marks the problem `attempted`. Every save counts as activity for
   today (3.5, step 2).
 
 ### 3.4 Progress (signed in)
@@ -109,7 +112,8 @@ the same idea for a design instead of code.
 
 - **"Solved" is the reader's own word** (owner, 2026-12-15) until submissions exist: there is no judge on the server, nobody else sees
   it, and nothing is ranked by it. It never goes back to `attempted` by itself.
-- Unknown slugs are `404`, so a list can never fill with ticks for content that doesn't exist.
+- The `PUT` routes answer `404` for unknown slugs, so a list can never fill with ticks for content that doesn't exist.
+  `DELETE` is idempotent: it answers `204` for any slug, so a tick left on removed content can still be cleared.
 
 ### 3.5 Coming back: streak, stats, what next (signed in)
 
