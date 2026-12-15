@@ -132,3 +132,28 @@ test('server.js exits at startup when FRONTEND_ORIGIN is missing', () => {
   assert.strictEqual(run.status, 1)
   assert.match(run.stderr, /Missing required environment variable: FRONTEND_ORIGIN/)
 })
+
+// Intent: a person who re-sends DELETE while the retry is running refreshes their note; the retry must not delete that fresh note, and the next run must sweep their leftovers
+test('the retry does not delete a note that was refreshed after it read the users', async (t) => {
+  const id = await seed('g-a')
+  // an old note for a user who still exists: the retry will classify it as abandoned
+  await PendingDeletion.create({ userId: id, at: new Date(Date.now() - HOUR) })
+  const originalFind = User.find
+  // the race: after the retry has read the users (A still exists), A re-sends DELETE, which refreshes the note and commits the user delete
+  t.mock.method(User, 'find', (...args) => ({
+    lean: async () => {
+      const result = await originalFind.apply(User, args).lean()
+      await PendingDeletion.updateOne({ userId: id }, { $set: { at: new Date() } })
+      await User.deleteOne({ _id: id })
+      return result
+    },
+  }))
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 1000 }), { finished: 0, abandoned: 0 })
+  t.mock.restoreAll()
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
+
+  // a late save's row for the now-gone user, which only a surviving note lets the next run sweep
+  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 1, abandoned: 0 })
+  assert.strictEqual(await rowsOf(id), 0)
+})

@@ -61,15 +61,24 @@ const retryPendingDeletions = async ({ minAgeMs = 5 * 60 * 1000, graceMs = 24 * 
   // one query for all of them, then Set lookups, not a query per user
   const existing = new Set((await User.find({ _id: { $in: notes.map((n) => n.userId) } }, { _id: 1 }).lean()).map((u) => String(u._id)))
   const gone = notes.filter((n) => !existing.has(String(n.userId)))
-  const abandoned = notes.filter((n) => existing.has(String(n.userId)) && n.at.getTime() <= now - minAgeMs)
+  const abandonedIds = notes.filter((n) => existing.has(String(n.userId)) && n.at.getTime() <= now - minAgeMs).map((n) => n.userId)
 
-  if (abandoned.length) await PendingDeletion.deleteMany({ userId: { $in: abandoned.map((n) => n.userId) } })
+  // WHY the age condition: between the reads above and this delete, a person can re-send DELETE, which refreshes the note's at and
+  // commits the user row; removing that fresh note by userId alone would lose the record the retry needs for their cleanup, and any
+  // rows left behind would be orphaned for good; a refreshed note is younger than the cutoff, so it no longer matches and survives
+  // (the next run then sees the user gone and sweeps); the count is what was really deleted, not what was planned
+  let abandoned = 0
+  if (abandonedIds.length) {
+    const result = await PendingDeletion.deleteMany({ userId: { $in: abandonedIds }, at: { $lte: new Date(now - minAgeMs) } })
+    abandoned = result.deletedCount
+  }
   if (gone.length) {
     await cleanup(gone.map((n) => n.userId))
+    // no age race here: a gone user can't send a request, so nothing can refresh these notes between the read and the delete
     const expired = gone.filter((n) => n.at.getTime() <= now - graceMs)
     if (expired.length) await PendingDeletion.deleteMany({ userId: { $in: expired.map((n) => n.userId) } })
   }
-  return { finished: gone.length, abandoned: abandoned.length }
+  return { finished: gone.length, abandoned }
 }
 
 // the save routes call this after every write: if the user was deleted meanwhile, they clean up what they just wrote
