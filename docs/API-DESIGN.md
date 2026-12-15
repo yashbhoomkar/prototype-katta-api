@@ -61,10 +61,18 @@ From tech.katta.cc and the owner (2026-12-15):
   articles, so it needs no database and caches until midnight UTC. The rotation is a pure function of the date, so a
   test can check it.
 
-### 3.2 Sign-in (exists, unchanged)
+### 3.2 Sign-in (exists)
 
 `GET /auth/config` · `POST /auth/google` · `GET /auth/me` · `POST /auth/signout` · `POST /auth/signout-all` ·
 `DELETE /me`.
+
+- The state-changing ones (`POST /auth/google`, `/auth/signout`, `/auth/signout-all`, `DELETE /me`) need an
+  `Origin` equal to `FRONTEND_ORIGIN`, else `403 bad_origin`; with no `FRONTEND_ORIGIN` set they are refused. The
+  session cookie is `SameSite=Lax`, which does not stop a request from a sibling subdomain.
+- Responses that carry the user (`/auth/me`, `/auth/google`, the sign-outs) are `no-store`. `/auth/config` holds
+  nothing personal and stays cacheable.
+- Deleting an account first records a pending deletion, then removes sign-in, then the data; a deletion that fails
+  part-way is retried at startup and every hour, so no personal data outlives the account.
 
 ### 3.3 The problem workspace (signed in)
 
