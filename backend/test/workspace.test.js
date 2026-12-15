@@ -336,3 +336,30 @@ test('DELETE works for a slug that is no longer a problem, and a malformed slug 
   const bad = await call(url, 'DELETE', route('bad_slug'), { cookie })
   assert.strictEqual(bad.status, 404)
 })
+
+// Intent: the tick is secondary: if it fails after the workspace is stored, the save must still answer 200, or a retry would 409 on its own save
+test('a first save still answers 200 when marking the problem attempted fails', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const original = Progress.updateOne
+  const origError = console.error
+  let calls = 0
+  Progress.updateOne = function (...args) {
+    calls += 1
+    return calls === 1 ? Promise.reject(Object.assign(new Error('boom'), { name: 'MongoServerError' })) : original.apply(this, args)
+  }
+  const logged = []
+  console.error = (...args) => logged.push(args.join(' '))
+  try {
+    const res = await save(url, cookie, { answer: 'kept', design: null, version: 0 })
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual((await res.json()).workspace.version, 1)
+  } finally {
+    Progress.updateOne = original
+    console.error = origError
+  }
+  assert.strictEqual(calls, 1)
+  assert.strictEqual((await Workspace.findOne({}).lean()).answer, 'kept')
+  // only the error's name is logged, never its message or any user data
+  assert.deepStrictEqual(logged, ['Marking a problem attempted failed: MongoServerError'])
+})

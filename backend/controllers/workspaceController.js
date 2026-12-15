@@ -75,11 +75,17 @@ const createWorkspaceController = (problemStore) => {
       // the first save is what marks the problem attempted; $setOnInsert never touches an existing row, so a solved problem stays solved
       // only here, not on every autosave: otherwise a reader who unticked the problem would have the tick put back by the next autosave
       // runs after the save, not alongside it: a rejected (409) or failed save must not tick the problem
-      await Progress.updateOne(
-        { userId, kind: 'problem', slug: problem },
-        { $setOnInsert: { status: 'attempted', at: updatedAt } },
-        { upsert: true }
-      )
+      // a failure here must not become a 500: the workspace is already stored, so the client would retry with version 0 and get a
+      // 409 about its own save; the tick is secondary, so the error is logged (by name only, no user data) and the save still answers 200
+      try {
+        await Progress.updateOne(
+          { userId, kind: 'problem', slug: problem },
+          { $setOnInsert: { status: 'attempted', at: updatedAt } },
+          { upsert: true }
+        )
+      } catch (err) {
+        console.error(`Marking a problem attempted failed: ${err && err.name}`)
+      }
     } else {
       // the version is part of the filter and is bumped in the same update, so the check and the write are one atomic step
       saved = await Workspace.findOneAndUpdate(

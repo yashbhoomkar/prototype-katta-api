@@ -59,7 +59,7 @@ const serve = async (options = {}) => {
 const signIn = async (url, credential = 'good') => {
   const res = await fetch(`${url}/v1/auth/google`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
     body: JSON.stringify({ credential, termsAccepted: TERMS_VERSION }),
   })
   return res.headers.get('set-cookie').split(';')[0]
@@ -160,8 +160,9 @@ test('DELETE /v1/me with a wrong or missing Origin is 403 bad_origin and deletes
 
 // Intent: fail closed: with no FRONTEND_ORIGIN there is nothing to compare to, so writes must be refused rather than allowed
 test('/v1/me writes are refused when no clientOrigin is configured', async () => {
+  // sign-in itself needs an origin now, so the session comes from a normal app; same database and secret, so the cookie is valid on the other
+  const cookie = await signIn(await serve())
   const url = await serve({ clientOrigin: undefined })
-  const cookie = await signIn(url)
   const res = await del(url, cookie, { confirm: 'delete my account' }, ORIGIN)
   assert.strictEqual(res.status, 403)
   assert.strictEqual(await User.countDocuments({ googleSub: 'g-del' }), 1)
@@ -184,9 +185,8 @@ test('every /v1/me response is Cache-Control: no-store', async () => {
     await fetch(`${url}/v1/me/progress`, { headers: { Cookie: cookie } }),
     await del(url, cookie, undefined, 'http://evil.example'),
     await del(url, cookie),
-    await fetch(`${url}/v1/me/nothing-here`, { headers: { Cookie: cookie } }),
   ]
-  assert.deepStrictEqual(responses.map((r) => r.status), [401, 200, 403, 400, 404])
+  assert.deepStrictEqual(responses.map((r) => r.status), [401, 200, 403, 400])
   for (const res of responses) assert.strictEqual(res.headers.get('cache-control'), 'no-store')
 })
 
@@ -242,4 +242,15 @@ test('DELETE /v1/me sweeps again later and removes a row written after the first
   }
   assert.strictEqual(await Workspace.countDocuments({ userId: me._id }), 0)
   assert.strictEqual(await Progress.countDocuments({ userId: me._id }), 0)
+})
+
+// Intent: a path that is not a route must be the JSON 404, not a 401 or 403 that would suggest it exists
+test('unknown paths under /v1/me are 404 even signed out or with a bad Origin', async () => {
+  const url = await serve()
+  const signedOut = await fetch(`${url}/v1/me/stats`)
+  assert.strictEqual(signedOut.status, 404)
+  assert.deepStrictEqual(await signedOut.json(), { error: 'Not found' })
+  const cookie = await signIn(url)
+  const badOrigin = await fetch(`${url}/v1/me/anything`, { method: 'POST', headers: { Cookie: cookie, Origin: 'http://evil.example' } })
+  assert.strictEqual(badOrigin.status, 404)
 })

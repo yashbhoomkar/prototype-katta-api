@@ -44,9 +44,13 @@ after(async () => {
   await mongod.stop()
 })
 
+// the one origin the frontend is served from in these tests; cookie-changing POSTs must send exactly this, as a real page does
+const ORIGIN = 'http://localhost:5173'
+
 // each test gets its own app with its own options, on a free port, so tests don't affect each other
+// clientOrigin defaults to ORIGIN because sign-in and sign-out POSTs are refused without a matching Origin
 const serve = async (options = {}) => {
-  const app = createApp({ store, verifyToken, sessionSecret: 'test-secret', quiet: true, ...options })
+  const app = createApp({ store, verifyToken, sessionSecret: 'test-secret', clientOrigin: ORIGIN, quiet: true, ...options })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -59,7 +63,7 @@ const serve = async (options = {}) => {
 const signIn = (url, credential, termsAccepted = TERMS_VERSION) =>
   fetch(`${url}/v1/auth/google`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
     body: JSON.stringify({ credential, termsAccepted }),
   })
 // just name=value, the form a browser sends back in a Cookie header
@@ -109,7 +113,7 @@ test('/auth/me with and without the cookie', async () => {
 // the cookie must be cleared with matching options or the browser keeps it
 test('signout clears the cookie', async () => {
   const url = await serve()
-  const res = await fetch(`${url}/v1/auth/signout`, { method: 'POST' })
+  const res = await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: ORIGIN } })
   assert.strictEqual(res.status, 204)
   assert.match(res.headers.get('set-cookie'), /^tk_session=;.*Expires=Thu, 01 Jan 1970/)
 })
@@ -154,8 +158,8 @@ test('SIGNIN_REQUIRED gates the articles', async () => {
 
 // the frontend is on another origin and needs credentials to send the cookie
 test('CORS allows the client origin with credentials', async () => {
-  const url = await serve({ clientOrigin: 'http://localhost:5173' })
-  const res = await fetch(`${url}/health`, { headers: { Origin: 'http://localhost:5173' } })
+  const url = await serve({ clientOrigin: ORIGIN })
+  const res = await fetch(`${url}/health`, { headers: { Origin: ORIGIN } })
   assert.strictEqual(res.headers.get('access-control-allow-origin'), 'http://localhost:5173')
   assert.strictEqual(res.headers.get('access-control-allow-credentials'), 'true')
 })
@@ -229,12 +233,12 @@ test('signout deletes the session and the old cookie is 401', async () => {
   const url = await serve()
   const cookie = cookieOf(await signIn(url, 'good'))
   const before = await Session.countDocuments({})
-  const res = await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Cookie: cookie } })
+  const res = await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })
   assert.strictEqual(res.status, 204)
   assert.strictEqual(await Session.countDocuments({}), before - 1)
   assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).status, 401)
   // signing out again with the dead cookie still succeeds
-  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Cookie: cookie } })).status, 204)
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })).status, 204)
 })
 
 // "sign out everywhere" must remove every device's session, not just the current one
@@ -245,8 +249,8 @@ test('signout-all deletes every session of the user', async () => {
   const user = await User.findOne({ googleSub: 'g-1' })
   assert.ok((await Session.countDocuments({ userId: user._id })) >= 2)
 
-  assert.strictEqual((await fetch(`${url}/v1/auth/signout-all`, { method: 'POST' })).status, 401)
-  const res = await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers: { Cookie: first } })
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers: { Origin: ORIGIN } })).status, 401)
+  const res = await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers: { Cookie: first, Origin: ORIGIN } })
   assert.strictEqual(res.status, 204)
   assert.strictEqual(await Session.countDocuments({ userId: user._id }), 0)
   assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: second } })).status, 401)
@@ -321,7 +325,7 @@ test('malformed JSON to /auth/google is 400 and the token never reaches the logs
   try {
     const res = await fetch(`${url}/v1/auth/google`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
       body: `{"credential":"${secret}",`,
     })
     assert.strictEqual(res.status, 400)
@@ -381,4 +385,56 @@ test('a duplicate-key error on the first sign-in upsert is retried once', async 
   } finally {
     User.findOneAndUpdate = original
   }
+})
+
+// Intent: SameSite=Lax does not stop a sibling subdomain, so signing out everywhere with a wrong or missing Origin must be refused and must delete nothing
+test('POST /v1/auth/signout-all with a wrong or missing Origin is 403 bad_origin and deletes no session', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  const user = await User.findOne({ googleSub: 'g-1' })
+  const before = await Session.countDocuments({ userId: user._id })
+  for (const headers of [{ Cookie: cookie, Origin: 'http://evil.example' }, { Cookie: cookie }]) {
+    const res = await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers })
+    assert.strictEqual(res.status, 403)
+    assert.deepStrictEqual(await res.json(), { error: 'bad_origin' })
+  }
+  assert.strictEqual(await Session.countDocuments({ userId: user._id }), before)
+})
+
+// Intent: the other cookie-changing POSTs get the same check, and without a configured origin they fail closed
+test('sign-in and signout POSTs are refused with a wrong Origin or when no clientOrigin is configured', async () => {
+  const url = await serve()
+  const wrong = await fetch(`${url}/v1/auth/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+    body: JSON.stringify({ credential: 'good', termsAccepted: TERMS_VERSION }),
+  })
+  assert.strictEqual(wrong.status, 403)
+  assert.strictEqual(wrong.headers.get('set-cookie'), null)
+  assert.strictEqual(await User.countDocuments({}), 0)
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: 'http://evil.example' } })).status, 403)
+
+  const open = await serve({ clientOrigin: undefined })
+  assert.strictEqual((await signIn(open, 'good')).status, 403)
+})
+
+// Intent: GET /config and GET /me are reads and must keep working without an Origin (a same-site GET carries none)
+test('GET /v1/auth/config and /v1/auth/me need no Origin', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  assert.strictEqual((await fetch(`${url}/v1/auth/config`)).status, 200)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).status, 200)
+})
+
+// Intent: responses that carry the user's identity must never be cached; /config stays public and cacheable
+test('auth responses with user data are no-store, and /config keeps its public cache', async () => {
+  const url = await serve()
+  const signedIn = await signIn(url, 'good')
+  const cookie = cookieOf(signedIn)
+  assert.strictEqual(signedIn.headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`)).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: ORIGIN } })).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/config`)).headers.get('cache-control'), 'public, max-age=300')
 })

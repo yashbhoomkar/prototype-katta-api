@@ -75,7 +75,9 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 
 Article and problem responses carry an `ETag` and `Cache-Control: public, max-age=300, stale-while-revalidate=86400`, and answer `If-None-Match` with `304`. When `SIGNIN_REQUIRED=1` they use `private` instead of `public`. Anything else returns `404` `{"error":"Not found"}`.
 
-Everything under `/v1/me` is personal: responses are `Cache-Control: no-store`, and it needs the session cookie (`401` otherwise). Writes (anything but `GET`/`HEAD`) also need:
+`POST /v1/auth/google`, `/v1/auth/signout` and `/v1/auth/signout-all` change the session cookie, so they need the same `Origin` check (`403` `bad_origin`, and refused when `FRONTEND_ORIGIN` is unset). `GET /v1/auth/me` and those POSTs answer `Cache-Control: no-store`; `GET /v1/auth/config` stays public and cacheable.
+
+Everything under `/v1/me` is personal: responses are `Cache-Control: no-store`, and it needs the session cookie (`401` otherwise). A path under `/v1/me` that is not a route is the plain `404`, whoever asks. Writes (anything but `GET`/`HEAD`) also need:
 
 - an `Origin` header equal to `FRONTEND_ORIGIN`, else `403` `{"error":"bad_origin"}`. If `FRONTEND_ORIGIN` is not set, every `/v1/me` write is refused, so set it in every environment that serves the frontend;
 - to stay under the per-user rate limit (120 writes a minute, in memory per process), else `429` `{"error":"too_many_requests"}` with `Retry-After` in seconds.

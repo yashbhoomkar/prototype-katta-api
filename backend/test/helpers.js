@@ -64,7 +64,7 @@ const serveApp = async (servers, options = {}) => {
 const signIn = async (url, credential = 'good') => {
   const res = await fetch(`${url}/v1/auth/google`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
     body: JSON.stringify({ credential, termsAccepted: TERMS_VERSION }),
   })
   return res.headers.get('set-cookie').split(';')[0]

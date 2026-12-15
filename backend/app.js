@@ -40,7 +40,7 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   // routes are mounted per feature; articles are gated only when sign-in is required
   // site config is public and loaded first by the frontend; skipped when no store is injected (older tests build apps without one)
   if (siteStore) v1.use('/site', createSiteRoutes(siteStore))
-  v1.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired }, requireAuth))
+  v1.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired, clientOrigin }, requireAuth))
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
