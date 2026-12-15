@@ -1,6 +1,7 @@
 # API design: articles, the problem workspace, and progress that brings people back
 
-Status: **proposal, waiting for the owner** (2026-12-15). Nothing here is built yet beyond the routes marked "exists".
+Status: **approved by the owner on 2026-12-15** (answers in section 7). Step 1 of section 5 is being built; the rest
+is not built yet beyond the routes marked "exists".
 Branch: `claude/local-workspace` (the new backend). The frontend will be rebuilt against this contract; the old
 `/v1/...` calls of the current site are not a constraint.
 
@@ -18,20 +19,23 @@ From tech.katta.cc and the owner (2026-12-15):
 
 ## 2. Rules for every route
 
-1. **REST and JSON.** No GraphQL: LeetCode's web app runs on GraphQL, but its useful split (below) works as plain
+1. **Every route starts with `/v1`** (owner, 2026-12-15), for example `GET /v1/problems`. No frontend uses this API
+   yet, so adding the prefix now costs nothing, and a breaking change later can live beside it as `/v2`. The tables
+   below leave `/v1` out for brevity.
+2. **REST and JSON.** No GraphQL: LeetCode's web app runs on GraphQL, but its useful split (below) works as plain
    routes, and plain routes cache at the CDN.
-2. **Public content is separate from personal state** (LeetCode's main lesson). `/site`, `/articles`, `/problems` and
+3. **Public content is separate from personal state** (LeetCode's main lesson). `/site`, `/articles`, `/problems` and
    `/daily` never read the cookie, are the same for everyone, and are cached (`ETag`, `304`, `max-age=300`).
    Everything about one person lives under `/me/...`, is `Cache-Control: no-store`, and needs sign-in.
-3. **Sign-in stays optional.** A signed-out reader keeps the same data in `localStorage`, in the same shapes as the
+4. **Sign-in stays optional.** A signed-out reader keeps the same data in `localStorage`, in the same shapes as the
    `/me` responses. On sign-in, `POST /me/sync` uploads it once. So the frontend has one data model, not two.
-4. **Slugs in URLs; numbers only for display.** A problem keeps its slug forever; its `number` (Problem 01) can
+5. **Slugs in URLs; numbers only for display.** A problem keeps its slug forever; its `number` (Problem 01) can
    change with the order.
-5. **Few, cheap calls per page.** The problem page is two calls: the problem (public, cached) and the workspace
+6. **Few, cheap calls per page.** The problem page is two calls: the problem (public, cached) and the workspace
    (`/me`). Lists get ticks from one `/me/progress` call, not one call per row.
-6. **Errors** are JSON: `{ "error": "<code or message>" }`, as the existing routes do. 400 bad input, 401 signed out,
+7. **Errors** are JSON: `{ "error": "<code or message>" }`, as the existing routes do. 400 bad input, 401 signed out,
    404 unknown slug, 409 conflict, 413 too large, 429 too many writes.
-7. **Writes** (`PUT`, `POST`, `DELETE` under `/me`) need the session cookie and an `Origin` equal to
+8. **Writes** (`PUT`, `POST`, `DELETE` under `/me`) need the session cookie and an `Origin` equal to
    `FRONTEND_ORIGIN`, and are rate limited per user.
 
 ## 3. Routes
@@ -71,11 +75,12 @@ the same idea for a design instead of code.
 | `PUT /me/problems/:slug/workspace` | Body `{ answer, design, version }`. Returns the saved workspace with `version + 1` | Autosave target |
 | `DELETE /me/problems/:slug/workspace` | `204` | "Start over" |
 
-- **`answer`** is the "Your answer" tab: an object of named text fields, for example
-  `{ requirements, numbers, api, dataModel, design, deepDives }`, each Markdown, each at most 20,000 characters.
-  The field names are a list in one place on the server, so adding one is one line.
-- **`design`** is the canvas, stored as opaque JSON the server does not read (at most 200 KB). It is `null` if the
-  workspace has no canvas. The server never judges it.
+- **`answer`** is the "Your answer" tab: one free Markdown string (owner, 2026-12-15), at most 50,000 characters,
+  or `""`. The reader structures it as they like; the page may offer a starting outline as placeholder text, which is
+  never saved unless they type into it.
+- **`design`** is the canvas (owner, 2026-12-15: the workspace has both the canvas and the written answer), stored
+  as an opaque JSON object the server does not read (at most 200 KB serialized), or `null` before anything is drawn.
+  The server never judges it.
 - **`version`** stops two tabs from overwriting each other. A `PUT` with an old version gets `409` and the current
   workspace, and the page asks which copy to keep. A first save sends `version: 0`.
 - **Autosave** is debounced in the browser (about every 5 seconds while typing, and on leaving the page).
@@ -90,7 +95,7 @@ the same idea for a design instead of code.
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
 | `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
 
-- **"Solved" is the reader's own word** until submissions exist: there is no judge on the server, nobody else sees
+- **"Solved" is the reader's own word** (owner, 2026-12-15) until submissions exist: there is no judge on the server, nobody else sees
   it, and nothing is ranked by it. It never goes back to `attempted` by itself.
 - Unknown slugs are `404`, so a list can never fill with ticks for content that doesn't exist.
 
@@ -155,11 +160,9 @@ block.
 - **Filters and search** on the list, bookmarks and lists, notes per problem, milestones (first problem solved,
   7-day streak), reminder emails (only with consent), LLD problems.
 
-## 7. Open questions for the owner
+## 7. The owner's answers (2026-12-15)
 
-1. **The canvas:** does the new workspace keep the canvas (drawn design, saved in `design`), or is it the written
-   answer only? The contract allows both; the frontend decides what to show.
-2. **Fields of the written answer:** the six named in 3.3, or one free Markdown box?
-3. **"Solved"** marked by the reader until there is a judge, as proposed?
-4. **A `/v1` prefix** on every route now, while no frontend uses this API yet? It costs nothing today and makes a
-   breaking change possible later.
+1. **The canvas:** both. The workspace holds the canvas (`design`) and the written answer (`answer`).
+2. **The written answer:** one free Markdown box.
+3. **"Solved":** marked by the reader until there is a judge.
+4. **`/v1`:** every route, existing ones included, moves under `/v1`.
