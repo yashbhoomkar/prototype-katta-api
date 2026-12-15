@@ -2,7 +2,7 @@
 const { isText, isObject, isDate, isSlug } = require('./rules')
 const { validateBlocks } = require('./blocks')
 
-// the only values the frontend can filter by; the order is also the learning order for the list
+// the only values the frontend can filter by
 const DIFFICULTIES = ['easy', 'medium', 'hard']
 
 // one entry per format version, so a future version is one new entry; the input and output of problems will change
@@ -28,6 +28,9 @@ const validateProblem = (obj, file) => {
   // the format decides which sections are required, so an unknown one can't be checked and must stop the deploy
   const format = FORMATS[obj.format]
   if (!format) fail(`format must be one of ${Object.keys(FORMATS).join(', ')}`)
+
+  // the display number ("Problem 01") orders the list, so it must be a usable position; uniqueness needs every file, so validateProblemNumbers checks it
+  if (!Number.isInteger(obj.number) || obj.number < 1) fail('number must be a positive integer')
 
   if (!isText(obj.title)) fail('title must be a non-empty string')
   if (!DIFFICULTIES.includes(obj.difficulty)) fail(`difficulty must be one of ${DIFFICULTIES.join(', ')}`)
@@ -69,6 +72,17 @@ const validateProblem = (obj, file) => {
   return errors
 }
 
+// two problems with one number would make the list order ambiguous and show two "Problem 03"s; runs over the problems that passed validateProblem
+const validateProblemNumbers = (problems) => {
+  const errors = []
+  const owner = new Map()
+  for (const p of problems) {
+    if (owner.has(p.number)) errors.push(`${p.slug}.json: duplicate number ${p.number} (also used by ${owner.get(p.number)}.json)`)
+    else owner.set(p.number, p.slug)
+  }
+  return errors
+}
+
 // a lab block in a problem opens another problem in the canvas; a dangling slug would be a dead button
 const validateProblemLabs = (problems, problemSlugs) => {
   const errors = []
@@ -93,4 +107,4 @@ const validateProblemLinks = (problems, articleSlugs) => {
   return errors
 }
 
-module.exports = { DIFFICULTIES, FORMATS, validateProblem, validateProblemLinks, validateProblemLabs }
+module.exports = { DIFFICULTIES, FORMATS, validateProblem, validateProblemNumbers, validateProblemLinks, validateProblemLabs }

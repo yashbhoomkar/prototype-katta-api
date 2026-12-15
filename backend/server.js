@@ -8,6 +8,8 @@ const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
 const { checkCrossRefs } = require('./services/crossRefs')
+const Workspace = require('./models/Workspace')
+const Progress = require('./models/Progress')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
 for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI']) {
@@ -35,6 +37,10 @@ const start = async () => {
 
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
+
+  // the 409 on a double first save and the one-tick-per-slug rule both rest on these unique indexes, so wait for them before
+  // taking traffic instead of trusting the background build to have finished
+  await Promise.all([Workspace.init(), Progress.init()])
 
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)

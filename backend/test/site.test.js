@@ -39,7 +39,7 @@ const serve = async () => {
 // the frontend's first call: the config fields must be there with counts beside them
 test('GET /site returns the config with counts and public cache headers', async () => {
   const url = await serve()
-  const res = await fetch(`${url}/site`)
+  const res = await fetch(`${url}/v1/site`)
   assert.strictEqual(res.status, 200)
   assert.match(res.headers.get('cache-control'), /^public, max-age=300/)
   const body = await res.json()
@@ -52,7 +52,7 @@ test('GET /site returns the config with counts and public cache headers', async 
 
 // counts must come from the stores, or the home page would show numbers that disagree with the lists
 test('counts match the stores', async () => {
-  const body = await (await fetch(`${await serve()}/site`)).json()
+  const body = await (await fetch(`${await serve()}/v1/site`)).json()
   const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0)
   assert.strictEqual(body.counts.articles.total, articles.list.length)
   assert.strictEqual(sum(body.counts.articles.byType), articles.list.length)
@@ -64,10 +64,10 @@ test('counts match the stores', async () => {
 // 304 on a matching ETag saves the frontend re-downloading config it already has
 test('GET /site answers 304 when the ETag matches', async () => {
   const url = await serve()
-  const first = await fetch(`${url}/site`)
+  const first = await fetch(`${url}/v1/site`)
   const etag = first.headers.get('etag')
   assert.match(etag, /^"[0-9a-f]{40}"$/)
-  const second = await fetch(`${url}/site`, { headers: { 'If-None-Match': etag } })
+  const second = await fetch(`${url}/v1/site`, { headers: { 'If-None-Match': etag } })
   assert.strictEqual(second.status, 304)
 })
 

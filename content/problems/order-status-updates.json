@@ -1,6 +1,7 @@
 {
   "format": 1,
   "slug": "order-status-updates",
+  "number": 1,
   "title": "Design Uber Eats order status updates",
   "difficulty": "easy",
   "topics": ["real-time", "notifications"],

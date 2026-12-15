@@ -1,0 +1,52 @@
+// controller: the signed-in reader's ticks on articles and problems
+const Progress = require('../models/Progress')
+const { STATUSES } = require('../models/Progress')
+
+// the URL says "articles" or "problems", the stored kind is singular; one table so the two never drift
+const KINDS = { articles: 'article', problems: 'problem' }
+
+// the stores are the loaded content files, used to refuse and to skip slugs that are not content
+const createProgressController = ({ articleStore, problemStore }) => {
+  const stores = { article: articleStore, problem: problemStore }
+  const notFound = { article: 'Article not found', problem: 'Problem not found' }
+
+  // one query returns every tick, so a list page needs one call instead of one per row
+  const getProgress = async (req, res) => {
+    const rows = await Progress.find({ userId: req.user._id }, { _id: 0, kind: 1, slug: 1, status: 1, at: 1 }).lean()
+    const result = { articles: {}, problems: {} }
+    for (const { kind, slug, status, at } of rows) {
+      // a slug removed from the content would show a tick on nothing, so rows for it are skipped (they stay stored in case it returns)
+      if (!stores[kind].bySlug.has(slug)) continue
+      result[`${kind}s`][slug] = { status, at }
+    }
+    res.status(200).json(result)
+  }
+
+  // one handler per kind, built from the table, so the article and problem routes share the same checks
+  const putProgress = (kind) => async (req, res) => {
+    const { slug } = req.params
+    // 404 before 400: an unknown slug is wrong whatever the body says, and it keeps ticks off content that doesn't exist
+    if (!stores[kind].bySlug.has(slug)) return res.status(404).json({ error: notFound[kind] })
+    const { status } = req.body || {}
+    if (!STATUSES[kind].includes(status)) {
+      return res.status(400).json({ error: `status must be one of ${STATUSES[kind].join(', ')}` })
+    }
+    const at = new Date()
+    // upsert on the unique key, so the first and every later PUT are the same call; the key is the whole filter, so MongoDB retries a lost insert race itself
+    await Progress.updateOne({ userId: req.user._id, kind, slug }, { $set: { status, at } }, { upsert: true })
+    res.status(200).json({ status, at })
+  }
+
+  // 204 whether or not a tick existed, so "undo" is safe to repeat
+  // an unknown kind is a wrong URL, so it gets the generic 404 like any unmatched route
+  const deleteProgress = async (req, res) => {
+    const kind = KINDS[req.params.kind]
+    if (!kind) return res.status(404).json({ error: 'Not found' })
+    await Progress.deleteOne({ userId: req.user._id, kind, slug: req.params.slug })
+    res.status(204).end()
+  }
+
+  return { getProgress, putArticle: putProgress('article'), putProblem: putProgress('problem'), deleteProgress }
+}
+
+module.exports = { createProgressController }
