@@ -36,7 +36,7 @@ From tech.katta.cc and the owner (2026-12-15):
 6. **Few, cheap calls per page.** The problem page is two calls: the problem (public, cached) and the workspace
    (`/me`). Lists get ticks from one `/me/progress` call, not one call per row.
 7. **Errors** are JSON: `{ "error": "<code or message>" }`, as the existing routes do. 400 bad input, 401 signed out,
-   404 unknown slug, 409 conflict, 413 too large, 429 too many writes.
+   404 unknown slug, 409 conflict, 413 request body too large (a field over its own limit, such as `answer` or `design`, is `400` with a message), 429 too many writes.
 8. **Writes** (`PUT`, `POST`, `DELETE` under `/me`) need the session cookie and an `Origin` equal to
    `FRONTEND_ORIGIN`, and are rate limited per user.
 
