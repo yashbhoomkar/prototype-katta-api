@@ -75,3 +75,41 @@ test('retryPendingDeletions leaves a note younger than the minimum age alone', a
   assert.strictEqual(await retryPendingDeletions(), 0)
   assert.strictEqual(await rowsOf(id), 4)
 })
+
+// Intent: if the user row survives a failed stop-access step, nothing was deleted: the call fails, no note is left for the hourly retry to act on later, and the account still works
+test('a failed user delete with the user still present leaves no note and the account intact', async (t) => {
+  const id = await seed('g-a')
+  t.mock.method(User, 'deleteMany', () => Promise.reject(Object.assign(new Error('user delete failed'), { name: 'MongoServerError' })))
+
+  await assert.rejects(() => deleteAccount(id), /user delete failed/)
+  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
+  assert.strictEqual(await User.countDocuments({ _id: id }), 1)
+  // work saved after the failure must survive the retry, which now has nothing to retry
+  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
+  assert.strictEqual(await retryPendingDeletions({ minAgeMs: 0 }), 0)
+  assert.strictEqual(await Workspace.countDocuments({ userId: id, problem: 'order-status-updates' }), 1)
+})
+
+// Intent: if the user row is already gone when the sessions delete fails, the deletion is committed: the note stays and the retry finishes it
+test('a failed session delete after the user is gone keeps the note, and the retry finishes', async (t) => {
+  const id = await seed('g-a')
+  const original = Session.deleteMany
+  let failed = false
+  t.mock.method(Session, 'deleteMany', function (...args) {
+    if (!failed) {
+      failed = true
+      return Promise.reject(Object.assign(new Error('session delete failed'), { name: 'MongoServerError' }))
+    }
+    return original.apply(this, args)
+  })
+
+  await assert.rejects(() => deleteAccount(id), /session delete failed/)
+  assert.strictEqual(await User.countDocuments({ _id: id }), 0)
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
+  // the data steps never ran, so everything but the user is still there
+  assert.strictEqual(await Workspace.countDocuments({ userId: id }), 1)
+
+  assert.strictEqual(await retryPendingDeletions({ minAgeMs: 0 }), 1)
+  assert.strictEqual(await rowsOf(id), 0)
+  assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
+})

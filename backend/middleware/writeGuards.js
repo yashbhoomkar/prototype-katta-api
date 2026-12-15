@@ -14,10 +14,16 @@ const noStore = (req, res, next) => {
 // fails closed: with no clientOrigin configured nothing can match, so writes are refused rather than left open
 // it runs before requireAuth: it is a header compare, so a forged cross-site request costs no session or user lookup
 // (and can't trigger a session renewal write)
-const createRequireOrigin = (clientOrigin) => (req, res, next) => {
-  if (isRead(req.method)) return next()
-  if (!clientOrigin || req.get('Origin') !== clientOrigin) return res.status(403).json({ error: 'bad_origin' })
-  next()
+// a browser's Origin header never ends in a slash, but an env value easily does ("https://x.cc/"), which would then refuse the real
+// frontend on every write; so the configured value is trimmed of trailing slashes once, here (the header itself is compared exactly)
+const createRequireOrigin = (clientOrigin) => {
+  const allowed = clientOrigin ? clientOrigin.replace(/\/+$/, '') : ''
+  return (req, res, next) => {
+    if (isRead(req.method)) return next()
+    // an empty allowed value (unset, or only slashes) never equals a header, and a missing Origin is undefined, so both fail closed
+    if (!allowed || req.get('Origin') !== allowed) return res.status(403).json({ error: 'bad_origin' })
+    next()
+  }
 }
 
 // fixed-window limiter per user for writes: a runaway autosave loop or a script can't flood the database

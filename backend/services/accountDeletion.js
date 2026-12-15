@@ -31,9 +31,24 @@ const runDeleters = async (ids) => {
   await Promise.all(deleters.filter((d) => !d.stopsAccess).map((d) => d.deleteFor(ids)))
 }
 
+// the stop-access step is settled in full (allSettled, not all) before judging it, so "did the user row go?" is asked only after
+// the user delete has finished either way; with all, a failing session delete could report while the user delete was still in flight
 const deleteAccount = async (userId) => {
   await PendingDeletion.updateOne({ userId }, { $setOnInsert: { at: new Date() } }, { upsert: true })
-  await runDeleters([userId])
+  const results = await Promise.allSettled(deleters.filter((d) => d.stopsAccess).map((d) => d.deleteFor([userId])))
+  const failed = results.find((r) => r.status === 'rejected')
+  if (failed) {
+    // WHY: if the user row survived, nothing was deleted and the person can keep using the account, so the request fails (500)
+    // and the note must go; left behind, the hourly retry would later delete work they saved after this failure
+    // if the row is gone the deletion is committed, so the note stays and the retry finishes it
+    // an error in this check counts as "gone": keeping the note is the safe side for the person's data
+    const survived = await userExists(userId).catch(() => false)
+    if (survived) {
+      await PendingDeletion.deleteOne({ userId }).catch((err) => console.error(`Removing a pending deletion note failed: ${err && err.name}`))
+    }
+    throw failed.reason
+  }
+  await Promise.all(deleters.filter((d) => !d.stopsAccess).map((d) => d.deleteFor([userId])))
   await PendingDeletion.deleteOne({ userId })
 }
 

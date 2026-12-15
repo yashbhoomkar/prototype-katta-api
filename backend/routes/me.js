@@ -8,6 +8,9 @@ const { noStore, createRequireOrigin, createWriteLimiter } = require('../middlew
 
 // every route here acts on the caller's own account, so every route carries the guards
 const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore }, requireAuth) => {
+  // both stores are required: without them the first progress or workspace request would die with a TypeError (a 500 on a user's
+  // request), so a wiring mistake is made to fail when the app is built, at startup or in a test
+  if (!articleStore || !problemStore) throw new Error('createMeRoutes needs articleStore and problemStore')
   const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
   const { requireProblem, requireSlugShape, getWorkspace, putWorkspace, deleteWorkspace } = createWorkspaceController(problemStore)
   const { getProgress, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore })

@@ -11,9 +11,12 @@ const Session = require('../models/Session')
 const { TERMS_VERSION } = require('../config')
 const { SESSION_MS } = require('../services/sessions')
 const { loadArticles } = require('../services/articleStore')
+const { loadProblems } = require('../services/problemStore')
 
 // the real articles, so the gating tests exercise real routes
 const store = loadArticles(path.join(__dirname, '..', '..', 'content', 'articles'))
+// the app refuses to be built without the problem store (the /v1/me routes need it), so every test app gets the real one
+const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'))
 
 // the fake verifier: the "credential" picks what Google would have said
 // the fake verifier: the "credential" picks what Google would have said (no network in tests)
@@ -50,7 +53,7 @@ const ORIGIN = 'http://localhost:5173'
 // each test gets its own app with its own options, on a free port, so tests don't affect each other
 // clientOrigin defaults to ORIGIN because sign-in and sign-out POSTs are refused without a matching Origin
 const serve = async (options = {}) => {
-  const app = createApp({ store, verifyToken, sessionSecret: 'test-secret', clientOrigin: ORIGIN, quiet: true, ...options })
+  const app = createApp({ store, problemStore, verifyToken, sessionSecret: 'test-secret', clientOrigin: ORIGIN, quiet: true, ...options })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })

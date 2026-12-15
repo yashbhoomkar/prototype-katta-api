@@ -46,16 +46,18 @@ const start = async () => {
 
   // finish any account deletion that a crash or a database error left half done: once now, then hourly, so a failed delete
   // doesn't wait for the next restart; unref so the timer never keeps the process alive; only counts and error names are logged
-  const retryDeletions = async () => {
+  // minAgeMs: at startup nothing is running yet, so every note is a leftover and is finished at once (0); the hourly run keeps the
+  // default 5 minutes so it can't race a deletion that a live request started a moment ago
+  const retryDeletions = async (minAgeMs) => {
     try {
-      const done = await retryPendingDeletions()
+      const done = await retryPendingDeletions({ minAgeMs })
       if (done) console.log(`Finished ${done} pending account deletions`)
     } catch (err) {
       console.error(`Pending account deletion retry failed: ${err && err.name}`)
     }
   }
-  await retryDeletions()
-  setInterval(retryDeletions, 60 * 60 * 1000).unref()
+  await retryDeletions(0)
+  setInterval(() => retryDeletions(), 60 * 60 * 1000).unref()
 
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)

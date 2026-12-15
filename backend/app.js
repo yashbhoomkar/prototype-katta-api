@@ -19,7 +19,9 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   const requireAuth = createRequireAuth(sessionSecret, secureCookie)
 
   // global middleware: allow only our own frontend origin (false = none) and let it send the session cookie
-  app.use(cors({ origin: clientOrigin || false, credentials: true }))
+  // strip trailing slashes once so a 'https://x.cc/' env value matches the browser's 'https://x.cc' in both the CORS header and the Origin guard
+  const origin = clientOrigin ? clientOrigin.replace(/\/+$/, '') : clientOrigin
+  app.use(cors({ origin: origin || false, credentials: true }))
   // the default 100 KB body limit for every route except the workspace save, which sets its own bigger limit in routes/me.js;
   // this parser must skip it, or it would reject a 150 KB canvas with 413 before that route's parser (and sign-in) ever ran
   const parseJson = express.json()

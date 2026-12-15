@@ -11,10 +11,13 @@ const { TERMS_VERSION } = require('../config')
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
 const { loadArticles } = require('../services/articleStore')
+const { loadProblems } = require('../services/problemStore')
 
 // the one origin the frontend is served from here; DELETE /v1/me must send exactly this
 const ORIGIN = 'http://localhost:5173'
 const store = loadArticles(path.join(__dirname, '..', '..', 'content', 'articles'))
+// the app refuses to be built without the problem store (the /v1/me routes need it), so every test app gets the real one
+const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'))
 
 // no network in tests, so a fake verifier stands in for Google
 // 'good' is the person under test; 'good-2' is a second person for the per-user limit test
@@ -47,7 +50,7 @@ after(async () => {
 // each test gets its own app on a free port
 // clientOrigin defaults to ORIGIN because /v1/me writes are refused without one
 const serve = async (options = {}) => {
-  const app = createApp({ store, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options })
+  const app = createApp({ store, problemStore, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -224,4 +227,27 @@ test('the write limit is counted per user', async () => {
   // a second person signs in through the same fake verifier with a different Google id
   const b = await signIn(url, 'good-2')
   assert.strictEqual((await put(b)).status, 200)
+})
+
+// Intent: a missing store must fail when the app is built, not as a TypeError on some user's first request
+test('createApp throws at construction when a content store is missing', () => {
+  const base = { verifyToken, sessionSecret: 'test-secret', quiet: true }
+  assert.throws(() => createApp({ ...base, store }), /needs articleStore and problemStore/)
+  assert.throws(() => createApp({ ...base, problemStore }), /needs articleStore and problemStore/)
+})
+
+// Intent: an env value with a trailing slash ("https://x.cc/") must still accept the browser's real Origin ("https://x.cc"), not lock the frontend out
+test('a clientOrigin with trailing slashes still accepts the exact Origin, and a missing or different Origin stays refused', async () => {
+  const url = await serve({ clientOrigin: `${ORIGIN}//` })
+  const cookie = await signIn(url)
+  const put = (origin) => fetch(`${url}/v1/me/progress/articles/caching`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, ...(origin && { Origin: origin }) },
+    body: JSON.stringify({ status: 'read' }),
+  })
+  assert.strictEqual((await put(ORIGIN)).status, 200)
+  // the header is compared exactly: a slash on the request side, no Origin and a foreign one all fail closed
+  assert.strictEqual((await put(`${ORIGIN}/`)).status, 403)
+  assert.strictEqual((await put(null)).status, 403)
+  assert.strictEqual((await put('http://evil.example')).status, 403)
 })
