@@ -293,6 +293,6 @@ test('DELETE /v1/me answers 204 when cleanup fails after the user row is gone, a
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: me._id }), 1)
   assert.strictEqual(await Workspace.countDocuments({ userId: me._id }), 1)
 
-  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 1, abandoned: 0 })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 1, finished: 0, abandoned: 0 })
   assert.strictEqual(await Workspace.countDocuments({ userId: me._id }), 0)
 })

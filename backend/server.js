@@ -12,6 +12,7 @@ const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
 const PendingDeletion = require('./models/PendingDeletion')
 const { retryPendingDeletions } = require('./services/accountDeletion')
+const { normaliseOrigin } = require('./config')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
 // FRONTEND_ORIGIN is required because without it sign-in and every /v1/me write fail closed (403 bad_origin), so a deploy missing it
@@ -21,6 +22,16 @@ for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI', 'FRONTE
     console.error(`Missing required environment variable: ${name}`)
     process.exit(1)
   }
+}
+
+// normalised once here so the CORS header and the Origin guard both get the exact form a browser sends; a value that can never match
+// fails the start (naming the variable, never its value) instead of silently refusing every sign-in and write
+let frontendOrigin
+try {
+  frontendOrigin = normaliseOrigin(process.env.FRONTEND_ORIGIN)
+} catch (err) {
+  console.error(err.message)
+  process.exit(1)
 }
 
 // start is async because the database connection must be up before we accept traffic
@@ -53,6 +64,7 @@ const start = async () => {
   const retryDeletions = async (minAgeMs) => {
     try {
       const done = await retryPendingDeletions({ minAgeMs })
+      // only finished and abandoned are logged (each deletion once); `swept` repeats hourly through the grace period and would be noise
       if (done.finished || done.abandoned) console.log(`Pending account deletions: ${done.finished} finished, ${done.abandoned} abandoned`)
     } catch (err) {
       console.error(`Pending account deletion retry failed: ${err && err.name}`)
@@ -77,7 +89,7 @@ const start = async () => {
     // public by design; /auth/config hands it to the frontend
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     sessionSecret: process.env.SESSION_SECRET,
-    clientOrigin: process.env.FRONTEND_ORIGIN,
+    clientOrigin: frontendOrigin,
     // sign-in is optional; articles are public during the free month
     signinRequired: process.env.SIGNIN_REQUIRED === '1',
     // Secure cookies need HTTPS, which local dev lacks, so only enforce it in production

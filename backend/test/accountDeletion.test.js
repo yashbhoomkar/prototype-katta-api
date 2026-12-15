@@ -48,7 +48,7 @@ test('a failed user delete, then retry: note removed, the account and all data s
   // work saved after the failure
   await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
 
-  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 0, abandoned: 1 })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 0, finished: 0, abandoned: 1 })
   assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
   assert.strictEqual(await User.countDocuments({ _id: id }), 1)
   assert.strictEqual(await Session.countDocuments({ userId: id }), 1)
@@ -72,7 +72,7 @@ test('a failed data delete after the commit, then retry: data gone, note kept in
   assert.strictEqual(await User.countDocuments({ _id: id }), 0)
   assert.strictEqual(await Workspace.countDocuments({ userId: id }), 1)
 
-  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 1, abandoned: 0 })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 1, finished: 0, abandoned: 0 })
   assert.strictEqual(await rowsOf(id), 0)
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
 })
@@ -86,7 +86,7 @@ test('an orphan workspace for a gone user with a note is swept by the retry', as
   assert.strictEqual(await Workspace.countDocuments({ userId: id }), 0)
 })
 
-// Intent: after the grace period nothing can still be writing, so the note itself is dropped (and not before)
+// Intent: after the grace period nothing can still be writing, so the note itself is dropped (and not before), and each deletion is counted as finished once
 test('a note older than the grace period with the user gone is removed, a younger one is kept', async () => {
   const old = await seed('g-old')
   const fresh = await seed('g-fresh')
@@ -94,7 +94,9 @@ test('a note older than the grace period with the user gone is removed, a younge
   await deleteAccount(fresh)
   await PendingDeletion.updateOne({ userId: old }, { $set: { at: new Date(Date.now() - 25 * HOUR) } })
 
-  await retryPendingDeletions({ minAgeMs: 0 })
+  // swept counts both gone users; finished counts only the note really removed, so one deletion is reported once, not on every run
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 2, finished: 1, abandoned: 0 })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 1, finished: 0, abandoned: 0 })
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: old }), 0)
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: fresh }), 1)
 })
@@ -103,7 +105,7 @@ test('a note older than the grace period with the user gone is removed, a younge
 test('a note for an existing user younger than the minimum age is untouched', async () => {
   const id = await seed('g-a')
   await PendingDeletion.create({ userId: id, at: new Date() })
-  assert.deepStrictEqual(await retryPendingDeletions(), { finished: 0, abandoned: 0 })
+  assert.deepStrictEqual(await retryPendingDeletions(), { swept: 0, finished: 0, abandoned: 0 })
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
   assert.strictEqual(await rowsOf(id), 4)
 })
@@ -114,7 +116,7 @@ test('retryPendingDeletions settles a mix of gone and live users in one run', as
   await deleteAccount(gone1)
   await deleteAccount(gone2)
   await PendingDeletion.create({ userId: live, at: new Date() })
-  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 2, abandoned: 1 })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 2, finished: 0, abandoned: 1 })
   assert.strictEqual(await rowsOf(gone1) + await rowsOf(gone2), 0)
   assert.strictEqual(await rowsOf(live), 4)
   assert.strictEqual(await rowsOf(bystander), 4)
@@ -148,12 +150,38 @@ test('the retry does not delete a note that was refreshed after it read the user
       return result
     },
   }))
-  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 1000 }), { finished: 0, abandoned: 0 })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 1000 }), { swept: 0, finished: 0, abandoned: 0 })
   t.mock.restoreAll()
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
 
   // a late save's row for the now-gone user, which only a surviving note lets the next run sweep
   await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
-  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 1, abandoned: 0 })
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 1, finished: 0, abandoned: 0 })
   assert.strictEqual(await rowsOf(id), 0)
+})
+
+// Intent: a FRONTEND_ORIGIN that can never equal a browser's Origin must stop the server at startup, naming the variable but never printing the value
+test('server.js exits at startup when FRONTEND_ORIGIN is not a valid origin', () => {
+  for (const bad of ['localhost:5173', 'not a url secret-ish-value']) {
+    const run = spawnSync(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+      // empty temp dir as cwd so a developer's .env can't interfere
+      cwd: os.tmpdir(),
+      env: { PATH: process.env.PATH, GOOGLE_CLIENT_ID: 'x', SESSION_SECRET: 'x', MONGODB_URI: 'mongodb://127.0.0.1:1/x', FRONTEND_ORIGIN: bad },
+      encoding: 'utf8',
+      timeout: 20000,
+    })
+    assert.strictEqual(run.status, 1)
+    assert.match(run.stderr, /FRONTEND_ORIGIN is not a valid origin/)
+    assert.ok(!run.stderr.includes(bad) && !run.stdout.includes(bad), 'the value must not be printed')
+  }
+})
+
+// Intent: every spelling of the same origin must collapse to the exact form a browser sends, and unusable values must throw
+test('normaliseOrigin collapses equivalent spellings and rejects unusable values', () => {
+  const { normaliseOrigin } = require('../config')
+  for (const same of ['https://x.cc', 'https://x.cc/', 'https://X.CC', 'https://x.cc:443', 'https://x.cc:443/path']) {
+    assert.strictEqual(normaliseOrigin(same), 'https://x.cc')
+  }
+  assert.strictEqual(normaliseOrigin('http://localhost:5173/'), 'http://localhost:5173')
+  for (const bad of ['', 'localhost:5173', 'file:///tmp', 'nonsense']) assert.throws(() => normaliseOrigin(bad), /not a valid origin/)
 })

@@ -52,11 +52,11 @@ const deleteAccount = async (userId) => {
 // - user exists and the note is older than minAgeMs: the deletion never committed (the delete failed or the process died first),
 //   so only the note goes; the person's data is never touched, including work saved after the failure
 // - user exists and the note is young: a deletion may be running right now, so leave it
-// minAgeMs and graceMs are injectable so tests need not wait; returns counts for the log
+// minAgeMs and graceMs are injectable so tests need not wait; returns counts { swept, finished, abandoned } for the log
 const retryPendingDeletions = async ({ minAgeMs = 5 * 60 * 1000, graceMs = 24 * 60 * 60 * 1000 } = {}) => {
   const now = Date.now()
   const notes = await PendingDeletion.find({}).lean()
-  if (notes.length === 0) return { finished: 0, abandoned: 0 }
+  if (notes.length === 0) return { swept: 0, finished: 0, abandoned: 0 }
 
   // one query for all of them, then Set lookups, not a query per user
   const existing = new Set((await User.find({ _id: { $in: notes.map((n) => n.userId) } }, { _id: 1 }).lean()).map((u) => String(u._id)))
@@ -72,13 +72,16 @@ const retryPendingDeletions = async ({ minAgeMs = 5 * 60 * 1000, graceMs = 24 * 
     const result = await PendingDeletion.deleteMany({ userId: { $in: abandonedIds }, at: { $lte: new Date(now - minAgeMs) } })
     abandoned = result.deletedCount
   }
+  let finished = 0
   if (gone.length) {
     await cleanup(gone.map((n) => n.userId))
     // no age race here: a gone user can't send a request, so nothing can refresh these notes between the read and the delete
     const expired = gone.filter((n) => n.at.getTime() <= now - graceMs)
-    if (expired.length) await PendingDeletion.deleteMany({ userId: { $in: expired.map((n) => n.userId) } })
+    if (expired.length) finished = (await PendingDeletion.deleteMany({ userId: { $in: expired.map((n) => n.userId) } })).deletedCount
   }
-  return { finished: gone.length, abandoned }
+  // swept = users whose leftovers were cleaned this run (the same user again on every run during the grace period);
+  // finished = deletions whose note was really removed, so each deletion counts once, which is what a log line should report
+  return { swept: gone.length, finished, abandoned }
 }
 
 // the save routes call this after every write: if the user was deleted meanwhile, they clean up what they just wrote
