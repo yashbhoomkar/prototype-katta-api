@@ -3,6 +3,7 @@ const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
 const { MAX_ANSWER_LENGTH, MAX_DESIGN_BYTES } = require('../models/Workspace')
 const { isObject, isSlug } = require('../models/rules')
+const { userExists } = require('../services/accountDeletion')
 
 // the fields the client may see; a whitelist so userId and _id never leak
 // design is stored as JSON text (see models/Workspace.js), so it is parsed back here and the API shape stays an object
@@ -20,7 +21,16 @@ const checkBody = (body) => {
   // an array or a number would be valid JSON but is not a canvas; null means nothing drawn yet
   if (design !== null && !isObject(design)) return { message: 'design must be null or an object' }
   // bytes, not characters, because the stored size is what we bound
-  const designText = design === null ? null : JSON.stringify(design)
+  // a canvas nested deeper than the stack allows makes JSON.stringify throw a RangeError; that is the client's bad input, not our 500
+  let designText = null
+  if (design !== null) {
+    try {
+      designText = JSON.stringify(design)
+    } catch (err) {
+      if (err instanceof RangeError) return { message: 'design is too deeply nested' }
+      throw err
+    }
+  }
   if (designText !== null && Buffer.byteLength(designText) > MAX_DESIGN_BYTES) return { message: `design must be at most ${MAX_DESIGN_BYTES} bytes` }
   if (!Number.isInteger(version) || version < 0) return { message: 'version must be an integer of 0 or more' }
   return { answer, design, designText, version }
@@ -95,6 +105,17 @@ const createWorkspaceController = (problemStore) => {
       ).lean()
       // no match = a newer save exists, or the row was deleted meanwhile
       if (!saved) return conflict(res, userId, problem)
+    }
+
+    // the user may have been deleted while this request was running (it passed sign-in before the delete started); the deletion removes
+    // the user before the data, so checking after the writes is airtight: if the user still exists the data sweep comes later and removes
+    // these rows, and if not, this request removes them itself; one cheap query per save, never on reads
+    if (!(await userExists(userId))) {
+      await Promise.all([
+        Workspace.deleteOne({ userId, problem }),
+        Progress.deleteOne({ userId, kind: 'problem', slug: problem }),
+      ])
+      return res.status(401).json({ error: 'Signed out' })
     }
 
     // the request's own design object is what was stored, so it is sent back as is instead of parsing the text again

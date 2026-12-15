@@ -7,8 +7,8 @@ const { MAX_BODY_BYTES } = require('../models/Workspace')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../middleware/writeGuards')
 
 // every route here acts on the caller's own account, so every route carries the guards
-const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, deleteSweepDelayMs, articleStore, problemStore }, requireAuth) => {
-  const { deleteMe } = createMeController({ cookieOptions, sessionSecret, deleteSweepDelayMs })
+const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore }, requireAuth) => {
+  const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
   const { requireProblem, requireSlugShape, getWorkspace, putWorkspace, deleteWorkspace } = createWorkspaceController(problemStore)
   const { getProgress, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore })
   const router = express.Router()

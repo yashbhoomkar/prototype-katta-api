@@ -1,6 +1,7 @@
 // controller: the signed-in reader's ticks on articles and problems
 const Progress = require('../models/Progress')
 const { STATUSES } = require('../models/Progress')
+const { userExists } = require('../services/accountDeletion')
 
 // the URL says "articles" or "problems", the stored kind is singular; one table so the two never drift
 const KINDS = { articles: 'article', problems: 'problem' }
@@ -34,6 +35,12 @@ const createProgressController = ({ articleStore, problemStore }) => {
     const at = new Date()
     // upsert on the unique key, so the first and every later PUT are the same call; the key is the whole filter, so MongoDB retries a lost insert race itself
     await Progress.updateOne({ userId: req.user._id, kind, slug }, { $set: { status, at } }, { upsert: true })
+    // same race guard as the workspace save: if the account was deleted while this ran, remove the tick just written and say signed out
+    // (checked after the write because the deletion removes the user before the data; one query per write, none on reads)
+    if (!(await userExists(req.user._id))) {
+      await Progress.deleteOne({ userId: req.user._id, kind, slug })
+      return res.status(401).json({ error: 'Signed out' })
+    }
     res.status(200).json({ status, at })
   }
 

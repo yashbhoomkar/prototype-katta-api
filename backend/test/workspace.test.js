@@ -4,6 +4,7 @@ const assert = require('node:assert')
 const mongoose = require('mongoose')
 const Progress = require('../models/Progress')
 const Workspace = require('../models/Workspace')
+const User = require('../models/User')
 const { ORIGIN, useDatabase, serveApp, signIn, call } = require('./helpers')
 
 const servers = useDatabase()
@@ -362,4 +363,61 @@ test('a first save still answers 200 when marking the problem attempted fails', 
   assert.strictEqual((await Workspace.findOne({}).lean()).answer, 'kept')
   // only the error's name is logged, never its message or any user data
   assert.deepStrictEqual(logged, ['Marking a problem attempted failed: MongoServerError'])
+})
+
+// Intent: a user deleted between a save's write and its existence check must leave no row behind (the race the check closes), and the client is told it is signed out
+test('a save for a user deleted mid-request removes its own rows and answers 401', async (t) => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const original = User.exists
+  // the deletion lands exactly between the writes and the check: the user (and, as account deletion would, nothing else yet) is gone
+  t.mock.method(User, 'exists', async function (...args) {
+    await User.deleteMany({})
+    return original.apply(this, args)
+  })
+  // first save (insert plus tick), then an update, both hit the check
+  const first = await save(url, cookie, { answer: 'x', design: null, version: 0 })
+  assert.strictEqual(first.status, 401)
+  assert.deepStrictEqual(await first.json(), { error: 'Signed out' })
+  assert.strictEqual(await Workspace.countDocuments({}), 0)
+  assert.strictEqual(await Progress.countDocuments({}), 0)
+})
+
+// Intent: the same guard covers the update path (version above 0), which is a different write
+test('an update for a user deleted mid-request removes the row and answers 401', async (t) => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  assert.strictEqual((await save(url, cookie, { answer: 'x', design: null, version: 0 })).status, 200)
+  const original = User.exists
+  t.mock.method(User, 'exists', async function (...args) {
+    await User.deleteMany({})
+    return original.apply(this, args)
+  })
+  const res = await save(url, cookie, { answer: 'y', design: null, version: 1 })
+  assert.strictEqual(res.status, 401)
+  assert.strictEqual(await Workspace.countDocuments({}), 0)
+})
+
+// Intent: the check is one query per write and none on reads, so it cannot become per-request overhead on GET
+test('a save checks the user once, and a GET not at all', async (t) => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const exists = t.mock.method(User, 'exists')
+  await save(url, cookie, { answer: 'x', design: null, version: 0 })
+  assert.strictEqual(exists.mock.callCount(), 1)
+  await get(url, cookie)
+  assert.strictEqual(exists.mock.callCount(), 1)
+})
+
+// Intent: a canvas nested deeper than the stack makes JSON.stringify throw; that must be a 400 naming the field, not a 500
+test('a design nested 100,000 levels deep is 400 design is too deeply nested', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const depth = 100000
+  // built as text, not with JSON.stringify, which is the very call that cannot handle it
+  const raw = `{"answer":"","design":{"a":${'['.repeat(depth)}${']'.repeat(depth)}},"version":0}`
+  const res = await call(url, 'PUT', route(), { cookie, raw })
+  assert.strictEqual(res.status, 400)
+  assert.deepStrictEqual(await res.json(), { error: 'design is too deeply nested' })
+  assert.strictEqual(await Workspace.countDocuments({}), 0)
 })

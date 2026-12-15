@@ -2,6 +2,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const Progress = require('../models/Progress')
+const User = require('../models/User')
 const { store, problemStore, useDatabase, serveApp, signIn, call } = require('./helpers')
 
 const servers = useDatabase()
@@ -141,5 +142,20 @@ test('PUT and DELETE with a bad Origin are 403', async () => {
   const put = await call(url, 'PUT', '/progress/articles/caching', { cookie, origin: 'http://evil.example', body: { status: 'read' } })
   assert.strictEqual(put.status, 403)
   assert.strictEqual((await call(url, 'DELETE', '/progress/articles/caching', { cookie, origin: null })).status, 403)
+  assert.strictEqual(await Progress.countDocuments({}), 0)
+})
+
+// Intent: a tick written for a user deleted mid-request must be removed again and the client told it is signed out
+test('a PUT for a user deleted mid-request removes its tick and answers 401', async (t) => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const original = User.exists
+  t.mock.method(User, 'exists', async function (...args) {
+    await User.deleteMany({})
+    return original.apply(this, args)
+  })
+  const res = await putArticle(url, cookie, 'caching', { status: 'read' })
+  assert.strictEqual(res.status, 401)
+  assert.deepStrictEqual(await res.json(), { error: 'Signed out' })
   assert.strictEqual(await Progress.countDocuments({}), 0)
 })

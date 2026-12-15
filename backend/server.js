@@ -10,6 +10,8 @@ const { loadSite } = require('./services/siteStore')
 const { checkCrossRefs } = require('./services/crossRefs')
 const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
+const PendingDeletion = require('./models/PendingDeletion')
+const { retryPendingDeletions } = require('./services/accountDeletion')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
 for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI']) {
@@ -38,9 +40,22 @@ const start = async () => {
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
 
-  // the 409 on a double first save and the one-tick-per-slug rule both rest on these unique indexes, so wait for them before
+  // the 409 on a double first save, the one-tick-per-slug rule and one note per deletion all rest on these unique indexes, so wait for them before
   // taking traffic instead of trusting the background build to have finished
-  await Promise.all([Workspace.init(), Progress.init()])
+  await Promise.all([Workspace.init(), Progress.init(), PendingDeletion.init()])
+
+  // finish any account deletion that a crash or a database error left half done: once now, then hourly, so a failed delete
+  // doesn't wait for the next restart; unref so the timer never keeps the process alive; only counts and error names are logged
+  const retryDeletions = async () => {
+    try {
+      const done = await retryPendingDeletions()
+      if (done) console.log(`Finished ${done} pending account deletions`)
+    } catch (err) {
+      console.error(`Pending account deletion retry failed: ${err && err.name}`)
+    }
+  }
+  await retryDeletions()
+  setInterval(retryDeletions, 60 * 60 * 1000).unref()
 
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)

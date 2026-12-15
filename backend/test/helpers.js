@@ -8,6 +8,7 @@ const User = require('../models/User')
 const Session = require('../models/Session')
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
+const PendingDeletion = require('../models/PendingDeletion')
 const { TERMS_VERSION } = require('../config')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
@@ -35,10 +36,10 @@ const useDatabase = () => {
     mongod = await MongoMemoryServer.create()
     await mongoose.connect(mongod.getUri())
     // indexes are built before the first test so the unique-key behaviour (409, one tick per slug) is really in force
-    await Promise.all([Workspace.init(), Progress.init()])
+    await Promise.all([Workspace.init(), Progress.init(), PendingDeletion.init()])
   })
   beforeEach(async () => {
-    await Promise.all([Session.deleteMany({}), User.deleteMany({}), Workspace.deleteMany({}), Progress.deleteMany({})])
+    await Promise.all([Session.deleteMany({}), User.deleteMany({}), Workspace.deleteMany({}), Progress.deleteMany({}), PendingDeletion.deleteMany({})])
   })
   after(async () => {
     servers.forEach((s) => s.close())

@@ -13,8 +13,7 @@ const createSiteRoutes = require('./routes/site')
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
 // meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
-// deleteSweepDelayMs is the wait before account deletion's second sweep; an option so a test need not wait 10 s
-const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, deleteSweepDelayMs }) => {
+const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(sessionSecret, secureCookie)
@@ -44,7 +43,7 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
-    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, deleteSweepDelayMs, articleStore: store, problemStore,
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore,
   }, requireAuth))
   v1.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in
