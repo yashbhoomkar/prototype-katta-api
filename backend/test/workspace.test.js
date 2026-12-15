@@ -422,17 +422,22 @@ test('a design nested 100,000 levels deep is 400 design is too deeply nested', a
   assert.strictEqual(await Workspace.countDocuments({}), 0)
 })
 
-// Intent: a failed post-write check must not claim "signed out" for what is most likely a live account; it is a plain 500
-test('a save answers 500, not 401, when the post-write user check throws', async (t) => {
+// Intent: the write succeeded, so a failed post-write check must answer 200 (not 500, which would make a first-save client retry into a 409 against its own content) and keep the row
+test('a save answers 200 and keeps its row when the post-write user check throws', async (t) => {
   const url = await serve()
   const cookie = await signIn(url)
   t.mock.method(User, 'exists', () => Promise.reject(Object.assign(new Error('db down'), { name: 'MongoNetworkError' })))
   const origError = console.error
-  console.error = () => {}
+  const logged = []
+  console.error = (...args) => logged.push(args.join(' '))
   try {
-    const res = await save(url, cookie, { answer: 'x', design: null, version: 0 })
-    assert.strictEqual(res.status, 500)
+    const res = await save(url, cookie, { answer: 'kept', design: null, version: 0 })
+    assert.strictEqual(res.status, 200)
+    assert.strictEqual((await res.json()).workspace.version, 1)
   } finally {
     console.error = origError
   }
+  assert.strictEqual((await Workspace.findOne({}).lean()).answer, 'kept')
+  // only the error's name is logged
+  assert.ok(logged.some((l) => l.includes('MongoNetworkError') && !l.includes('db down')))
 })

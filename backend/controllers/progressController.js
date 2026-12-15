@@ -36,7 +36,7 @@ const createProgressController = ({ articleStore, problemStore }) => {
     // upsert on the unique key, so the first and every later PUT are the same call; the key is the whole filter, so MongoDB retries a lost insert race itself
     await Progress.updateOne({ userId: req.user._id, kind, slug }, { $set: { status, at } }, { upsert: true })
     // same post-write guard as the workspace save: if the account was deleted while this ran, remove the tick just written and say
-    // signed out; a failed cleanup is still a 401 (the deletion retry sweeps what is left), a failed check a plain 500 (one query per write, none on reads)
+    // signed out; a failed cleanup is still a 401 (the deletion retry sweeps what is left), a failed check counts as a live account and answers 200 because the write worked (one query per write, none on reads)
     if (await signedOutAfterWrite(req.user._id, () => Progress.deleteOne({ userId: req.user._id, kind, slug }))) {
       return res.status(401).json({ error: 'Signed out' })
     }

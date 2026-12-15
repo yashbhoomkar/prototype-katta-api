@@ -31,11 +31,18 @@ const cleanup = (ids) => Promise.all(deleters.filter((d) => !d.commit).map((d) =
 // 2. delete the user row: the commit, after which no new request can sign in;
 // 3. delete sessions and data;
 // the note is NOT removed at the end: it stays through a grace period so the retry sweeps rows a late save may still write
-// any failure is just rethrown (a 500): the retry works out from the user row which case it was
+// a failure before or at the commit is rethrown (a 500, nothing deleted, safe to repeat); the retry works out from the user row which case it was
+// a failure after the commit is NOT rethrown: the account is deleted, so the caller should get its success (204, cookie cleared) and
+// the person is not told to retry something that already happened; the leftover rows are logged by error name only and the retry,
+// which the surviving note guarantees, finishes them
 const deleteAccount = async (userId) => {
   await PendingDeletion.updateOne({ userId }, { $set: { at: new Date() } }, { upsert: true })
   await commitDeleter.deleteFor([userId])
-  await cleanup([userId])
+  try {
+    await cleanup([userId])
+  } catch (err) {
+    console.error(`Account cleanup after deletion failed, the retry will finish it: ${err && err.name}`)
+  }
 }
 
 // the one job of this function is to settle every note, in a few batched queries however many there are
@@ -71,11 +78,17 @@ const userExists = async (userId) => !!(await User.exists({ _id: userId }))
 
 // the shared post-write guard of the save routes; returns true when the caller must answer 401 "Signed out"
 // removeOwnRows deletes the rows the request just wrote; it is the fast path, not the guarantee: the retry sweeps anything left
-// for the grace period, so a failed cleanup is logged by error name only and still answers 401
-// a failed existence check is NOT caught: the save most likely worked for a live account, so "signed out" would be a false claim
-// that sends the person to sign in; it surfaces as a plain 500, and if the account was in fact gone the retry sweeps the rows
+// for the grace period, so a failed cleanup is logged by error name only and still answers 401 (the account is confirmed gone)
+// a failed existence check is treated as "account is live" (false): the write already succeeded, and a 500 would make a first-save
+// client retry with version 0 and hit a 409 against its own content; if the account was in fact gone, the retry sweeps the row
+// within the grace period, so nothing is kept longer than that
 const signedOutAfterWrite = async (userId, removeOwnRows) => {
-  if (await userExists(userId)) return false
+  try {
+    if (await userExists(userId)) return false
+  } catch (err) {
+    console.error(`Post-write account check failed, treating the account as live: ${err && err.name}`)
+    return false
+  }
   try {
     await removeOwnRows()
   } catch (err) {

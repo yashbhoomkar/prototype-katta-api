@@ -56,11 +56,18 @@ test('a failed user delete, then retry: note removed, the account and all data s
   assert.strictEqual(await Progress.countDocuments({ userId: id }), 1)
 })
 
-// Intent: a cleanup step that fails after the commit is finished by the retry, and the note stays because the grace period has not passed
+// Intent: a cleanup step that fails after the commit does not fail deleteAccount; the retry finishes it, and the note stays because the grace period has not passed
 test('a failed data delete after the commit, then retry: data gone, note kept inside the grace period', async (t) => {
   const id = await seed('g-a')
   t.mock.method(Workspace, 'deleteMany', () => rejection('disk full'))
-  await assert.rejects(() => deleteAccount(id), /disk full/)
+  // after the commit a cleanup failure is logged, not thrown: the account is deleted and the retry finishes it
+  const origError = console.error
+  console.error = () => {}
+  try {
+    await deleteAccount(id)
+  } finally {
+    console.error = origError
+  }
   t.mock.restoreAll()
   assert.strictEqual(await User.countDocuments({ _id: id }), 0)
   assert.strictEqual(await Workspace.countDocuments({ userId: id }), 1)

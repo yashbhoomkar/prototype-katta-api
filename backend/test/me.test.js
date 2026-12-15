@@ -10,6 +10,8 @@ const Session = require('../models/Session')
 const { TERMS_VERSION } = require('../config')
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
+const PendingDeletion = require('../models/PendingDeletion')
+const { retryPendingDeletions } = require('../services/accountDeletion')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
 
@@ -40,6 +42,8 @@ beforeEach(async () => {
   await User.deleteMany({})
   await Workspace.deleteMany({})
   await Progress.deleteMany({})
+  // deletions leave a note for the grace period, so earlier tests' notes would otherwise be counted by the retry test
+  await PendingDeletion.deleteMany({})
 })
 after(async () => {
   servers.forEach((s) => s.close())
@@ -250,4 +254,45 @@ test('a clientOrigin with trailing slashes still accepts the exact Origin, and a
   assert.strictEqual((await put(`${ORIGIN}/`)).status, 403)
   assert.strictEqual((await put(null)).status, 403)
   assert.strictEqual((await put('http://evil.example')).status, 403)
+})
+
+// Intent: the CORS layer must expose Retry-After, or a cross-origin frontend can't read the backoff hint on a 429
+test('a 429 for an allowed Origin exposes Retry-After to the browser', async () => {
+  const url = await serve({ meWriteLimit: 1 })
+  const cookie = await signIn(url)
+  const put = () => fetch(`${url}/v1/me/progress/articles/caching`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: ORIGIN },
+    body: JSON.stringify({ status: 'read' }),
+  })
+  await put()
+  const limited = await put()
+  assert.strictEqual(limited.status, 429)
+  assert.match(limited.headers.get('access-control-expose-headers'), /Retry-After/i)
+})
+
+// Intent: once the user row is deleted the account is gone, so a failing cleanup must not turn DELETE into a 500: it answers 204 with the cookie cleared, the note stays, and the retry removes the leftovers
+test('DELETE /v1/me answers 204 when cleanup fails after the user row is gone, and the retry finishes it', async (t) => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const me = await User.findOne({ googleSub: 'g-del' })
+  await Workspace.create({ userId: me._id, problem: 'restaurant-search', version: 1, updatedAt: new Date() })
+  t.mock.method(Workspace, 'deleteMany', () => Promise.reject(Object.assign(new Error('disk full'), { name: 'MongoServerError' })))
+  const origError = console.error
+  console.error = () => {}
+  let res
+  try {
+    res = await del(url, cookie, { confirm: 'delete my account' })
+  } finally {
+    console.error = origError
+    t.mock.restoreAll()
+  }
+  assert.strictEqual(res.status, 204)
+  assert.match(res.headers.get('set-cookie'), /^tk_session=;/)
+  assert.strictEqual(await User.countDocuments({ _id: me._id }), 0)
+  assert.strictEqual(await PendingDeletion.countDocuments({ userId: me._id }), 1)
+  assert.strictEqual(await Workspace.countDocuments({ userId: me._id }), 1)
+
+  assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { finished: 1, abandoned: 0 })
+  assert.strictEqual(await Workspace.countDocuments({ userId: me._id }), 0)
 })

@@ -21,7 +21,9 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   // global middleware: allow only our own frontend origin (false = none) and let it send the session cookie
   // strip trailing slashes once so a 'https://x.cc/' env value matches the browser's 'https://x.cc' in both the CORS header and the Origin guard
   const origin = clientOrigin ? clientOrigin.replace(/\/+$/, '') : clientOrigin
-  app.use(cors({ origin: origin || false, credentials: true }))
+  // exposedHeaders because Retry-After is not a CORS-safelisted response header: without it a cross-origin frontend can't read the
+  // limiter's backoff hint on a 429 and would have to guess how long to wait
+  app.use(cors({ origin: origin || false, credentials: true, exposedHeaders: ['Retry-After'] }))
   // the default 100 KB body limit for every route except the workspace save, which sets its own bigger limit in routes/me.js;
   // this parser must skip it, or it would reject a 150 KB canvas with 413 before that route's parser (and sign-in) ever ran
   const parseJson = express.json()
