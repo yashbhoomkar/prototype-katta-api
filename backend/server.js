@@ -8,13 +8,30 @@ const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
 const { checkCrossRefs } = require('./services/crossRefs')
+const Workspace = require('./models/Workspace')
+const Progress = require('./models/Progress')
+const PendingDeletion = require('./models/PendingDeletion')
+const { retryPendingDeletions } = require('./services/accountDeletion')
+const { normaliseOrigin } = require('./config')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
-for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI']) {
+// FRONTEND_ORIGIN is required because without it sign-in and every /v1/me write fail closed (403 bad_origin), so a deploy missing it
+// would start fine and then refuse every reader; failing here makes the mistake obvious (the deploy workflow always sets it)
+for (const name of ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'MONGODB_URI', 'FRONTEND_ORIGIN']) {
   if (!process.env[name]) {
     console.error(`Missing required environment variable: ${name}`)
     process.exit(1)
   }
+}
+
+// normalised once here so the CORS header and the Origin guard both get the exact form a browser sends; a value that can never match
+// fails the start (naming the variable, never its value) instead of silently refusing every sign-in and write
+let frontendOrigin
+try {
+  frontendOrigin = normaliseOrigin(process.env.FRONTEND_ORIGIN)
+} catch (err) {
+  console.error(err.message)
+  process.exit(1)
 }
 
 // start is async because the database connection must be up before we accept traffic
@@ -36,6 +53,26 @@ const start = async () => {
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
 
+  // the 409 on a double first save, the one-tick-per-slug rule and one note per deletion all rest on these unique indexes, so wait for them before
+  // taking traffic instead of trusting the background build to have finished
+  await Promise.all([Workspace.init(), Progress.init(), PendingDeletion.init()])
+
+  // finish any account deletion that a crash or a database error left half done: once now, then hourly, so a failed delete
+  // doesn't wait for the next restart; unref so the timer never keeps the process alive; only counts and error names are logged
+  // minAgeMs: at startup nothing is running yet, so every note is a leftover and is finished at once (0); the hourly run keeps the
+  // default 5 minutes so it can't race a deletion that a live request started a moment ago
+  const retryDeletions = async (minAgeMs) => {
+    try {
+      const done = await retryPendingDeletions({ minAgeMs })
+      // only finished and abandoned are logged (each deletion once); `swept` repeats hourly through the grace period and would be noise
+      if (done.finished || done.abandoned) console.log(`Pending account deletions: ${done.finished} finished, ${done.abandoned} abandoned`)
+    } catch (err) {
+      console.error(`Pending account deletion retry failed: ${err && err.name}`)
+    }
+  }
+  await retryDeletions(0)
+  setInterval(() => retryDeletions(), 60 * 60 * 1000).unref()
+
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
   const verifyToken = async (credential) => {
@@ -52,7 +89,7 @@ const start = async () => {
     // public by design; /auth/config hands it to the frontend
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     sessionSecret: process.env.SESSION_SECRET,
-    clientOrigin: process.env.FRONTEND_ORIGIN,
+    clientOrigin: frontendOrigin,
     // sign-in is optional; articles are public during the free month
     signinRequired: process.env.SIGNIN_REQUIRED === '1',
     // Secure cookies need HTTPS, which local dev lacks, so only enforce it in production

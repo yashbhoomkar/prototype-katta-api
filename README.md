@@ -2,7 +2,7 @@
 
 An Express backend (Net Ninja "MERN Stack Tutorial" layout) that serves system design articles and handles Google sign-in.
 
-The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB only stores users.
+The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces and their progress ticks, and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
 
 ## Layout
 
@@ -11,8 +11,8 @@ The site is free for now: there is no free/paid logic. Articles are JSON files i
 | `backend/` | The Express app (`app.js` builds it, `server.js` starts it) |
 | `backend/routes/` | Which URL maps to which controller |
 | `backend/controllers/` | What to do when a route is hit |
-| `backend/middleware/` | Code that runs before the routes (logger, `requireAuth`) |
-| `backend/models/` | `Article.js` and `Problem.js` (plain validators), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js` (Mongoose) |
+| `backend/middleware/` | Code that runs before the routes (logger, `requireAuth`, `writeGuards.js`: no-store, Origin check and write rate limit for `/v1/me`) |
+| `backend/models/` | `Article.js` and `Problem.js` (plain validators), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js`, `Session.js`, `Workspace.js`, `Progress.js` and `PendingDeletion.js` (Mongoose) |
 | `backend/services/` | `contentStore.js` is the generic file loader; `articleStore.js` and `problemStore.js` use it; `crossRefs.js` checks links between the two |
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
 | `content/articles/<type>/<slug>.json` | The articles |
@@ -29,7 +29,7 @@ npm run dev            # or: npm start
 npm test
 ```
 
-The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_URI` is missing, or if any article is invalid (every error is listed).
+The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `MONGODB_URI` or `FRONTEND_ORIGIN` is missing, or if any article is invalid (every error is listed).
 
 ## Environment variables
 
@@ -40,8 +40,8 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 | `ACCOUNTS_DB` | Database that holds users and sessions (optional, default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration) |
 | `GOOGLE_CLIENT_ID` | Google OAuth client ID, used as the ID token audience (required) |
 | `SESSION_SECRET` | Secret that signs the session cookie (required) |
-| `FRONTEND_ORIGIN` | Frontend origin allowed by CORS, with credentials |
-| `SIGNIN_REQUIRED` | `1` requires sign-in for `/articles` (default off) |
+| `FRONTEND_ORIGIN` | Frontend origin allowed by CORS, with credentials (required: the server will not start without it). Also the only `Origin` that sign-in, sign-out and `/v1/me` writes accept (`403 bad_origin` otherwise); trailing slashes in the value are ignored |
+| `SIGNIN_REQUIRED` | `1` requires sign-in for `/v1/articles` (default off) |
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
 | `PROBLEMS_DIR` | Problem directory (default `content/problems` at the repo root) |
 | `SITE_FILE` | Site config file (default `content/site.json` at the repo root) |
@@ -50,20 +50,37 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET` or `MONGODB_
 
 ## Routes
 
+Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"Not found"}`. `GET /health` is the one exception and stays at the root, because the deploy workflow curls it and it is infrastructure, not the API. It returns `200` `{status,articles,release?}`.
+
 | Route | Result |
 | --- | --- |
-| `GET /site` | `200` the site config `{name,tagline,nav,example,updated}` plus `counts` `{articles:{total,byType},problems:{total,byDifficulty}}` computed at startup. Always public; `ETag`/`304`. |
-| `GET /articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
-| `GET /articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
-| `GET /problems` | `200` `{"problems":[{slug,title,difficulty,topics,updated}]}` (header fields only), easy first. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
-| `GET /problems/:slug` | `200` `{"problem":{...full problem}}`, or `404` `{"error":"Problem not found"}` |
-| `POST /auth/google` | Body `{credential}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential, `401` failed verification or unverified email. |
-| `GET /auth/config` | `200` `{enabled:true,provider:'google',clientId,signinRequired}`. Public (a Google client ID is public by design), `Cache-Control: public, max-age=300`. |
-| `GET /auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
-| `POST /auth/signout` | `204`, clears the cookie |
-| `DELETE /me` | Signed in only. Body `{"confirm":"delete my account"}` (otherwise `400`). Deletes the account and all its data (`services/accountDeletion.js`), clears the cookie, `204`. `401` without a session. |
+| `GET /v1/site` | `200` the site config `{name,tagline,nav,example,updated}` plus `counts` `{articles:{total,byType},problems:{total,byDifficulty}}` computed at startup. Always public; `ETag`/`304`. |
+| `GET /v1/articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
+| `GET /v1/articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
+| `GET /v1/problems` | `200` `{"problems":[{slug,number,title,difficulty,topics,updated}]}` (header fields only), sorted by `number`. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
+| `GET /v1/problems/:slug` | `200` `{"problem":{...full problem, number}}`, or `404` `{"error":"Problem not found"}` |
+| `POST /v1/auth/google` | Body `{credential,termsAccepted}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential or a wrong `termsAccepted` (`terms_required`), `401` failed verification or unverified email. Needs an `Origin` equal to `FRONTEND_ORIGIN`, else `403` `{"error":"bad_origin"}`. |
+| `GET /v1/auth/config` | `200` `{enabled:true,provider:'google',clientId,signinRequired,termsVersion}`. Public (a Google client ID is public by design), `Cache-Control: public, max-age=300`. |
+| `GET /v1/auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
+| `POST /v1/auth/signout` | `204`, clears the cookie. Needs the `Origin` (else `403` `bad_origin`). |
+| `POST /v1/auth/signout-all` | Signed in only. Deletes every session of the user (every browser), clears the cookie, `204`. `401` without a session. Needs the `Origin` (else `403` `bad_origin`). |
+| `DELETE /v1/me` | Signed in only. Body `{"confirm":"delete my account"}` (otherwise `400`). Deletes the account and all its data (`services/accountDeletion.js`). The commit point is deleting the user row: before it nothing is deleted and a failure is a `500` you can repeat; after it, sessions, workspaces and progress are cleanup that the server retries (at startup and hourly, `retryPendingDeletions`) until it works. A pending-deletion note stays for a 24 h grace period, so a late save's stray rows are swept too; a note whose user row still exists (the delete never committed) is just dropped and the person's data is left alone. A save that was already running when the delete committed checks, after its write, that the user still exists and removes its own rows if not (`401`). Clears the cookie, `204`. `401` without a session. |
+| `GET /v1/me/problems/:slug/workspace` | Signed in. `200` `{workspace:{answer,design,version,updatedAt}}`, or `{workspace:null}` before the first save. Unknown problem `404` `{"error":"Problem not found"}`. |
+| `PUT /v1/me/problems/:slug/workspace` | Signed in. Body `{answer,design,version}`: `answer` a string of at most 50,000 characters, `design` `null` or a JSON object (not an array) of at most 200,000 bytes serialized, `version` an integer of 0 or more (`0` = first save, otherwise the version last seen). `200` `{workspace}` with `version + 1`. `400` names the bad field, `413` over about 510 KB (200,000 bytes of design + 6 bytes for each of 50,000 answer characters + 10 KB, computed in `models/Workspace.js`; clients must send compact JSON, `JSON.stringify`'s default output without `\uXXXX` escaping of non-ASCII text, because that limit is sized for it), `400` `design is too deeply nested` for a canvas the server cannot serialize, `409` `{error:"version_conflict",workspace}` (current copy, or `null` if deleted) when the version is stale or another tab saved first. The first save (`version: 0`) also marks the problem `attempted` unless it already has a status; later saves leave the tick alone, so unticking a problem sticks. `design` is kept as JSON text, so keys like `$type` or `a.b` are fine. |
+| `DELETE /v1/me/problems/:slug/workspace` | Signed in. `204`, also when there was none. Progress is left as it is. Works for any well-formed slug (`^[a-z0-9][a-z0-9-]{0,63}$`, otherwise `404`), even for a problem since removed from the content, so saved work can always be deleted. |
+| `GET /v1/me/progress` | Signed in. `200` `{articles:{<slug>:{status,at}},problems:{<slug>:{status,at}}}` from one query; ticks for slugs that no longer exist are left out. |
+| `PUT /v1/me/progress/articles/:slug` | Signed in. Body `{status:"read"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Article not found"}`. |
+| `PUT /v1/me/progress/problems/:slug` | Signed in. Body `{status:"attempted"\|"solved"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Problem not found"}`. |
+| `DELETE /v1/me/progress/:kind/:slug` | Signed in. `kind` is `articles` or `problems`. `204`, also when there was nothing; any other kind is `404` `{"error":"Not found"}`. |
 
 Article and problem responses carry an `ETag` and `Cache-Control: public, max-age=300, stale-while-revalidate=86400`, and answer `If-None-Match` with `304`. When `SIGNIN_REQUIRED=1` they use `private` instead of `public`. Anything else returns `404` `{"error":"Not found"}`.
+
+`POST /v1/auth/google`, `/v1/auth/signout` and `/v1/auth/signout-all` change the session cookie, so they need the same `Origin` check (`403` `bad_origin`, and refused when `FRONTEND_ORIGIN` is unset). `GET /v1/auth/me` and those POSTs answer `Cache-Control: no-store`; `GET /v1/auth/config` stays public and cacheable.
+
+Everything under `/v1/me` is personal: responses are `Cache-Control: no-store`, and it needs the session cookie (`401` otherwise). A path under `/v1/me` that is not a route is the plain `404`, whoever asks. Writes (anything but `GET`/`HEAD`) also need:
+
+- an `Origin` header equal to `FRONTEND_ORIGIN`, else `403` `{"error":"bad_origin"}`. If `FRONTEND_ORIGIN` is not set, every `/v1/me` write is refused, so set it in every environment that serves the frontend;
+- to stay under the per-user rate limit (120 writes a minute, in memory per process), else `429` `{"error":"too_many_requests"}` with `Retry-After` in seconds.
 
 ## Adding an article
 
@@ -85,21 +102,21 @@ Article and problem responses carry an `ETag` and `Cache-Control: public, max-ag
 2. Use this shape (see `content/problems/restaurant-search.json`):
 
 ```
-{ "format": 1, "slug", "title", "difficulty" (easy|medium|hard), "topics": [1+ lowercase slugs], "updated" (YYYY-MM-DD),
+{ "format": 1, "slug", "number" (1, 2, 3 ...), "title", "difficulty" (easy|medium|hard), "topics": [1+ lowercase slugs], "updated" (YYYY-MM-DD),
   "related": { "articles": [slugs] },
   "sections": [{ "id", "title", "blocks": [...] }] }
 ```
 
-   `format` must be a known version. Format 1 requires the sections `brief`, `requirements` and `constraints`, first and in that order; more sections may follow, with unique lowercase ids and non-empty blocks. The required sections per version live in `FORMATS` in `backend/models/Problem.js`, so a new version is one entry. Block types come from the shared registry in `backend/models/blocks.js` (the same list articles use; a new type is one entry there).
+   `number` is the display number ("Problem 01"): a positive integer, unique across all problems, and the list is sorted by it. The slug never changes, the number may when the order does. `format` must be a known version. Format 1 requires the sections `brief`, `requirements` and `constraints`, first and in that order; more sections may follow, with unique lowercase ids and non-empty blocks. The required sections per version live in `FORMATS` in `backend/models/Problem.js`, so a new version is one entry. Block types come from the shared registry in `backend/models/blocks.js` (the same list articles use; a new type is one entry there).
 3. Every `related.articles` slug must be an existing article, and every article `lab` block's `problem` must be an existing problem. Restart the server: any error stops startup with every problem listed.
 
 ## Google sign-in flow
 
 1. The frontend shows the Google Identity Services button and receives an ID token (`credential`) in the browser.
-2. It shows "By signing in you accept the Terms and Privacy Policy" and sends `POST /auth/google` with `{ "credential": "<token>", "termsAccepted": "<termsVersion from GET /auth/config>" }` (a wrong or missing version is `400 terms_required`) and `credentials: 'include'`.
+2. It shows "By signing in you accept the Terms and Privacy Policy" and sends `POST /v1/auth/google` with `{ "credential": "<token>", "termsAccepted": "<termsVersion from GET /v1/auth/config>" }` (a wrong or missing version is `400 terms_required`) and `credentials: 'include'`.
 3. The API verifies the token with `google-auth-library` (audience `GOOGLE_CLIENT_ID`), requires `email_verified`, upserts the user by Google ID, sets `lastLoginAt` and records `terms` (version and time, kept unchanged on a repeat sign-in of the same version).
 4. It sets an httpOnly `tk_session` cookie (a random token; the database stores only its HMAC in `sessions`, 30 days sliding, capped at 90 days from sign-in, SameSite=Lax, path `/`, `Secure` in production) and returns the user.
-5. The frontend calls `GET /auth/me` to restore the session `POST /auth/signout` to sign out this browser and `POST /auth/signout-all` to sign out everywhere. All calls must use `credentials: 'include'`, and `FRONTEND_ORIGIN` must match the frontend origin.
+5. The frontend calls `GET /v1/auth/me` to restore the session `POST /v1/auth/signout` to sign out this browser and `POST /v1/auth/signout-all` to sign out everywhere. All calls must use `credentials: 'include'`, and `FRONTEND_ORIGIN` must match the frontend origin.
 
 ## Code comments
 

@@ -1,6 +1,6 @@
 // service: loads every problem file into memory once, at startup
 const { loadContent } = require('./contentStore')
-const { validateProblem, DIFFICULTIES } = require('../models/Problem')
+const { validateProblem, validateProblemNumbers } = require('../models/Problem')
 
 // problems sit flat in one folder; the list and detail bodies are built once so requests do no work
 const loadProblems = (dir) =>
@@ -8,12 +8,14 @@ const loadProblems = (dir) =>
     label: 'Problem',
     layout: 'flat',
     validate: validateProblem,
+    // numbers are unique across the set, which no single file can show, so it is checked once all files are read
+    check: validateProblemNumbers,
     build: (problem) => {
-      const { slug, title, difficulty, topics, updated } = problem
-      return { meta: { slug, title, difficulty, topics, updated }, body: { problem } }
+      const { slug, number, title, difficulty, topics, updated } = problem
+      return { meta: { slug, number, title, difficulty, topics, updated }, body: { problem } }
     },
-    // easy to hard is the learning order; slug breaks ties so the order is stable
-    compare: (a, b) => DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty) || a.slug.localeCompare(b.slug),
+    // the owner sets the order with `number` (unique, so no tie-break is needed); the list is the same sequence the reader sees
+    compare: (a, b) => a.number - b.number,
   })
 
 module.exports = { loadProblems }

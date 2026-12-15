@@ -18,7 +18,7 @@ const createProblemController = (store) => {
     // header fields only, so the list stays small however long the problem bodies get
     const problems = store.list
       .filter((p) => (!difficulty || p.difficulty === difficulty) && (!topic || p.topics.includes(topic)))
-      .map(({ slug, title, difficulty, topics, updated }) => ({ slug, title, difficulty, topics, updated }))
+      .map(({ slug, number, title, difficulty, topics, updated }) => ({ slug, number, title, difficulty, topics, updated }))
     // the list is tiny and topic is unbounded, so it is hashed per request instead of cached per query
     const json = JSON.stringify({ problems })
     sendCached(req, res, json, etagOf(json), SCOPE)

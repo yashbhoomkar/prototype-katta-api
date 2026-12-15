@@ -5,10 +5,13 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { loadArticles } = require('../services/articleStore')
+const { loadProblems } = require('../services/problemStore')
 const createApp = require('../app')
 
 // the real content is the fixture, so a bad article committed to git fails the tests too
 const realDir = path.join(__dirname, '..', '..', 'content', 'articles')
+// the app needs a problem store to be built (the /v1/me routes use it), though these tests never touch problems
+const realProblemsDir = path.join(__dirname, '..', '..', 'content', 'problems')
 const sample = JSON.parse(fs.readFileSync(path.join(realDir, 'concept', 'caching.json'), 'utf8'))
 
 // writes { 'concept/x.json': obj } into a temp dir and returns it
@@ -95,7 +98,7 @@ const serve = async () => {
     'concept/caching.json': sample,
     'design/url-shortener.json': withChange({ slug: 'url-shortener', type: 'design', series: '02.01' }),
   })
-  const app = createApp({ store: loadArticles(dir), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true })
+  const app = createApp({ store: loadArticles(dir), problemStore: loadProblems(realProblemsDir), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -108,7 +111,7 @@ test('article routes', async (t) => {
 
   // pins the public Cache-Control value, since the CDN depends on it
   await t.test('list has summaries only, with cache headers', async () => {
-    const res = await fetch(`${url}/articles`)
+    const res = await fetch(`${url}/v1/articles`)
     assert.strictEqual(res.status, 200)
     assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
     const { articles } = await res.json()
@@ -121,19 +124,19 @@ test('article routes', async (t) => {
 
   // the frontend lists one type per page
   await t.test('?type= filters', async () => {
-    const { articles } = await (await fetch(`${url}/articles?type=concept`)).json()
+    const { articles } = await (await fetch(`${url}/v1/articles?type=concept`)).json()
     assert.deepStrictEqual(articles.map((a) => a.slug), ['caching'])
   })
 
   // a typo should be an error, not a silently empty list
   await t.test('bad type is 400', async () => {
-    const res = await fetch(`${url}/articles?type=nonsense`)
+    const res = await fetch(`${url}/v1/articles?type=nonsense`)
     assert.strictEqual(res.status, 400)
   })
 
   // the detail page needs the full body and an ETag to revalidate
   await t.test('one article', async () => {
-    const res = await fetch(`${url}/articles/caching`)
+    const res = await fetch(`${url}/v1/articles/caching`)
     assert.strictEqual(res.status, 200)
     assert.ok(res.headers.get('etag'))
     const { article } = await res.json()
@@ -143,14 +146,14 @@ test('article routes', async (t) => {
 
   // missing articles must be a JSON 404 the frontend can show, not an HTML error page
   await t.test('unknown slug is 404', async () => {
-    const res = await fetch(`${url}/articles/ghost`)
+    const res = await fetch(`${url}/v1/articles/ghost`)
     assert.strictEqual(res.status, 404)
     assert.deepStrictEqual(await res.json(), { error: 'Article not found' })
   })
 
   // proves our own If-None-Match comparison works with fetch (which breaks req.fresh)
   await t.test('If-None-Match gives 304', async () => {
-    for (const path of ['/articles/caching', '/articles']) {
+    for (const path of ['/v1/articles/caching', '/v1/articles']) {
       const first = await fetch(url + path)
       const etag = first.headers.get('etag')
       const second = await fetch(url + path, { headers: { 'If-None-Match': etag } })
@@ -167,10 +170,37 @@ test('article routes', async (t) => {
   })
 })
 
+// Intent: every API route moved under /v1 (API-DESIGN rule 1); the old paths must be the JSON 404, not silently still served
+test('old unprefixed API paths are 404, and /v1 serves them', async () => {
+  const { server, url } = await serve()
+  try {
+    for (const path of ['/articles', '/articles/caching', '/problems', '/site', '/auth/config', '/me']) {
+      const res = await fetch(url + path)
+      assert.strictEqual(res.status, 404, path)
+      assert.deepStrictEqual(await res.json(), { error: 'Not found' })
+    }
+    assert.strictEqual((await fetch(`${url}/v1/articles`)).status, 200)
+    assert.strictEqual((await fetch(`${url}/v1/auth/config`)).status, 200)
+  } finally {
+    server.close()
+  }
+})
+
+// Intent: the deploy workflow curls /health at the root, so it must stay unprefixed (it is infrastructure, not the API)
+test('/health stays at the root and is not under /v1', async () => {
+  const { server, url } = await serve()
+  try {
+    assert.strictEqual((await fetch(`${url}/health`)).status, 200)
+    assert.strictEqual((await fetch(`${url}/v1/health`)).status, 404)
+  } finally {
+    server.close()
+  }
+})
+
 // the deploy waits for its own release name, so /health must echo it when the server is given one
 test('health includes the release when set', async () => {
   const dir = makeDir({ 'concept/caching.json': sample })
-  const app = createApp({ store: loadArticles(dir), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true, release: '20261213T000000Z-abc1234' })
+  const app = createApp({ store: loadArticles(dir), problemStore: loadProblems(realProblemsDir), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true, release: '20261213T000000Z-abc1234' })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })

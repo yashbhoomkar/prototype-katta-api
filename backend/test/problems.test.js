@@ -71,6 +71,11 @@ const failures = {
       sections: [{ id: 'brief', title: 'B', blocks: [] }, section('requirements'), section('constraints')],
     }),
   },
+  'missing number': { 'restaurant-search.json': withChange({ number: undefined }) },
+  'number is not an integer': { 'restaurant-search.json': withChange({ number: 1.5 }) },
+  'number is a string': { 'restaurant-search.json': withChange({ number: '2' }) },
+  'number is zero': { 'restaurant-search.json': withChange({ number: 0 }) },
+  'number is negative': { 'restaurant-search.json': withChange({ number: -3 }) },
   'bad slug': { 'Bad_Slug.json': withChange({ slug: 'Bad_Slug' }) },
   'slug differs from the file name': { 'restaurant-search.json': withChange({ slug: 'other' }) },
   'bad difficulty': { 'restaurant-search.json': withChange({ difficulty: 'brutal' }) },
@@ -87,6 +92,36 @@ for (const [name, files] of Object.entries(failures)) {
     assert.throws(() => loadProblems(makeDir(files)), /Problem load failed/)
   })
 }
+
+// Intent: two problems with one number would make the order ambiguous, so it must stop the deploy, naming both files
+test('fails fast on a duplicate number, naming both files', () => {
+  const dir = makeDir({
+    'alpha.json': withChange({ slug: 'alpha', number: 7 }),
+    'beta.json': withChange({ slug: 'beta', number: 7 }),
+    'gamma.json': withChange({ slug: 'gamma', number: 8 }),
+  })
+  assert.throws(() => loadProblems(dir), (err) => {
+    assert.match(err.message, /beta\.json: duplicate number 7 \(also used by alpha\.json\)/)
+    assert.doesNotMatch(err.message, /gamma/)
+    return true
+  })
+})
+
+// Intent: the list order is the owner's numbering, not difficulty or alphabet, so a hard problem can come first
+test('the list is sorted by number, not by difficulty or slug', () => {
+  const dir = makeDir({
+    'b-easy.json': withChange({ slug: 'b-easy', number: 3, difficulty: 'easy' }),
+    'a-medium.json': withChange({ slug: 'a-medium', number: 2, difficulty: 'medium' }),
+    'z-hard.json': withChange({ slug: 'z-hard', number: 1, difficulty: 'hard' }),
+  })
+  assert.deepStrictEqual(loadProblems(dir).list.map((p) => p.slug), ['z-hard', 'a-medium', 'b-easy'])
+})
+
+// Intent: the real files must carry the numbers the contract promises (order-status-updates is Problem 01)
+test('the real problems are numbered 1 and 2', () => {
+  const store = loadProblems(realProblems)
+  assert.deepStrictEqual(store.list.map((p) => [p.slug, p.number]), [['order-status-updates', 1], ['restaurant-search', 2]])
+})
 
 // reviewers need all problems at once, not one per deploy
 test('fails fast with every error listed', () => {
@@ -166,54 +201,56 @@ test('problem routes', async (t) => {
 
   // the list page must get header fields only, without signing in, and with the shared cache headers
   await t.test('list has headers only, with cache headers', async () => {
-    const res = await fetch(`${url}/problems`)
+    const res = await fetch(`${url}/v1/problems`)
     assert.strictEqual(res.status, 200)
     assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
     const { problems } = await res.json()
     assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search'])
-    assert.deepStrictEqual(Object.keys(problems[0]).sort(), ['difficulty', 'slug', 'title', 'topics', 'updated'])
+    assert.deepStrictEqual(Object.keys(problems[0]).sort(), ['difficulty', 'number', 'slug', 'title', 'topics', 'updated'])
   })
 
   // the frontend lists one difficulty at a time
   await t.test('?difficulty= filters', async () => {
-    const { problems } = await (await fetch(`${url}/problems?difficulty=medium`)).json()
+    const { problems } = await (await fetch(`${url}/v1/problems?difficulty=medium`)).json()
     assert.deepStrictEqual(problems.map((p) => p.slug), ['restaurant-search'])
   })
 
   // topic is free-form, so a known one filters and an unknown one is an empty list, not an error
   await t.test('?topic= filters', async () => {
-    const hit = await (await fetch(`${url}/problems?topic=search`)).json()
+    const hit = await (await fetch(`${url}/v1/problems?topic=search`)).json()
     assert.deepStrictEqual(hit.problems.map((p) => p.slug), ['restaurant-search'])
-    const miss = await fetch(`${url}/problems?topic=nonsense`)
+    const miss = await fetch(`${url}/v1/problems?topic=nonsense`)
     assert.strictEqual(miss.status, 200)
     assert.deepStrictEqual((await miss.json()).problems, [])
   })
 
   // a typo should be an error, not a silently empty list
   await t.test('bad difficulty is 400', async () => {
-    const res = await fetch(`${url}/problems?difficulty=nonsense`)
+    const res = await fetch(`${url}/v1/problems?difficulty=nonsense`)
     assert.strictEqual(res.status, 400)
   })
 
   // the problem page needs the full body with every section
   await t.test('one problem', async () => {
-    const res = await fetch(`${url}/problems/order-status-updates`)
+    const res = await fetch(`${url}/v1/problems/order-status-updates`)
     assert.strictEqual(res.status, 200)
     const { problem } = await res.json()
     assert.strictEqual(problem.slug, 'order-status-updates')
+    // the detail is the file as-is, so the number is there for the page title
+    assert.strictEqual(problem.number, 1)
     assert.deepStrictEqual(problem.sections.map((s) => s.id), ['brief', 'requirements', 'constraints'])
   })
 
   // missing problems must be a JSON 404 the frontend can show, not an HTML error page
   await t.test('unknown slug is 404', async () => {
-    const res = await fetch(`${url}/problems/ghost`)
+    const res = await fetch(`${url}/v1/problems/ghost`)
     assert.strictEqual(res.status, 404)
     assert.deepStrictEqual(await res.json(), { error: 'Problem not found' })
   })
 
   // proves the shared If-None-Match handling also serves problems
   await t.test('If-None-Match gives 304', async () => {
-    for (const p of ['/problems/order-status-updates', '/problems']) {
+    for (const p of ['/v1/problems/order-status-updates', '/v1/problems']) {
       const first = await fetch(url + p)
       const etag = first.headers.get('etag')
       const second = await fetch(url + p, { headers: { 'If-None-Match': etag } })

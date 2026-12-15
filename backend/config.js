@@ -4,4 +4,20 @@
 // the client sends back the version it showed, so we record what the person actually saw
 const TERMS_VERSION = '2026-12-13'
 
-module.exports = { TERMS_VERSION }
+// the one canonical form of FRONTEND_ORIGIN, because a browser's Origin header is always scheme://host[:port] in lower case with no
+// default port and no slash, while an env value is typed by a person ('https://X.cc:443/'); new URL(...).origin applies exactly the
+// browser's rules, so an upper-case host, ':443', a path or a trailing slash all collapse to the form the header will have ('/' alone fails)
+// throws, without echoing the value, when it is not a usable origin: a value that does not parse, or one whose origin is the string
+// 'null' (e.g. 'localhost:5173', which parses as a scheme), could never equal any real Origin and would refuse every reader
+const normaliseOrigin = (value) => {
+  let origin
+  try {
+    origin = new URL(value).origin
+  } catch (err) {
+    throw new Error('FRONTEND_ORIGIN is not a valid origin (expected something like https://example.com)')
+  }
+  if (origin === 'null') throw new Error('FRONTEND_ORIGIN is not a valid origin (expected something like https://example.com)')
+  return origin
+}
+
+module.exports = { TERMS_VERSION, normaliseOrigin }

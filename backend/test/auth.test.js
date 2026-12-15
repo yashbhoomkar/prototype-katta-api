@@ -11,9 +11,12 @@ const Session = require('../models/Session')
 const { TERMS_VERSION } = require('../config')
 const { SESSION_MS } = require('../services/sessions')
 const { loadArticles } = require('../services/articleStore')
+const { loadProblems } = require('../services/problemStore')
 
 // the real articles, so the gating tests exercise real routes
 const store = loadArticles(path.join(__dirname, '..', '..', 'content', 'articles'))
+// the app refuses to be built without the problem store (the /v1/me routes need it), so every test app gets the real one
+const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'))
 
 // the fake verifier: the "credential" picks what Google would have said
 // the fake verifier: the "credential" picks what Google would have said (no network in tests)
@@ -44,9 +47,13 @@ after(async () => {
   await mongod.stop()
 })
 
+// the one origin the frontend is served from in these tests; cookie-changing POSTs must send exactly this, as a real page does
+const ORIGIN = 'http://localhost:5173'
+
 // each test gets its own app with its own options, on a free port, so tests don't affect each other
+// clientOrigin defaults to ORIGIN because sign-in and sign-out POSTs are refused without a matching Origin
 const serve = async (options = {}) => {
-  const app = createApp({ store, verifyToken, sessionSecret: 'test-secret', quiet: true, ...options })
+  const app = createApp({ store, problemStore, verifyToken, sessionSecret: 'test-secret', clientOrigin: ORIGIN, quiet: true, ...options })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -57,9 +64,9 @@ const serve = async (options = {}) => {
 // helper so tests read as intent, not fetch boilerplate
 // termsAccepted defaults to the current version because most tests are not about the Terms
 const signIn = (url, credential, termsAccepted = TERMS_VERSION) =>
-  fetch(`${url}/auth/google`, {
+  fetch(`${url}/v1/auth/google`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
     body: JSON.stringify({ credential, termsAccepted }),
   })
 // just name=value, the form a browser sends back in a Cookie header
@@ -94,22 +101,22 @@ test('cookie is Secure in production mode', async () => {
 test('/auth/me with and without the cookie', async () => {
   const url = await serve()
   const cookie = cookieOf(await signIn(url, 'good'))
-  const ok = await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+  const ok = await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })
   assert.strictEqual(ok.status, 200)
   assert.strictEqual((await ok.json()).user.email, 'a@example.com')
 
-  const no = await fetch(`${url}/auth/me`)
+  const no = await fetch(`${url}/v1/auth/me`)
   assert.strictEqual(no.status, 401)
   assert.deepStrictEqual(await no.json(), { error: 'Signed out' })
 
-  const bad = await fetch(`${url}/auth/me`, { headers: { Cookie: 'tk_session=garbage' } })
+  const bad = await fetch(`${url}/v1/auth/me`, { headers: { Cookie: 'tk_session=garbage' } })
   assert.strictEqual(bad.status, 401)
 })
 
 // the cookie must be cleared with matching options or the browser keeps it
 test('signout clears the cookie', async () => {
   const url = await serve()
-  const res = await fetch(`${url}/auth/signout`, { method: 'POST' })
+  const res = await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: ORIGIN } })
   assert.strictEqual(res.status, 204)
   assert.match(res.headers.get('set-cookie'), /^tk_session=;.*Expires=Thu, 01 Jan 1970/)
 })
@@ -138,24 +145,24 @@ test('missing or bad credential is 400', async () => {
 // gating is opt-in, covers private caching and that non-article routes (health) stay open
 test('SIGNIN_REQUIRED gates the articles', async () => {
   const open = await serve()
-  assert.strictEqual((await fetch(`${open}/articles`)).status, 200)
+  assert.strictEqual((await fetch(`${open}/v1/articles`)).status, 200)
 
   const gated = await serve({ signinRequired: true })
-  assert.strictEqual((await fetch(`${gated}/articles`)).status, 401)
-  assert.strictEqual((await fetch(`${gated}/articles/caching`)).status, 401)
+  assert.strictEqual((await fetch(`${gated}/v1/articles`)).status, 401)
+  assert.strictEqual((await fetch(`${gated}/v1/articles/caching`)).status, 401)
   assert.strictEqual((await fetch(`${gated}/health`)).status, 200)
 
   const cookie = cookieOf(await signIn(gated, 'good'))
-  const res = await fetch(`${gated}/articles/caching`, { headers: { Cookie: cookie } })
+  const res = await fetch(`${gated}/v1/articles/caching`, { headers: { Cookie: cookie } })
   assert.strictEqual(res.status, 200)
   assert.match(res.headers.get('cache-control'), /^private/)
-  assert.strictEqual((await fetch(`${gated}/articles`, { headers: { Cookie: cookie } })).status, 200)
+  assert.strictEqual((await fetch(`${gated}/v1/articles`, { headers: { Cookie: cookie } })).status, 200)
 })
 
 // the frontend is on another origin and needs credentials to send the cookie
 test('CORS allows the client origin with credentials', async () => {
-  const url = await serve({ clientOrigin: 'http://localhost:5173' })
-  const res = await fetch(`${url}/health`, { headers: { Origin: 'http://localhost:5173' } })
+  const url = await serve({ clientOrigin: ORIGIN })
+  const res = await fetch(`${url}/health`, { headers: { Origin: ORIGIN } })
   assert.strictEqual(res.headers.get('access-control-allow-origin'), 'http://localhost:5173')
   assert.strictEqual(res.headers.get('access-control-allow-credentials'), 'true')
 })
@@ -170,7 +177,7 @@ test('database error in requireAuth is 500, not 401', async () => {
   const origError = console.error
   console.error = () => {} // the app error handler logs; keep test output clean
   try {
-    const res = await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+    const res = await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })
     assert.strictEqual(res.status, 500)
   } finally {
     User.findById = original
@@ -196,7 +203,7 @@ test('an expired session is 401', async () => {
   const url = await serve()
   const cookie = cookieOf(await signIn(url, 'good'))
   await Session.updateMany({}, { expiresAt: new Date(Date.now() - 1000) })
-  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 401)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).status, 401)
 })
 
 // active users stay signed in, but never beyond 90 days from sign-in
@@ -207,20 +214,20 @@ test('sliding renewal extends expiry and caps at 90 days from creation', async (
 
   // used 2 days ago and about to expire: renewal pushes it out to 30 days from now
   await Session.updateMany({}, { lastUsedAt: new Date(Date.now() - 2 * day), expiresAt: new Date(Date.now() + day) })
-  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 200)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).status, 200)
   let row = await Session.findOne({})
   assert.ok(Math.abs(row.expiresAt.getTime() - (Date.now() + 30 * day)) < 10000)
 
   // created 80 days ago: 30 more days would pass the ceiling, so it stops at createdAt + 90 days
   const createdAt = new Date(Date.now() - 80 * day)
   await Session.updateMany({}, { createdAt, lastUsedAt: new Date(Date.now() - 2 * day), expiresAt: new Date(Date.now() + day) })
-  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 200)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).status, 200)
   row = await Session.findOne({})
   assert.strictEqual(row.expiresAt.getTime(), createdAt.getTime() + 90 * day)
 
   // used within the last day: no write, so expiry is unchanged
   const before = row.expiresAt.getTime()
-  await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+  await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })
   assert.strictEqual((await Session.findOne({})).expiresAt.getTime(), before)
 })
 
@@ -229,12 +236,12 @@ test('signout deletes the session and the old cookie is 401', async () => {
   const url = await serve()
   const cookie = cookieOf(await signIn(url, 'good'))
   const before = await Session.countDocuments({})
-  const res = await fetch(`${url}/auth/signout`, { method: 'POST', headers: { Cookie: cookie } })
+  const res = await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })
   assert.strictEqual(res.status, 204)
   assert.strictEqual(await Session.countDocuments({}), before - 1)
-  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).status, 401)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).status, 401)
   // signing out again with the dead cookie still succeeds
-  assert.strictEqual((await fetch(`${url}/auth/signout`, { method: 'POST', headers: { Cookie: cookie } })).status, 204)
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })).status, 204)
 })
 
 // "sign out everywhere" must remove every device's session, not just the current one
@@ -245,11 +252,11 @@ test('signout-all deletes every session of the user', async () => {
   const user = await User.findOne({ googleSub: 'g-1' })
   assert.ok((await Session.countDocuments({ userId: user._id })) >= 2)
 
-  assert.strictEqual((await fetch(`${url}/auth/signout-all`, { method: 'POST' })).status, 401)
-  const res = await fetch(`${url}/auth/signout-all`, { method: 'POST', headers: { Cookie: first } })
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers: { Origin: ORIGIN } })).status, 401)
+  const res = await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers: { Cookie: first, Origin: ORIGIN } })
   assert.strictEqual(res.status, 204)
   assert.strictEqual(await Session.countDocuments({ userId: user._id }), 0)
-  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: second } })).status, 401)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: second } })).status, 401)
 })
 
 // the Terms gate comes before Google and the database, so a refused sign-in leaves no trace
@@ -289,7 +296,7 @@ test('accepting the Terms is saved and a second sign-in keeps terms.at', async (
 // the client must learn the version to show and send back
 test('/auth/config includes termsVersion', async () => {
   const url = await serve()
-  assert.strictEqual((await (await fetch(`${url}/auth/config`)).json()).termsVersion, TERMS_VERSION)
+  assert.strictEqual((await (await fetch(`${url}/v1/auth/config`)).json()).termsVersion, TERMS_VERSION)
 })
 
 // the cookie's maxAge is fixed at sign-in, so a renewed session must re-set it or an active user is logged out at day 30
@@ -299,11 +306,11 @@ test('renewal re-sets the cookie with a new Max-Age, and only when due', async (
   const day = 24 * 60 * 60 * 1000
 
   // just signed in: renewal not due, so no Set-Cookie
-  assert.strictEqual((await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })).headers.get('set-cookie'), null)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).headers.get('set-cookie'), null)
 
   // last used 2 days ago: renewal is due, so the same token comes back with a fresh 30-day Max-Age
   await Session.updateMany({}, { lastUsedAt: new Date(Date.now() - 2 * day) })
-  const res = await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+  const res = await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })
   const setCookie = res.headers.get('set-cookie')
   assert.ok(setCookie.startsWith(cookie + ';'))
   assert.match(setCookie, /HttpOnly/)
@@ -319,9 +326,9 @@ test('malformed JSON to /auth/google is 400 and the token never reaches the logs
   const origError = console.error
   console.error = (...args) => logged.push(args.map((a) => (a instanceof Error ? `${a.stack} ${JSON.stringify(a)}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
   try {
-    const res = await fetch(`${url}/auth/google`, {
+    const res = await fetch(`${url}/v1/auth/google`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Origin: ORIGIN },
       body: `{"credential":"${secret}",`,
     })
     assert.strictEqual(res.status, 400)
@@ -341,7 +348,7 @@ test('the error handler hides the message of a non-exposed error', async () => {
   const origError = console.error
   console.error = () => {}
   try {
-    const res = await fetch(`${url}/auth/me`, { headers: { Cookie: cookie } })
+    const res = await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })
     assert.strictEqual(res.status, 500)
     assert.deepStrictEqual(await res.json(), { error: 'Something went wrong' })
   } finally {
@@ -354,12 +361,12 @@ test('the error handler hides the message of a non-exposed error', async () => {
 test('304 on /articles/:slug works with a session and is 401 without one when sign-in is required', async () => {
   const gated = await serve({ signinRequired: true })
   const cookie = cookieOf(await signIn(gated, 'good'))
-  const first = await fetch(`${gated}/articles/caching`, { headers: { Cookie: cookie } })
+  const first = await fetch(`${gated}/v1/articles/caching`, { headers: { Cookie: cookie } })
   const etag = first.headers.get('etag')
-  const second = await fetch(`${gated}/articles/caching`, { headers: { Cookie: cookie, 'If-None-Match': etag } })
+  const second = await fetch(`${gated}/v1/articles/caching`, { headers: { Cookie: cookie, 'If-None-Match': etag } })
   assert.strictEqual(second.status, 304)
   assert.match(second.headers.get('cache-control'), /^private/)
-  const anon = await fetch(`${gated}/articles/caching`, { headers: { 'If-None-Match': etag } })
+  const anon = await fetch(`${gated}/v1/articles/caching`, { headers: { 'If-None-Match': etag } })
   assert.strictEqual(anon.status, 401)
 })
 
@@ -381,4 +388,56 @@ test('a duplicate-key error on the first sign-in upsert is retried once', async 
   } finally {
     User.findOneAndUpdate = original
   }
+})
+
+// Intent: SameSite=Lax does not stop a sibling subdomain, so signing out everywhere with a wrong or missing Origin must be refused and must delete nothing
+test('POST /v1/auth/signout-all with a wrong or missing Origin is 403 bad_origin and deletes no session', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  const user = await User.findOne({ googleSub: 'g-1' })
+  const before = await Session.countDocuments({ userId: user._id })
+  for (const headers of [{ Cookie: cookie, Origin: 'http://evil.example' }, { Cookie: cookie }]) {
+    const res = await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers })
+    assert.strictEqual(res.status, 403)
+    assert.deepStrictEqual(await res.json(), { error: 'bad_origin' })
+  }
+  assert.strictEqual(await Session.countDocuments({ userId: user._id }), before)
+})
+
+// Intent: the other cookie-changing POSTs get the same check, and without a configured origin they fail closed
+test('sign-in and signout POSTs are refused with a wrong Origin or when no clientOrigin is configured', async () => {
+  const url = await serve()
+  const wrong = await fetch(`${url}/v1/auth/google`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+    body: JSON.stringify({ credential: 'good', termsAccepted: TERMS_VERSION }),
+  })
+  assert.strictEqual(wrong.status, 403)
+  assert.strictEqual(wrong.headers.get('set-cookie'), null)
+  assert.strictEqual(await User.countDocuments({}), 0)
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: 'http://evil.example' } })).status, 403)
+
+  const open = await serve({ clientOrigin: undefined })
+  assert.strictEqual((await signIn(open, 'good')).status, 403)
+})
+
+// Intent: GET /config and GET /me are reads and must keep working without an Origin (a same-site GET carries none)
+test('GET /v1/auth/config and /v1/auth/me need no Origin', async () => {
+  const url = await serve()
+  const cookie = cookieOf(await signIn(url, 'good'))
+  assert.strictEqual((await fetch(`${url}/v1/auth/config`)).status, 200)
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).status, 200)
+})
+
+// Intent: responses that carry the user's identity must never be cached; /config stays public and cacheable
+test('auth responses with user data are no-store, and /config keeps its public cache', async () => {
+  const url = await serve()
+  const signedIn = await signIn(url, 'good')
+  const cookie = cookieOf(signedIn)
+  assert.strictEqual(signedIn.headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`, { headers: { Cookie: cookie } })).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/me`)).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout-all`, { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/signout`, { method: 'POST', headers: { Origin: ORIGIN } })).headers.get('cache-control'), 'no-store')
+  assert.strictEqual((await fetch(`${url}/v1/auth/config`)).headers.get('cache-control'), 'public, max-age=300')
 })

@@ -12,30 +12,47 @@ const createSiteRoutes = require('./routes/site')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
-const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '' }) => {
+// meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
+const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(sessionSecret, secureCookie)
 
   // global middleware: allow only our own frontend origin (false = none) and let it send the session cookie
-  app.use(cors({ origin: clientOrigin || false, credentials: true }))
-  app.use(express.json())
+  // strip trailing slashes once so a 'https://x.cc/' env value matches the browser's 'https://x.cc' in both the CORS header and the Origin guard
+  const origin = clientOrigin ? clientOrigin.replace(/\/+$/, '') : clientOrigin
+  // exposedHeaders because Retry-After is not a CORS-safelisted response header: without it a cross-origin frontend can't read the
+  // limiter's backoff hint on a 429 and would have to guess how long to wait
+  app.use(cors({ origin: origin || false, credentials: true, exposedHeaders: ['Retry-After'] }))
+  // the default 100 KB body limit for every route except the workspace save, which sets its own bigger limit in routes/me.js;
+  // this parser must skip it, or it would reject a 150 KB canvas with 413 before that route's parser (and sign-in) ever ran
+  const parseJson = express.json()
+  // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace reaches the route and must skip this parser too
+  const WORKSPACE_PATH = /^\/v1\/me\/problems\/[^/]+\/workspace\/?$/i
+  app.use((req, res, next) => (WORKSPACE_PATH.test(req.path) ? next() : parseJson(req, res, next)))
   app.use(cookieParser())
   if (!quiet) app.use(logger)
 
-  // health check for the deploy and rollback: public, no database call, so it only says the process is up with its articles loaded;
+  // health check for the deploy and rollback (unprefixed, see /v1 below): public, no database call, so it only says the process is up with its articles loaded;
   // release (the deployed folder name) lets the deploy confirm the new version, not the old one, is answering
   app.get('/health', (req, res) => res.json({ status: 'ok', articles: store.list.length, ...(release && { release }) }))
 
+  // every API route lives under /v1 (API-DESIGN rule 1), so a breaking change can later live beside it as /v2
+  // /health stays above, at the root, on purpose: it is infrastructure, not the API, and the deploy workflow curls it
+  const v1 = express.Router()
   // routes are mounted per feature; articles are gated only when sign-in is required
   // site config is public and loaded first by the frontend; skipped when no store is injected (older tests build apps without one)
-  if (siteStore) app.use('/site', createSiteRoutes(siteStore))
-  app.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired }, requireAuth))
+  if (siteStore) v1.use('/site', createSiteRoutes(siteStore))
+  v1.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired, clientOrigin }, requireAuth))
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
-  app.use('/me', createMeRoutes({ cookieOptions: sessionCookieOptions(secureCookie), sessionSecret }, requireAuth))
-  app.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
+  // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
+  v1.use('/me', createMeRoutes({
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore,
+  }, requireAuth))
+  v1.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in
-  app.use('/problems', createProblemRoutes(problemStore))
+  v1.use('/problems', createProblemRoutes(problemStore))
+  app.use('/v1', v1)
 
   // anything unmatched gets a JSON 404, so clients never see Express's HTML page
   app.use((req, res) => res.status(404).json({ error: 'Not found' }))
