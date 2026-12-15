@@ -2,7 +2,7 @@
 
 An Express backend (Net Ninja "MERN Stack Tutorial" layout) that serves system design articles and handles Google sign-in.
 
-The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces and their progress ticks.
+The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces and their progress ticks, and pending-deletion notes (a user id and a time, kept up to 24 hours after an account is deleted so a retry can finish the cleanup).
 
 ## Layout
 
@@ -12,7 +12,7 @@ The site is free for now: there is no free/paid logic. Articles are JSON files i
 | `backend/routes/` | Which URL maps to which controller |
 | `backend/controllers/` | What to do when a route is hit |
 | `backend/middleware/` | Code that runs before the routes (logger, `requireAuth`, `writeGuards.js`: no-store, Origin check and write rate limit for `/v1/me`) |
-| `backend/models/` | `Article.js` and `Problem.js` (plain validators), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js`, `Session.js`, `Workspace.js` and `Progress.js` (Mongoose) |
+| `backend/models/` | `Article.js` and `Problem.js` (plain validators), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js`, `Session.js`, `Workspace.js`, `Progress.js` and `PendingDeletion.js` (Mongoose) |
 | `backend/services/` | `contentStore.js` is the generic file loader; `articleStore.js` and `problemStore.js` use it; `crossRefs.js` checks links between the two |
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
 | `content/articles/<type>/<slug>.json` | The articles |

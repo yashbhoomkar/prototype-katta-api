@@ -2,8 +2,8 @@
 
 Status: **approved by the owner on 2026-12-15** (answers in section 7). Step 1 of section 5 is being built; the rest
 is not built yet beyond the routes marked "exists".
-Branch: `claude/local-workspace` (the new backend). The frontend will be rebuilt against this contract; the old
-`/v1/...` calls of the current site are not a constraint.
+Branch: `claude/local-workspace` (the new backend; work lands there through pull requests). No frontend calls this API
+yet: the frontend will be rebuilt against this contract, and the current site's API calls are not a constraint.
 
 ## 1. What the product needs
 
