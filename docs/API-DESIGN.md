@@ -73,7 +73,7 @@ From tech.katta.cc and the owner (2026-12-15):
   nothing personal and stays cacheable.
 - Deleting an account records a pending deletion, then removes the user row (the point of no return), then sessions
   and data. If the user row survives a failure, nothing was deleted and the note is dropped. Once it is gone, a retry at
-  startup and every hour sweeps that user's data for 24 hours, catching a late autosave too, so no personal data
+  startup and every hour sweeps that user's data for about a day, catching a late autosave too, so no personal data
   outlives the account.
 
 ### 3.3 The problem workspace (signed in)

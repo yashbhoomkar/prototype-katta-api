@@ -25,6 +25,10 @@ writes a systemd drop-in (`prototype.conf`, with the same `sudo` it always used)
 `/usr/bin/node /opt/prototype-katta/backend/server.js`. A drop-in works whether the unit is old or new and leaves the
 unit file alone, so there is no edit to undo.
 
+**One process only.** The service runs a single Node process, and the API assumes it: at startup it settles every
+pending account deletion at once, because no other process can be partway through one. Running two at the same time
+(a second manual start, or a future cluster) needs that startup step to keep a minimum age first.
+
 **Health check and rollback.** After restart the deploy polls `http://127.0.0.1:5200/health` for up to 30 s and requires
 `"release":"<this release>"`. On failure it resets the code to the previous commit, reinstalls, points `current` at the
 previous release and restores the previous `api.env` and drop-in, then restarts and checks again.

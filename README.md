@@ -2,7 +2,7 @@
 
 An Express backend (Net Ninja "MERN Stack Tutorial" layout) that serves system design articles and handles Google sign-in.
 
-The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces and their progress ticks, and pending-deletion notes (a user id and a time, kept up to 24 hours after an account is deleted so a retry can finish the cleanup).
+The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces and their progress ticks, and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
 
 ## Layout
 
