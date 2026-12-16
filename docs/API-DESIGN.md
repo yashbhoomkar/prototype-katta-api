@@ -319,10 +319,10 @@ It returns:
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer, canvas, files, updatedAt } }, activity: [dates] }` (`files` once the judge exists, `JUDGE.md` §9.1) from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
+| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1) from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
 
-- Merge rules: a tick is kept if either side has it (the higher status wins); a workspace keeps the newer
-  `updatedAt`; activity dates are joined.
+- Merge rules: a tick is kept if either side has it (the higher status wins); each half of a workspace
+  (`answer`, `canvas`) keeps the copy with the newer `updatedAt`, independently; activity dates are joined.
 - One request and one batched write per collection, whatever the size (at most 1 MB).
 
 ## 4. Storage (MongoDB, database `techkatta_v2`)

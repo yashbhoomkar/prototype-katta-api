@@ -42,13 +42,17 @@ the way any correct program passes on LeetCode.
 
 All files are Python. Each kind of part has its own kind of file; the template says what goes in it.
 
+**One naming rule:** a file's name is its file name without `.py` (`orders_db.py` is `"orders_db"`), and that name is
+what every SDK call uses (`db("orders_db")`, `publish("order_events")`, `call("order_service", ...)`). A file's kind
+comes from the part it is attached to, never from its name, so names are free (`[a-z][a-z0-9_]*`).
+
 | Part (role, §3.3.3) | File | Holds |
 |---|---|---|
 | `compute` (server, function, worker, workflow, realtime-gateway) | **service** `*.py` | Functions: contract functions it serves, internal functions others call, message handlers |
-| `store` (every database, object storage) | **schema** `*_db.py` | Tables: fields, key, indexes |
-| `cache` | **cache** `*_cache.py` | One `Cache(...)` line: TTL, eviction, size |
-| `queue`, `fanout` (queue, event-stream, pubsub) | **topic** `*_topic.py` | The message type and delivery mode |
-| `source` scheduler | **schedule** `*_schedule.py` | Which function runs, how often |
+| `store` (every database, object storage) | **schema** (e.g. `orders_db.py`) | Tables: fields, key, indexes |
+| `cache` | **cache** (e.g. `menu_cache.py`) | One `Cache(...)` line: TTL, eviction, size |
+| `queue`, `fanout` (queue, event-stream, pubsub) | **topic** (e.g. `order_events.py`) | The message type and delivery mode |
+| `source` scheduler | **schedule** (e.g. `expire_unpaid.py`) | Which function runs, how often |
 | `sink` external services | **read-only** | The problem's mock of the outside service (payments, push, maps): its functions and behaviour, documented |
 | `source` client, `proxy`, `edge-cache` | none | Clients are driven by the tests; proxies route automatically (§3.6) |
 
@@ -120,12 +124,12 @@ class Orders(Table):
 from katta import Cache
 cache = Cache(ttl_seconds=300, eviction="lru", max_items=100_000)
 
-# order_events_topic.py
+# order_events.py
 from katta import Topic
 topic = Topic(delivery="at_least_once")      # queue: each message to one consumer; pubsub/stream: to every consumer
 # a stream may add: ordered_by="order_id"
 
-# expire_schedule.py
+# expire_unpaid.py
 from katta import Every
 schedule = Every(minutes=5, call=("order_service", "expire_unpaid_orders"))
 ```
@@ -143,7 +147,7 @@ The only way the reader's code reaches other parts. The same names in the browse
 | `@on(topic)` | Marks a handler | that topic → this part |
 | `external(name).<fn>(...)` | Call the problem's mock outside service | this part → that sink |
 | `new_id()`, `now()` | Seeded ids and a virtual clock, so every run is the same | none |
-| `log(*args)` | Shown in the results, at most 64 KB per run | none |
+| `log(*args)` | Shown in the results of **visible** tests, at most 64 KB per run; dropped in hidden tests (§7.2) | none |
 | `UserError(code)` | An expected failure the tests can check for (`{"error": "payment_failed"}`) | none |
 
 - Values crossing a call, a store, a cache or a topic are **copied** (as JSON-like data), as they would be over a
@@ -178,7 +182,7 @@ The code and the canvas must agree. Before any test, the harness reads every SDK
   through proxies only (client → load balancer → server counts, server → queue → server does not).
 - `@on(topic)` needs an arrow from the topic to the part.
 - A contract function must be reachable from its client through the canvas.
-- A name that is not a file of the right kind (`db("orders")` when `orders_db.py` is a cache) is an error.
+- A name that is not a file of the right kind (`db("menu_cache")` when `menu_cache.py` is on a cache part) is an error.
 
 Verdict: **Wiring Error**, naming the file, line, the call and the missing arrow, and highlighting the two parts.
 
@@ -207,11 +211,16 @@ Runtime checks:
 - A contract function's return value must match its declared type: the problem's record types list required fields and
   their kinds (`Order` must have `id: str`, `status: str`, `total: number`). Extra fields are fine.
 - An uncaught exception that is not a `UserError` is a **Runtime Error** with the Python traceback (only the reader's
-  frames).
-- Limits: per scenario 2 s and 10,000 SDK calls, call depth 20; per submission 256 MB of WebAssembly memory (it only
-  grows, so it cannot be measured per scenario). The 2 s is enforced with Pyodide's interrupt buffer: a timer outside
-  Python sets it, Python stops at the next instruction, and that scenario gets **Time Limit Exceeded** while the rest
-  still run. Memory over the limit is **Memory Limit Exceeded**, naming the scenario that was running.
+  frames) in a visible test; in a hidden test only the exception's type and the reader's file and line.
+- Limits are **counted, not timed**, so the browser and the server give the same verdict on any machine: per scenario
+  2,000,000 executed lines of the reader's code (a trace hook installed only on frames of the reader's modules, so
+  the harness runs at full speed), 10,000 SDK calls and call depth 20. Over the line budget: **Time Limit Exceeded**
+  on that scenario while the rest still run. Memory: 256 MB of WebAssembly memory per submission, measured on a
+  worker that starts fresh for every submission (§6.1), so earlier readers' memory never counts; over it:
+  **Memory Limit Exceeded**, naming the scenario that was running.
+- A **wall-clock backstop** of 10 s per submission catches what the counts cannot (a slow built-in on a huge input).
+  It ends the run with **Judge Timeout**, a separate verdict that says it may pass on a retry, never with Time Limit
+  Exceeded.
 
 Verdict: **Wrong Answer** (test title; for a visible test also the step, the input, what was expected and what came
 back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
@@ -338,33 +347,39 @@ not the interpreter**:
 - **Reader files can't shadow the harness:** they are loaded as modules of a private package (`user.order_service`),
   never on the top-level import path, and names of the harness, `katta`, `contract` and the allowed standard library
   modules are reserved (a file named `katta.py` or `json.py` is a Compile Error).
-- **Limits:** per scenario 2 s (interrupt buffer, §5.3); per submission 10 s wall time and 256 MB of WebAssembly
-  memory. A worker over a limit is terminated and replaced; the submission gets the verdict of the scenario it was in.
-- **No leaks between readers:** every submission gets fresh module namespaces and a fresh copy of the harness; a worker
-  is replaced after 20 submissions or after any timeout or error.
-- **Queue:** at most 10 waiting submissions. Beyond that, `503 { error: "judge_busy" }` with `Retry-After`.
-  Submissions are judged in the background (§10), so no HTTP request waits for the queue.
+- **Limits:** the counted limits of §5.3, 256 MB of WebAssembly memory and the 10 s wall-clock backstop per
+  submission. A worker over the backstop is terminated (Judge Timeout).
+- **A fresh worker for every submission:** nothing a reader's code leaves in memory or in Python's state can reach the
+  next reader, and the memory limit measures only this submission. One spare worker is started ahead, so readers
+  don't wait for Pyodide to load (about 1-2 s).
+- **Fair queue:** each reader can have **one** submission queued or running; another Submit meanwhile gets
+  `429 { error: "submission_pending" }`. At most 10 readers wait in all; beyond that, `503 { error: "judge_busy" }`
+  with `Retry-After`. Submissions are judged in the background (§10), so no HTTP request waits for the queue.
 
 ### 6.2 The browser
 
 - The frontend self-hosts the pinned Pyodide build (about 10 MB, cached after the first load) and starts it only when
   the editor opens.
 - Run never calls the API, so it works signed out and costs nothing.
-- The 2 s scenario limit uses the same interrupt buffer, which needs `SharedArrayBuffer`, so the editor page is served
-  cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`).
-  Without it, Run falls back to ending the Web Worker after 10 s, so a loop never hangs the tab.
+- The limits are counted inside Python (§5.3), so the page needs no `SharedArrayBuffer` and no cross-origin isolation
+  headers (which would break the Google sign-in popup). As a backstop the page ends the Web Worker after 10 s, so a
+  loop never hangs the tab.
 
 ## 7. Numbers and rules the judge uses
 
 ### 7.1 Verdicts, in order
 
 `Compile Error` → `Wiring Error` → `Runtime Error` / `Wrong Answer` / `Time Limit Exceeded` / `Memory Limit Exceeded`
-→ `Doesn't Scale` → `Not Fault Tolerant` → **`Accepted`**.
+→ `Doesn't Scale` → `Not Fault Tolerant` → **`Accepted`**. Apart from these, `Judge Timeout` (the wall-clock backstop,
+§5.3) says the run was cut off and may pass on a retry.
 
 ### 7.2 What is shown for a hidden test
 
 Its title and the stage's message ("Retrying place_order charged the card twice"), not its steps or inputs. The title
-is the lesson; the inputs would let readers write code for the test instead of for the problem.
+is the lesson; the inputs would let readers write code for the test instead of for the problem. So nothing a reader's
+code can print reaches them from a hidden test: `log` output is dropped, exception messages are replaced by the
+exception's type and the reader's file and line (a message can carry the input), and returned values are never shown.
+This holds in the stored submission as well as in the response.
 
 ### 7.3 Constants (teaching numbers, labelled as such)
 
@@ -440,12 +455,26 @@ the server.
 ]
 ```
 
+### 8.3.1 Capacity caps
+
+Traffic and hit ratios come from the problem (§5.4, §5.5), and so does **how big a part may be**. Without a cap, a
+design could pass anything by setting 1,000 replicas. Each judge file has
+
+```json
+"caps": { "instances": 40, "maxInstances": 40, "replicas": 5, "shards": 8, "nodes": 12, "partitions": 64 }
+```
+
+and the scale stage clamps each part's settings to them (a hint names every setting it clamped). The caps are chosen per
+problem so the reference design fits with room to spare and the wrong designs (§8.4) still fail. A price per part and
+a budget test come later (§12); then the score can also show what the design costs.
+
 ### 8.4 Calibration (CI, every problem)
 
 Each problem ships a **reference design** (canvas + files) and a few **wrong designs**, each with the verdict and test
 it must get. CI runs the judge on all of them (the old lab's calibration rules, kept):
 
-- The reference is Accepted with no warning, and its stress score is at least `minHeadroom`.
+- The reference is Accepted with no warning, within the caps, and its stress score is at least `minHeadroom`.
+- Every wrong design that should fail on scale still fails with every setting at its cap.
 - The starting design (templates only) fails.
 - Every wrong design fails with exactly its expected verdict and test. Typical ones: orders kept in a Python dict
   (Wrong Answer on `restart_services`), no idempotency key check (hidden retry test), `find` without an index (Doesn't
@@ -463,10 +492,14 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - Canvas nodes get one optional field, `file` (a path in `files`); format 1 stays valid without it.
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
   files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
-- **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, "Start
-  over" clears all three, and `POST /me/sync` (API-DESIGN §3.6) carries `files` beside `answer` and `canvas` per
-  workspace, so code written signed out reaches the server on sign-in (the newer copy of each half wins, as for the
-  other two).
+- **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, and
+  "Start over" clears all three.
+- **Signing in after coding signed out:** `POST /me/sync` stays small (its body is capped at 1 MB and files can be
+  200 KB per problem), so it does **not** carry files. After the sync, the page uploads each signed-out problem's files
+  with the normal `PUT .../workspace/files`, one problem at a time, using the version from the synced workspace. If the
+  server already has newer files (its `files.updatedAt` is later than the local copy's), the page asks which to keep,
+  as for a version conflict. `answer` and `canvas` in the sync body each carry their own `updatedAt` and are merged
+  half by half (API-DESIGN §3.6), so a newer canvas on the server never hides a newer local answer.
 
 ### 9.2 Submissions
 
@@ -474,8 +507,11 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 |---|---|---|---|
 | `submissions` | submission | `userId, problem, clientId, status, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)`; unique `(userId, clientId)` |
 
-- A submission left `queued` or `running` when the API restarts is judged again at startup (the runner is
-  deterministic, so this cannot change a verdict).
+- A submission left `queued` or `running` when the API restarts (usually a deploy) is judged again at startup **with
+  the judge now loaded**, and its `judgeVersion` records that version, so the verdict always matches the version shown.
+- When a run finishes, the result is written with a plain update of the submission row (no upsert), and progress is
+  set to `solved` only if that update matched and the user still exists. So a reader who deletes their account while a
+  submission is queued gets no rows back; account deletion also removes their queued work from the runner.
 - At most 50 per reader per problem: inserting the 51st deletes the oldest in the same request.
 - An **Accepted** submission sets the problem's progress to `solved` with `by: "judge"`. Marking solved by hand stays
   possible and is shown as the reader's own tick, not a judged one.
@@ -516,7 +552,7 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
 
 ## 13. Questions for the owner
 
-1. **Submit limits:** 10 a minute and 100 a day per reader. Enough?
+1. **Submit limits:** one at a time per reader, 10 a minute and 100 a day. Enough?
 2. **Accepted marks the problem solved,** and hand-marked "solved" stays as the reader's own tick. Agreed?
 3. **Hidden tests show their title and message only.** Agreed?
 4. **Two problems first** (the existing ones) before writing more problems in this format. Agreed?
