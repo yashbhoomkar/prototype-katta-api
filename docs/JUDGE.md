@@ -184,7 +184,9 @@ gives the verdict. Run and Submit use the same code (§6).
 - **The contract:** each contract function is defined exactly once, with the same parameter names in the same order.
   Type hints are optional and not compared as text; types are checked at runtime (§5.3).
 - Every part that needs a file has one, and every file is used by some part (an unused file is a hint, not an error).
-  A part with only a description (§9.1) has no file: Submit names it ("menu_service is described, not coded").
+  A part with only a description (§9.1) has no file. If **any** part is described but not coded, Run does no code
+  stage at all and shows the canvas-only check of §9.1 instead, and Submit gives **Compile Error** naming every such
+  part ("menu_service is described, not coded"). Coded parts are never judged on their own while others are missing.
 - **Restricted Python**, so reader code can't reach the interpreter's internals (`sys`, frames, other modules' state),
   which would let it switch off the line count (§5.3), keep state where a restart doesn't clear it, or talk to the
   harness. Checked on the `ast`, each a Compile Error naming the file and line:
@@ -193,11 +195,20 @@ gives the verdict. Run and Submit use the same code (§6).
     attribute starting `f_` or `co_`);
   - no assignment to an attribute of an imported name (`math.orders = {}`, `Counter.store = {}`) or `del` of one;
   - the builtins `getattr`, `setattr`, `delattr`, `vars`, `globals`, `locals`, `eval`, `exec`, `compile`,
-    `__import__`, `open`, `input`, `breakpoint` and `help` don't exist.
+    `__import__`, `open`, `input`, `breakpoint`, `help` and `id` don't exist;
+  - `.format(...)` and `.format_map(...)` only on a string literal, whose replacement fields follow the attribute rules
+    above (`"{0.name}"` is fine, `"{0.__class__}"` is not); f-strings are checked as ordinary expressions.
 
   At runtime, every allowed module a reader imports is a **read-only view** of the real one: it shows only public
-  names, never a module (so `dataclasses.sys` and `random._os` are not there), and refuses attribute writes. The real
-  modules keep working as usual underneath. CI tries every known route past these rules (§6.1).
+  names, never a module (so `dataclasses.sys` and `random._os` are not there), and refuses attribute writes. Through it:
+  - a class written in Python (`Counter`, `Enum`, `UserDict`) is a **fresh subclass made for each service copy each
+    time its modules load**, so anything stored on it, even through an alias (`C = Counter; C.store = {}`), is not
+    shared between copies and is gone after a restart or in the next scenario. `isinstance` with the real class still
+    works. Classes built into C (`defaultdict`, `deque`, `OrderedDict`) refuse new attributes anyway and pass through;
+  - public module-level lists, dicts and sets are given as copies;
+  - `typing.get_type_hints`, `typing.ForwardRef` and anything else that evaluates a string as code is left out.
+
+  The real modules keep working as usual underneath. CI tries every known route past these rules (§6.1).
 
 Verdict: **Compile Error**.
 
@@ -303,7 +314,10 @@ place_order  @ order_service:  1 x external payments.charge
 get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read by key)
 ```
 
-- A cache `get` that missed, followed in the same call by a store read, is recorded as **one cached read**. The scale
+- **Every** cache `get` is recorded as **one cached read**, whether it hit or missed in the test, so hits seen in a
+  test (an earlier step warmed the cache) never lower the profile on top of the hit ratio. The store read behind it is
+  learned from the misses: a `get` that missed, followed in the same call by a store read, shows which store and how
+  many reads a miss costs. Every scenario starts cold, so each cached function misses at least once. The scale
   stage then uses the **problem's** hit ratio for that function (`functions[].hitRatio`, §8.1), never the cache's
   `hitRatio` setting on the canvas: like traffic, how cacheable the data is belongs to the problem, not to the reader.
   A cache only counts when the trace shows it both read and filled, and its own settings limit what it earns: the hit
@@ -389,7 +403,10 @@ Shown on every result, never changing the verdict:
   call to them. That code lives in `backend/judge/core/`; the frontend copies it
   at the API commit pinned in its `.api-ref` (the pattern the old frontend used for its judge).
 - **Determinism:** `new_id()`, `now()` (and `datetime`'s clock), `random`, the hash seed (`PYTHONHASHSEED`) and the
-  round-robin order are fixed, so the same submission always
+  round-robin order are fixed. Memory addresses can differ between the browser and the server, so nothing a reader
+  sees depends on them: `id` is not a builtin (§5.1), classes defined in reader files get, at load, a default hash and
+  `repr` from a counter in creation order when they don't define their own, and the SDK's records hash by value. The
+  CI determinism test (§8.4) iterates a set of reader objects. So so the same submission always
   gets the same verdict in the browser and on the server.
 
 ### 6.1 The sandbox (server)
@@ -405,8 +422,10 @@ not the interpreter**:
   `NoNewPrivileges=yes`), a system-call filter (`SystemCallFilter=@system-service`, minus `@mount`, `@privileged`,
   `@raw-io`), `MemoryMax=` and `CPUQuota=`, all **per instance**: an instance judges one submission at a time, so
   runaway memory or a crash can only end that reader's own submission. `MemoryMax=` (1 GB) is a last resort; the
-  limits below catch memory first. The API sends an idle instance `{ canvas, files, judge }` over its Unix socket and
-  gets the result back; the runner never touches the database.
+  limits below catch memory first. The API sends an idle instance `{ canvas, files, judge }` over its Unix socket,
+  `/run/judge-runner/<n>.sock` (systemd makes that directory with `RuntimeDirectory=judge-runner`, the one writable
+  path under `ProtectSystem=strict`; the socket's group is shared with the API's user, mode 0660; a path socket works
+  across `PrivateNetwork=yes`, which only separates network and abstract sockets), and gets the result back; the runner never touches the database.
 - **Inside an instance, two parts:** the **supervisor** (the main thread: the in-memory world, the scenario runner, the
   checks, the hidden tests and the verdict) and the **worker** (a worker thread with Pyodide and the reader's code).
   The reader's Python never shares an interpreter or a JavaScript scope with the hidden tests or the verdict. An SDK
@@ -555,7 +574,7 @@ the server.
 }
 ```
 
-- `share`s add up to 1 (here 0.70 + 0.10 + 0.20). `hitRatio` is how often that function's cached reads hit, used by
+- `share`s add up to 1 within 1e-9 (here 0.70 + 0.10 + 0.20, which is not exactly 1 in floating point). `hitRatio` is how often that function's cached reads hit, used by
   the scale stage (§5.4); without it a cached read is treated as a miss. `workingSet` (how many keys the function's
   reads touch) and `ttlFullSeconds` (the TTL from which entries live long enough to earn the full ratio) come with it,
   and scale it down for a cache that is too small or expires too soon.
@@ -615,9 +634,12 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
 - Every wrong design that should fail on scale still fails with every setting at its cap.
 - The starting design (templates only) fails.
 - Every wrong design fails with exactly its expected verdict and test. Typical ones: orders kept in a Python dict
-  (Wrong Answer on `restart_services`), orders kept on an imported class (Compile Error, §5.1), no idempotency key check (hidden retry test), `find` without an index (Doesn't
+  (Wrong Answer on `restart_services`), orders kept on an imported class (Compile Error, §5.1), the same through an
+  alias (`C = Counter`; Wrong Answer on `restart_services`), no idempotency key check (hidden retry test), `find` without an index (Doesn't
   Scale), one database without replicas (Not Fault Tolerant), a missing arrow (Wiring Error).
-- The same submission twice gives the same result, in Node and in the browser build (Run's visible-only results).
+- The same submission twice gives the same result, in Node and in the browser build (Run's visible-only results),
+  including code that iterates a set of its own objects, makes unseeded `random.Random()` instances and reads
+  `datetime.now()`.
 
 ## 9. Storage
 
@@ -646,7 +668,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   on every part where a reader can write what it does instead of (or before) writing code. At most 2 KB each and 40 KB
   in all (UTF-8 bytes, the same character rules as files), saved with the files. **The judge never reads it.** A
   part with a description and no code is "described, not coded": Run then shows the canvas-only check the simulator
-  gives today (§3.3.3), labelled "Design checked, logic not judged", and Submit names the parts still to code (§5.1).
+  gives today (§3.3.3), labelled "Design checked, logic not judged", and Submit is a Compile Error naming the parts
+  still to code (§5.1).
   So Accepted always means working code. The descriptions are what grading the written answer (§12) will read later.
 - **Rows saved before the judge** have no `files`. A startup migration adds `files: { doc: null, version: 0,
   updatedAt: null }` to them, as `workspaceMigration.js` does for `canvas`, and in step 2 `files` joins `HALVES` in
@@ -694,7 +717,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - **Model changes this needs (step 4):** in `backend/models/Progress.js`, `status` is no longer `required` and may
   be `null` (only the untick path writes `null`; `STATUSES` and the hand-tick route still accept only the named
   statuses), and `acceptedAt` is a new optional date. The progress reads (`getProgress`, `getProblemStatus`, which the
-  problem page uses for its tick, and the sync merge) add `acceptedAt` to what they read and return.
+  problem page uses for its tick, and the sync merge) add `acceptedAt` to what they read and return, and every count of progress
+  rows (`GET /me/stats` and its solved and attempted counts) counts only rows whose `status` is not `null`.
 - Account deletion gets a line for `submissions`.
 
 ## 10. Routes
