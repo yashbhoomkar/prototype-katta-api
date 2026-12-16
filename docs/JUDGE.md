@@ -157,7 +157,9 @@ The only way the reader's code reaches other parts. The same names in the browse
 - Allowed imports: the `katta` and `contract` modules and a short list of the standard library (`math`, `json`, `re`,
   `datetime`, `dataclasses`, `typing`, `enum`, `collections`, `itertools`, `functools`, `heapq`, `bisect`, `decimal`,
   `uuid` with ids replaced by `new_id`, and `random`, seeded). `datetime.now()`, `today()` and `utcnow()` return the
-  virtual clock, and `random` is seeded, so nothing reads the real time or real randomness. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
+  virtual clock, and `random` is seeded: `random.seed()` with no argument reseeds with the fixed seed, and
+  `random.SystemRandom` raises (it reads the operating system's real randomness); `secrets` is not allowed. So nothing
+  reads the real time or real randomness, and the CI determinism test (§8.4) covers each of these. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
   `pyodide`, `ctypes`, `open`) raises an import error naming the line.
 
 ## 5. The stages of a run
@@ -252,10 +254,12 @@ While the correctness stage runs, the harness records what each contract functio
 every live call (to which part, which function), every store read and write (which table, by key, by index or by full
 scan), every cache get, hit or miss, every publish and every external call, with the part that did it.
 
-Averaging over a function's successful calls **in the visible scenarios only** gives its **profile**. Hidden scenarios
-check correctness but never change a profile, so Run (visible tests) and Submit compute exactly the same scale
-results for the same design. That needs the visible tests to call every contract function and fire every schedule at
-least once; judge-file validation checks this at startup. Example:
+Averaging over a function's successful calls gives its **profile**. **Submit** averages over the visible scenarios and
+over the hidden ones separately and keeps, for each function, the **more expensive** of the two. So code that takes a
+cheap path only for the published inputs (`if restaurant_id == "r1": return cached_menu`) is judged on what it does
+for the inputs it hasn't seen. **Run** knows only the visible scenarios, so its scale results are labelled an
+estimate ("Submit also measures your code on hidden inputs"); its correctness results are exact. Judge-file validation
+checks at startup that the visible tests call every contract function at least once. Example:
 
 ```
 place_order  @ order_service:  1 x external payments.charge
@@ -269,9 +273,10 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
   `hitRatio` setting on the canvas: like traffic, how cacheable the data is belongs to the problem, not to the reader.
   A cache only counts when the trace shows it both read and filled.
 - **Scheduled functions** are traced when an `advance` step makes their schedule fire.
-- A function that no test called (a contract function, a handler, or a scheduled function) has no profile; the scale
-  stage then fails it as "untested path" (the problem's tests are written so every contract function is called and
-  every schedule fires at least once).
+- Every contract function has a profile (the visible tests call each one). A reader's **handler or schedule that no
+  scenario triggered** has none: it is charged nothing and the review shows a hint ("nightly_cleanup never ran in the
+  tests, so its load is not counted"). A handler only runs when something publishes to its topic, and the publish is
+  in the profile, so this only leaves out work the tests never caused.
 
 ### 5.5 Scale
 
@@ -297,8 +302,8 @@ Tests (§8.3):
 | Kind | Run | Passes when |
 |---|---|---|
 | `load` | traffic x `scale` (1 = the peak, 3 = a lunch rush) | no part overloaded, every function within its latency target, no queue backlog unless the test allows it |
-| `stress` | traffic raised by binary search (≤ 24 runs) until the first part overloads | the breaking point is at least `minHeadroom` x the peak |
-| `failure` | one run per **reader-provisioned** part on a request path with that part removed (or a whole zone group removed). Clients and the problem's external services are never removed: the reader cannot add a second one, and how the design handles an external failing is tested in the correctness stage with a scripted mock fault (a declined or timed-out payment) | every function still has a path, and the `load` checks still pass at `scale` |
+| `stress` | traffic raised by binary search (≤ 24 runs) between the peak and **100 x the peak** until the first part overloads | the breaking point is at least `minHeadroom` x the peak. A design that holds 100 x is reported as "holds at least 100 x the peak" |
+| `failure` | one run per **reader-provisioned** part on a request path, with **one unit of it removed**: one instance of a server, one replica of a database (or its primary, which a replica then replaces), one node of a cache or cluster. A part with a single unit is removed entirely, which is what a single point of failure means. Managed parts (no unit setting) are not removed. `each_zone` removes every part in a zone group instead. Clients and the problem's external services are never removed: the reader cannot add a second one, and how the design handles an external failing is tested in the correctness stage with a scripted mock fault (a declined or timed-out payment) | every function still has a path, and the `load` checks still pass at `scale` |
 
 Verdict: **Doesn't Scale** (load and stress) or **Not Fault Tolerant** (failure), naming the function, the part and the
 number ("place_order: orders_db is 140 % busy at the peak").
@@ -367,7 +372,11 @@ not the interpreter**:
 - **A fresh worker for every submission:** nothing a reader's code leaves in memory or in Python's state can reach the
   next reader, and the memory limit measures only this submission. One spare worker is started ahead, so readers
   don't wait for Pyodide to load (about 1-2 s).
-- **Fair queue:** each reader can have **one** submission queued or running; another Submit meanwhile gets
+- **Leases:** when the API hands a submission to the runner it sets `leaseUntil` to 60 s ahead (twice the backstop).
+  The runner's result clears it. A watchdog in the API runs every 15 s and puts any `running` row whose lease has
+  expired back in the queue (the runner crashed, was killed at `MemoryMax`, or restarted); after its second expiry the
+  submission ends as **Judge Error** ("please submit again") and frees the reader's slot.
+- **Fair queue:** each reader can have **one** submission queued or running (a row with a live lease, or queued); another Submit meanwhile gets
   `429 { error: "submission_pending" }`. At most 10 readers wait in all; beyond that, `503 { error: "judge_busy" }`
   with `Retry-After`. Submissions are judged in the background (§10), so no HTTP request waits for the queue.
 
@@ -386,7 +395,7 @@ not the interpreter**:
 
 `Compile Error` → `Wiring Error` → `Runtime Error` / `Wrong Answer` / `Time Limit Exceeded` / `Memory Limit Exceeded`
 → `Doesn't Scale` → `Not Fault Tolerant` → **`Accepted`**. Apart from these, `Judge Timeout` (the wall-clock backstop,
-§5.3) says the run was cut off and may pass on a retry.
+§5.3) says the run was cut off, and `Judge Error` (§6.1, the runner failed twice) asks the reader to submit again.
 
 ### 7.2 What is shown for a hidden test
 
@@ -481,7 +490,10 @@ design could pass anything by setting 1,000 replicas. Each judge file has
 "caps": { "instances": 40, "maxInstances": 40, "replicas": 5, "shards": 8, "nodes": 12, "partitions": 64 }
 ```
 
-and the scale stage clamps each part's settings to them (a hint names every setting it clamped). The caps are chosen per
+and the scale stage clamps each part's settings to them (a hint names every setting it clamped). **Managed parts**
+(whose model has no capacity, such as functions or a managed key-value store) get a capacity for judging from
+`caps.managed`, in requests a second per block (`"managed": { "function": 3000, "key-value": 40000 }`); a managed block
+the problem leaves out stays unlimited. So a design built only from managed blocks still has a breaking point. The caps are chosen per
 problem so the reference design fits with room to spare and the wrong designs (§8.4) still fail. A price per part and
 a budget test come later (§12); then the score can also show what the design costs.
 
@@ -496,7 +508,7 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
 - Every wrong design fails with exactly its expected verdict and test. Typical ones: orders kept in a Python dict
   (Wrong Answer on `restart_services`), no idempotency key check (hidden retry test), `find` without an index (Doesn't
   Scale), one database without replicas (Not Fault Tolerant), a missing arrow (Wiring Error).
-- The same submission twice gives the same result, in Node and in the browser build.
+- The same submission twice gives the same result, in Node and in the browser build (Run's visible-only results).
 
 ## 9. Storage
 
@@ -505,7 +517,9 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
 The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on its own, like `canvas` and `answer`:
 
 - `doc` is `{ language: "python", files: { "<path>": "<text>" } }`. Paths match `^[a-z][a-z0-9_]{0,40}\.py$`.
-- Limits: 40 files, 20 KB each, 200 KB in all. Stored as given (code is not reformatted).
+- Limits: 40 files, 20 KB each, 200 KB in all, counted in **UTF-8 bytes** of the file text and checked after parsing.
+  Stored as given (code is not reformatted). Escaping in JSON can double the size of a body (newlines, quotes,
+  backslashes), so the routes' body limits allow for that (§10).
 - **Canvas nodes get two optional fields** (both added to the canvas validator's allowed node keys, `NODE_KEYS` in
   `backend/models/Canvas.js`, in step 2): `file`, a path in `files` (on compute, store, cache, topic and scheduler
   parts), and `app`, a client id matching `^[a-z][a-z0-9_]{0,31}$` (on client parts; the judge checks it against the
@@ -540,8 +554,11 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - At most 50 per reader per problem: inserting the 51st deletes the oldest in the same request.
 - An **Accepted** submission sets the problem's progress to `solved` and sets a separate field, `acceptedAt` (the time
   of the first Accepted submission). Only the judge writes `acceptedAt`; the hand-tick route `PUT /me/progress/...`
-  never touches it, and `DELETE` of the tick clears the row as now **unless `acceptedAt` is set**: then it removes only
-  the status and keeps the row, so unticking never erases the judge's record. So "solved" stays the reader's own tick (they can
+  never touches it, and `DELETE` of the tick clears the row as now **unless `acceptedAt` is set**: then it sets `status:
+  null` and keeps the row, so unticking never erases the judge's record. Everywhere a status is read, `null` means no
+  tick: `GET /me/progress` returns `{ status: null, at, acceptedAt }` and the list shows no tick but the Accepted mark;
+  the workspace's first save marks it `attempted` when there is no row **or** its status is `null`; and the sync merge
+  ranks `null` below `attempted`. So "solved" stays the reader's own tick (they can
   untick it or mark a problem solved without the judge), and `acceptedAt` is a fact that cannot be faked: the page shows
   "Accepted" when it is set, whatever the tick says.
 - Account deletion gets a line for `submissions`.
@@ -551,8 +568,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 | Route | Body / returns | Notes |
 |---|---|---|
 | `GET /problems/:slug/judge` | `{ judge: { version, language, types, clients, functions (with share, latencyMs, hitRatio), traffic, caps, externals, templates, tests: { visible: [correctness and scale tests, in full], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs to judge the visible tests exactly as Submit does: the browser clamps to the same caps and uses the same traffic and hit ratios |
-| `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 256 KB (200 KB of files plus JSON escaping) |
-| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 320 KB (a 63 KB canvas and 256 KB of files) |
+| `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 512 KB (200 KB of files, doubled at worst by JSON escaping, and the rest of the body) |
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 640 KB (a 63 KB canvas, the files as above, and the rest) |
 | `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
 | `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and every result | Only the reader's own. The page polls it once a second until `done` |
 

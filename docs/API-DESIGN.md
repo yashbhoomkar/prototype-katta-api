@@ -296,7 +296,7 @@ It returns:
 
 - **"Solved" is the reader's own word** (owner, 2026-12-15): nobody else sees it, and nothing is ranked by it. Once the
   judge exists, an Accepted submission also sets `acceptedAt` on the row, which only the judge writes; `DELETE` then
-  removes only the status and keeps the row (`JUDGE.md` §9.2). It never goes back to `attempted` by itself.
+  sets `status: null` and keeps the row, and `null` reads as no tick everywhere (`JUDGE.md` §9.2). It never goes back to `attempted` by itself.
 - The `PUT` routes answer `404` for unknown slugs, so a list can never fill with ticks for content that doesn't exist.
   `DELETE` is idempotent: it answers `204` for any slug, so a tick left on removed content can still be cleared.
 
