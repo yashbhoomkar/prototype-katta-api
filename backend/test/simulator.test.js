@@ -867,3 +867,34 @@ test('chained multi-consumer queues: the second queue is re-weighted after the f
   // the arrows out of q2 add up to what q2 admits
   near(rps('q2', 'cc') + rps('q2', 'd'), r.nodes.q2.write)
 })
+
+// Intent: write-through caches each forward their writes, so a server with no direct store arrow must split its writes across them;
+// the bug it guards: both cache arrows got shareW 1, so the store behind two caches counted every write twice (1000 instead of 500)
+test('writes through several caches with no direct store arrow are split between them, not counted once per cache', () => {
+  const two = run(
+    [['c', 'client', { rps: 1000, readRatio: 0.5 }], ['s', 'server', { instances: 4 }], ['a', 'cache'], ['b', 'cache'], ['db', 'sql-database']],
+    [['c', 's'], ['s', 'a'], ['s', 'b'], ['a', 'db'], ['b', 'db']]
+  )
+  assert.deepStrictEqual([two.nodes.a.write, two.nodes.b.write], [250, 250])
+  assert.strictEqual(two.nodes.db.write, 500)
+  // a single cache is the whole 1 / 1 share: unchanged
+  const one = run(
+    [['c', 'client', { rps: 1000, readRatio: 0.5 }], ['s', 'server', { instances: 4 }], ['a', 'cache'], ['db', 'sql-database']],
+    [['c', 's'], ['s', 'a'], ['a', 'db']]
+  )
+  assert.strictEqual(one.nodes.a.write, 500)
+  assert.strictEqual(one.nodes.db.write, 500)
+})
+
+// Intent: a sink forwards nothing, so an arrow out of it is not a call and cannot close a loop; the bug it guards: server -> external service
+// -> server was reported as a CYCLE error although no request ever travels back
+test('a loop through a sink is ignored: no CYCLE, no ASYNC_LOOP, and the server gets only what the client sends', () => {
+  const r = run(
+    [['c', 'client', { rps: 1000, readRatio: 0.5 }], ['s', 'server', { instances: 4 }], ['x', 'external-service']],
+    [['c', 's'], ['s', 'x'], ['x', 's']]
+  )
+  assert.deepStrictEqual(codes(r).filter((c) => c === 'CYCLE' || c === 'ASYNC_LOOP'), [])
+  assert.deepStrictEqual([r.nodes.s.read, r.nodes.s.write], [500, 500])
+  // the arrow out of the sink is drawn but carries nothing
+  assert.strictEqual(r.edges[2].rps, 0)
+})

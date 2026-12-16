@@ -116,6 +116,10 @@ const simulate = (doc, lookup) => {
   // WHY a store counts: the rest of the engine already treats a store's outbound arrows (change data capture) as asynchronous (passesSync excludes
   // stores, CALLS_ONWARD stops at them), so a loop closed through one is not a chain of live calls and must not be reported as a CYCLE
   const isAsync = (i) => role(i) === 'queue' || role(i) === 'fanout' || role(i) === 'store'
+  // WHY a sink's arrows are not walked in either pass: a sink forwards nothing (section 3 gives its arrows share 0, so `carries` is 0 and its
+  // target is never marked reached through it), so server -> external-service -> server is a drawing, not a loop of calls; walking those arrows
+  // would report a CYCLE (or an ASYNC_LOOP) for a traffic path that does not exist. The arrow stays active, with 0 rps, so it still draws
+  const isSink = (i) => role(i) === 'sink'
   // WHY two passes instead of judging each back edge by the path the walk happened to take: whether a loop is live must not depend on which way the
   // walk reached its parts (a part first reached through a queue makes the live arrow into it a forward edge, and the back edge's tree path then
   // contains the queue, hiding a loop that can be closed with live calls alone). A loop is live when it uses live arrows only, so the first pass
@@ -133,8 +137,9 @@ const simulate = (doc, lookup) => {
     state[root] = 1
     while (stack.length) {
       const u = stack[stack.length - 1]
-      // an async part has no live arrows, so in the first pass it is finished at once; otherwise skip the arrows already cut as a CYCLE
-      const skipAll = liveOnly && isAsync(u)
+      // an async part has no live arrows, so in the first pass it is finished at once, and a sink has none in either pass (see isSink);
+      // otherwise skip the arrows already cut as a CYCLE
+      const skipAll = isSink(u) || (liveOnly && isAsync(u))
       if (!skipAll) while (cursor[u] < edgesOf[u].length && !active[edgesOf[u][cursor[u]]]) cursor[u]++
       if (!skipAll && cursor[u] < edgesOf[u].length) {
         const e = edgesOf[u][cursor[u]++]
@@ -230,7 +235,9 @@ const simulate = (doc, lookup) => {
         const tr = role(to[e])
         // a store's read share starts at 0 under cache-aside and is filled in below from the caches that do not forward to it
         shareR[e] = tr === 'cache' ? 1 / cacheCount : aside && tr === 'store' ? 0 : 1
-        shareW[e] = aside && tr === 'cache' ? 0 : 1
+        // WHY writes are split 1/cacheCount when there is no store to send them to directly: every cache forwards its writes (write-through), so
+        // a full copy to each of k caches would reach a store behind them k times; with a direct store arrow the caches get no writes (0) and the store gets them once
+        shareW[e] = tr === 'cache' ? (aside ? 0 : 1 / cacheCount) : 1
       }
       if (aside) {
         // WHY per cache and not one "behind a cache" flag for the store: a cache that points at the store forwards its own misses there (the

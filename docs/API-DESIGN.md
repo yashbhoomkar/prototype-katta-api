@@ -200,7 +200,7 @@ to the default are dropped from the stored copy, so the canonical text stays sma
 | `source` | client, scheduler | Starts traffic: `rps` and `readRatio` (client), or `jobsPerMinute` (scheduler, all writes) |
 | `proxy` | dns, waf, load-balancer, api-gateway | Passes requests on. With several targets it splits them evenly. The API gateway drops whatever is over `rateLimit` |
 | `edge-cache` | cdn | Answers `hitRatio` of reads itself; misses and all writes go on, split evenly when there are several targets |
-| `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store. With several caches the reads are split evenly between them, and the server sends a store the misses of those caches that don't point at it (a cache that points at the store forwards its own misses there, so if every cache does, it is read-through and the server sends only writes) |
+| `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store. With several caches the reads are split evenly between them, and so are the writes when the server has no store arrow (each cache forwards its writes, so a store behind two would count them twice); the server sends a store the misses of those caches that don't point at it (a cache that points at the store forwards its own misses there, so if every cache does, it is read-through and the server sends only writes) |
 | `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go on to its targets, split evenly like a proxy's |
 | `store` | every database, object storage, file storage, data warehouse | End of the line. An arrow out of a store carries only its writes (change data capture), to a pipeline, stream, queue, search engine or warehouse |
 | `queue` | queue | Takes every message; its consumers pull them, so they share in proportion to what each has to spare (capacity for this traffic x the share not already busy with other callers), evenly when none has any spare |
@@ -252,7 +252,7 @@ It returns:
 - **Issues** each come with a plain message that says what to change:
   - `NO_CLIENT`: nothing starts any traffic.
   - `CYCLE`: a loop of live calls is cut and named. A loop counts as live when it can be closed using live calls alone (an arrow out of a queue,
-    stream, topic, pipeline or database is not live), however the walk reached its parts. The arrow that closes it (found by a depth-first walk over the
+    stream, topic, pipeline or database is not live, and an arrow out of a sink carries nothing, so it is ignored for loops: server -> external service -> server is no loop), however the walk reached its parts. The arrow that closes it (found by a depth-first walk over the
     live arrows from the clients, in canvas order) is ignored in the run; a second walk then gives the topological order.
   - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic, pipeline or a database's change arrow is a normal design (a worker
     calling back into the API). Its closing arrow is still cut for the order, but its traffic is not lost: it is added at the
