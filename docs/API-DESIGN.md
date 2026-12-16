@@ -216,7 +216,11 @@ A server with `autoscale` grows from `instances` up to `maxInstances` to stay un
 
 **The run.** `POST /v1/simulate` takes `{ canvas }`, in the same format and with the same checks as a save (3.3.1).
 - It is public with no sign-in, so a signed-out reader can run a design too.
-- It is rate-limited like writes, and sent `no-store`.
+- It has its **own limiter, keyed by client IP** (60 runs a minute), because the write limiter keys on the signed-in user
+  and a signed-out reader has none. The IP must be the real client's (Express `trust proxy` set to the one proxy in
+  front), or every reader would share one bucket.
+- Its body limit is the canvas route's, so a run can never cost more than a save. It needs no `Origin` check: it sends no
+  cookie, reads no account and changes nothing. It is sent `no-store`.
 - It runs in one pass over the graph in topological order, so it costs microseconds even for 200 parts.
 
 It returns:
