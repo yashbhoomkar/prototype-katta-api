@@ -351,20 +351,23 @@ test('props comes last in a node', () => {
   assert.deepStrictEqual(Object.keys(r.doc.nodes[0]), ['id', 'component', 'pos', 'label', 'parent', 'props'])
 })
 
-// Intent: a setting the block does not declare could never be shown or used, so it is refused, naming the path
-test('an unknown setting is refused', () => {
-  refuses(withProps('server', { colour: 'red' }), /^canvas\.nodes\[1\]\.props\.colour is not a setting of this component/)
-  refuses(withProps('queue', { instances: 2 }), /^canvas\.nodes\[1\]\.props\.instances /)
-  // a service gets its block's settings, not another block's
-  refuses(withProps('aws.elasticache', { shards: 2 }), /props\.shards /)
-  // names from Object.prototype are just unknown keys, never found by accident
-  refuses(withProps('server', JSON.parse('{"constructor":1}')), /props\.constructor /)
-  refuses(withProps('server', JSON.parse('{"__proto__":1}')), /props\.__proto__ /)
+// Intent: old canvases must keep saving after components.json changes, so a setting the block no longer declares is dropped, not refused
+test('an unknown setting is dropped from the stored copy', () => {
+  const r = check(withProps('server', { colour: 'red', instances: 3 }))
+  assert.strictEqual(r.error, undefined)
+  assert.deepStrictEqual(r.doc.nodes[1].props, { instances: 3 })
+  // a block with no settings, a service given another block's setting, and names from Object.prototype are all just dropped keys
+  assert.strictEqual('props' in check(withProps('queue', { instances: 2 })).doc.nodes[1], false)
+  assert.strictEqual('props' in check(withProps('aws.elasticache', { shards: 2 })).doc.nodes[1], false)
+  assert.strictEqual('props' in check(withProps('server', JSON.parse('{"constructor":1,"__proto__":1}'))).doc.nodes[1], false)
+  // only unknown keys: props is left out entirely
+  assert.strictEqual(check(withProps('server', { colour: 'red' })).text.includes('props'), false)
 })
 
 // Intent: the kind of each setting is enforced exactly, so the engine never sees "2" for a count or 1 for a switch
 test('settings must have the right kind', () => {
   refuses(withProps('server', { instances: 2.5 }), /^canvas\.nodes\[1\]\.props\.instances must be a whole number from 1 to 1000/)
+  refuses(withProps('server', { instances: Infinity }), /props\.instances must be a whole number/)
   refuses(withProps('server', { instances: '2' }), /props\.instances must be a whole number/)
   refuses(withProps('server', { instances: null }), /props\.instances must be a whole number/)
   refuses(withProps('server', { autoscale: 1 }), /^canvas\.nodes\[1\]\.props\.autoscale must be true or false/)
@@ -375,16 +378,26 @@ test('settings must have the right kind', () => {
   refuses(withProps('server', null), /^canvas\.nodes\[1\]\.props must be an object/)
 })
 
-// Intent: a value outside the block's range is refused with the range in the message, and both ends are inclusive
-test('settings must be in range, ends included', () => {
-  refuses(withProps('sql-database', { replicas: 16 }), /^canvas\.nodes\[1\]\.props\.replicas must be a whole number from 0 to 15/)
-  refuses(withProps('sql-database', { replicas: -1 }), /props\.replicas must be a whole number from 0 to 15/)
-  assert.strictEqual(check(withProps('sql-database', { replicas: 15 })).error, undefined)
-  assert.strictEqual(check(withProps('sql-database', { replicas: 0 })).error, undefined)
-  assert.strictEqual(check(withProps('cdn', { hitRatio: 0.99 })).error, undefined)
-  assert.strictEqual(check(withProps('cdn', { hitRatio: 0 })).error, undefined)
-  refuses(withProps('cdn', { hitRatio: 1 }), /props\.hitRatio must be a number from 0 to 0.99/)
-  refuses(withProps('client', { rps: 0 }), /props\.rps must be a whole number from 1 to 1000000/)
+// Intent: a value outside the block's range is clamped to it (ends included), so a range narrowed later never locks out an old canvas; ints stay whole
+test('settings out of range are clamped, ends included', () => {
+  const props = (component, p) => check(withProps(component, p)).doc.nodes[1].props
+  assert.deepStrictEqual(props('sql-database', { replicas: 16 }), { replicas: 15 })
+  assert.strictEqual(check(withProps('sql-database', { replicas: -1 })).doc.nodes[1].props, undefined)
+  assert.deepStrictEqual(props('sql-database', { replicas: 15 }), { replicas: 15 })
+  // 800 with a maximum of 500 is stored as 500
+  assert.deepStrictEqual(props('client', { rps: 5000000 }), { rps: 1000000 })
+  assert.deepStrictEqual(props('client', { rps: 0 }), { rps: 1 })
+  assert.deepStrictEqual(props('cdn', { hitRatio: 1 }), { hitRatio: 0.99 })
+  assert.deepStrictEqual(props('cdn', { hitRatio: -3 }), { hitRatio: 0 })
+  assert.deepStrictEqual(props('server', { instances: 1e30 }), { instances: 1000 })
+  // clamped to the default, a value is dropped like any default
+  assert.strictEqual(check(withProps('cdn', { hitRatio: 0.8 })).doc.nodes[1].props, undefined)
+  // a stale maximum from an older file, simulated with a trimmed copy of the block
+  const narrowed = new Map(LOOKUP)
+  const server = LOOKUP.get('server')
+  narrowed.set('server', { ...server, props: server.props.map((p) => (p.key === 'instances' ? { ...p, max: 500 } : p)) })
+  const r = validateCanvas(withProps('server', { instances: 800 }), narrowed)
+  assert.deepStrictEqual(r.doc.nodes[1].props, { instances: 500 })
 })
 
 // Intent: a number setting is rounded to 2 decimals like the camera, before the range check, so what is stored is what passed it
@@ -392,6 +405,6 @@ test('number settings are rounded to 2 decimals', () => {
   assert.deepStrictEqual(check(withProps('cdn', { hitRatio: 0.123456 })).doc.nodes[1].props, { hitRatio: 0.12 })
   // 0.801 rounds to the default 0.8 and so is dropped
   assert.strictEqual('props' in check(withProps('cdn', { hitRatio: 0.801 })).doc.nodes[1], false)
-  // 0.995 rounds up to 1, which is over the 0.99 maximum
-  refuses(withProps('cdn', { hitRatio: 0.995 }), /props\.hitRatio must be a number from 0 to 0.99/)
+  // 0.995 rounds up to 1, which is over the 0.99 maximum, so it is clamped
+  assert.deepStrictEqual(check(withProps('cdn', { hitRatio: 0.995 })).doc.nodes[1].props, { hitRatio: 0.99 })
 })

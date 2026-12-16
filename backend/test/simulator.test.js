@@ -287,6 +287,40 @@ test('stream partitions never limit a store, a cache or another stream', () => {
   for (const component of ['sql-database', 'cache', 'event-stream']) assert.strictEqual(find(behind(component), 'CONSUMERS_CAPPED'), undefined, component)
 })
 
+// Intent: a part nobody calls sends nothing, so what it points at is not reached either, and raises no traffic issues of its own
+test('an orphan part does not make its targets reachable', () => {
+  const r = run(
+    [['c', 'client', { rps: 10 }], ['a', 'server'], ['db', 'sql-database', { replicas: 1 }], ['b', 'server', { instances: 1 }], ['kv', 'key-value-store']],
+    [['c', 'a'], ['a', 'db'], ['b', 'kv']]
+  )
+  assert.deepStrictEqual(r.issues.filter((i) => i.code === 'UNREACHABLE').map((i) => i.node), ['b', 'kv'])
+  // nothing else is said about them: no single point of failure on the orphan server, and the orphan sends no traffic
+  assert.deepStrictEqual(r.issues.map((i) => i.node), ['b', 'kv'])
+  assert.deepStrictEqual([r.nodes.kv.read, r.nodes.kv.write], [0, 0])
+  assert.strictEqual(r.edges[2].rps, 0)
+})
+
+// Intent: a pipeline moves what it receives onward (like a stream) and is asynchronous: the request has already been answered
+test('data pipeline: delivers every event to its targets, is not a live path, and has its own capacity', () => {
+  const r = run(
+    [['c', 'client', { rps: 100, readRatio: 0 }], ['s', 'server', { instances: 4 }], ['e', 'event-stream'], ['p', 'data-pipeline'], ['dw', 'data-warehouse']],
+    [['c', 's'], ['s', 'e'], ['e', 'p'], ['p', 'dw']]
+  )
+  assert.deepStrictEqual([r.nodes.p.read, r.nodes.p.write], [0, 100])
+  assert.deepStrictEqual([r.nodes.dw.read, r.nodes.dw.write], [0, 100])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [100, 100, 100, 100])
+  assert.deepStrictEqual(r.issues, [])
+  // 10,000 events a second by default; a smaller throughput setting is its capacity
+  assert.strictEqual(r.nodes.p.utilisation, 0.01)
+  assert.strictEqual(run([['c', 'client', { rps: 100, readRatio: 0 }], ['p', 'data-pipeline', { throughput: 50 }], ['dw', 'data-warehouse']], [['c', 'p'], ['p', 'dw']]).nodes.p.status, 'overloaded')
+  // every target gets a full copy, and the client's latency stops at the pipeline
+  const two = run([['c', 'client', { rps: 10, readRatio: 0 }], ['p', 'data-pipeline'], ['a', 'data-warehouse'], ['b', 'search-engine']], [['c', 'p'], ['p', 'a'], ['p', 'b']])
+  assert.deepStrictEqual([two.nodes.a.write, two.nodes.b.write], [10, 10])
+  assert.strictEqual(two.clients.c.writeMs, 0)
+  // a pipeline with nothing after it goes nowhere, and is said so
+  assert.ok(find(run([['c', 'client', { rps: 10 }], ['p', 'data-pipeline']], [['c', 'p']]), 'NO_CONSUMER', 'p'))
+})
+
 // Intent: an arrow out of a store is change data capture: it carries what was written and never what was read
 test('CDC: an arrow out of a store carries only its writes', () => {
   const r = run(

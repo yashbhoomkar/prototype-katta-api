@@ -23,7 +23,8 @@ const EPSILON = 1e-9
 // behaviour belongs to the block, not to the cloud service that fills it, and the file validator checks each block declares these settings
 // function: Little's law, requests in flight / time each takes, so capacity = concurrency / latency (not per instance: there are none)
 // external-service: the third party's own rate limit is its capacity, 0 meaning none (so it is never the bottleneck)
-// data-pipeline: it is rated by the events per second it can move, a setting, not a per-unit figure
+// data-pipeline: it is rated by the events per second it can move, a setting, not a per-unit figure; its role is fanout, so it hands every
+// event to every target and the request's latency stops there (a pipeline works after the request is answered)
 const SPECIAL_CAPACITY = {
   function: (p, m) => ({ read: (p.maxConcurrency * 1000) / m.latencyMs.read, write: (p.maxConcurrency * 1000) / m.latencyMs.write }),
   'external-service': (p) => (p.rateLimit > 0 ? { read: p.rateLimit, write: p.rateLimit } : null),
@@ -307,7 +308,9 @@ const simulate = (doc, lookup) => {
         streamR[t] += er
         streamW[t] += ew
       }
-      if (shareR[e] > 0 || shareW[e] > 0) {
+      // WHY only from a reached part: a part nobody calls sends nothing in a real system, so what it points at must not count as reached
+      // (an orphan server's database would otherwise look fine); reached parts are the only ones that start a path
+      if (reached[i] && (shareR[e] > 0 || shareW[e] > 0)) {
         reached[t] = 1
         if (passesSync) synchronous[t] = 1
       }
@@ -360,7 +363,7 @@ const simulate = (doc, lookup) => {
     }
     if (r === 'queue' || r === 'fanout') {
       if (outs[i].length === 0) {
-        raise('warning', 'NO_CONSUMER', i, `Nothing reads from ${nameOf(i)}, so its messages are never handled. Draw an arrow from it to a worker or function that consumes them.`)
+        raise('warning', 'NO_CONSUMER', i, `${nameOf(i)} has no arrow out, so what it receives goes nowhere. Draw an arrow from it to the worker, function or store that should take it.`)
       } else if (r === 'queue') {
         // consumers share one backlog, so what they can drain adds up; but a consumer that also has other work only drains with what it has
         // left, so each one counts its capacity for this queue's mix times the share of it that is still free (capacity x (1 - busy from

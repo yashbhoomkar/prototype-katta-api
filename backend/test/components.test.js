@@ -232,8 +232,8 @@ test('the real file gives all 34 blocks a role, settings and a model, and the se
     cache: ['cache'],
     store: ['sql-database', 'key-value-store', 'document-database', 'wide-column-database', 'graph-database', 'time-series-database', 'search-engine', 'vector-database', 'object-storage', 'file-storage', 'data-warehouse'],
     queue: ['queue'],
-    fanout: ['event-stream', 'pubsub'],
-    sink: ['external-service', 'notification', 'identity', 'secrets', 'monitoring', 'data-pipeline'],
+    fanout: ['event-stream', 'pubsub', 'data-pipeline'],
+    sink: ['external-service', 'notification', 'identity', 'secrets', 'monitoring'],
   }))
   for (const c of real.components.filter((x) => x.provider !== null)) {
     assert.deepStrictEqual([c.role, c.props, c.model], [undefined, undefined, undefined], c.id)

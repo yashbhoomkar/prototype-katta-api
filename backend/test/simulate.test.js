@@ -41,7 +41,7 @@ test('200 with nodes, edges, clients and issues; public and no-store', async () 
 test('400 names the path of the problem, for a bad canvas, a bad setting and a missing canvas', async () => {
   const url = await serve()
   const badProps = canvas()
-  badProps.nodes[1].props = { instances: 0 }
+  badProps.nodes[1].props = { instances: '2' }
   const a = await post(url, { canvas: badProps })
   assert.strictEqual(a.status, 400)
   assert.strictEqual(a.headers.get('cache-control'), 'no-store')

@@ -187,8 +187,10 @@ UI, not any provider's limits or prices.
 
 **Settings (`props`).** A canvas node may carry `props: { <key>: <value> }`. Each generic block declares its settings
 in `content/components.json` (`props: [{ key, title, kind: "int" | "number" | "bool", min, max, default, unit }]`),
-and a service uses its block's settings. On save, a key the block does not declare, or a value of the wrong kind or out
-of range, is `400` naming the path (`canvas.nodes[2].props.replicas must be a whole number from 0 to 15`). Values equal
+and a service uses its block's settings. On save, a value of the wrong kind
+is `400` naming the path (`canvas.nodes[2].props.replicas must be a whole number from 0 to 15`). A key the block does not
+declare is dropped and a number out of range is clamped to it (ints stay whole), because the components file changes over
+time and a saved canvas must keep saving (the same spirit as retiring a component instead of removing it). Values equal
 to the default are dropped from the stored copy, so the canonical text stays small.
 
 **Roles.** Every block has one `role`, which decides how traffic moves through it:
@@ -202,8 +204,8 @@ to the default are dropped from the stored copy, so the canonical text stays sma
 | `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go on to its targets, split evenly like a proxy's |
 | `store` | every database, object storage, file storage, data warehouse | End of the line. An arrow out of a store carries only its writes (change data capture), to a pipeline, stream, queue, search engine or warehouse |
 | `queue` | queue | Takes every message; its consumers share them |
-| `fanout` | event-stream, pubsub | Every consumer gets every message. A stream's messages can be worked on by at most `partitions` instances of a consumer (a compute part counted in instances); whatever else the consumer receives can use them all |
-| `sink` | external-service, notification, identity, secrets, monitoring, data-pipeline | Receives calls, and may still have a capacity |
+| `fanout` | event-stream, pubsub, data-pipeline | Every consumer gets every message. A stream's messages can be worked on by at most `partitions` instances of a consumer (a compute part counted in instances); whatever else the consumer receives can use them all |
+| `sink` | external-service, notification, identity, secrets, monitoring | Receives calls, and may still have a capacity; forwards nothing |
 
 **Capacity and latency.** Each block's `model` gives a read capacity and a write capacity in requests per second, per
 instance, node, shard or partition, plus a read and a write latency in ms. A capacity of `null` means managed: never the
@@ -249,13 +251,14 @@ It returns:
   - `NO_CLIENT`: nothing starts any traffic.
   - `CYCLE`: the loop is cut and named. The arrow that closes it (found by one depth-first walk from the clients, which also
     gives the topological order) is ignored in the run.
-  - `UNREACHABLE`: nothing sends this part traffic.
+  - `UNREACHABLE`: nothing sends this part traffic. A part that is itself unreached sends nothing, so what it points at
+    is unreached too.
   - `OVERLOADED` and `HOT`.
   - `SINGLE_POINT_OF_FAILURE`: one instance (not autoscaled) of a compute part that traffic reaches, a SQL, document or
     graph database without replicas, or a wide-column cluster of fewer than 3 nodes. Managed parts and the key-value store
     are skipped. (Proxies have no instance setting in this version, so they are not checked.)
   - `QUEUE_BACKLOG`: messages arrive faster than the consumers can finish with the capacity they have to spare (a consumer with other work counts only what is free); reports the growth per second.
-  - `NO_CONSUMER`: a queue or stream with no arrow out.
+  - `NO_CONSUMER`: a queue, stream, topic or data pipeline with no arrow out.
   - `DIRECT_DATABASE_ACCESS`: a client calling a database or cache directly.
   - `ARROW_INTO_CLIENT`.
   - `ANALYTICS_IN_REQUEST_PATH`: a data warehouse answering live requests.

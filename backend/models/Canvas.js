@@ -57,10 +57,10 @@ const wholeList = (v, length, min, max) => (Array.isArray(v) && v.length === len
 // the client wrote them, and a value equal to the default is dropped (the engine fills defaults back in), so the same design is always the same text
 const checkProps = (input, spec, path) => {
   if (!isObject(input)) return { error: `${path} must be an object` }
-  // a key the block does not declare is refused rather than stored: it would be dead weight in every save and could never be shown
-  for (const key of Object.keys(input)) {
-    if (!spec.propsByKey.has(key)) return { error: `${path}.${key} is not a setting of this component` }
-  }
+  // WHY unknown keys are dropped and out-of-range numbers clamped, not refused: components.json changes over time (a setting is retired, a
+  // range narrowed) while readers' saved canvases still hold the old values; refusing them would make an old canvas impossible to save
+  // again, the same reason a component is retired and never removed; only a value of the wrong kind is a real error, since no change
+  // to the file can explain it, so it is still refused (the cleaned copy is what gets stored, so the file's changes settle on the next save)
   const props = {}
   for (const def of spec.props) {
     if (!Object.hasOwn(input, def.key)) continue
@@ -71,12 +71,12 @@ const checkProps = (input, spec, path) => {
       if (typeof v !== 'boolean') return { error: `${at} must be true or false` }
       value = v
     } else if (def.kind === 'int') {
-      if (!isWhole(v, def.min, def.max)) return { error: `${at} must be a whole number from ${def.min} to ${def.max}` }
-      value = v
+      if (!Number.isInteger(v)) return { error: `${at} must be a whole number from ${def.min} to ${def.max}` }
+      value = Math.min(def.max, Math.max(def.min, v))
     } else {
-      // rounded before the range check, like the camera, so a stored value is always one that passed it
-      value = typeof v === 'number' && Number.isFinite(v) ? round2(v) : NaN
-      if (!(value >= def.min && value <= def.max)) return { error: `${at} must be a number from ${def.min} to ${def.max}` }
+      // rounded, then clamped, so a stored value is always inside the range
+      if (typeof v !== 'number' || !Number.isFinite(v)) return { error: `${at} must be a number from ${def.min} to ${def.max}` }
+      value = Math.min(def.max, Math.max(def.min, round2(v)))
     }
     if (value !== def.default) props[def.key] = value
   }
