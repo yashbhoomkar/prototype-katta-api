@@ -320,7 +320,7 @@ It returns:
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; sent from `localStorage`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1). The frontend that sends this shape ships with the API that reads it; until every open page has reloaded, the API also accepts the old shape (`answer` as text, `canvas` as a document and one `updatedAt`), applying that one time to both halves. Returns `/me/progress` and `/me/stats` after the merge |
+| `POST /me/sync` | Body `{ progress: { <kind>: { <slug>: { status, at } } }, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; sent from `localStorage`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1). The frontend that sends this shape ships with the API that reads it; until every open page has reloaded, the API also accepts the old shape (`answer` as text, `canvas` as a document and one `updatedAt`), applying that one time to both halves. A local tick with no `at` never replaces a server `null` (an untick after Accepted). Returns `/me/progress` and `/me/stats` after the merge |
 
 - Merge rules: a tick is kept if either side has it (the higher status wins), except that a server row unticked after
   an Accepted submission (`status: null`, `JUDGE.md` §9.2) takes a local status only when the local tick is newer than

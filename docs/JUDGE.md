@@ -192,8 +192,11 @@ gives the verdict. Run and Submit use the same code (§6).
 - **Restricted Python**, so reader code can't reach the interpreter's internals (`sys`, frames, other modules' state),
   which would let it switch off the line count (§5.3), keep state where a restart doesn't clear it, or talk to the
   harness. Checked on the `ast`, each a Compile Error naming the file and line:
-  - no name or attribute that starts with `__`, except `__name__`, `__doc__` and `__init__`, and any dunder method
-    called directly on `super()` (`super().__init__(m)`). A class may still *define* `__init__`, `__eq__` and the like,
+  - no name or attribute that starts with `__`, except reading `__name__` and `__doc__`, and calling one of
+    `__init__`, `__post_init__`, `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__`, `__hash__`, `__repr__` and
+    `__str__` directly on a **zero-argument** `super()` (`super().__init__(m)`). Two-argument `super(...)` is not
+    allowed, and `__getattribute__`, `__getattr__`, `__reduce__` and the rest are never allowed, on `super()` or
+    anywhere. A class may still *define* `__init__`, `__eq__` and the like,
     and `if __name__ == "__main__":` is fine. `self.__dict__`, `__class__` and the rest stay out (they lead to
     `__subclasses__()` and the importer); the templates show the usual alternatives (`type(x).__name__`,
     `dataclasses.asdict(x)`);
@@ -477,7 +480,7 @@ not the interpreter**:
   `collections` need them); readers see them only through the read-only views of §5.1. The Python file system is
   Pyodide's in-memory one.
 - **CI escape tests** try each known route out (the import hook, `__subclasses__()`, `BuiltinImporter`, `random._os`,
-  `dataclasses.sys`, `__globals__`, generator and traceback frames, `str.format` field lookups, writing to an
+  `dataclasses.sys`, `__globals__`, `super(type(f), f).__getattribute__`, `super().__getattribute__`, generator and traceback frames, `str.format` field lookups, writing to an
   imported class, `typing.get_type_hints` on a string annotation, reaching `process.env`, opening a socket, reading `/etc`, reading the hidden tests and sending a
   verdict through the message bridge) and check that none of them reaches the network, the host's files, the hidden
   tests or a verdict; the systemd unit is checked with
@@ -550,7 +553,8 @@ are all dropped. This holds in the stored submission as well as in the response.
 Even the kind of failure is a signal a reader's code controls (it can crash on one input and loop on another), so for
 hidden **correctness** tests the result is one combined outcome: **Wrong Answer** with the title of the **first**
 hidden test that failed, whatever went wrong in it (an exception, a wrong value, its line budget, memory or the wall-clock backstop), and no
-count of how many hidden tests passed. Everything else a Submit shows also comes from a small fixed set: the
+count of how many hidden tests passed (the stored and returned `passed` and `total` count visible tests only), and the
+run time (`ms`) is never shown. Everything else a Submit shows also comes from a small fixed set: the
 per-submission line budget (Time Limit Exceeded naming no test, §5.3) and the scale stage's bands and first part to
 break (§5.5). So each Submit tells a reader one outcome out of a few hundred at most, and the submit limits (§10) cap
 how many they get. LeetCode accepts the same.
@@ -672,7 +676,7 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
 
 The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on its own, like `canvas` and `answer`:
 
-- `doc` is `{ language: "python", files: { "<path>": "<text>" } }` in the API, and is **stored as its canonical JSON
+- `doc` is `{ language: "python", files: { "<path>": "<text>" }, notes: { "<node id>": "<text>" } }` in the API, and is **stored as its canonical JSON
   text**, like `canvas.doc`: every path has a dot, and MongoDB refuses dots in field names. Paths match
   `^[a-z][a-z0-9_]{0,40}\.py$`.
 - File text must be valid Unicode with no control characters other than tab, newline and carriage return (`400`
@@ -690,8 +694,11 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
   files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
 - **A description per part** (owner, 2026-12-16): `doc` also holds `notes: { "<node id>": "<text>" }`, a free-text box
-  on every part where a reader can write what it does instead of (or before) writing code. Deleting a part deletes its
-  description in the same edit (undo brings both back), so notes never outlive their parts and fill the limit. At most 2 KB each and 40 KB
+  on every part where a reader can write what it does instead of (or before) writing code. Notes live in the files
+  half while parts live in the canvas half, so they can drift apart for a while (a keepalive that sent only the
+  canvas, a files save refused with 409). Each files save sends the whole `notes` map, and the page sends only the
+  notes of parts on its current canvas, so a note left behind by a deleted part lasts only until the next files save
+  and the 40 KB limit is always checked against live parts. At most 2 KB each and 40 KB
   in all (UTF-8 bytes, the same character rules as files), saved with the files. **The judge never reads it.** A
   part with a description and no code is "described, not coded": Run then shows the canvas-only check the simulator
   gives today (§3.3.3), labelled "Design checked, logic not judged", and Submit is a Compile Error naming the parts
@@ -699,7 +706,9 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   So Accepted always means working code. The descriptions are what grading the written answer (§12) will read later.
 - **Rows saved before the judge** have no `files`. A separate, idempotent startup update adds
   them: `updateMany({ files: { $exists: false } }, { $set: { files: { doc: null, version: 0, updatedAt: null } } })`
-  (not the existing canvas migration, whose filter and pipeline are for rows from before the canvas half), and in step 2 `files` joins `HALVES` in
+  (not the existing canvas migration, whose filter and pipeline are for rows from before the canvas half), and in step 2 the Mongoose schema in `backend/models/Workspace.js` gains
+  `files: { doc: String (default null), version: Number (default 0), updatedAt: Date (default null) }` (the schema is
+  strict, so without it Mongoose would strip every `files` write and the migration), and `files` joins `HALVES` in
   `workspaceController.js` (each half's `otherDefaults` gains the files defaults, and `files` gets its own entry), the
   fields read and `workspaceJson`, so a first save with version 0 matches the row.
 - **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, and
@@ -717,7 +726,7 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
-| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, restarts, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule |
+| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, restarts, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total (both counting **visible** tests only), hiddenPassed (all hidden tests passed, yes or no), results (compact, per visible test; for hidden tests only the first failed title, §7.2), score { maxRps, headroom, bottleneck } (in bands, §5.5), hints, ms (for us only, never returned to the reader: run time depends on what the code chose to do with hidden inputs), createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule |
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
@@ -760,8 +769,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 | `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 512 KB (200 KB of files, doubled at worst by JSON escaping since control characters are refused (§9.1), and the rest of
 the body) |
 | `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader, counted only when a submission is inserted (§6.1, order of checks). Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 640 KB (a 63 KB canvas, the files as above, and the rest) |
-| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
-| `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and every result | Only the reader's own. The page polls it once a second until `done` |
+| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, hiddenPassed, score, createdAt }] }` (`passed` and `total` count visible tests only) | Newest first, at most 50 |
+| `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and the results as stored (never `ms`) | Only the reader's own. The page polls it once a second until `done` |
 
 The workspace `GET` returns the `files` half too.
 
