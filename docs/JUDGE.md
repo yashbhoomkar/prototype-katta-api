@@ -156,8 +156,8 @@ The only way the reader's code reaches other parts. The same names in the browse
   network. Changing an object after storing it does not change the stored row.
 - Allowed imports: the `katta` and `contract` modules and a short list of the standard library (`math`, `json`, `re`,
   `datetime`, `dataclasses`, `typing`, `enum`, `collections`, `itertools`, `functools`, `heapq`, `bisect`, `decimal`,
-  `uuid` with ids replaced by `new_id`). `datetime.now()`, `today()` and `utcnow()` return the virtual clock, and
-  `random` is seeded, so nothing reads the real time or real randomness. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
+  `uuid` with ids replaced by `new_id`, and `random`, seeded). `datetime.now()`, `today()` and `utcnow()` return the
+  virtual clock, and `random` is seeded, so nothing reads the real time or real randomness. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
   `pyodide`, `ctypes`, `open`) raises an import error naming the line.
 
 ## 5. The stages of a run
@@ -252,7 +252,10 @@ While the correctness stage runs, the harness records what each contract functio
 every live call (to which part, which function), every store read and write (which table, by key, by index or by full
 scan), every cache get, hit or miss, every publish and every external call, with the part that did it.
 
-Averaging over all of a function's successful calls gives its **profile**, for example:
+Averaging over a function's successful calls **in the visible scenarios only** gives its **profile**. Hidden scenarios
+check correctness but never change a profile, so Run (visible tests) and Submit compute exactly the same scale
+results for the same design. That needs the visible tests to call every contract function and fire every schedule at
+least once; judge-file validation checks this at startup. Example:
 
 ```
 place_order  @ order_service:  1 x external payments.charge
@@ -359,8 +362,8 @@ not the interpreter**:
 - **Reader files can't shadow the harness:** they are loaded as modules of a private package (`user.order_service`),
   never on the top-level import path, and names of the harness, `katta`, `contract` and the allowed standard library
   modules are reserved (a file named `katta.py` or `json.py` is a Compile Error).
-- **Limits:** the counted limits of §5.3, 256 MB of WebAssembly memory and the 10 s wall-clock backstop per
-  submission. A worker over the backstop is terminated (Judge Timeout).
+- **Limits:** the counted limits of §5.3, 256 MB of WebAssembly memory and the 30 s wall-clock backstop per
+  submission (one value everywhere; §5.3). A worker over the backstop is terminated (Judge Timeout).
 - **A fresh worker for every submission:** nothing a reader's code leaves in memory or in Python's state can reach the
   next reader, and the memory limit measures only this submission. One spare worker is started ahead, so readers
   don't wait for Pyodide to load (about 1-2 s).
@@ -537,7 +540,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - At most 50 per reader per problem: inserting the 51st deletes the oldest in the same request.
 - An **Accepted** submission sets the problem's progress to `solved` and sets a separate field, `acceptedAt` (the time
   of the first Accepted submission). Only the judge writes `acceptedAt`; the hand-tick route `PUT /me/progress/...`
-  never touches it, and `DELETE` of the tick clears the row as now. So "solved" stays the reader's own tick (they can
+  never touches it, and `DELETE` of the tick clears the row as now **unless `acceptedAt` is set**: then it removes only
+  the status and keeps the row, so unticking never erases the judge's record. So "solved" stays the reader's own tick (they can
   untick it or mark a problem solved without the judge), and `acceptedAt` is a fact that cannot be faked: the page shows
   "Accepted" when it is set, whatever the tick says.
 - Account deletion gets a line for `submissions`.
@@ -547,12 +551,16 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 | Route | Body / returns | Notes |
 |---|---|---|
 | `GET /problems/:slug/judge` | `{ judge: { version, language, types, clients, functions (with share, latencyMs, hitRatio), traffic, caps, externals, templates, tests: { visible: [correctness and scale tests, in full], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs to judge the visible tests exactly as Submit does: the browser clamps to the same caps and uses the same traffic and hit ratios |
-| `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves |
-| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice |
+| `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 256 KB (200 KB of files plus JSON escaping) |
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 320 KB (a 63 KB canvas and 256 KB of files) |
 | `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
 | `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and every result | Only the reader's own. The page polls it once a second until `done` |
 
 The workspace `GET` returns the `files` half too.
+
+Both new write routes get their own body parser with the limit above and are added to the default parser's bypass
+(`OWN_PARSER_PATH` in `backend/app.js`), as the canvas, answer and simulate routes are; under the default 100 KB
+parser a reader with 150 KB of code could never save or submit.
 
 ## 11. Order of work
 
