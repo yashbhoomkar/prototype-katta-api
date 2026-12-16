@@ -806,3 +806,64 @@ test('a full canvas (200 parts, 400 arrows) runs quickly', () => {
   const ms = Number(process.hrtime.bigint() - start) / 1e6 / 100
   assert.ok(ms < 10, `took ${ms} ms per run`)
 })
+
+// Intent: autoscale does not hide a single point of failure when the run really used one instance (the bug it guards: `!autoscale && instances === 1`
+// skipped every autoscaled server, even one capped at a maximum of 1 or one that stayed at 1 under light load)
+test('SINGLE_POINT_OF_FAILURE follows the instances the run used, not the setting: autoscale at 1 is a SPOF, autoscale grown past 1 is not', () => {
+  const at = (rps, props) => run([['c', 'client', { rps, readRatio: 1 }], ['s', 'server', props]], [['c', 's']])
+  // capped at one instance, so it can never have a spare, whatever the load
+  const capped = at(10, { instances: 1, autoscale: true, maxInstances: 1 })
+  assert.strictEqual(capped.nodes.s.instances, 1)
+  assert.strictEqual(find(capped, 'SINGLE_POINT_OF_FAILURE', 's').severity, 'warning')
+  // light load under a roomy maximum: autoscale had no reason to grow it, so it still runs one copy; the advice is about autoscale, not "turn it on"
+  const light = at(10, { instances: 1, autoscale: true, maxInstances: 10 })
+  assert.match(find(light, 'SINGLE_POINT_OF_FAILURE', 's').message, /Autoscale kept it at 1 instance/)
+  // a load that needs 3 instances grows it, so there is no single point of failure
+  const grown = at(900, { instances: 1, autoscale: true, maxInstances: 10 })
+  assert.strictEqual(grown.nodes.s.instances, 3)
+  assert.strictEqual(find(grown, 'SINGLE_POINT_OF_FAILURE'), undefined)
+  // the store and cluster branches read settings nothing scales, so they behave as before
+  const store = run([['c', 'client', { rps: 10 }], ['s', 'server', { instances: 2 }], ['db', 'sql-database', { replicas: 0 }]], [['c', 's'], ['s', 'db']])
+  assert.ok(find(store, 'SINGLE_POINT_OF_FAILURE', 'db'))
+})
+
+// Intent: many servers behind one cache that points at many stores still get the per-cache forward check right (the Set lookup replaced a walk over
+// the cache's arrows for every server); the numbers must equal what the walk gave: read-through for the stores the cache points at, cache-aside for the other
+test('many servers calling one cache that forwards to some stores: read-through for those stores, cache-aside for the rest', () => {
+  const servers = 40
+  const nodes = [['c', 'client', { rps: 4000, readRatio: 1 }], ['lb', 'load-balancer'], ['k', 'cache', { hitRatio: 0.5 }], ['db1', 'sql-database'], ['db2', 'sql-database']]
+  const edges = [['c', 'lb'], ['k', 'db1']]
+  for (let i = 0; i < servers; i++) {
+    nodes.push([`s${i}`, 'server', { instances: 2 }])
+    edges.push(['lb', `s${i}`], [`s${i}`, 'k'], [`s${i}`, 'db1'], [`s${i}`, 'db2'])
+  }
+  const r = run(nodes, edges)
+  // 4000 reads, half miss: db1 gets them from the cache only (read-through), db2 gets them from the servers (cache-aside) and also nothing from the cache
+  near(r.nodes.k.read, 4000)
+  near(r.nodes.db1.read, 2000)
+  near(r.nodes.db2.read, 2000)
+})
+
+// Intent: chained multi-consumer queues are re-weighted in order, each from loads that already reflect the queue before it (the bug it guards:
+// q2's split was computed from pass-1 numbers taken before q1 was re-weighted, so it gave cc too much and overloaded it)
+test('chained multi-consumer queues: the second queue is re-weighted after the first, so a nearly full consumer is not overloaded', () => {
+  // q1 sends most traffic to b (a already has 800 of its own), b hands all of it to cc, so cc's other load depends on q1's split;
+  // q2 then splits a's traffic between cc and d, and must see cc's real (lower) load, not the pass-1 one
+  const r = run(
+    [['c1', 'client', { rps: 1000, readRatio: 0 }], ['c3', 'client', { rps: 800, readRatio: 0 }], ['q1', 'queue'], ['a', 'worker', { instances: 10 }], ['b', 'worker', { instances: 10 }],
+      ['q2', 'queue'], ['cc', 'worker', { instances: 10 }], ['d', 'worker', { instances: 20 }]],
+    [['c1', 'q1'], ['q1', 'a'], ['q1', 'b'], ['c3', 'a'], ['a', 'q2'], ['q2', 'cc'], ['q2', 'd'], ['b', 'cc']]
+  )
+  const rps = (from, to) => r.edges.find((e) => e.from === from && e.to === to).rps
+  // q1: a has 200 spare, b has 1000, so 1 : 5
+  near(rps('q1', 'a'), 1000 / 6)
+  near(rps('q1', 'b'), 5000 / 6)
+  // q2 favours d (cc has 833 of its 1000 from b, d is idle), and cc stays under its limit: 833 + a small share of a's 967 is below 1000
+  assert.ok(rps('q2', 'd') > 5 * rps('q2', 'cc'))
+  assert.notStrictEqual(r.nodes.cc.status, 'overloaded')
+  assert.strictEqual(find(r, 'OVERLOADED'), undefined)
+  // the two consumers of q2 together have room for its traffic, so there is no backlog either
+  assert.strictEqual(find(r, 'QUEUE_BACKLOG'), undefined)
+  // the arrows out of q2 add up to what q2 admits
+  near(rps('q2', 'cc') + rps('q2', 'd'), r.nodes.q2.write)
+})

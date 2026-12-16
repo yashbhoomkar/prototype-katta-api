@@ -184,10 +184,14 @@ const simulate = (doc, lookup) => {
   // total partitions of the event streams that feed a part, set only for the parts a partition limit really applies to: a compute part
   // counted in instances (a worker, a server); a store, a cache or another stream is never limited by a stream's partitions
   const streamPartitions = new Float64Array(n)
-  // per store, the number of the last (compute part, cache) pair whose cache points at it; one shared array instead of a Set per cache, and
-  // the ever-rising counter means it never needs clearing between pairs
-  const forwardMark = new Int32Array(n)
-  let forwardStamp = 0
+  // WHY a Set of cache * n + store built once, instead of walking a cache's out-arrows for every server that calls it: with 200 servers calling
+  // one cache that points at 199 stores the walk cost about 40,000 steps, the Set costs one pass over the arrows and every later question
+  // ("does this cache point at that store?") is one lookup; n is at most 250, so cache * n + store is a unique small integer
+  const forwards = new Set()
+  for (let c = 0; c < n; c++) {
+    if (role(c) !== 'cache') continue
+    for (const f of all[c]) if (role(to[f]) === 'store') forwards.add(c * n + to[f])
+  }
   const isInstanceConsumer = (i) => role(i) === 'compute' && spec[i].model.units === 'instances'
   for (let i = 0; i < n; i++) {
     const out = all[i]
@@ -233,15 +237,14 @@ const simulate = (doc, lookup) => {
         // cache branch above), so counting them again from the server would double them; but a cache that does NOT point at it forwards
         // nothing, and its misses must still reach the store from the server, or they vanish. So each store gets, straight from the server,
         // the misses of exactly those caches that do not point at it (all forward: 0, read-through; none forward: the mean miss, cache-aside; with reads spread evenly the share the caches answer is the mean of their hit ratios, so the best one alone would hide the others' misses).
-        // Cost per compute part: sum over its caches of (the cache's out-degree + the part's out-degree), at most caches x edges, so O(edges)
-        // within the canvas limits (200 nodes, 400 edges)
+        // Cost: O(edges) once for the Set above, then per compute part one lookup per (its caches x its stores), so O(edges + the sum over
+        // compute parts of caches x stores); that sum is at most (out-degree)^2 per part and in practice small, because every arrow is one
+        // cache or one store of exactly one part (the canvas allows 400 arrows)
         for (const ce of out) {
           const c = to[ce]
           if (role(c) !== 'cache') continue
-          forwardStamp++
-          for (const f of all[c]) if (role(to[f]) === 'store') forwardMark[to[f]] = forwardStamp
           const missShare = (1 - props[c].hitRatio) / cacheCount
-          for (const e of out) if (role(to[e]) === 'store' && forwardMark[to[e]] !== forwardStamp) shareR[e] += missShare
+          for (const e of out) if (role(to[e]) === 'store' && !forwards.has(c * n + to[e])) shareR[e] += missShare
         }
       }
     } else if (r === 'source' || r === 'fanout') {
@@ -420,31 +423,56 @@ const simulate = (doc, lookup) => {
   // WHY the extra passes are decided here and nowhere else: a queue with several consumers needs a pass to see what each consumer already
   // carries (the even-split pass 1) before its split can be re-weighted, and a cut async arrow needs its amount recorded under the FINAL
   // shares, because a cut arrow can sit downstream of a re-weighted queue and would otherwise inject a stale pass-1 amount
-  let multiQueue = false
-  for (let i = 0; i < n; i++) if (role(i) === 'queue' && all[i].length > 1) multiQueue = true
-  if (loops.length > 0 || multiQueue) {
-    if (multiQueue) {
-      // WHY weighted by spare capacity: consumers pull from a queue, so a busy one takes fewer messages and an idle one more; a consumer is then
-      // overloaded only if the queue as a whole cannot keep up, which is what QUEUE_BACKLOG says; if nothing is spare, or a consumer has no
-      // limit, the split stays even
-      for (let i = 0; i < n; i++) {
-        if (role(i) !== 'queue' || all[i].length < 2) continue
-        const { spares } = spareOf(i)
-        const total = spares === null ? 0 : spares.reduce((a, b) => a + b, 0)
-        if (total <= 0) continue
-        all[i].forEach((e, k) => {
-          shareR[e] = spares[k] / total
-          shareW[e] = spares[k] / total
-        })
-      }
-      // WHY a recording pass only when there is a loop: it measures the cut arrows' traffic with the final shares (no injection yet); without a
-      // loop the pass below already is the second pass, and without a multi-consumer queue pass 1 already used the final (even) shares
-      if (loops.length > 0) loadPass(false)
-    }
-    // the final pass injects each cut arrow's recorded traffic at its target once: the loop is counted once, not followed to a fixed point
-    // (a documented approximation: what the injected traffic itself sends round the loop again is not added)
-    loadPass(true)
+  const isMultiQueue = (i) => role(i) === 'queue' && all[i].length > 1
+  // WHY the longest chain of multi-consumer queues: re-weighting one queue changes what reaches the queues behind it, and their weights were
+  // taken from loads that did not know that yet, so each queue further down the chain needs one more round before its weights are right
+  // (the depth of a part = the most multi-consumer queues on any path ending at it, one pass over the topological order)
+  const depth = new Int32Array(n)
+  let chain = 0
+  for (const i of order) {
+    if (isMultiQueue(i)) depth[i]++
+    if (depth[i] > chain) chain = depth[i]
+    for (const e of outs[i]) if (depth[to[e]] < depth[i]) depth[to[e]] = depth[i]
   }
+  // WHY one round per queue in the chain: round 1 sees the true load of the first queue (nothing before it depends on a split), and each later
+  // round sees the true load of the next queue down, so a chain of L queues is settled after L rounds; a single queue (L = 1) is therefore
+  // exactly the one re-weight it always was. WHY at most 4: the canvas is small and this is a teaching model, so a longer chain stops at 4
+  // rounds (its last queues are then a close approximation, not a fixed point); the loop also stops early when no share moves
+  const maxRounds = Math.min(4, chain)
+  // the new split of every multi-consumer queue from the latest loads, as a pending answer: it is applied only when something really moves
+  // WHY weighted by spare capacity: consumers pull from a queue, so a busy one takes fewer messages and an idle one more; a consumer is then
+  // overloaded only if the queue as a whole cannot keep up, which is what QUEUE_BACKLOG says; if nothing is spare, or a consumer has no
+  // limit, the split stays even. Returns true when any share moved by more than EPSILON
+  const pendingShare = new Float64Array(m)
+  const reweightQueues = () => {
+    let moved = false
+    const updated = []
+    for (let i = 0; i < n; i++) {
+      if (!isMultiQueue(i)) continue
+      const { spares } = spareOf(i)
+      const total = spares === null ? 0 : spares.reduce((a, b) => a + b, 0)
+      if (total <= 0) continue
+      updated.push(i)
+      all[i].forEach((e, k) => {
+        pendingShare[e] = spares[k] / total
+        if (Math.abs(pendingShare[e] - shareR[e]) > EPSILON) moved = true
+      })
+    }
+    // all queues are judged on the same loads before any is changed, so the order the queues are visited in cannot change the answer
+    if (moved) for (const i of updated) for (const e of all[i]) { shareR[e] = pendingShare[e]; shareW[e] = pendingShare[e] }
+    return moved
+  }
+  // WHY a pass only after the shares moved: when they did not, the loads in hand were already measured with them (so pass 1 stays the only
+  // pass for a design without a multi-consumer queue, and for one whose even split is already right); each pass that follows a move is also
+  // the recording pass for the cut async arrows, because it runs with the shares that will be final if nothing moves again
+  for (let round = 0; round < maxRounds; round++) {
+    if (!reweightQueues()) break
+    loadPass(false)
+  }
+  // the final pass injects each cut arrow's recorded traffic at its target once: the loop is counted once, not followed to a fixed point
+  // (a documented approximation: what the injected traffic itself sends round the loop again is not added); without a loop the last
+  // measuring pass already is the final one
+  if (loops.length > 0) loadPass(true)
 
   // ---- the per-part answer and the issues that come from a single part ----
   const nodeOut = new Array(n)
@@ -529,8 +557,13 @@ const simulate = (doc, lookup) => {
       raise('warning', 'UNREACHABLE', i, `Nothing sends traffic to ${nameOf(i)}. Draw an arrow into it from a part that receives requests, or delete it.`)
     }
     if (reached[i]) {
-      if (r === 'compute' && mod.units === 'instances' && !p.autoscale && p.instances === 1) {
-        raise('warning', 'SINGLE_POINT_OF_FAILURE', i, `${nameOf(i)} runs as a single instance, so one crash stops everything that depends on it. Run at least 2 instances${spec[i].propsByKey.has('autoscale') ? ' (or turn on autoscale)' : ''}.`)
+      // WHY the instance count the run used (caps) and not the setting: an autoscaled server that stayed at 1 (light load, or a max of 1) is
+      // as much a single point of failure as a fixed one, while a server whose autoscale grew it past 1 for this load is not; the other two
+      // branches (replicas, nodes) read settings that nothing scales, so they are unaffected
+      if (r === 'compute' && mod.units === 'instances' && caps[i].instances === 1) {
+        const advice = p.autoscale ? `Autoscale kept it at 1 instance, so set its instances (the least autoscale runs) to at least 2${p[AUTOSCALE[spec[i].block].max] < 2 ? ' and raise its max instances' : ''}.`
+          : `Run at least 2 instances${spec[i].propsByKey.has('autoscale') ? ' (or turn on autoscale)' : ''}.`
+        raise('warning', 'SINGLE_POINT_OF_FAILURE', i, `${nameOf(i)} runs as a single instance, so one crash stops everything that depends on it. ${advice}`)
       } else if (r === 'store' && mod.readReplicas && p[mod.readReplicas] === 0) {
         raise('warning', 'SINGLE_POINT_OF_FAILURE', i, `${nameOf(i)} has no replica, so if it fails the data is unavailable until it is rebuilt. Add at least one replica.`)
       } else if (MIN_NODES[spec[i].block] && p.nodes < MIN_NODES[spec[i].block]) {

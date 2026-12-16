@@ -257,12 +257,12 @@ It returns:
   - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic, pipeline or a database's change arrow is a normal design (a worker
     calling back into the API). Its closing arrow is still cut for the order, but its traffic is not lost: it is added at the
     arrow's target in the final pass, once (the loop is not followed to a fixed point: what the added traffic itself sends round the
-    loop again is not counted). The amount is measured with the final queue shares (a multi-consumer queue is re-weighted first), and the
+    loop again is not counted). The amount is measured with the final queue shares (a multi-consumer queue is re-weighted first, and queues chained one after another in turn, up to 4 rounds), and the
     arrow shows exactly the amount that was added at its target.
   - `UNREACHABLE`: nothing sends this part traffic. A part that is itself unreached sends nothing, so what it points at
     is unreached too.
   - `OVERLOADED` and `HOT`.
-  - `SINGLE_POINT_OF_FAILURE`: one instance (not autoscaled) of a compute part that traffic reaches, a SQL, document or
+  - `SINGLE_POINT_OF_FAILURE`: a compute part that traffic reaches and the run left at one instance (an autoscaled server counts too when autoscale kept it at 1), a SQL, document or
     graph database without replicas, or a wide-column cluster of fewer than 3 nodes. Managed parts and the key-value store
     are skipped. (Proxies have no instance setting in this version, so they are not checked.)
   - `QUEUE_BACKLOG`: messages arrive faster than the consumers can finish with the capacity they have to spare (a consumer with other work counts only what is free); reports the growth per second.
