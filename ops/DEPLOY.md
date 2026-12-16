@@ -35,6 +35,19 @@ previous release and restores the previous `api.env` and drop-in, then restarts 
 
 Nginx and the Cloudflare certificate are not managed here; they were set up by the earlier deploy and stay as they are.
 
+**Client IP behind nginx and Cloudflare (needed by `POST /v1/simulate`).** The simulate route has a limiter of 60 runs a minute
+keyed by the client's IP. The API trusts one proxy, set by `TRUST_PROXY` (default `loopback`, because nginx runs on this host), and
+reads the client address from `X-Forwarded-For`. So the nginx site for `prototype-api.katta.cc` must:
+
+- send the header: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
+- because Cloudflare sits in front, make nginx see the real visitor and not a Cloudflare address. Restore it from
+  `CF-Connecting-IP`: `real_ip_header CF-Connecting-IP;` plus a `set_real_ip_from <range>;` line for each of Cloudflare's published
+  ranges (`https://www.cloudflare.com/ips/`, kept up to date), so the header is only believed when it comes from Cloudflare.
+
+Without the first, every visitor is one address (127.0.0.1) and shares one bucket; without the second, every visitor is a Cloudflare
+address, so visitors behind the same Cloudflare node share one. This deploy does not change nginx; set both by hand on the server.
+`TRUST_PROXY` is only needed in `api.env` if the setup changes (a number is a count of proxies; `false` turns trust off).
+
 ## Before the first deploy
 
 - Create a GitHub environment named `production` (Settings, Environments) with "Deployment branches: main only", and

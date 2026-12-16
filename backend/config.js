@@ -20,4 +20,16 @@ const normaliseOrigin = (value) => {
   return origin
 }
 
-module.exports = { TERMS_VERSION, normaliseOrigin }
+// TRUST_PROXY comes from the environment as text, but Express reads a number as "this many proxies in front" and a string as an address list
+// or a name like 'loopback'; so digits become a number, 'false' turns trust off, and anything else is passed on as is (Express rejects a bad
+// value at startup, which stops the deploy instead of silently trusting the wrong thing); unset means 'loopback', nginx on the same host
+// 'true' is deliberately not special: it would trust any X-Forwarded-For and let a visitor pick their own IP (and so dodge the limiter)
+const parseTrustProxy = (value) => {
+  if (value === undefined || value.trim() === '') return 'loopback'
+  const v = value.trim()
+  if (/^\d+$/.test(v)) return Number(v)
+  if (v.toLowerCase() === 'false') return false
+  return v
+}
+
+module.exports = { TERMS_VERSION, normaliseOrigin, parseTrustProxy }

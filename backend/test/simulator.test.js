@@ -1,0 +1,486 @@
+// tests: the traffic simulator (services/simulator.js), a pure function with no database: each rule of API-DESIGN 3.3.3 with numbers worked out by hand
+const { test } = require('node:test')
+const assert = require('node:assert')
+const path = require('path')
+const { validateCanvas } = require('../models/Canvas')
+const { loadComponents } = require('../services/componentStore')
+const { simulate } = require('../services/simulator')
+
+// the real components file is the fixture, so the numbers asserted here are the shipped teaching numbers
+const LOOKUP = loadComponents(path.join(__dirname, '..', '..', 'content', 'components.json')).lookup
+
+// builds a canvas from [id, component, props] and [from, to] lists, runs it through the real validator (so a test can never feed the
+// simulator a document a save would refuse) and simulates it; the output is plain data, compared by hand-computed values
+const design = (nodes, edges) => ({
+  v: 1,
+  nodes: nodes.map(([id, component, props]) => ({ id, component, pos: [0, 0, 0], ...(props && { props }) })),
+  groups: [],
+  edges: edges.map(([from, to]) => ({ from, to })),
+})
+const run = (nodes, edges) => {
+  const checked = validateCanvas(design(nodes, edges), LOOKUP)
+  assert.strictEqual(checked.error, undefined)
+  return simulate(checked.doc, LOOKUP)
+}
+const codes = (r) => r.issues.map((i) => i.code)
+const find = (r, code, node) => r.issues.find((i) => i.code === code && (node === undefined || i.node === node))
+// the outputs are rounded to 2 decimals, so a hand-computed value is compared to that precision
+const near = (actual, expected, tol = 0.011) => assert.ok(Math.abs(actual - expected) <= tol, `${actual} is not near ${expected}`)
+
+// Intent: the basic chain, every number worked out by hand: a load balancer splits evenly, load adds up on the database, latencies add down the chain
+test('client -> load balancer -> 2 servers -> SQL: split, utilisation, latency and the database SPOF', () => {
+  const r = run(
+    [['c', 'client', { rps: 1000, readRatio: 0.8 }], ['lb', 'load-balancer'], ['s1', 'server'], ['s2', 'server'], ['db', 'sql-database']],
+    [['c', 'lb'], ['lb', 's1'], ['lb', 's2'], ['s1', 'db'], ['s2', 'db']]
+  )
+  // 800 reads + 200 writes a second leave the client; each server gets half
+  assert.deepStrictEqual([r.nodes.lb.read, r.nodes.lb.write], [800, 200])
+  assert.deepStrictEqual([r.nodes.s1.read, r.nodes.s1.write], [400, 100])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [1000, 500, 500, 500, 500])
+  // a server is 2 instances x 500 = 1000 each way; reads and writes share the instances, so it is 400 / 1000 + 100 / 1000 = 0.5 busy
+  // and its 20 ms becomes 20 / (1 - 0.5) = 40 ms
+  assert.strictEqual(r.nodes.s1.utilisation, 0.5)
+  assert.strictEqual(r.nodes.s1.instances, 2)
+  assert.strictEqual(r.nodes.s1.status, 'ok')
+  near(r.nodes.s1.latencyMs, 40)
+  // 500 requests a second at 50 % busy: the server could take 1000 at this mix
+  assert.strictEqual(r.nodes.s1.capacity, 1000)
+  // both servers write to the one database: 800 / 5000 + 200 / 1000 = 0.16 + 0.2 = 0.36 busy
+  assert.deepStrictEqual([r.nodes.db.read, r.nodes.db.write], [800, 200])
+  assert.strictEqual(r.nodes.db.utilisation, 0.36)
+  // mix 800/200 -> (800 x 5 + 200 x 10) / 1000 = 6 ms, x 1 / 0.64 = 9.375
+  near(r.nodes.db.latencyMs, 9.375)
+  // 1000 total requests a second at 36 % busy means the database could take 2777.78 at this mix
+  assert.strictEqual(r.nodes.db.capacity, 2777.78)
+  // read: lb 1 + (server 20 / 0.5 + database 5 / 0.64); write: lb 1 + (20 / 0.5 + 10 / 0.64)
+  near(r.clients.c.readMs, 1 + 20 / 0.5 + 5 / 0.64)
+  near(r.clients.c.writeMs, 1 + 20 / 0.5 + 10 / 0.64)
+  // the only problem is that the database has no replica
+  assert.deepStrictEqual(r.issues.map((i) => [i.severity, i.code, i.node]), [['warning', 'SINGLE_POINT_OF_FAILURE', 'db']])
+  assert.match(r.issues[0].message, /no replica/)
+})
+
+// Intent: cache-aside, the contract's special case: the cache takes every read and only the misses reach the database; writes skip the cache
+test('cache-aside: the database sees reads x (1 - hit ratio), the cache sees reads only', () => {
+  const nodes = (cache) => [['c', 'client', { rps: 1000, readRatio: 0.9 }], ['s', 'server', { instances: 4 }], ['k', 'cache', cache], ['db', 'sql-database']]
+  const edges = [['c', 's'], ['s', 'k'], ['s', 'db']]
+  const r = run(nodes(), edges)
+  assert.deepStrictEqual([r.nodes.k.read, r.nodes.k.write], [900, 0])
+  assert.deepStrictEqual([r.nodes.db.read, r.nodes.db.write], [90, 100])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [1000, 900, 190])
+  // several caches use the best hit ratio, and the new ratio is a setting
+  const half = run(nodes({ hitRatio: 0.5 }), edges)
+  assert.deepStrictEqual([half.nodes.db.read, half.nodes.db.write], [450, 100])
+  // without a cache the database takes all 900 reads
+  const bare = run([['c', 'client', { rps: 1000, readRatio: 0.9 }], ['s', 'server', { instances: 4 }], ['db', 'sql-database']], [['c', 's'], ['s', 'db']])
+  assert.deepStrictEqual([bare.nodes.db.read, bare.nodes.db.write], [900, 100])
+  // latency: server 20 (900 / 2000 + 100 / 2000 = 50 % busy -> /0.5) + cache 1 + 10 % of the database's 5 ms read, each stretched by how busy it is
+  const s = 1 / (1 - 0.5)
+  // the cache is 1.8 % busy, and the database 11.8 % busy (90 / 5000 + 100 / 1000), which slows its reads and writes
+  near(r.clients.c.readMs, 20 * s + 1 / (1 - 0.018) + 0.1 * (5 / (1 - 0.118)), 0.02)
+  // writes go to the database and never wait on the cache
+  near(r.clients.c.writeMs, 20 * s + 10 / (1 - 0.118), 0.02)
+})
+
+// Intent: a server that calls a cache and some other part (not a store) is not cache-aside, so everything goes to both
+test('a server calling a cache and a non-store sends everything to both', () => {
+  const r = run([['c', 'client', { rps: 100, readRatio: 0.5 }], ['s', 'server', { instances: 4 }], ['k', 'cache'], ['x', 'external-service']], [['c', 's'], ['s', 'k'], ['s', 'x']])
+  assert.deepStrictEqual([r.nodes.k.read, r.nodes.k.write], [50, 50])
+  assert.deepStrictEqual([r.nodes.x.read, r.nodes.x.write], [50, 50])
+})
+
+// Intent: a CDN answers its hit ratio of the reads; misses and every write go on to the origin
+test('a CDN forwards the misses and all writes', () => {
+  const r = run([['c', 'client', { rps: 1000, readRatio: 0.9 }], ['cdn', 'cdn'], ['s', 'server', { instances: 10 }]], [['c', 'cdn'], ['cdn', 's']])
+  assert.deepStrictEqual([r.nodes.cdn.read, r.nodes.cdn.write], [900, 100])
+  // default hit ratio 0.8: 180 reads miss, plus 100 writes
+  assert.deepStrictEqual([r.nodes.s.read, r.nodes.s.write], [180, 100])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [1000, 280])
+  const wide = run([['c', 'client', { rps: 1000, readRatio: 0.9 }], ['cdn', 'cdn', { hitRatio: 0.99 }], ['s', 'server', { instances: 10 }]], [['c', 'cdn'], ['cdn', 's']])
+  assert.deepStrictEqual([wide.nodes.s.read, wide.nodes.s.write], [9, 100])
+  // reads wait for the origin only on a miss: 10 + 20% of the server's time (180 / 5000 + 100 / 5000 = 5.6 % busy)
+  near(r.clients.c.readMs, 10 + 0.2 * (20 / (1 - 0.056)), 0.05)
+})
+
+// Intent: past 100 % a part is overloaded, has no latency (its requests time out), and so does every client that reaches it
+test('overload: status, null latency, an OVERLOADED error, and null latency for the client', () => {
+  const r = run([['c', 'client', { rps: 10000, readRatio: 0.9 }], ['s', 'server', { instances: 1 }]], [['c', 's']])
+  // 9000 reads and 1000 writes against 500 each: 18 + 2 = 20 x the limit
+  assert.strictEqual(r.nodes.s.utilisation, 20)
+  assert.strictEqual(r.nodes.s.status, 'overloaded')
+  assert.strictEqual(r.nodes.s.latencyMs, null)
+  assert.deepStrictEqual(r.clients.c, { readMs: null, writeMs: null })
+  const over = find(r, 'OVERLOADED', 's')
+  assert.strictEqual(over.severity, 'error')
+  assert.match(over.message, /overloaded.*Raise its "Instances" setting/)
+  // errors come before warnings
+  assert.strictEqual(r.issues[0].code, 'OVERLOADED')
+})
+
+// Intent: the two thresholds, exactly: 70 % is hot, 69 % is fine, and the queueing factor stops at 10x
+test('hot from 70 %, and latency is capped at 10x', () => {
+  const at = (rps) => run([['c', 'client', { rps, readRatio: 1 }], ['s', 'server']], [['c', 's']])
+  assert.strictEqual(at(690).nodes.s.status, 'ok')
+  assert.strictEqual(find(at(690), 'HOT'), undefined)
+  const hot = at(700)
+  assert.strictEqual(hot.nodes.s.status, 'hot')
+  near(hot.nodes.s.latencyMs, 20 / 0.3)
+  assert.strictEqual(find(hot, 'HOT', 's').severity, 'warning')
+  // 95 % busy: 1 / 0.05 = 20, capped at 10 -> 200 ms
+  assert.strictEqual(at(950).nodes.s.latencyMs, 200)
+  // exactly full is overloaded
+  assert.strictEqual(at(1000).nodes.s.status, 'overloaded')
+})
+
+// Intent: autoscale grows the instances to stay under 60 % busy, never shrinks below the setting, and stops at the maximum
+test('server autoscale', () => {
+  const at = (rps, props) => run([['c', 'client', { rps, readRatio: 1 }], ['s', 'server', props]], [['c', 's']])
+  // 900 reads / 500 / 0.6 = 3 instances, exactly (no phantom 4th from float noise)
+  const grown = at(900, { instances: 1, autoscale: true })
+  assert.strictEqual(grown.nodes.s.instances, 3)
+  assert.strictEqual(grown.nodes.s.utilisation, 0.6)
+  assert.strictEqual(grown.nodes.s.status, 'ok')
+  // the same load without autoscale on one instance is overloaded
+  assert.strictEqual(at(900, { instances: 1 }).nodes.s.status, 'overloaded')
+  // never below what was set
+  assert.strictEqual(at(10, { instances: 5, autoscale: true }).nodes.s.instances, 5)
+  // capped at maxInstances, and then it can still be overloaded
+  const capped = at(20000, { instances: 1, autoscale: true, maxInstances: 4 })
+  assert.strictEqual(capped.nodes.s.instances, 4)
+  assert.strictEqual(capped.nodes.s.status, 'overloaded')
+  // an autoscaling server is not a single point of failure even when it starts at one
+  assert.strictEqual(find(grown, 'SINGLE_POINT_OF_FAILURE'), undefined)
+  assert.strictEqual(find(at(10, { instances: 1 }), 'SINGLE_POINT_OF_FAILURE', 's').severity, 'warning')
+})
+
+// Intent: reads and writes compete for the same instances, so busy is the SUM of their shares; the larger of the two would hide a part that is at its limit
+test('utilisation sums the read and write shares, and autoscale uses the same figure', () => {
+  const at = (rps, readRatio, props) => run([['c', 'client', { rps, readRatio }], ['s', 'server', props]], [['c', 's']])
+  // 500 reads + 500 writes against 1000 + 1000: 0.5 + 0.5, so it is exactly full
+  const full = at(1000, 0.5, { instances: 2 })
+  assert.strictEqual(full.nodes.s.utilisation, 1)
+  assert.strictEqual(full.nodes.s.status, 'overloaded')
+  // 900 / 500 + 100 / 500 = 2 instances' worth of work; at 60 % busy that needs ceil(2 / 0.6) = 4
+  const grown = at(1000, 0.9, { instances: 1, autoscale: true })
+  assert.strictEqual(grown.nodes.s.instances, 4)
+  assert.strictEqual(grown.nodes.s.utilisation, 0.5)
+  // a managed part adds nothing: only the finite side counts (a data warehouse has both, an external service with no limit has none)
+  assert.strictEqual(run([['c', 'client', { rps: 100 }], ['x', 'external-service']], [['c', 'x']]).nodes.x.utilisation, 0)
+})
+
+// Intent: the gateway admits only its rate limit, drops the rest in proportion (so the mix is kept), and says how much it dropped
+test('API gateway rate limit drops the excess and raises RATE_LIMITED', () => {
+  const r = run([['c', 'client', { rps: 1000, readRatio: 0.5 }], ['g', 'api-gateway', { rateLimit: 400 }], ['s', 'server', { instances: 10 }]], [['c', 'g'], ['g', 's']])
+  // it receives 500 + 500, admits 40 % of that
+  assert.deepStrictEqual([r.nodes.g.read, r.nodes.g.write], [500, 500])
+  assert.deepStrictEqual([r.nodes.s.read, r.nodes.s.write], [200, 200])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [1000, 400])
+  const dropped = find(r, 'RATE_LIMITED', 'g')
+  assert.strictEqual(dropped.severity, 'warning')
+  assert.match(dropped.message, /drops 600 of 1,000/)
+  // under the limit it changes nothing, and 0 means off
+  assert.strictEqual(find(run([['c', 'client', { rps: 300 }], ['g', 'api-gateway', { rateLimit: 400 }]], [['c', 'g']]), 'RATE_LIMITED'), undefined)
+  assert.strictEqual(find(run([['c', 'client', { rps: 300 }], ['g', 'api-gateway']], [['c', 'g']]), 'RATE_LIMITED'), undefined)
+})
+
+// Intent: a queue's consumers share the messages, and when they cannot keep up the issue says how fast the backlog grows
+test('queue: consumers split the messages, QUEUE_BACKLOG reports the growth, the client never waits on them', () => {
+  const nodes = (workers) => [['c', 'client', { rps: 1000, readRatio: 0 }], ['s', 'server', { instances: 10 }], ['q', 'queue'], ['w1', 'worker', workers], ['w2', 'worker', workers]]
+  const edges = [['c', 's'], ['s', 'q'], ['q', 'w1'], ['q', 'w2']]
+  const fine = run(nodes({ instances: 10 }), edges)
+  assert.deepStrictEqual([fine.nodes.w1.write, fine.nodes.w2.write], [500, 500])
+  assert.deepStrictEqual(fine.edges.map((e) => e.rps), [1000, 1000, 500, 500])
+  assert.strictEqual(find(fine, 'QUEUE_BACKLOG'), undefined)
+  // 2 workers of 1 instance = 200 a second against 1000 arriving: the backlog grows by 800
+  const slow = run(nodes({ instances: 1 }), edges)
+  const backlog = find(slow, 'QUEUE_BACKLOG', 'q')
+  assert.strictEqual(backlog.severity, 'warning')
+  assert.match(backlog.message, /1,000 per second.*only 200.*grows by 800/)
+  // the workers are over their limit, but the client's latency stops at the queue: server 20 + queue 5
+  assert.strictEqual(slow.nodes.w1.status, 'overloaded')
+  near(slow.clients.c.writeMs, 20 / (1 - 1000 / 5000) + 5, 0.02)
+})
+
+// Intent: a topic or stream gives every subscriber the whole message, unlike a queue which shares them
+test('pubsub: every subscriber gets a full copy', () => {
+  const r = run([['c', 'client', { rps: 100, readRatio: 0 }], ['t', 'pubsub'], ['w1', 'worker', { instances: 4 }], ['w2', 'worker', { instances: 4 }]], [['c', 't'], ['t', 'w1'], ['t', 'w2']])
+  assert.deepStrictEqual([r.nodes.w1.write, r.nodes.w2.write], [100, 100])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [100, 100, 100])
+  const q = run([['c', 'client', { rps: 100, readRatio: 0 }], ['t', 'queue'], ['w1', 'worker', { instances: 4 }], ['w2', 'worker', { instances: 4 }]], [['c', 't'], ['t', 'w1'], ['t', 'w2']])
+  assert.deepStrictEqual([q.nodes.w1.write, q.nodes.w2.write], [50, 50])
+})
+
+// Intent: a stream gives each partition to one consumer, so a consumer with more instances than the stream has partitions wastes them
+test('event stream: consumer instances are capped at the partitions, and it is recorded', () => {
+  const stream = (partitions) => run([['c', 'client', { rps: 1000, readRatio: 0 }], ['e', 'event-stream', { partitions }], ['w', 'worker', { instances: 10 }]], [['c', 'e'], ['e', 'w']])
+  const r = stream(2)
+  assert.strictEqual(r.nodes.w.instances, 2)
+  // 2 instances x 100 = 200 a second
+  assert.strictEqual(r.nodes.w.capacity, 200)
+  assert.strictEqual(r.nodes.w.status, 'overloaded')
+  const info = find(r, 'CONSUMERS_CAPPED', 'w')
+  assert.strictEqual(info.severity, 'info')
+  assert.match(info.message, /only 2 can work/)
+  // enough partitions: all 10 instances work, and nothing is recorded
+  const wide = stream(12)
+  assert.strictEqual(wide.nodes.w.instances, 10)
+  assert.strictEqual(find(wide, 'CONSUMERS_CAPPED'), undefined)
+  // the stream's own intake is 10,000 a second per partition
+  assert.strictEqual(r.nodes.e.capacity, 20000)
+  // a plain queue has no such cap
+  const q = run([['c', 'client', { rps: 1000, readRatio: 0 }], ['q', 'queue'], ['w', 'worker', { instances: 10 }]], [['c', 'q'], ['q', 'w']])
+  assert.strictEqual(q.nodes.w.instances, 10)
+})
+
+// Intent: an arrow out of a store is change data capture: it carries what was written and never what was read
+test('CDC: an arrow out of a store carries only its writes', () => {
+  const r = run(
+    [['c', 'client', { rps: 1000, readRatio: 0.5 }], ['s', 'server', { instances: 10 }], ['db', 'sql-database', { shards: 2 }], ['q', 'queue'], ['w', 'worker', { instances: 10 }]],
+    [['c', 's'], ['s', 'db'], ['db', 'q'], ['q', 'w']]
+  )
+  assert.deepStrictEqual([r.nodes.db.read, r.nodes.db.write], [500, 500])
+  assert.deepStrictEqual([r.nodes.q.read, r.nodes.q.write], [0, 500])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [1000, 1000, 500, 500])
+  // a pipeline fed by the change arrow has its own events-per-second capacity
+  const slow = run([['c', 'client', { rps: 1000, readRatio: 0 }], ['s', 'server', { instances: 10 }], ['db', 'sql-database', { shards: 2 }], ['p', 'data-pipeline', { throughput: 100 }]], [['c', 's'], ['s', 'db'], ['db', 'p']])
+  assert.strictEqual(slow.nodes.p.utilisation, 10)
+  assert.strictEqual(slow.nodes.p.status, 'overloaded')
+})
+
+// Intent: a loop cannot be simulated, so the arrow that closes it is named, ignored, and the rest still runs
+test('a cycle is cut at the arrow that closes it, and reported', () => {
+  const r = run([['c', 'client', { rps: 1000 }], ['a', 'server', { instances: 10 }], ['b', 'server', { instances: 10 }]], [['c', 'a'], ['a', 'b'], ['b', 'a']])
+  const cycle = find(r, 'CYCLE')
+  assert.strictEqual(cycle.severity, 'error')
+  assert.deepStrictEqual(cycle.edge, { from: 'b', to: 'a' })
+  assert.match(cycle.message, /closes a loop/)
+  // the cut arrow carries nothing, so nothing is counted twice
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [1000, 1000, 0])
+  assert.strictEqual(r.nodes.a.read + r.nodes.a.write, 1000)
+  // a cycle with no client in it at all is cut too, and every part still gets an answer
+  const lone = run([['a', 'server'], ['b', 'server']], [['a', 'b'], ['b', 'a']])
+  assert.strictEqual(lone.issues.filter((i) => i.code === 'CYCLE').length, 1)
+})
+
+// Intent: a part nothing sends traffic to is flagged, but only when there is a client; and an empty design has no client at all
+test('UNREACHABLE, and NO_CLIENT without repeating it on every part', () => {
+  const r = run([['c', 'client'], ['s', 'server'], ['db', 'sql-database', { replicas: 1 }], ['lonely', 'queue']], [['c', 's']])
+  assert.deepStrictEqual(r.issues.filter((i) => i.code === 'UNREACHABLE').map((i) => i.node), ['db', 'lonely'])
+  assert.match(find(r, 'UNREACHABLE', 'db').message, /Nothing sends traffic to SQL database/)
+  assert.strictEqual(find(r, 'NO_CLIENT'), undefined)
+  // a part reached only through an arrow that was cut is not reached
+  const cut = run([['c', 'client'], ['a', 'server', { instances: 3 }], ['b', 'server', { instances: 3 }]], [['c', 'a'], ['a', 'b'], ['b', 'a']])
+  assert.strictEqual(find(cut, 'UNREACHABLE'), undefined)
+
+  const empty = simulate({ v: 1, nodes: [], groups: [], edges: [] }, LOOKUP)
+  // the result maps have no prototype (see the __proto__ test), so they are spread to plain objects to compare
+  assert.deepStrictEqual({ ...empty.nodes }, {})
+  assert.deepStrictEqual(empty.edges, [])
+  assert.deepStrictEqual({ ...empty.clients }, {})
+  assert.deepStrictEqual(empty.issues.map((i) => [i.severity, i.code, i.node]), [['error', 'NO_CLIENT', null]])
+  // no client, but parts: one NO_CLIENT, not an UNREACHABLE per part
+  const noClient = run([['s', 'server'], ['db', 'sql-database', { replicas: 1 }]], [['s', 'db']])
+  assert.deepStrictEqual(codes(noClient), ['NO_CLIENT'])
+})
+
+// Intent: a client talking straight to a database or cache is the classic mistake; object storage is the one store clients may use
+test('DIRECT_DATABASE_ACCESS: client to a store or cache, but not object storage', () => {
+  const db = run([['c', 'client', { rps: 10 }], ['db', 'sql-database', { replicas: 1 }]], [['c', 'db']])
+  const issue = find(db, 'DIRECT_DATABASE_ACCESS')
+  assert.strictEqual(issue.severity, 'warning')
+  assert.strictEqual(issue.node, 'db')
+  assert.deepStrictEqual(issue.edge, { from: 'c', to: 'db' })
+  assert.ok(find(run([['c', 'client', { rps: 10 }], ['k', 'cache']], [['c', 'k']]), 'DIRECT_DATABASE_ACCESS'))
+  assert.strictEqual(find(run([['c', 'client', { rps: 10 }], ['o', 'object-storage']], [['c', 'o']]), 'DIRECT_DATABASE_ACCESS'), undefined)
+  // through a server it is fine
+  assert.strictEqual(find(run([['c', 'client', { rps: 10 }], ['s', 'server'], ['db', 'sql-database', { replicas: 1 }]], [['c', 's'], ['s', 'db']]), 'DIRECT_DATABASE_ACCESS'), undefined)
+  // a scheduler is not a client: a job reading a database directly is normal
+  assert.strictEqual(find(run([['j', 'scheduler'], ['db', 'sql-database', { replicas: 1 }]], [['j', 'db']]), 'DIRECT_DATABASE_ACCESS'), undefined)
+})
+
+// Intent: a client only starts requests, so an arrow into one is an error, and it must not also be reported as a loop or carry traffic
+test('ARROW_INTO_CLIENT is an error, and the arrow is ignored', () => {
+  const r = run([['c', 'client', { rps: 100 }], ['s', 'server']], [['c', 's'], ['s', 'c']])
+  const issue = find(r, 'ARROW_INTO_CLIENT')
+  assert.strictEqual(issue.severity, 'error')
+  assert.strictEqual(issue.node, 'c')
+  assert.deepStrictEqual(issue.edge, { from: 's', to: 'c' })
+  assert.strictEqual(find(r, 'CYCLE'), undefined)
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [100, 0])
+  assert.strictEqual(r.nodes.c.read + r.nodes.c.write, 100)
+})
+
+// Intent: a warehouse is for slow reports; answering a live request is the mistake, but being fed through a queue or a change arrow is not
+test('ANALYTICS_IN_REQUEST_PATH only for a synchronous path from a client', () => {
+  const live = run([['c', 'client', { rps: 10, readRatio: 1 }], ['s', 'server'], ['dw', 'data-warehouse']], [['c', 's'], ['s', 'dw']])
+  assert.strictEqual(find(live, 'ANALYTICS_IN_REQUEST_PATH', 'dw').severity, 'warning')
+  // behind a queue the request is already answered
+  const queued = run([['c', 'client', { rps: 10, readRatio: 1 }], ['s', 'server'], ['q', 'queue'], ['w', 'worker'], ['dw', 'data-warehouse']], [['c', 's'], ['s', 'q'], ['q', 'w'], ['w', 'dw']])
+  assert.strictEqual(find(queued, 'ANALYTICS_IN_REQUEST_PATH'), undefined)
+  // fed by a database's change arrow: asynchronous, and it only carries writes anyway
+  const cdc = run([['c', 'client', { rps: 10 }], ['s', 'server'], ['db', 'sql-database', { replicas: 1 }], ['dw', 'data-warehouse']], [['c', 's'], ['s', 'db'], ['db', 'dw']])
+  assert.strictEqual(find(cdc, 'ANALYTICS_IN_REQUEST_PATH'), undefined)
+  // a stream is the same as a queue
+  const streamed = run([['c', 'client', { rps: 10, readRatio: 1 }], ['e', 'event-stream'], ['w', 'worker'], ['dw', 'data-warehouse']], [['c', 'e'], ['e', 'w'], ['w', 'dw']])
+  assert.strictEqual(find(streamed, 'ANALYTICS_IN_REQUEST_PATH'), undefined)
+})
+
+// Intent: fetching a secret on every request is slow and a rate-limit risk; a handful of lookups is fine
+test('SECRETS_PER_REQUEST above 10 requests a second', () => {
+  const at = (rps) => run([['c', 'client', { rps }], ['s', 'server', { instances: 4 }], ['k', 'secrets']], [['c', 's'], ['s', 'k']])
+  assert.strictEqual(find(at(10), 'SECRETS_PER_REQUEST'), undefined)
+  const issue = find(at(11), 'SECRETS_PER_REQUEST', 'k')
+  assert.strictEqual(issue.severity, 'warning')
+  assert.match(issue.message, /11 times a second/)
+})
+
+// Intent: a queue nobody reads, and a topic nobody subscribes to, lose every message
+test('NO_CONSUMER for a queue, a stream and a topic with no arrow out', () => {
+  for (const component of ['queue', 'event-stream', 'pubsub']) {
+    const r = run([['c', 'client', { rps: 10 }], ['s', 'server'], ['x', component]], [['c', 's'], ['s', 'x']])
+    assert.strictEqual(find(r, 'NO_CONSUMER', 'x').severity, 'warning', component)
+  }
+  assert.strictEqual(find(run([['c', 'client'], ['q', 'queue'], ['w', 'worker', { instances: 9 }]], [['c', 'q'], ['q', 'w']]), 'NO_CONSUMER'), undefined)
+})
+
+// Intent: the function's capacity is concurrency x 1000 / latency (Little's law), 20,000 a second at the default 1,000 and 50 ms
+test('function capacity is maxConcurrency x 1000 / latency', () => {
+  const at = (props) => run([['c', 'client', { rps: 1000, readRatio: 1 }], ['f', 'function', props]], [['c', 'f']])
+  // 1000 x 1000 / 50 = 20,000: 1000 / 20,000 busy
+  assert.strictEqual(at().nodes.f.utilisation, 0.05)
+  assert.strictEqual(at().nodes.f.capacity, 20000)
+  // 100 x 1000 / 50 = 2,000: half busy
+  const small = at({ maxConcurrency: 100 })
+  assert.strictEqual(small.nodes.f.utilisation, 0.5)
+  assert.strictEqual(small.nodes.f.capacity, 2000)
+  assert.strictEqual(small.nodes.f.instances, null)
+  assert.strictEqual(at({ maxConcurrency: 40 }).nodes.f.status, 'overloaded')
+})
+
+// Intent: replicas add read capacity and nothing else, and only when reading from them is on
+test('read replicas add read capacity only when readFromReplicas is true; shards multiply both', () => {
+  const at = (props) => run([['c', 'client', { rps: 6000, readRatio: 1 }], ['s', 'server', { instances: 20 }], ['db', 'sql-database', props]], [['c', 's'], ['s', 'db']])
+  // 5000 reads a second per node: 6000 is over it
+  assert.strictEqual(at({}).nodes.db.utilisation, 1.2)
+  // one replica: 10,000 of reads
+  assert.strictEqual(at({ replicas: 1 }).nodes.db.utilisation, 0.6)
+  assert.strictEqual(at({ replicas: 1 }).nodes.db.capacity, 10000)
+  // switched off: back to 5000
+  assert.strictEqual(at({ replicas: 1, readFromReplicas: false }).nodes.db.utilisation, 1.2)
+  // writes never gain from a replica: 1500 writes against 1000 stays over the limit
+  const writes = run([['c', 'client', { rps: 1500, readRatio: 0 }], ['s', 'server', { instances: 20 }], ['db', 'sql-database', { replicas: 5 }]], [['c', 's'], ['s', 'db']])
+  assert.strictEqual(writes.nodes.db.utilisation, 1.5)
+  // shards multiply both: 2 x 5000 reads
+  assert.strictEqual(at({ shards: 2 }).nodes.db.utilisation, 0.6)
+  assert.strictEqual(run([['c', 'client', { rps: 1500, readRatio: 0 }], ['s', 'server', { instances: 20 }], ['db', 'sql-database', { shards: 2 }]], [['c', 's'], ['s', 'db']]).nodes.db.utilisation, 0.75)
+  // document database: replicas only help reads when readFromReplicas is on (it is off by default); graph: always
+  const doc = (props) => run([['c', 'client', { rps: 30000, readRatio: 1 }], ['s', 'server', { instances: 100 }], ['d', 'document-database', props]], [['c', 's'], ['s', 'd']])
+  assert.strictEqual(doc({}).nodes.d.utilisation, 3)
+  assert.strictEqual(doc({ readFromReplicas: true }).nodes.d.utilisation, 1)
+  const graph = run([['c', 'client', { rps: 2000, readRatio: 1 }], ['s', 'server', { instances: 20 }], ['g', 'graph-database', { replicas: 3 }]], [['c', 's'], ['s', 'g']])
+  assert.strictEqual(graph.nodes.g.utilisation, 0.25)
+})
+
+// Intent: each single point of failure the contract names, and the managed parts that never raise it
+test('SINGLE_POINT_OF_FAILURE: one-instance servers, replica-less databases, small wide-column clusters', () => {
+  const spof = (component, props) => {
+    const r = run([['c', 'client', { rps: 1 }], ['s', 'server', { instances: 2 }], ['x', component, props]], [['c', 's'], ['s', 'x']])
+    return find(r, 'SINGLE_POINT_OF_FAILURE', 'x') !== undefined
+  }
+  assert.strictEqual(spof('server', { instances: 1 }), true)
+  assert.strictEqual(spof('server', { instances: 2 }), false)
+  assert.strictEqual(spof('sql-database', {}), true)
+  assert.strictEqual(spof('sql-database', { replicas: 1 }), false)
+  assert.strictEqual(spof('document-database', { replicas: 0 }), true)
+  assert.strictEqual(spof('document-database', {}), false)
+  assert.strictEqual(spof('graph-database', {}), true)
+  assert.strictEqual(spof('wide-column-database', { nodes: 2 }), true)
+  assert.strictEqual(spof('wide-column-database', {}), false)
+  // managed with its own replication, or no capacity of its own
+  assert.strictEqual(spof('key-value-store', {}), false)
+  assert.strictEqual(spof('object-storage', {}), false)
+  assert.strictEqual(spof('function', {}), false)
+  assert.strictEqual(spof('load-balancer', {}), false)
+  // a part nobody calls is UNREACHABLE, not a single point of failure
+  const idle = run([['c', 'client'], ['s', 'server', { instances: 1 }]], [])
+  assert.strictEqual(find(idle, 'SINGLE_POINT_OF_FAILURE'), undefined)
+})
+
+// Intent: a client that calls two things waits for both, and a third party's response time is its own setting
+test('client latency adds up the parts it calls; an external service uses its own latency', () => {
+  const r = run([['c', 'client', { rps: 1, readRatio: 1 }], ['a', 'server', { instances: 10 }], ['x', 'external-service', { latencyMs: 300 }]], [['c', 'a'], ['c', 'x']])
+  near(r.clients.c.readMs, 20 + 300, 0.05)
+  assert.strictEqual(r.nodes.x.latencyMs, 300)
+  // the third party's rate limit is its capacity; 0 means none
+  assert.strictEqual(r.nodes.x.capacity, null)
+  const limited = run([['c', 'client', { rps: 200, readRatio: 1 }], ['x', 'external-service', { rateLimit: 100 }]], [['c', 'x']])
+  assert.strictEqual(limited.nodes.x.utilisation, 2)
+  assert.strictEqual(limited.nodes.x.status, 'overloaded')
+  // a client with nothing to call has no latency at all, and is not an error
+  assert.deepStrictEqual({ ...run([['c', 'client']], []).clients.c }, { readMs: 0, writeMs: 0 })
+})
+
+// Intent: a scheduler is a source of writes only, and is not a client
+test('a scheduler emits jobsPerMinute / 60 writes a second and has no client entry', () => {
+  const r = run([['j', 'scheduler', { jobsPerMinute: 600 }], ['w', 'worker', { instances: 2 }]], [['j', 'w']])
+  assert.deepStrictEqual([r.nodes.j.read, r.nodes.j.write], [0, 10])
+  assert.deepStrictEqual([r.nodes.w.read, r.nodes.w.write], [0, 10])
+  assert.deepStrictEqual(Object.keys(r.clients), [])
+  assert.strictEqual(find(r, 'NO_CLIENT'), undefined)
+})
+
+// Intent: issues come worst first, in node order, and one broken design cannot flood the page
+test('issues are sorted by severity then node order, and capped at 100', () => {
+  const r = run([['w1', 'server'], ['c', 'client', { rps: 10000 }], ['s', 'server', { instances: 1 }], ['w2', 'server']], [['c', 's']])
+  assert.deepStrictEqual(r.issues.map((i) => [i.severity, i.code, i.node]), [
+    ['error', 'OVERLOADED', 's'],
+    ['warning', 'UNREACHABLE', 'w1'],
+    ['warning', 'SINGLE_POINT_OF_FAILURE', 's'],
+    ['warning', 'UNREACHABLE', 'w2'],
+  ])
+  // 150 idle parts: 150 warnings and one error, cut at 100 with the error still first
+  const nodes = [['c', 'client', { rps: 10000 }], ['s', 'server', { instances: 1 }]]
+  for (let i = 0; i < 150; i++) nodes.push([`x${i}`, 'queue'])
+  const many = run(nodes, [['c', 's']])
+  assert.strictEqual(many.issues.length, 100)
+  assert.strictEqual(many.issues[0].code, 'OVERLOADED')
+})
+
+// Intent: "__proto__" is a legal id, and must come out as a plain key rather than rewiring the result object
+test('a node named __proto__ is an ordinary key', () => {
+  const r = run([['__proto__', 'client', { rps: 10 }], ['s', 'server', { instances: 2 }]], [['__proto__', 's']])
+  assert.deepStrictEqual(Object.keys(r.nodes), ['__proto__', 's'])
+  assert.ok(Object.hasOwn(r.clients, '__proto__'))
+  assert.strictEqual(JSON.parse(JSON.stringify(r)).nodes.s.read, 9)
+})
+
+// Intent: the simulator never changes what it is given (the browser reuses the same document), and the same input always gives the same output
+test('simulate does not modify its input and is deterministic', () => {
+  const checked = validateCanvas(design(
+    [['c', 'client', { rps: 500 }], ['lb', 'load-balancer'], ['s', 'server', { autoscale: true }], ['db', 'sql-database']],
+    [['c', 'lb'], ['lb', 's'], ['s', 'db']]
+  ), LOOKUP)
+  const freeze = (o) => { Object.freeze(o); for (const v of Object.values(o)) if (v && typeof v === 'object') freeze(v) }
+  freeze(checked.doc)
+  const before = JSON.stringify(checked.doc)
+  const a = simulate(checked.doc, LOOKUP)
+  assert.strictEqual(JSON.stringify(checked.doc), before)
+  assert.deepStrictEqual(simulate(checked.doc, LOOKUP), a)
+})
+
+// Intent: the run is one pass over the graph, so even the biggest allowed canvas takes a few milliseconds, on every press of Run
+test('a full canvas (200 parts, 400 arrows) runs quickly', () => {
+  const nodes = [['c', 'client', { rps: 1000 }]]
+  for (let i = 1; i < 200; i++) nodes.push([`n${i}`, i % 2 ? 'load-balancer' : 'server', i % 2 ? undefined : { instances: 50 }])
+  const edges = []
+  for (let i = 1; i < 200 && edges.length < 400; i++) {
+    edges.push([i === 1 ? 'c' : `n${i - 1}`, `n${i}`])
+    if (i + 2 < 200) edges.push([`n${i}`, `n${i + 2}`])
+  }
+  const checked = validateCanvas(design(nodes, edges.slice(0, 400)), LOOKUP)
+  assert.strictEqual(checked.error, undefined)
+  const start = process.hrtime.bigint()
+  for (let i = 0; i < 100; i++) simulate(checked.doc, LOOKUP)
+  const ms = Number(process.hrtime.bigint() - start) / 1e6 / 100
+  assert.ok(ms < 10, `took ${ms} ms per run`)
+})

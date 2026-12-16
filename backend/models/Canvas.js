@@ -23,7 +23,7 @@ const PITCH_MAX = 90
 
 // allowed keys per object, so a typo or a field from a newer client is refused instead of silently stored
 const TOP_KEYS = new Set(['v', 'nodes', 'groups', 'edges', 'view'])
-const NODE_KEYS = new Set(['id', 'component', 'pos', 'label', 'parent'])
+const NODE_KEYS = new Set(['id', 'component', 'pos', 'label', 'parent', 'props'])
 const GROUP_KEYS = new Set(['id', 'kind', 'label', 'pos', 'size', 'parent'])
 const EDGE_KEYS = new Set(['from', 'to', 'label'])
 const VIEW_KEYS = new Set(['target', 'dist', 'yaw', 'pitch'])
@@ -52,15 +52,48 @@ const labelError = (obj, max, path) => {
 // `[x, y, z]` or `[w, d]` as whole numbers in range; returns a copy so the stored text never aliases the request body
 const wholeList = (v, length, min, max) => (Array.isArray(v) && v.length === length && v.every((n) => isWhole(n, min, max)) ? [...v] : null)
 
+// a node's settings, checked against what its block declares (API-DESIGN 3.3.3); returns { error } or { props }
+// the canonical copy is built from the block's declared list, not from the input, so its keys come out in the block's order whatever order
+// the client wrote them, and a value equal to the default is dropped (the engine fills defaults back in), so the same design is always the same text
+const checkProps = (input, spec, path) => {
+  if (!isObject(input)) return { error: `${path} must be an object` }
+  // a key the block does not declare is refused rather than stored: it would be dead weight in every save and could never be shown
+  for (const key of Object.keys(input)) {
+    if (!spec.propsByKey.has(key)) return { error: `${path}.${key} is not a setting of this component` }
+  }
+  const props = {}
+  for (const def of spec.props) {
+    if (!Object.hasOwn(input, def.key)) continue
+    const v = input[def.key]
+    const at = `${path}.${def.key}`
+    let value
+    if (def.kind === 'bool') {
+      if (typeof v !== 'boolean') return { error: `${at} must be true or false` }
+      value = v
+    } else if (def.kind === 'int') {
+      if (!isWhole(v, def.min, def.max)) return { error: `${at} must be a whole number from ${def.min} to ${def.max}` }
+      value = v
+    } else {
+      // rounded before the range check, like the camera, so a stored value is always one that passed it
+      value = typeof v === 'number' && Number.isFinite(v) ? round2(v) : NaN
+      if (!(value >= def.min && value <= def.max)) return { error: `${at} must be a number from ${def.min} to ${def.max}` }
+    }
+    if (value !== def.default) props[def.key] = value
+  }
+  return { props }
+}
+
 // one node; returns { error } or { node } with the keys in the fixed canonical order
-const checkNode = (n, i, componentIds) => {
+// lookup (component id -> block spec) both says which components exist and holds the settings each one accepts
+const checkNode = (n, i, lookup) => {
   const path = `canvas.nodes[${i}]`
   if (!isObject(n)) return { error: `${path} must be an object` }
   const unknown = unknownKey(n, NODE_KEYS, path)
   if (unknown) return { error: unknown }
   if (!isId(n.id)) return { error: `${path}.id must match ${ID_REGEX.source}` }
   // the value is not echoed: it is client text of any length
-  if (typeof n.component !== 'string' || !componentIds.has(n.component)) return { error: `${path}.component is not a known component` }
+  const spec = typeof n.component === 'string' ? lookup.get(n.component) : undefined
+  if (!spec) return { error: `${path}.component is not a known component` }
   const pos = wholeList(n.pos, 3, -COORD_MAX, COORD_MAX)
   if (!pos) return { error: `${path}.pos must be 3 whole numbers between -${COORD_MAX} and ${COORD_MAX}` }
   const label = labelError(n, NODE_LABEL_MAX, path)
@@ -69,6 +102,12 @@ const checkNode = (n, i, componentIds) => {
   const node = { id: n.id, component: n.component, pos }
   if (n.label !== undefined) node.label = n.label
   if (n.parent !== undefined) node.parent = n.parent
+  if (n.props !== undefined) {
+    const r = checkProps(n.props, spec, `${path}.props`)
+    if (r.error) return r
+    // props is last in the key order, and left out when nothing differs from the defaults
+    if (Object.keys(r.props).length > 0) node.props = r.props
+  }
   return { node }
 }
 
@@ -129,10 +168,10 @@ const checkView = (v) => {
 
 // checks a whole canvas in a few linear passes (each item is looked at a constant number of times) and builds the canonical copy that is stored:
 // fixed key order, optional fields left out when absent, so the same drawing always becomes the same text
-// componentIds is the Set from the components file, so a node can only use a component that exists
+// lookup is the components lookup (services/componentStore.js), so a node can only use a component that exists, with settings its block declares
 // returns { error } (always starting with the path of the problem) or { doc, text }; the caller sends text on, so nothing parses it again
 // the server checks, never grades: a wrong design is accepted, only a document the page could not reopen is refused
-const validateCanvas = (input, componentIds) => {
+const validateCanvas = (input, lookup) => {
   // clearing a canvas is DELETE on the workspace; accepting null here would let a buggy autosave wipe the drawing
   if (input === null) return { error: 'canvas must be an object, not null (to clear the canvas, use DELETE on the workspace)' }
   if (!isObject(input)) return { error: 'canvas must be an object' }
@@ -151,7 +190,7 @@ const validateCanvas = (input, componentIds) => {
 
   const nodes = []
   for (let i = 0; i < input.nodes.length; i++) {
-    const r = checkNode(input.nodes[i], i, componentIds)
+    const r = checkNode(input.nodes[i], i, lookup)
     if (r.error) return r
     const dup = claim(r.node.id, `canvas.nodes[${i}]`)
     if (dup) return { error: dup }

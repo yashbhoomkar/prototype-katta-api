@@ -234,6 +234,9 @@ It returns:
 }
 ```
 
+- **`capacity`** per part is the total requests per second it could take at the read/write mix it receives now
+  (`null` for a managed part, which is never the bottleneck); **`instances`** is the units it runs with after autoscale and
+  the stream cap (`null` when the block has no unit setting).
 - **Status** per part: `ok` under 70 % busy, `hot` from 70 %, `overloaded` at 100 % or more. Latency grows with load by
   a queueing factor, `1 / (1 - utilisation)`, capped at 10×. An overloaded part has no latency, because its requests time out.
 - **Latency per client** follows the request:
@@ -244,10 +247,13 @@ It returns:
 - **Edges** carry the requests per second on each arrow, so the 3D canvas can animate the flow.
 - **Issues** each come with a plain message that says what to change:
   - `NO_CLIENT`: nothing starts any traffic.
-  - `CYCLE`: the loop is cut and named.
+  - `CYCLE`: the loop is cut and named. The arrow that closes it (found by one depth-first walk from the clients, which also
+    gives the topological order) is ignored in the run.
   - `UNREACHABLE`: nothing sends this part traffic.
   - `OVERLOADED` and `HOT`.
-  - `SINGLE_POINT_OF_FAILURE`: one instance of a server or proxy in a request path, or a database without replicas.
+  - `SINGLE_POINT_OF_FAILURE`: one instance (not autoscaled) of a compute part that traffic reaches, a SQL, document or
+    graph database without replicas, or a wide-column cluster of fewer than 3 nodes. Managed parts and the key-value store
+    are skipped. (Proxies have no instance setting in this version, so they are not checked.)
   - `QUEUE_BACKLOG`: messages arrive faster than the consumers finish; reports the growth per second.
   - `NO_CONSUMER`: a queue or stream with no arrow out.
   - `DIRECT_DATABASE_ACCESS`: a client calling a database or cache directly.
@@ -255,6 +261,14 @@ It returns:
   - `ANALYTICS_IN_REQUEST_PATH`: a data warehouse answering live requests.
   - `SECRETS_PER_REQUEST`: fetching secrets on every request.
   - `RATE_LIMITED`: requests the gateway drops.
+  - `CONSUMERS_CAPPED` (info): a consumer is set to more instances than the event stream it reads has partitions.
+- An issue may carry `edge: { from, to }` when it is about one arrow (`CYCLE`, `ARROW_INTO_CLIENT`,
+  `DIRECT_DATABASE_ACCESS`); `node` is the part to highlight, and is `null` for `NO_CLIENT`. Issues are sorted errors, then
+  warnings, then info, then by the order of the parts, and cut at 100.
+- **Busy** (`utilisation`) is `reads / read capacity + writes / write capacity`, each term only when that capacity is finite
+  (0 when both are unlimited). It is a sum, not the larger of the two, because reads and writes compete for the same
+  instances: a part using 60 % of its read limit and 60 % of its write limit is overloaded, not 60 % busy. A server's
+  `autoscale` picks the instances that keep that figure at 60 % or less.
 - **Groups** do not change the numbers in this version.
 
 ### 3.4 Progress (signed in)
