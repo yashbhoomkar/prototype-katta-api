@@ -30,7 +30,8 @@ the way any correct program passes on LeetCode.
 ## 2. What the reader sees
 
 - The canvas as today, plus a **file per part**. Tapping a part opens its file in an editor beside the canvas
-  (tabs, like an IDE). A new part gets a file from a template the moment it is first opened.
+  (tabs, like an IDE). A part's panel opens on its **Description** tab (§9.1); the file is made from a template only when the reader first
+  opens the **Code** tab, and a file still exactly equal to its template counts as not coded.
 - **Compute parts can share one file.** Two servers drawn behind a load balancer that run the same service point at
   the same file (the settings panel has "File: order_service.py"); they are copies of one service. Every other part
   (store, cache, topic, schedule) has a file of its own: two of them naming the same file is a Compile Error, because a
@@ -166,8 +167,9 @@ The only way the reader's code reaches other parts. The same names in the browse
   `uuid` with ids replaced by `new_id`, and `random`, seeded). The `datetime` a reader imports is a
   wrapper module: its `datetime` and `date` are subclasses of the real ones whose `now()`, `today()` and `utcnow()`
   read the virtual clock (the C types can't be patched in place). `random` is seeded: `random.seed()` with no argument, and every `random.Random()` made without a seed, use the fixed
-  seed (the harness replaces `Random.seed`, which `Random.__init__` calls), the module's own generator (the one behind
-  `random.choice` and the like) is reseeded at the start of every scenario (§5.3), and
+  seed (the harness replaces `Random.seed`, which `Random.__init__` calls), the functions a reader calls on the module
+  (`random.choice` and the like) belong to a generator made for each service copy each time its modules load (so it is
+  fresh in every scenario and after a restart), `setstate` and `getstate` are left out, and
   `random.SystemRandom` raises (it reads the operating system's real randomness); `secrets` is not allowed. So nothing
   reads the real time or real randomness, and the CI determinism test (§8.4) covers each of these, `random.Random()` included. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
   `pyodide`, `ctypes`, `open`) raises an import error naming the line.
@@ -205,7 +207,8 @@ gives the verdict. Run and Submit use the same code (§6).
     time its modules load**, so anything stored on it, even through an alias (`C = Counter; C.store = {}`), is not
     shared between copies and is gone after a restart or in the next scenario. `isinstance` with the real class still
     works. Classes built into C (`defaultdict`, `deque`, `OrderedDict`) refuse new attributes anyway and pass through;
-  - public module-level lists, dicts and sets are given as copies;
+  - public module-level lists, dicts and sets are given as copies, and `decimal`'s shared context (`getcontext`,
+    `setcontext`, `localcontext` and the named contexts) is left out; the harness resets that context at every load;
   - `typing.get_type_hints`, `typing.ForwardRef` and anything else that evaluates a string as code is left out.
 
   The real modules keep working as usual underneath. CI tries every known route past these rules (§6.1).
@@ -409,6 +412,17 @@ Shown on every result, never changing the verdict:
   CI determinism test (§8.4) iterates a set of reader objects. So so the same submission always
   gets the same verdict in the browser and on the server.
 
+- **What is guaranteed, and against whom.** Two kinds of promise. **Hard:** no reader reaches the server, the network,
+  another reader's data, the hidden tests or the verdict. That rests on the operating system and the supervisor
+  (§6.1), not on Python. **Fair:** the line counts, no state shared between service copies or kept across a restart,
+  and the same verdict in the browser and on the server. These hold for ordinary code by the rules of §5.1 and this
+  section. Code written to get round them on purpose (state hidden in a library object's attributes, behaviour that
+  hangs on memory addresses of functions or classes) cheats only its own author, so it is out of scope: each such route
+  we learn of becomes a CI escape test and a calibration wrong design (§8.4), and Accepted submissions keep their files
+  so they can be checked. Memory addresses are in practice the same in both places, because the same Pyodide build
+  runs the same Python in the same order (the browser and the server differ only in JavaScript), and the CI
+  determinism test checks a set of reader functions and classes as well as objects.
+
 ### 6.1 The sandbox (server)
 
 The reader's code is untrusted. Node's worker threads and `vm` are not security boundaries, and Python import
@@ -488,8 +502,9 @@ not the interpreter**:
   API while it is written can't put the API in a restart loop. After a row's second counted expiry the submission ends as **Judge Error** ("please submit
   again"). Every re-run uses the judge loaded at that moment, and `judgeVersion` records it.
 - **Order of checks on Submit:** first a known `(userId, clientId)` returns the existing submission (a retried request
-  must get the id it can poll), then the rate limits (§10, counted only for new submissions, so they are applied in the
-  handler after this lookup, not as middleware before it), then the one-pending check, then the waiting-count check.
+  must get the id it can poll), then the one-pending check, then the waiting-count check, then the rate limits (§10). The rate
+  limits are a per-reader counter (minute and day windows) that only an inserted submission increments, so a retried,
+  pending or refused request never uses up the reader's quota; they are checked in the handler, not as middleware.
 - **Fair queue:** each reader can have **one** submission `queued` or `running` (every such row counts, whatever its
   lease); another Submit meanwhile gets
   `429 { error: "submission_pending" }`. The database enforces it, so two Submits sent at once can't both get in: such
@@ -500,7 +515,8 @@ not the interpreter**:
 ### 6.2 The browser
 
 - The frontend self-hosts the pinned Pyodide build (about 10 MB, cached after the first load) and starts it only when
-  the editor opens.
+  the editor opens. Every Run gets a fresh Web Worker, as every Submit does on the server, so memory left by an
+  earlier Run never counts; one spare is kept loaded so Run doesn't wait.
 - Run never calls the API, so it works signed out and costs nothing.
 - The limits are counted inside Python (§5.3), and in the browser the supervisor's code runs in the same Web Worker as
   Pyodide, so SDK calls are plain function calls: the page needs no `SharedArrayBuffer` and no cross-origin isolation
@@ -690,15 +706,16 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
-| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, restarts, progressPending, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule; `progressPending` (partial) for the re-apply |
+| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, restarts, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule |
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
-- When a run finishes, the result is written with a plain update of the submission row (no upsert); an Accepted result
-  sets `progressPending: true` in that same update. Only if that update matched is progress written, and the progress
-  write then clears `progressPending`. The watchdog and the startup pass re-apply progress for any done row still
-  marked (the progress write is idempotent: `solved`, and `acceptedAt` only if unset), so a crash between the two
-  writes never loses an Accepted mark. Progress is written and it uses the guard the progress routes already use (`signedOutAfterWrite` in
+- When an Accepted run finishes, **progress is written first**, then the result. The progress write sets `solved`,
+  `acceptedAt` if unset, and `acceptedBy` (the submission id); a second write for the same submission (a re-run after
+  a crash) changes nothing, so it can't undo an untick the reader made in between. The result is then written with a
+  plain update of the submission row (no upsert) that matches its `attempt` (§6.1). A crash between the two leaves the
+  row `running`; the watchdog re-runs it and, the judge being deterministic, writes the same result, so an Accepted
+  mark is never lost and no row has to be revisited. The progress write uses the guard the progress routes already use (`signedOutAfterWrite` in
   `progressController.js`): write first, then check that the user still exists, and delete the row just written if
   not. A check before the write would leave a window in which an account deletion is missed. Account deletion also
   removes the reader's queued work from the runner.
@@ -716,7 +733,7 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   "Accepted" when it is set, whatever the tick says.
 - **Model changes this needs (step 4):** in `backend/models/Progress.js`, `status` is no longer `required` and may
   be `null` (only the untick path writes `null`; `STATUSES` and the hand-tick route still accept only the named
-  statuses), and `acceptedAt` is a new optional date. The progress reads (`getProgress`, `getProblemStatus`, which the
+  statuses), and `acceptedAt` and `acceptedBy` are new optional fields. The progress reads (`getProgress`, `getProblemStatus`, which the
   problem page uses for its tick, and the sync merge) add `acceptedAt` to what they read and return, and every count of progress
   rows (`GET /me/stats` and its solved and attempted counts) counts only rows whose `status` is not `null`.
 - Account deletion gets a line for `submissions`.
@@ -728,7 +745,7 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 | `GET /problems/:slug/judge` | `{ judge: { version, language, types, clients, functions (with share, latencyMs, hitRatio, workingSet, ttlFullSeconds), traffic, caps, externals, templates, tests: { visible: [correctness and scale tests, in full], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs to judge the visible tests exactly as Submit does: the browser clamps to the same caps and uses the same traffic and hit ratios |
 | `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 512 KB (200 KB of files, doubled at worst by JSON escaping since control characters are refused (§9.1), and the rest of
 the body) |
-| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader, counted only for new submissions (§6.1, order of checks). Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 640 KB (a 63 KB canvas, the files as above, and the rest) |
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader, counted only when a submission is inserted (§6.1, order of checks). Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 640 KB (a 63 KB canvas, the files as above, and the rest) |
 | `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
 | `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and every result | Only the reader's own. The page polls it once a second until `done` |
 
