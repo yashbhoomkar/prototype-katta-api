@@ -103,7 +103,7 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
 | `GET /me/problems/:slug/workspace` | `{ workspace: { answer: { text, version, updatedAt }, canvas: { doc, version, updatedAt } } }`, or `{ workspace: null }` | One read for the whole page. `canvas.doc` is `null` before anything is drawn, `answer.text` is `""` before anything is typed |
 | `PUT /me/problems/:slug/workspace/canvas` | Body `{ canvas, version }`. Returns `{ canvas: { doc, version, updatedAt } }` with `version + 1`; `doc` is the stored (canonical) copy | Canvas autosave |
 | `PUT /me/problems/:slug/workspace/answer` | Body `{ answer, version }`. Returns `{ answer: { text, version, updatedAt } }` with `version + 1` | Answer autosave |
-| `DELETE /me/problems/:slug/workspace` | `204` | "Start over": clears both halves |
+| `DELETE /me/problems/:slug/workspace` | `204` | "Start over": clears both halves (all three once the judge adds `files`, `JUDGE.md` §9.1) |
 
 - **Why two saves:** dragging a part must not resend up to 50,000 characters of answer, and typing in the answer
   must not cause a version conflict with the canvas. Both halves still live in one row, so the page opens with one read.
@@ -319,7 +319,7 @@ It returns:
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer, canvas, updatedAt } }, activity: [dates] }` from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
+| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer, canvas, files, updatedAt } }, activity: [dates] }` (`files` once the judge exists, `JUDGE.md` §9.1) from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
 
 - Merge rules: a tick is kept if either side has it (the higher status wins); a workspace keeps the newer
   `updatedAt`; activity dates are joined.
@@ -333,7 +333,7 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 |---|---|---|---|
 | `users` (exists) | person | adds `timezone`, `streak { current, longest, lastDay }` | `googleSub` unique |
 | `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` | unique `(userId, kind, slug)` |
-| `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, updatedAt` | unique `(userId, problem)` |
+| `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
 
 - The streak is kept on the user row and updated in the same request that records the activity, so

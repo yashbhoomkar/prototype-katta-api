@@ -60,7 +60,7 @@ from contract import Order, OrderItem  # types the problem gives
 
 def place_order(customer_id: str, restaurant_id: str, items: list[OrderItem], idempotency_key: str) -> Order:
     orders = db("orders_db")
-    seen = orders.Order.find_one(idempotency_key=idempotency_key)
+    seen = orders.Orders.find_one(idempotency_key=idempotency_key)
     if seen:
         return seen
     total = sum(i.price * i.qty for i in items)
@@ -69,7 +69,7 @@ def place_order(customer_id: str, restaurant_id: str, items: list[OrderItem], id
         raise UserError("payment_failed")
     order = Order(id=new_id(), customer_id=customer_id, restaurant_id=restaurant_id,
                   items=items, total=total, status="paid", idempotency_key=idempotency_key)
-    orders.Order.insert(order)
+    orders.Orders.insert(order)
     publish("order_events", {"type": "order_placed", "order_id": order.id})
     return order
 
@@ -79,6 +79,9 @@ def on_order_event(msg):
         external("push").send(...)
 ```
 
+- **Arguments and results are typed records.** The harness turns each contract argument into the problem's type
+  (`items` arrives as a list of `OrderItem`), and every record allows both `item.price` and `item["price"]`. Building
+  one (`Order(...)`) checks the problem's required fields. Store rows come back as records too.
 - **Contract functions** are found by name. Each must be defined in exactly one file, and that file must be on a part
   the caller's client can reach.
 - **Internal functions** are any other top-level functions; other services call them with `call("order_service", "fn", ...)`.
@@ -91,7 +94,7 @@ def on_order_event(msg):
 ```python
 from katta import Table, key, index, unique
 
-class Order(Table):
+class Orders(Table):
     id: str = key()
     customer_id: str = index()
     idempotency_key: str = unique()
@@ -101,6 +104,8 @@ class Order(Table):
     status: str
 ```
 
+- A table is the reader's own class; `insert` takes a record or a dict with its fields (a contract `Order` fits
+  `Orders` when the fields match) and checks the declared fields are present.
 - A store file may declare several tables. `key()` is required, once per table; `index()` and `unique()` are optional.
 - Which operations a store allows depends on its block. All of them have `insert`, `get(key)`, `update(key, **fields)`,
   `delete(key)`, `find(**equals)` and `find_one(**equals)`. SQL and document databases add `transaction()`
@@ -145,7 +150,8 @@ The only way the reader's code reaches other parts. The same names in the browse
   network. Changing an object after storing it does not change the stored row.
 - Allowed imports: the `katta` and `contract` modules and a short list of the standard library (`math`, `json`, `re`,
   `datetime`, `dataclasses`, `typing`, `enum`, `collections`, `itertools`, `functools`, `heapq`, `bisect`, `decimal`,
-  `uuid` with ids replaced by `new_id`). Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
+  `uuid` with ids replaced by `new_id`). `datetime.now()`, `today()` and `utcnow()` return the virtual clock, and
+  `random` is seeded, so nothing reads the real time or real randomness. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
   `pyodide`, `ctypes`, `open`) raises an import error naming the line.
 
 ## 5. The stages of a run
@@ -188,7 +194,9 @@ The LeetCode part. Every part becomes a working in-memory version:
 | Topic | Messages wait until the test delivers them (§5.3.1); at-least-once topics may deliver a message twice in hidden tests |
 | External | The problem's mock, scriptable by the test (a declined card, a timeout) |
 
-Each test is a **scenario**: a list of steps written by us (§8.2), for example:
+Each test is a **scenario**: a list of steps written by us (§8.2). **Every scenario starts from a fresh world**: empty
+stores, caches and topics, the clock at its start, the id seed reset and every service module loaded again. So a
+scenario passes or fails the same way alone (Run, visible only) as among the hidden ones (Submit). Example:
 
 1. `place_order("c1", "r1", [burger x2], "k1")` → expect `{status: "paid", total: 25.0}`, remember it as `o1`.
 2. `deliver()` → every waiting message is handled.
@@ -200,8 +208,10 @@ Runtime checks:
   their kinds (`Order` must have `id: str`, `status: str`, `total: number`). Extra fields are fine.
 - An uncaught exception that is not a `UserError` is a **Runtime Error** with the Python traceback (only the reader's
   frames).
-- Limits per scenario: 2 s of CPU, 64 MB, 10,000 SDK calls, call depth 20. Over them: **Time Limit Exceeded** or
-  **Memory Limit Exceeded**.
+- Limits: per scenario 2 s and 10,000 SDK calls, call depth 20; per submission 256 MB of WebAssembly memory (it only
+  grows, so it cannot be measured per scenario). The 2 s is enforced with Pyodide's interrupt buffer: a timer outside
+  Python sets it, Python stops at the next instruction, and that scenario gets **Time Limit Exceeded** while the rest
+  still run. Memory over the limit is **Memory Limit Exceeded**, naming the scenario that was running.
 
 Verdict: **Wrong Answer** (test title; for a visible test also the step, the input, what was expected and what came
 back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
@@ -236,8 +246,10 @@ place_order  @ order_service:  1 x external payments.charge
 get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read by key)
 ```
 
-- A cache `get` that missed, followed in the same call by a store read, is recorded as **one cached read**: the scale
-  stage applies the cache's `hitRatio` setting instead of the tests' cold-cache misses.
+- A cache `get` that missed, followed in the same call by a store read, is recorded as **one cached read**. The scale
+  stage then uses the **problem's** hit ratio for that function (`functions[].hitRatio`, §8.1), never the cache's
+  `hitRatio` setting on the canvas: like traffic, how cacheable the data is belongs to the problem, not to the reader.
+  A cache only counts when the trace shows it both read and filled.
 - A function that no test called has no profile; the scale stage then fails it as "untested path" (the problem's tests
   are written so every contract function is called).
 
@@ -246,7 +258,7 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
 The simulator (§3.3.3) runs **per contract function** instead of on one stream of traffic.
 
 - **Traffic** comes from the problem, never from the client part's settings, so a reader cannot pass by setting the
-  client to 1 request a second. Each contract function gets `peakRps x share`.
+  client to 1 request a second. The same goes for cache hit ratios (§5.4). Each contract function gets `peakRps x share`.
 - Each function's traffic flows from its client, through the proxies on the canvas, to the part that serves it, then
   follows its **profile**: each call, read, write and publish in the profile puts that much traffic on that part, and
   handlers' profiles run behind their topics. A gateway or load balancer sends a function only to the parts behind it
@@ -289,7 +301,7 @@ Shown on every result, never changing the verdict:
 
 | | **Run** | **Submit** |
 |---|---|---|
-| Where | The browser, in a Web Worker | The API server, in a worker thread |
+| Where | The browser, in a Web Worker | The server, in the separate `judge-runner` process (§6.1) |
 | Tests | Visible only | All, hidden included |
 | Cost to us | Nothing | One judge slot for up to 10 s |
 | Saved | No | Yes (§9.2), and Accepted marks the problem solved |
@@ -299,31 +311,48 @@ Shown on every result, never changing the verdict:
   browser and the server run the same harness (Python: the SDK and the in-memory parts) and the same orchestrator and
   simulator (plain JavaScript with no Node-only APIs). That code lives in `backend/judge/core/`; the frontend copies it
   at the API commit pinned in its `.api-ref` (the pattern the old frontend used for its judge).
-- **Determinism:** `new_id()`, `now()`, hash seeds and the round-robin order are fixed, so the same submission always
+- **Determinism:** `new_id()`, `now()` (and `datetime`'s clock), `random`, the hash seed (`PYTHONHASHSEED`) and the
+  round-robin order are fixed, so the same submission always
   gets the same verdict in the browser and on the server.
 
 ### 6.1 The sandbox (server)
 
-The reader's code is untrusted. On the server it runs:
+The reader's code is untrusted. Node's worker threads and `vm` are not security boundaries, and Python import
+blocklists can be got round (`__subclasses__()`, the built-in importer), so **the boundary is the operating system,
+not the interpreter**:
 
-- In a pool of **worker threads**, each with its own Pyodide, so a crash or a kill takes one worker, not the API.
-  Pool size `JUDGE_WORKERS` (default 1 on a single-CPU VPS, at most 2).
-- **No way out of WebAssembly:** before any reader code is loaded, the worker removes `process`, `require`, `fetch`,
-  `WebSocket`, `importScripts` and every other host object from its JavaScript global scope, and the Python import
-  hook blocks `js`, `pyodide`, `pyodide_js` and `ctypes`. (Pyodide's `import js` would otherwise reach the Node
-  global scope.) The Python file system is the in-memory one Pyodide starts with; nothing from the host is mounted.
-  A test in CI tries each escape and must fail.
-- **Limits:** per scenario 2 s CPU; per submission 10 s wall time; worker `resourceLimits` and a WebAssembly memory
-  maximum of 256 MB. A worker over a limit is terminated and replaced.
+- **A separate process, `judge-runner`,** not part of the API process. systemd runs it as its own user with **no
+  secrets in its environment** (no `DATABASE_URL`, no session secret), **no network** (`PrivateNetwork=yes`,
+  `IPAddressDeny=any`), a read-only file system (`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
+  `NoNewPrivileges=yes`), a system-call filter (`SystemCallFilter=@system-service`, minus `@mount`, `@privileged`,
+  `@raw-io`), `MemoryMax=` and `CPUQuota=`. The API sends it `{ canvas, files, judge }` over a Unix socket and gets the
+  result back; the runner never touches the database.
+- Inside it, a pool of worker threads (`JUDGE_WORKERS`, default 1 on a single-CPU VPS, at most 2), each with its own
+  Pyodide, so a crash or a kill takes one worker.
+- **Extra layers inside WebAssembly**, on top of the process boundary: before reader code loads, the worker removes
+  `process`, `require`, `fetch`, `WebSocket` and other host objects from its JavaScript global scope, and the Python
+  import hook blocks `js`, `pyodide`, `pyodide_js` and `ctypes`. The Python file system is Pyodide's in-memory one.
+- **CI escape tests** try each known route out (the import hook, `__subclasses__()`, `BuiltinImporter`, reaching
+  `process.env`, opening a socket, reading `/etc`) and must fail; the systemd unit is checked with
+  `systemd-analyze security`.
+- **Reader files can't shadow the harness:** they are loaded as modules of a private package (`user.order_service`),
+  never on the top-level import path, and names of the harness, `katta`, `contract` and the allowed standard library
+  modules are reserved (a file named `katta.py` or `json.py` is a Compile Error).
+- **Limits:** per scenario 2 s (interrupt buffer, §5.3); per submission 10 s wall time and 256 MB of WebAssembly
+  memory. A worker over a limit is terminated and replaced; the submission gets the verdict of the scenario it was in.
 - **No leaks between readers:** every submission gets fresh module namespaces and a fresh copy of the harness; a worker
   is replaced after 20 submissions or after any timeout or error.
 - **Queue:** at most 10 waiting submissions. Beyond that, `503 { error: "judge_busy" }` with `Retry-After`.
+  Submissions are judged in the background (§10), so no HTTP request waits for the queue.
 
 ### 6.2 The browser
 
 - The frontend self-hosts the pinned Pyodide build (about 10 MB, cached after the first load) and starts it only when
   the editor opens.
 - Run never calls the API, so it works signed out and costs nothing.
+- The 2 s scenario limit uses the same interrupt buffer, which needs `SharedArrayBuffer`, so the editor page is served
+  cross-origin isolated (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`).
+  Without it, Run falls back to ending the Web Worker after 10 s, so a loop never hangs the tab.
 
 ## 7. Numbers and rules the judge uses
 
@@ -358,15 +387,18 @@ the server.
   "language": "python",
   "types": {
     "OrderItem": { "item_id": "str", "price": "number", "qty": "int" },
-    "Order": { "id": "str", "customer_id": "str", "status": "str", "total": "number" }
+    "Order": { "id": "str", "customer_id": "str", "status": "str", "total": "number" },
+    "MenuItem": { "item_id": "str", "name": "str", "price": "number" },
+    "Menu": { "restaurant_id": "str", "items": "list[MenuItem]" }
   },
   "clients": [
     { "id": "customer_app", "title": "Customer app" },
     { "id": "courier_app", "title": "Courier app" }
   ],
   "functions": [
-    { "name": "place_order", "client": "customer_app", "params": ["customer_id: str", "restaurant_id: str", "items: list[OrderItem]", "idempotency_key: str"], "returns": "Order", "share": 0.08, "latencyMs": 500 },
-    { "name": "get_menu", "client": "customer_app", "params": ["restaurant_id: str"], "returns": "Menu", "share": 0.70, "latencyMs": 200 }
+    { "name": "get_menu", "client": "customer_app", "params": ["restaurant_id: str"], "returns": "Menu", "share": 0.70, "latencyMs": 200, "hitRatio": 0.95 },
+    { "name": "place_order", "client": "customer_app", "params": ["customer_id: str", "restaurant_id: str", "items: list[OrderItem]", "idempotency_key: str"], "returns": "Order", "share": 0.10, "latencyMs": 500 },
+    { "name": "get_order", "client": "customer_app", "params": ["order_id: str"], "returns": "Order", "share": 0.20, "latencyMs": 200, "hitRatio": 0.5 }
   ],
   "traffic": { "peakRps": 20000 },
   "externals": [
@@ -376,7 +408,10 @@ the server.
 }
 ```
 
-- `share`s add up to 1. The canvas's client parts map to `clients` by a client setting ("App: Customer app").
+- `share`s add up to 1 (here 0.70 + 0.10 + 0.20). `hitRatio` is how often that function's cached reads hit, used by
+  the scale stage (§5.4); without it a cached read is treated as a miss.
+- Every function a test calls must be in `functions`, and every type a function names must be in `types` or be one of
+  `str`, `int`, `number`, `bool`, `list[...]`, `dict`; validation names the path otherwise. The canvas's client parts map to `clients` by a client setting ("App: Customer app").
 - `externals[].mock` names a mock shipped with the harness (`backend/judge/core/mocks/`), so mocks are reviewed code,
   not content.
 
@@ -428,13 +463,19 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - Canvas nodes get one optional field, `file` (a path in `files`); format 1 stays valid without it.
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
   files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
+- **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, "Start
+  over" clears all three, and `POST /me/sync` (API-DESIGN §3.6) carries `files` beside `answer` and `canvas` per
+  workspace, so code written signed out reaches the server on sign-in (the newer copy of each half wins, as for the
+  other two).
 
 ### 9.2 Submissions
 
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
-| `submissions` | submission | `userId, problem, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` |
+| `submissions` | submission | `userId, problem, clientId, status, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)`; unique `(userId, clientId)` |
 
+- A submission left `queued` or `running` when the API restarts is judged again at startup (the runner is
+  deterministic, so this cannot change a verdict).
 - At most 50 per reader per problem: inserting the 51st deletes the oldest in the same request.
 - An **Accepted** submission sets the problem's progress to `solved` with `by: "judge"`. Marking solved by hand stays
   possible and is shown as the reader's own tick, not a judged one.
@@ -446,9 +487,9 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 |---|---|---|
 | `GET /problems/:slug/judge` | `{ judge: { version, language, contract, templates, externals, tests: { visible: [...], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs |
 | `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves |
-| `POST /me/problems/:slug/submissions` | Body `{ canvas, files }`; returns `{ submission }` (§9.2 without `canvas` and `files`) | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Waits for the verdict (≤ 10 s plus the queue); `503 judge_busy` when the queue is full |
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice |
 | `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
-| `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `canvas`, `files` and every result | Only the reader's own |
+| `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and every result | Only the reader's own. The page polls it once a second until `done` |
 
 The workspace `GET` returns the `files` half too.
 
@@ -456,8 +497,8 @@ The workspace `GET` returns the `files` half too.
 
 Each step is one issue and one PR into `claude/local-workspace`, one agent at a time, `/code-review` until clean.
 
-1. **The runtime:** `backend/judge/core/` (the `katta` SDK, the in-memory parts, the import hook), the Pyodide
-   worker pool and its sandbox, with the escape tests. No routes yet.
+1. **The runtime:** `backend/judge/core/` (the `katta` SDK, the in-memory parts, the import hook), the `judge-runner`
+   process with its Pyodide pool, its systemd unit and the escape tests. No routes yet.
 2. **Compile, wiring and correctness**, the judge file format and validation, the verdicts, and the `files` half.
 3. **Trace and scale:** profiles, the simulator per function, load, stress and failure tests.
 4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion.
