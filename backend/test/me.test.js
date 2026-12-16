@@ -14,12 +14,15 @@ const PendingDeletion = require('../models/PendingDeletion')
 const { retryPendingDeletions } = require('../services/accountDeletion')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
+const { loadComponents } = require('../services/componentStore')
 
 // the one origin the frontend is served from here; DELETE /v1/me must send exactly this
 const ORIGIN = 'http://localhost:5173'
 const store = loadArticles(path.join(__dirname, '..', '..', 'content', 'articles'))
 // the app refuses to be built without the problem store (the /v1/me routes need it), so every test app gets the real one
 const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'), store)
+// the app refuses to be built without the component store (the /v1/me routes need it), so every test app gets the real one
+const componentStore = loadComponents(path.join(__dirname, '..', '..', 'content', 'components.json'))
 
 // no network in tests, so a fake verifier stands in for Google
 // 'good' is the person under test; 'good-2' is a second person for the per-user limit test
@@ -54,7 +57,7 @@ after(async () => {
 // each test gets its own app on a free port
 // clientOrigin defaults to ORIGIN because /v1/me writes are refused without one
 const serve = async (options = {}) => {
-  const app = createApp({ store, problemStore, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options })
+  const app = createApp({ store, problemStore, componentStore, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -135,9 +138,9 @@ test('DELETE /v1/me removes the user\'s workspaces and progress, and only theirs
   const other = new mongoose.Types.ObjectId()
   const now = new Date()
   await Workspace.create([
-    { userId: me._id, problem: 'restaurant-search', version: 1, updatedAt: now },
-    { userId: me._id, problem: 'order-status-updates', version: 1, updatedAt: now },
-    { userId: other, problem: 'restaurant-search', version: 1, updatedAt: now },
+    { userId: me._id, problem: 'restaurant-search', updatedAt: now },
+    { userId: me._id, problem: 'order-status-updates', updatedAt: now },
+    { userId: other, problem: 'restaurant-search', updatedAt: now },
   ])
   await Progress.create([
     { userId: me._id, kind: 'problem', slug: 'restaurant-search', status: 'solved', at: now },
@@ -236,8 +239,8 @@ test('the write limit is counted per user', async () => {
 // Intent: a missing store must fail when the app is built, not as a TypeError on some user's first request
 test('createApp throws at construction when a content store is missing', () => {
   const base = { verifyToken, sessionSecret: 'test-secret', quiet: true }
-  assert.throws(() => createApp({ ...base, store }), /needs articleStore and problemStore/)
-  assert.throws(() => createApp({ ...base, problemStore }), /needs articleStore and problemStore/)
+  assert.throws(() => createApp({ ...base, store }), /needs articleStore, problemStore and componentStore/)
+  assert.throws(() => createApp({ ...base, problemStore }), /needs articleStore, problemStore and componentStore/)
 })
 
 // Intent: an env value with a trailing slash ("https://x.cc/") must still accept the browser's real Origin ("https://x.cc"), not lock the frontend out
@@ -276,7 +279,7 @@ test('DELETE /v1/me answers 204 when cleanup fails after the user row is gone, a
   const url = await serve()
   const cookie = await signIn(url)
   const me = await User.findOne({ googleSub: 'g-del' })
-  await Workspace.create({ userId: me._id, problem: 'restaurant-search', version: 1, updatedAt: new Date() })
+  await Workspace.create({ userId: me._id, problem: 'restaurant-search', updatedAt: new Date() })
   t.mock.method(Workspace, 'deleteMany', () => Promise.reject(Object.assign(new Error('disk full'), { name: 'MongoServerError' })))
   const origError = console.error
   console.error = () => {}

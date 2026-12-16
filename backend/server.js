@@ -7,6 +7,7 @@ const createApp = require('./app')
 const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
+const { loadComponents } = require('./services/componentStore')
 const { checkCrossRefs } = require('./services/crossRefs')
 const User = require('./models/User')
 const Session = require('./models/Session')
@@ -14,6 +15,7 @@ const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
 const PendingDeletion = require('./models/PendingDeletion')
 const { retryPendingDeletions } = require('./services/accountDeletion')
+const { migrateOldWorkspaces } = require('./services/workspaceMigration')
 const { normaliseOrigin } = require('./config')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
@@ -52,6 +54,10 @@ const start = async () => {
   // the site config is a file too; it needs both stores for its counts, so it loads last
   const siteFile = process.env.SITE_FILE || path.join(__dirname, '..', 'content', 'site.json')
   const siteStore = loadSite(siteFile, store, problemStore)
+  // the components file is content too: it must load before the routes, because the canvas validator checks every saved node against its ids
+  const componentsFile = process.env.COMPONENTS_FILE || path.join(__dirname, '..', 'content', 'components.json')
+  const componentStore = loadComponents(componentsFile)
+  console.log(`Loaded ${componentStore.ids.size} components`)
 
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
@@ -60,6 +66,11 @@ const start = async () => {
   // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
   await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init()])
+
+  // rows saved before the canvas/answer split would 500 on every read and save, so they are converted before traffic is taken;
+  // after the indexes so the collection exists, and a failure stops the start (like the indexes) rather than serving broken rows; only the count is logged
+  const migrated = await migrateOldWorkspaces()
+  if (migrated) console.log(`Migrated ${migrated} old-format workspaces`)
 
   // finish any account deletion that a crash or a database error left half done: once now, then hourly, so a failed delete
   // doesn't wait for the next restart; unref so the timer never keeps the process alive; only counts and error names are logged
@@ -89,6 +100,7 @@ const start = async () => {
     store,
     problemStore,
     siteStore,
+    componentStore,
     verifyToken,
     // public by design; /auth/config hands it to the frontend
     googleClientId: process.env.GOOGLE_CLIENT_ID,
