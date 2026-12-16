@@ -197,12 +197,12 @@ to the default are dropped from the stored copy, so the canonical text stays sma
 |---|---|---|
 | `source` | client, scheduler | Starts traffic: `rps` and `readRatio` (client), or `jobsPerMinute` (scheduler, all writes) |
 | `proxy` | dns, waf, load-balancer, api-gateway | Passes requests on. With several targets it splits them evenly. The API gateway drops whatever is over `rateLimit` |
-| `edge-cache` | cdn | Answers `hitRatio` of reads itself; misses and all writes go on |
+| `edge-cache` | cdn | Answers `hitRatio` of reads itself; misses and all writes go on, split evenly when there are several targets |
 | `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store |
-| `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go to its targets |
+| `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go on to its targets, split evenly like a proxy's |
 | `store` | every database, object storage, file storage, data warehouse | End of the line. An arrow out of a store carries only its writes (change data capture), to a pipeline, stream, queue, search engine or warehouse |
 | `queue` | queue | Takes every message; its consumers share them |
-| `fanout` | event-stream, pubsub | Every consumer gets every message. A stream's consumer can use at most `partitions` instances |
+| `fanout` | event-stream, pubsub | Every consumer gets every message. A stream's messages can be worked on by at most `partitions` instances of a consumer (a compute part counted in instances); whatever else the consumer receives can use them all |
 | `sink` | external-service, notification, identity, secrets, monitoring, data-pipeline | Receives calls, and may still have a capacity |
 
 **Capacity and latency.** Each block's `model` gives a read capacity and a write capacity in requests per second, per
@@ -216,7 +216,7 @@ A server with `autoscale` grows from `instances` up to `maxInstances` to stay un
 
 **The run.** `POST /v1/simulate` takes `{ canvas }`, in the same format and with the same checks as a save (3.3.1).
 - It is public with no sign-in, so a signed-out reader can run a design too.
-- It has its **own limiter, keyed by client IP** (60 runs a minute), because the write limiter keys on the signed-in user
+- It has its **own limiter, keyed by client IP** (60 runs a minute; an IPv6 address counts as its /64, and an IPv4-mapped one as the IPv4), because the write limiter keys on the signed-in user
   and a signed-out reader has none. The IP must be the real client's (Express `trust proxy` set to the one proxy in
   front), or every reader would share one bucket.
 - Its body limit is the canvas route's, so a run can never cost more than a save. It needs no `Origin` check: it sends no
@@ -254,14 +254,14 @@ It returns:
   - `SINGLE_POINT_OF_FAILURE`: one instance (not autoscaled) of a compute part that traffic reaches, a SQL, document or
     graph database without replicas, or a wide-column cluster of fewer than 3 nodes. Managed parts and the key-value store
     are skipped. (Proxies have no instance setting in this version, so they are not checked.)
-  - `QUEUE_BACKLOG`: messages arrive faster than the consumers finish; reports the growth per second.
+  - `QUEUE_BACKLOG`: messages arrive faster than the consumers can finish with the capacity they have to spare (a consumer with other work counts only what is free); reports the growth per second.
   - `NO_CONSUMER`: a queue or stream with no arrow out.
   - `DIRECT_DATABASE_ACCESS`: a client calling a database or cache directly.
   - `ARROW_INTO_CLIENT`.
   - `ANALYTICS_IN_REQUEST_PATH`: a data warehouse answering live requests.
   - `SECRETS_PER_REQUEST`: fetching secrets on every request.
   - `RATE_LIMITED`: requests the gateway drops.
-  - `CONSUMERS_CAPPED` (info): a consumer is set to more instances than the event stream it reads has partitions.
+  - `CONSUMERS_CAPPED` (info): a consumer is set to more instances than the event stream it reads has partitions, so only that many work on the stream's messages.
 - An issue may carry `edge: { from, to }` when it is about one arrow (`CYCLE`, `ARROW_INTO_CLIENT`,
   `DIRECT_DATABASE_ACCESS`); `node` is the part to highlight, and is `null` for `NO_CLIENT`. Issues are sorted errors, then
   warnings, then info, then by the order of the parts, and cut at 100.

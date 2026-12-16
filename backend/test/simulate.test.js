@@ -2,7 +2,7 @@
 const { test, after } = require('node:test')
 const assert = require('node:assert')
 const { serveApp } = require('./helpers')
-const { createIpLimiter } = require('../middleware/rateLimit')
+const { createIpLimiter, ipKey } = require('../middleware/rateLimit')
 const { parseTrustProxy } = require('../config')
 const { CANVAS_BODY_LIMIT } = require('../models/Workspace')
 
@@ -142,4 +142,43 @@ test('TRUST_PROXY parsing', () => {
   assert.strictEqual(parseTrustProxy('10.0.0.0/8, 127.0.0.1'), '10.0.0.0/8, 127.0.0.1')
   // 'true' is passed through as text (Express refuses it as an address at startup) rather than meaning "trust everyone"
   assert.strictEqual(parseTrustProxy('true'), 'true')
+})
+
+// Intent: an IPv6 visitor holds a whole /64, so the key is the /64 prefix, and a mapped IPv4 address is that IPv4: one visitor, one bucket
+test('the limiter key: IPv4 as is, IPv6 by its /64, mapped IPv4 as the IPv4', () => {
+  assert.strictEqual(ipKey('203.0.113.7'), '203.0.113.7')
+  // the same /64 in different spellings, and different host parts, give one key
+  const prefix = '2001:db8:1:2::/64'
+  for (const ip of ['2001:db8:1:2:3:4:5:6', '2001:DB8:1:2::9', '2001:0db8:0001:0002:ffff:ffff:ffff:ffff', '2001:db8:1:2::', '2001:db8:1:2:0:0:0:1%eth0']) assert.strictEqual(ipKey(ip), prefix, ip)
+  // a different 4th hextet is a different visitor
+  assert.notStrictEqual(ipKey('2001:db8:1:3::1'), prefix)
+  // compressed prefixes expand correctly
+  assert.strictEqual(ipKey('2001:db8::1'), '2001:db8:0:0::/64')
+  assert.strictEqual(ipKey('::1'), '0:0:0:0::/64')
+  assert.strictEqual(ipKey('::'), '0:0:0:0::/64')
+  // mapped IPv4, dotted and hex
+  assert.strictEqual(ipKey('::ffff:203.0.113.7'), '203.0.113.7')
+  assert.strictEqual(ipKey('::FFFF:cb00:7107'), '203.0.113.7')
+  assert.strictEqual(ipKey('0:0:0:0:0:ffff:203.0.113.7'), '203.0.113.7')
+  // not mapped: ::ffff with a non-zero earlier hextet is an ordinary IPv6 address
+  assert.strictEqual(ipKey('1::ffff:203.0.113.7'), '1:0:0:0::/64')
+  // junk is used as given, never a crash
+  for (const bad of ['garbage', '1:2:3:4:5:6:7:8:9', '::ffff:999.1.1.1', '1::2::3', 'g::1', undefined]) assert.strictEqual(ipKey(bad), String(bad))
+})
+
+// Intent: two addresses in one /64 share a bucket in the real middleware, and a mapped IPv4 shares with the plain one
+test('the IP limiter buckets an IPv6 /64 together', () => {
+  const limiter = createIpLimiter({ limit: 2, now: () => 1000 })
+  const hit = (ip) => {
+    let passed = false
+    limiter({ ip }, { set() {}, status() { return this }, json() {} }, () => { passed = true })
+    return passed
+  }
+  assert.ok(hit('2001:db8:1:2::1'))
+  assert.ok(hit('2001:db8:1:2:aaaa::2'))
+  assert.strictEqual(hit('2001:db8:1:2:bbbb::3'), false)
+  assert.ok(hit('2001:db8:1:3::1'))
+  assert.ok(hit('203.0.113.7'))
+  assert.ok(hit('::ffff:203.0.113.7'))
+  assert.strictEqual(hit('203.0.113.7'), false)
 })

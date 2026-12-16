@@ -141,8 +141,10 @@ const simulate = (doc, lookup) => {
   // ---- 3. routing multipliers: what share of its reads and writes each arrow carries (load-independent, so worked out once) ----
   const shareR = new Float64Array(m)
   const shareW = new Float64Array(m)
-  // total partitions of the event streams that feed a part: its consumers can use at most that many instances
+  // total partitions of the event streams that feed a part, set only for the parts a partition limit really applies to: a compute part
+  // counted in instances (a worker, a server); a store, a cache or another stream is never limited by a stream's partitions
   const streamPartitions = new Float64Array(n)
+  const isInstanceConsumer = (i) => role(i) === 'compute' && spec[i].model.units === 'instances'
   for (let i = 0; i < n; i++) {
     const out = outs[i]
     const k = out.length
@@ -152,9 +154,11 @@ const simulate = (doc, lookup) => {
       // a proxy balances and a queue's consumers share the messages, so each target gets 1/k of everything
       for (const e of out) { shareR[e] = 1 / k; shareW[e] = 1 / k }
     } else if (r === 'edge-cache' || r === 'cache') {
-      // hits are answered here; misses and all writes (write-through) go on to every target
+      // hits are answered here; the misses and all writes (write-through) go on, and with several targets they are split evenly like a
+      // proxy's: a cache that fed every target a full copy would turn one miss into k requests (cache-aside, where a server asks both a
+      // cache and a store, is the compute branch below and is unaffected)
       const miss = 1 - props[i].hitRatio
-      for (const e of out) { shareR[e] = miss; shareW[e] = 1 }
+      for (const e of out) { shareR[e] = miss / k; shareW[e] = 1 / k }
     } else if (r === 'store') {
       // an arrow out of a store is change data capture: it carries what was written, never what was read
       for (const e of out) { shareR[e] = 0; shareW[e] = 1 }
@@ -179,7 +183,7 @@ const simulate = (doc, lookup) => {
       for (const e of out) { shareR[e] = 1; shareW[e] = 1 }
     }
     // a sink does not forward, so its arrows keep share 0
-    if (spec[i].block === 'event-stream') for (const e of out) streamPartitions[to[e]] += props[i].partitions
+    if (spec[i].block === 'event-stream') for (const e of out) if (isInstanceConsumer(to[e])) streamPartitions[to[e]] += props[i].partitions
   }
 
   // ---- 4. the load pass: topological order, once ----
@@ -189,10 +193,14 @@ const simulate = (doc, lookup) => {
   const reached = new Uint8Array(n)
   // true while the traffic came from a client through live calls only; a queue, a stream or a store's change arrows make the rest asynchronous
   const synchronous = new Uint8Array(n)
+  // the part of each part's load that arrived from an event stream: only that share is limited by the stream's partitions
+  const streamR = new Float64Array(n)
+  const streamW = new Float64Array(n)
   const util = new Float64Array(n)
+  // each part's own read and write capacity (null = unlimited), kept so the queue-backlog check can work out what a consumer has to spare
+  const capRead = new Array(n)
+  const capWrite = new Array(n)
   const factor = new Array(n) // queueing factor, or null when overloaded
-  // total requests per second each part could take at the mix it receives (null = managed); the queue-backlog check adds these up
-  const shownCapacity = new Array(n)
 
   // capacity of one part for the load it receives: per-unit model x units (x replicas for reads), special blocks aside
   const capacityOf = (i, r, w) => {
@@ -202,7 +210,6 @@ const simulate = (doc, lookup) => {
     const base = special ? special(p, mod) : mod.capacity
     if (!base) return { read: null, write: null, instances: null }
     let units = null
-    let capped = 0
     if (mod.units) {
       units = p[mod.units]
       const auto = AUTOSCALE[spec[i].block]
@@ -211,17 +218,17 @@ const simulate = (doc, lookup) => {
         const need = Math.ceil((r / base.read + w / base.write) / AUTOSCALE_TARGET - EPSILON)
         units = Math.max(units, Math.min(p[auto.max], need))
       }
-      // a stream hands each partition to one consumer, so a part fed by streams can use at most their partitions
-      if (streamPartitions[i] > 0 && units > streamPartitions[i]) {
-        capped = streamPartitions[i]
-        units = streamPartitions[i]
-      }
     }
     const mult = units === null ? 1 : units
     // replicas serve reads only (writes still go to the primary); a setting can turn that off, and without one they always serve reads
     let readMult = mult
     if (mod.readReplicas && (!mod.readFromReplicas || p[mod.readFromReplicas])) readMult *= 1 + p[mod.readReplicas]
-    return { read: base.read * readMult, write: base.write * mult, instances: units, capped }
+    // WHY a factor, not a lower instance count: a stream hands each partition to one consumer instance, so only that stream's share of the
+    // load is limited to min(instances, partitions) instances; whatever else the part receives (a direct call, a queue) can use them all.
+    // Stream traffic therefore counts 1 / usable-fraction times in the busy figure, which is the same as the stream share over the
+    // usable instances plus the other share over all of them; 1 when nothing limits it
+    const streamFactor = streamPartitions[i] > 0 && units > streamPartitions[i] ? units / streamPartitions[i] : 1
+    return { read: base.read * readMult, write: base.write * mult, instances: units, streamFactor }
   }
 
   const nodeOut = new Array(n)
@@ -251,9 +258,13 @@ const simulate = (doc, lookup) => {
     // WHY a sum, not the larger of the two: reads and writes compete for the same instances, so each takes its share of the part's time
     // (reads / read capacity + writes / write capacity); a part doing 80 % of its read limit and 80 % of its write limit is not 80 % busy
     // but at its limit; a direction with no finite capacity (managed, or a source) adds nothing, so a part with none is 0
+    // the stream share is counted again by the factor (see capacityOf), so a consumer with spare instances is still limited on stream traffic
+    const extra = cap.streamFactor - 1
     let u = 0
-    if (cap.read !== null) u += admR / cap.read
-    if (cap.write !== null) u += admW / cap.write
+    if (cap.read !== null) u += (admR + streamR[i] * extra) / cap.read
+    if (cap.write !== null) u += (admW + streamW[i] * extra) / cap.write
+    capRead[i] = cap.read
+    capWrite[i] = cap.write
     util[i] = u
     factor[i] = u < OVERLOADED_AT ? Math.min(1 / (1 - u), MAX_QUEUEING_FACTOR) : null
     const status = u >= OVERLOADED_AT ? 'overloaded' : u >= HOT_AT ? 'hot' : 'ok'
@@ -268,7 +279,6 @@ const simulate = (doc, lookup) => {
       shown = u > 0 ? total / u : Math.min(cap.read === null ? Infinity : cap.read, cap.write === null ? Infinity : cap.write)
     }
     nodeOut[i] = { read: round2(r), write: round2(w), capacity: shown === null ? null : round2(shown), utilisation: round3(u), instances: cap.instances, status, latencyMs }
-    shownCapacity[i] = shown
 
     if (status === 'overloaded') {
       const unitsProp = spec[i].model.units ? spec[i].propsByKey.get(spec[i].model.units) : null
@@ -279,8 +289,9 @@ const simulate = (doc, lookup) => {
     } else if (status === 'hot') {
       raise('warning', 'HOT', i, `${nameOf(i)} is ${Math.round(u * 100)}% busy. It still answers, but every extra request makes it slower: add capacity before it saturates.`)
     }
-    if (cap.capped) {
-      raise('info', 'CONSUMERS_CAPPED', i, `${nameOf(i)} is set to ${props[i][spec[i].model.units]} instances, but the stream it reads has only ${fmt(cap.capped)} partitions, so only ${fmt(cap.capped)} can work. Add partitions to the stream to use the rest.`)
+    if (cap.streamFactor > 1) {
+      const usable = streamPartitions[i]
+      raise('info', 'CONSUMERS_CAPPED', i, `${nameOf(i)} is set to ${fmt(cap.instances)} instances, but the stream it reads has only ${fmt(usable)} partitions, so only ${fmt(usable)} instances can work on the stream's messages. Add partitions to the stream to use the rest.`)
     }
 
     // forward along the arrows that remain
@@ -292,6 +303,10 @@ const simulate = (doc, lookup) => {
       const t = to[e]
       inR[t] += er
       inW[t] += ew
+      if (spec[i].block === 'event-stream') {
+        streamR[t] += er
+        streamW[t] += ew
+      }
       if (shareR[e] > 0 || shareW[e] > 0) {
         reached[t] = 1
         if (passesSync) synchronous[t] = 1
@@ -347,14 +362,21 @@ const simulate = (doc, lookup) => {
       if (outs[i].length === 0) {
         raise('warning', 'NO_CONSUMER', i, `Nothing reads from ${nameOf(i)}, so its messages are never handled. Draw an arrow from it to a worker or function that consumes them.`)
       } else if (r === 'queue') {
-        // consumers share one backlog, so their capacities add up; any consumer with no limit drains it as fast as it fills
+        // consumers share one backlog, so what they can drain adds up; but a consumer that also has other work only drains with what it has
+        // left, so each one counts its capacity for this queue's mix times the share of it that is still free (capacity x (1 - busy from
+        // the other callers)); any consumer with no limit drains it as fast as it fills
+        const arriving = inR[i] + inW[i]
+        const fr = arriving > 0 ? inR[i] / arriving : 0
+        const fw = 1 - fr
         let drain = 0
         for (const e of outs[i]) {
-          const c = shownCapacity[to[e]]
-          if (c === null) { drain = null; break }
-          drain += c
+          const j = to[e]
+          const perRequest = (capRead[j] === null ? 0 : fr / capRead[j]) + (capWrite[j] === null ? 0 : fw / capWrite[j])
+          if (perRequest === 0) { drain = null; break }
+          const fromQueue = (capRead[j] === null ? 0 : edgeRps[e] * fr / capRead[j]) + (capWrite[j] === null ? 0 : edgeRps[e] * fw / capWrite[j])
+          const other = Math.max(0, util[j] - fromQueue)
+          drain += Math.max(0, 1 - other) / perRequest
         }
-        const arriving = inR[i] + inW[i]
         if (drain !== null && arriving > drain) {
           raise('warning', 'QUEUE_BACKLOG', i, `Messages reach ${nameOf(i)} at ${fmt(arriving)} per second, but its consumers can finish only ${fmt(drain)}, so the backlog grows by ${fmt(arriving - drain)} every second. Add consumers or make them faster.`)
         }

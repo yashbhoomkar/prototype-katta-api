@@ -210,26 +210,81 @@ test('pubsub: every subscriber gets a full copy', () => {
   assert.deepStrictEqual([q.nodes.w1.write, q.nodes.w2.write], [50, 50])
 })
 
-// Intent: a stream gives each partition to one consumer, so a consumer with more instances than the stream has partitions wastes them
-test('event stream: consumer instances are capped at the partitions, and it is recorded', () => {
+// Intent: a cache or CDN with several targets splits what it forwards like a proxy; a copy to every target would multiply the misses
+test('a cache or CDN with two targets gives each half of the misses and half of the writes', () => {
+  const r = run(
+    [['c', 'client', { rps: 1000, readRatio: 0.9 }], ['cdn', 'cdn'], ['a', 'server', { instances: 10 }], ['b', 'server', { instances: 10 }]],
+    [['c', 'cdn'], ['cdn', 'a'], ['cdn', 'b']]
+  )
+  // 900 reads x 0.2 misses = 180 and 100 writes: 90 reads and 50 writes each, 140 on each arrow
+  assert.deepStrictEqual([r.nodes.a.read, r.nodes.a.write], [90, 50])
+  assert.deepStrictEqual([r.nodes.b.read, r.nodes.b.write], [90, 50])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [1000, 140, 140])
+  const k = run([['c', 'client', { rps: 1000, readRatio: 0.5 }], ['s', 'server', { instances: 20 }], ['k', 'cache', { hitRatio: 0.5 }], ['x', 'external-service'], ['y', 'external-service']], [['c', 's'], ['s', 'k'], ['k', 'x'], ['k', 'y']])
+  // the cache gets 500 reads and 500 writes; it sends 250 misses and 500 writes on, half to each
+  assert.deepStrictEqual([k.nodes.x.read, k.nodes.x.write], [125, 250])
+  // reads wait on an origin only on a miss, and the miss goes to one of the two: 10 + 2 x 0.1 x (20 / (1 - 0.028))
+  near(r.clients.c.readMs, 10 + 2 * 0.1 * (20 / (1 - 0.028)), 0.02)
+})
+
+// Intent: a queue's consumers drain only with what they have left, so a busy consumer counts for less than an idle one
+test('QUEUE_BACKLOG counts only the spare capacity of consumers that have other work', () => {
+  // 400 writes a second go both straight to the worker (5 instances = 500) and into a queue that the same worker reads
+  const r = run(
+    [['c', 'client', { rps: 400, readRatio: 0 }], ['s', 'server', { instances: 10 }], ['q', 'queue'], ['w', 'worker', { instances: 5 }]],
+    [['c', 's'], ['s', 'q'], ['s', 'w'], ['q', 'w']]
+  )
+  assert.strictEqual(r.nodes.w.utilisation, 1.6)
+  // 400 direct = 0.8 busy, so only 0.2 x 500 = 100 is spare for the queue's 400
+  const backlog = find(r, 'QUEUE_BACKLOG', 'q')
+  assert.match(backlog.message, /400 per second.*only 100.*grows by 300/)
+  // with no other work the same worker drains 500 and there is no backlog
+  const alone = run([['c', 'client', { rps: 400, readRatio: 0 }], ['s', 'server', { instances: 10 }], ['q', 'queue'], ['w', 'worker', { instances: 5 }]], [['c', 's'], ['s', 'q'], ['q', 'w']])
+  assert.strictEqual(find(alone, 'QUEUE_BACKLOG'), undefined)
+  // a consumer that is already past its limit on other work has nothing to spare (never a negative drain)
+  const full = run([['c', 'client', { rps: 600, readRatio: 0 }], ['s', 'server', { instances: 10 }], ['q', 'queue'], ['w', 'worker', { instances: 5 }]], [['c', 's'], ['s', 'q'], ['s', 'w'], ['q', 'w']])
+  assert.match(find(full, 'QUEUE_BACKLOG', 'q').message, /only 0.*grows by 600/)
+})
+
+// Intent: a stream gives each partition to one consumer, so only the stream's share of a consumer's load is limited to the partitions
+test('event stream: stream traffic uses at most `partitions` consumer instances, other traffic uses them all', () => {
   const stream = (partitions) => run([['c', 'client', { rps: 1000, readRatio: 0 }], ['e', 'event-stream', { partitions }], ['w', 'worker', { instances: 10 }]], [['c', 'e'], ['e', 'w']])
   const r = stream(2)
-  assert.strictEqual(r.nodes.w.instances, 2)
-  // 2 instances x 100 = 200 a second
+  // the 10 configured instances are reported; only 2 of them can take the stream's 1000 writes: 1000 / (2 x 100) = 5
+  assert.strictEqual(r.nodes.w.instances, 10)
+  assert.strictEqual(r.nodes.w.utilisation, 5)
   assert.strictEqual(r.nodes.w.capacity, 200)
   assert.strictEqual(r.nodes.w.status, 'overloaded')
   const info = find(r, 'CONSUMERS_CAPPED', 'w')
   assert.strictEqual(info.severity, 'info')
-  assert.match(info.message, /only 2 can work/)
+  assert.match(info.message, /10 instances.*only 2 partitions.*only 2 instances can work/)
   // enough partitions: all 10 instances work, and nothing is recorded
   const wide = stream(12)
-  assert.strictEqual(wide.nodes.w.instances, 10)
+  assert.strictEqual(wide.nodes.w.utilisation, 1)
   assert.strictEqual(find(wide, 'CONSUMERS_CAPPED'), undefined)
   // the stream's own intake is 10,000 a second per partition
   assert.strictEqual(r.nodes.e.capacity, 20000)
-  // a plain queue has no such cap
+  // a plain queue has no such limit
   const q = run([['c', 'client', { rps: 1000, readRatio: 0 }], ['q', 'queue'], ['w', 'worker', { instances: 10 }]], [['c', 'q'], ['q', 'w']])
-  assert.strictEqual(q.nodes.w.instances, 10)
+  assert.strictEqual(q.nodes.w.utilisation, 1)
+  // a consumer that also gets a direct call: 500 writes from the stream (limited to 2 instances = 200) and 500 direct (all 10 = 1000)
+  const mixed = run(
+    [['c', 'client', { rps: 500, readRatio: 0 }], ['e', 'event-stream', { partitions: 2 }], ['s', 'server', { instances: 10 }], ['w', 'worker', { instances: 10 }]],
+    [['c', 'e'], ['c', 's'], ['e', 'w'], ['s', 'w']]
+  )
+  assert.deepStrictEqual([mixed.nodes.w.read, mixed.nodes.w.write], [0, 1000])
+  assert.strictEqual(mixed.nodes.w.utilisation, 500 / 200 + 500 / 1000)
+})
+
+// Intent: the limit belongs to compute parts counted in instances; a store, a cache or another stream behind a stream is never limited by its partitions
+test('stream partitions never limit a store, a cache or another stream', () => {
+  const behind = (component, props) => run([['c', 'client', { rps: 1000, readRatio: 0 }], ['e', 'event-stream', { partitions: 1 }], ['x', component, props]], [['c', 'e'], ['e', 'x']])
+  // 1000 writes against a database of 4 shards = 4000: the single partition changes nothing
+  assert.strictEqual(behind('sql-database', { shards: 4 }).nodes.x.utilisation, 0.25)
+  assert.strictEqual(behind('cache', { nodes: 4 }).nodes.x.utilisation, 0.005)
+  assert.strictEqual(behind('document-database', { shards: 2 }).nodes.x.utilisation, 0.167)
+  assert.strictEqual(behind('event-stream', { partitions: 4 }).nodes.x.utilisation, 0.025)
+  for (const component of ['sql-database', 'cache', 'event-stream']) assert.strictEqual(find(behind(component), 'CONSUMERS_CAPPED'), undefined, component)
 })
 
 // Intent: an arrow out of a store is change data capture: it carries what was written and never what was read
