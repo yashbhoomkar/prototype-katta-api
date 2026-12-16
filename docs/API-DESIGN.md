@@ -37,7 +37,7 @@ From tech.katta.cc and the owner (2026-12-15):
    plus, when signed in, two small `/me` reads: its workspace and its status. Lists get ticks from one `/me/progress`
    call, not one call per row.
 7. **Errors** are JSON: `{ "error": "<code or message>" }`, as the existing routes do. 400 bad input, 401 signed out,
-   404 unknown slug, 409 conflict, 413 request body too large (a field over its own limit, such as `answer` or `design`, is `400` with a message), 429 too many writes.
+   404 unknown slug, 409 conflict, 413 request body too large (a field over its own limit, such as `answer` or `canvas`, is `400` with a message), 429 too many writes.
 8. **Writes** (`PUT`, `POST`, `DELETE` under `/me`) need the session cookie and an `Origin` equal to
    `FRONTEND_ORIGIN`, and are rate limited per user.
 
@@ -53,6 +53,7 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /articles/:slug` | `{ article }` | exists |
 | `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated }] }` | exists; add `number` |
 | `GET /problems/:slug` | `{ problem, nav, links }` (3.1.1) | exists; `nav` and `links` new (#49) |
+| `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
 | `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
 
 - **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list
@@ -90,27 +91,87 @@ From tech.katta.cc and the owner (2026-12-15):
 ### 3.3 The problem workspace (signed in)
 
 LeetCode keeps the reader's editor contents on the server per problem (`syncedCode` / `updateSyncedCode`). Ours is
-the same idea for a design instead of code.
+the same idea for a design instead of code. The right side of the problem page has two tabs: a **3D canvas** where the
+reader drags components and services from a left sidebar (Miro style) and connects them, and **"Your answer"**, a
+Markdown box. The two halves are saved separately (owner, 2026-12-16).
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /me/problems/:slug/workspace` | `{ workspace: { answer, design, version, updatedAt } }`, or `{ workspace: null }` | One per user per problem |
-| `PUT /me/problems/:slug/workspace` | Body `{ answer, design, version }`. Returns the saved workspace with `version + 1` | Autosave target |
-| `DELETE /me/problems/:slug/workspace` | `204` | "Start over" |
+| `GET /me/problems/:slug/workspace` | `{ workspace: { answer: { text, version, updatedAt }, canvas: { doc, version, updatedAt } } }`, or `{ workspace: null }` | One read for the whole page. `canvas.doc` is `null` before anything is drawn, `answer.text` is `""` before anything is typed |
+| `PUT /me/problems/:slug/workspace/canvas` | Body `{ canvas, version }`. Returns `{ canvas: { doc, version, updatedAt } }` with `version + 1`; `doc` is the stored (canonical) copy | Canvas autosave |
+| `PUT /me/problems/:slug/workspace/answer` | Body `{ answer, version }`. Returns `{ answer: { text, version, updatedAt } }` with `version + 1` | Answer autosave |
+| `DELETE /me/problems/:slug/workspace` | `204` | "Start over": clears both halves |
 
-- **`answer`** is the "Your answer" tab: one free Markdown string (owner, 2026-12-15), at most 50,000 characters,
-  or `""`. The reader structures it as they like; the page may offer a starting outline as placeholder text, which is
-  never saved unless they type into it.
-- **`design`** is the canvas (owner, 2026-12-15: the workspace has both the canvas and the written answer), stored
-  as an opaque JSON object the server does not read (at most 200 KB serialized), or `null` before anything is drawn.
-  The server never judges it.
-- **`version`** stops two tabs from overwriting each other. A `PUT` with an old version gets `409` and the current
-  workspace, and the page asks which copy to keep. A first save sends `version: 0`.
-- **Autosave** is debounced in the browser (about every 5 seconds while typing, and on leaving the page).
-- The **first** save of a workspace (version 0) marks the problem `attempted` (3.4), never downgrading `solved`. Later
-  saves leave the tick alone, so a reader who unticks a problem keeps it unticked. "Start over" (`DELETE`) ends the
-  workspace, so the next save is a first save again and marks the problem `attempted`. Every save counts as activity for
-  today (3.5, step 2).
+- **Why two saves:** dragging a part must not resend up to 50,000 characters of answer, and typing in the answer
+  must not cause a version conflict with the canvas. Both halves still live in one row, so the page opens with one read.
+- **`version`** (one per half) stops two tabs from overwriting each other. A `PUT` with an old version gets `409`
+  `{ error: "version_conflict", workspace }` (the current copy of both halves), and the page asks which copy to keep.
+  A half's first save sends `version: 0`. Each save is one atomic write: the row is upserted when it does not exist
+  yet, and the update matches only if that half's version is still the one sent.
+- **`answer`** is one free Markdown string (owner, 2026-12-15), at most 50,000 characters, or `""`.
+- **Autosave** (browser): save to `localStorage` at once, to the server 2 s after edits stop and at most every 10 s,
+  and once on leaving the page (`fetch` with `keepalive`, which caps a body at 64 KB). Unchanged content is not sent.
+  Undo history stays in the browser.
+- The **first** save that creates the row (either half) marks the problem `attempted` (3.4), never downgrading `solved`.
+  Later saves leave the tick alone, so a reader who unticks a problem keeps it unticked. "Start over" removes the row,
+  so the next save marks it `attempted` again. Every save counts as activity for today (3.5, step 2).
+
+#### 3.3.1 The canvas document (format 1)
+
+```json
+{
+  "v": 1,
+  "nodes":  [{ "id": "n1", "component": "aws.elasticache", "pos": [4, 0, -2], "label": "Session cache", "parent": "g1" }],
+  "groups": [{ "id": "g1", "kind": "region", "label": "Mumbai", "pos": [0, 0, 0], "size": [20, 12] }],
+  "edges":  [{ "from": "n2", "to": "n1", "label": "reads" }],
+  "view":   { "target": [0, 0, 0], "dist": 30, "yaw": 42, "pitch": 32 }
+}
+```
+
+- **`v`** is the format version; a new format is a new number, and the server keeps accepting the old ones.
+- **`nodes`** (at most 200): `id`, `component` (an id from the components file, 3.3.2), `pos`, and optional `label`
+  (at most 60 characters) and `parent` (a group id).
+- **`pos`** is a true 3D position `[x, y, z]` in whole grid units, each between -10,000 and 10,000. The client never
+  has to derive a height, and whole numbers keep the document small.
+- **`groups`** (at most 50) are boxes such as a region, zone or network: `id`, `kind` (`region`, `zone`, `network`,
+  `subnet` or `group`), optional `label`, `pos`, `size` `[width, depth]` (whole units, 1 to 10,000), optional `parent`
+  (groups nest, at most 4 deep, never in a loop). They are in format 1 because cloud diagrams need them, and adding
+  them later would mean converting saved canvases.
+- **`edges`** (at most 400) join two different nodes: `from`, `to`, optional `label` (at most 40 characters). An
+  arrow is identified by its `from`→`to` pair, so the pair is unique; two-way traffic is two arrows.
+- **`view`** (optional) is the camera, so the canvas reopens at the same angle on any device: `target` `[x, y, z]`,
+  `dist` (above 0, at most 1,000), `yaw` (-360 to 360), `pitch` (-90 to 90). Rounded to 2 decimals.
+- **Ids** match `^[A-Za-z0-9_-]{1,32}$` and are unique across nodes and groups together, so `parent` and arrows
+  are never ambiguous.
+- **The server checks, never grades.** Every write is validated in one pass: the known version, no unknown fields,
+  unique ids, every component in the components file, every `parent` and arrow pointing at something that exists,
+  whole numbers in range, text lengths, and at most 64 KB serialized (a full 200-node canvas is about 20 KB; 64 KB is
+  also what `keepalive` can send). A bad body is `400` naming the path, e.g. `canvas.nodes[3].pos must be 3 whole
+  numbers`. A wrong design is still allowed; only a broken document is refused, so a bad autosave can never store a
+  canvas the page cannot reopen.
+- **Stored canonical:** the server writes the checked document as compact JSON text with a fixed key order and
+  returns that same text in `GET` without parsing it again.
+
+#### 3.3.2 The components (public)
+
+| Route | Returns | Notes |
+|---|---|---|
+| `GET /components` | `{ categories: [{ id, title }], providers: [{ id, title }], components: [{ id, title, category, provider, block, aliases, summary, retired? }] }` | The canvas sidebar. Built once at startup, `ETag`/`304`, `Cache-Control: public, max-age=300` |
+
+- **Two levels.** About 33 **generic building blocks** (`provider: null`, `block: null`), such as `load-balancer`,
+  `cache`, `queue` and `sql-database`: the sidebar's default view, since system design interviews are drawn with these. Then
+  **cloud services** from AWS, Google Cloud and Azure (`provider` set), each naming the block it fills (`block`), so
+  a search for "cache" finds ElastiCache, Memorystore and Azure Cache for Redis together.
+- **Not every cloud service.** Only services that fill a building block: compute, containers, serverless, storage,
+  databases, analytics, messaging, networking, core security, observability and AI. Migration, DevOps tools, IoT,
+  media and similar are left out. Each service name is checked on the provider's official pages before it ships.
+- **Search runs in the browser** over this list (title, aliases, block, provider, category): the whole list is a few
+  KB compressed, so results appear as the reader types, with no request per keystroke and no search route.
+- **Ids:** a block is `^[a-z0-9-]+$` (`cache`); a service is `<provider>.<name>` (`aws.elasticache`).
+- **Never removed, only retired.** A component that leaves the sidebar gets `retired: true` and stays valid, so a
+  saved canvas that uses it still opens and still saves.
+- The list is a file, `content/components.json`, validated at startup like the articles and problems (unique ids, a
+  known category and provider, `block` naming a generic block): a bad file stops the deploy.
 
 ### 3.4 Progress (signed in)
 
@@ -147,7 +208,7 @@ the same idea for a design instead of code.
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer, design, updatedAt } }, activity: [dates] }` from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
+| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer, canvas, updatedAt } }, activity: [dates] }` from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
 
 - Merge rules: a tick is kept if either side has it (the higher status wins); a workspace keeps the newer
   `updatedAt`; activity dates are joined.
@@ -161,7 +222,7 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 |---|---|---|---|
 | `users` (exists) | person | adds `timezone`, `streak { current, longest, lastDay }` | `googleSub` unique |
 | `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` | unique `(userId, kind, slug)` |
-| `workspaces` | user, problem | `userId, problem, answer, design, version, updatedAt` | unique `(userId, problem)` |
+| `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
 
 - The streak is kept on the user row and updated in the same request that records the activity, so
@@ -194,3 +255,10 @@ block.
 2. **The written answer:** one free Markdown box.
 3. **"Solved":** marked by the reader until there is a judge.
 4. **`/v1`:** every route, existing ones included, moves under `/v1`.
+
+## 8. The owner's answers (2026-12-16)
+
+1. **The canvas is 3D,** with a Miro-style left sidebar of components and services and a search bar (3.3.1, 3.3.2).
+2. **The canvas and the answer are saved separately**, each with its own version, in the same row (3.3).
+3. **Groups** (region, zone, network) are in format 1; the **camera** is saved with the canvas.
+4. **Proposed, owner to confirm:** the sidebar offers generic building blocks plus the cloud services that fill them, not every cloud service.
