@@ -110,10 +110,33 @@ test('a server calling several caches splits the reads between them and the stor
   // the mean of the two caches (not both in full) plus the store's read time (5 ms before queueing) for the 0.3 of reads that miss
   const k = (name) => r.nodes[name].latencyMs
   near(r.clients.c.readMs, r.nodes.s.latencyMs + 0.5 * k('k1') + 0.5 * k('k2') + 0.3 * (5 / (1 - r.nodes.db.utilisation)), 0.1)
-  // regression: read-through still wins with several caches (the store behind one of them gets only writes from the server)
+  // read-through for k1 only: k1's own misses arrive through k1 (450 x 0.1), and k2, which does not point at the db, still has its misses
+  // sent by the server (450 x 0.5); the old expectation (45) encoded the bug where k2's misses vanished
   const through = run(nodes, [['c', 's'], ['s', 'k1'], ['s', 'k2'], ['s', 'db'], ['k1', 'db']])
   assert.strictEqual(through.nodes.db.write, 100)
-  near(through.nodes.db.read, 1000 * 0.9 * 0.5 * (1 - 0.9))
+  near(through.nodes.db.read, 450 * 0.1 + 450 * 0.5)
+})
+
+// Intent: with several caches the store gets, straight from the server, the misses of exactly the caches that do not point at it; the bug
+// it guards: any one cache pointing at the store zeroed the server's whole read share, so the other caches' misses vanished (db 250, not 500)
+test('partial read-through: the server sends a store the misses of the caches that do not point at it', () => {
+  const nodes = [['c', 'client', { rps: 1000, readRatio: 1 }], ['s', 'server', { instances: 4 }], ['a', 'cache', { hitRatio: 0.5 }], ['b', 'cache', { hitRatio: 0.5 }], ['db', 'sql-database']]
+  const base = [['c', 's'], ['s', 'a'], ['s', 'b'], ['s', 'db']]
+  // only cacheA forwards: 250 from cacheA's forwarding + 250 from cacheB's misses sent by the server directly
+  const partial = run(nodes, [...base, ['a', 'db']])
+  assert.deepStrictEqual([partial.nodes.a.read, partial.nodes.b.read], [500, 500])
+  assert.strictEqual(partial.nodes.db.read, 500)
+  // the direct server -> db arrow carries cacheB's 250 misses only (readRatio 1, so no writes)
+  assert.strictEqual(partial.edges[3].rps, 250)
+  // unequal hit ratios: each cache's own miss rate counts, so a 0.9 cache that forwards (50) and a 0.5 cache that does not (250) give 300
+  const uneven = run([nodes[0], nodes[1], ['a', 'cache', { hitRatio: 0.9 }], nodes[3], nodes[4]], [...base, ['a', 'db']])
+  near(uneven.nodes.db.read, 500 * 0.1 + 500 * 0.5)
+  // every cache forwards: all 500 misses arrive through the caches and the server sends the store no reads (today's read-through)
+  const all = run(nodes, [...base, ['a', 'db'], ['b', 'db']])
+  assert.strictEqual(all.nodes.db.read, 500)
+  assert.strictEqual(all.edges[3].rps, 0)
+  // no cache forwards: plain cache-aside, 1 - mean hit ratio of the 1000 reads
+  assert.strictEqual(run(nodes, base).nodes.db.read, 500)
 })
 
 // Intent: a server that calls a cache and some other part (not a store) is not cache-aside, so everything goes to both

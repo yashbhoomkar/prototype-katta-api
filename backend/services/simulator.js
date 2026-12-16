@@ -184,8 +184,10 @@ const simulate = (doc, lookup) => {
   // total partitions of the event streams that feed a part, set only for the parts a partition limit really applies to: a compute part
   // counted in instances (a worker, a server); a store, a cache or another stream is never limited by a stream's partitions
   const streamPartitions = new Float64Array(n)
-  // per store, the number (index + 1) of the last compute part whose cache points at it; one shared array instead of a Set per compute part
-  const behindCache = new Int32Array(n)
+  // per store, the number of the last (compute part, cache) pair whose cache points at it; one shared array instead of a Set per cache, and
+  // the ever-rising counter means it never needs clearing between pairs
+  const forwardMark = new Int32Array(n)
+  let forwardStamp = 0
   const isInstanceConsumer = (i) => role(i) === 'compute' && spec[i].model.units === 'instances'
   for (let i = 0; i < n; i++) {
     const out = all[i]
@@ -211,30 +213,36 @@ const simulate = (doc, lookup) => {
       // points at that store the drawing means read-through, so the server sends that store only writes
       // WHY the reads are split across several caches: a read is answered by one cache, not asked of every cache in turn, so giving each
       // cache arrow the full read rate would count the same read once per cache (and show two caches each at the whole read load)
-      let hitSum = 0
       let cacheCount = 0
       let hasStore = false
       for (const e of out) {
         const tr = role(to[e])
         if (tr === 'cache') {
-          hitSum += props[to[e]].hitRatio
           cacheCount++
-          // read-through: a cache that has its own arrow to a store already forwards its misses there (the cache branch above), so
-          // the stores it points at are stamped with this compute part's number (i + 1, so 0 stays "unmarked" and the array never
-          // needs clearing between parts); a pass over each cache's own out-edges keeps the whole section O(edges)
-          for (const ce of all[to[e]]) if (role(to[ce]) === 'store') behindCache[to[ce]] = i + 1
         } else if (tr === 'store') hasStore = true
       }
       const aside = cacheCount > 0 && hasStore
-      // WHY the mean hit ratio: with reads spread evenly the share answered by the caches is the average of their hit ratios (the best
-      // one alone would hide the misses of the others); with one cache the mean is that cache's own ratio
-      const miss = cacheCount > 0 ? 1 - hitSum / cacheCount : 0
       for (const e of out) {
         const tr = role(to[e])
-        // a store behind the cache gets no reads straight from the server (they would be counted twice: here and through the cache);
-        // without the cache's arrow it is plain cache-aside and the server sends the misses itself
-        shareR[e] = tr === 'cache' ? 1 / cacheCount : aside && tr === 'store' ? (behindCache[to[e]] === i + 1 ? 0 : miss) : 1
+        // a store's read share starts at 0 under cache-aside and is filled in below from the caches that do not forward to it
+        shareR[e] = tr === 'cache' ? 1 / cacheCount : aside && tr === 'store' ? 0 : 1
         shareW[e] = aside && tr === 'cache' ? 0 : 1
+      }
+      if (aside) {
+        // WHY per cache and not one "behind a cache" flag for the store: a cache that points at the store forwards its own misses there (the
+        // cache branch above), so counting them again from the server would double them; but a cache that does NOT point at it forwards
+        // nothing, and its misses must still reach the store from the server, or they vanish. So each store gets, straight from the server,
+        // the misses of exactly those caches that do not point at it (all forward: 0, read-through; none forward: the mean miss, cache-aside; with reads spread evenly the share the caches answer is the mean of their hit ratios, so the best one alone would hide the others' misses).
+        // Cost per compute part: sum over its caches of (the cache's out-degree + the part's out-degree), at most caches x edges, so O(edges)
+        // within the canvas limits (200 nodes, 400 edges)
+        for (const ce of out) {
+          const c = to[ce]
+          if (role(c) !== 'cache') continue
+          forwardStamp++
+          for (const f of all[c]) if (role(to[f]) === 'store') forwardMark[to[f]] = forwardStamp
+          const missShare = (1 - props[c].hitRatio) / cacheCount
+          for (const e of out) if (role(to[e]) === 'store' && forwardMark[to[e]] !== forwardStamp) shareR[e] += missShare
+        }
       }
     } else if (r === 'source' || r === 'fanout') {
       // a client that calls two things calls both; a topic or stream gives every subscriber the full copy

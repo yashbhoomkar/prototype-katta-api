@@ -46,7 +46,7 @@ reads the client address from `X-Forwarded-For`. So the nginx site for `prototyp
 
 Without the first, every visitor is one address (127.0.0.1) and shares one bucket; without the second, every visitor is a Cloudflare
 address, so visitors behind the same Cloudflare node share one. This deploy does not change nginx; set both by hand on the server.
-In production the API logs one warning (`nginx must send X-Forwarded-For`) the first time a request arrives from loopback with no `X-Forwarded-For`; if you see it in the logs, the first line is missing.
+In production the API logs one warning (`nginx must send X-Forwarded-For`) the first time a request arrives from loopback with no `X-Forwarded-For`; if you see it in the logs, the first line is missing. A second one-time warning (`req.ip differs from CF-Connecting-IP`) means nginx sends the header but does not restore the visitor IP from `CF-Connecting-IP`, so the `real_ip_header` and `set_real_ip_from` lines are missing or wrong.
 `TRUST_PROXY` is only needed in `api.env` if the setup changes (a number is a count of proxies; `false` turns trust off).
 
 ## Before the first deploy

@@ -72,15 +72,29 @@ const ipKey = (ip) => {
 // WHY a loud guard: if nginx does not send X-Forwarded-For, req.ip is the proxy's own loopback address for every visitor, so all readers
 // silently share one 60/min budget; the nginx fix is a server step this code cannot make, so the next best thing is one warning per process
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-// module-level (not per limiter) so the log shows the problem once, not once per limiter or per request
+// module-level (not per limiter) so the log shows each problem once, not once per limiter or per request
 let warnedNoForwardedFor = false
+// WHY a separate flag: the two misconfigurations are independent (nginx can send X-Forwarded-For and still not restore the Cloudflare
+// visitor IP), so warning about one must not hide the other
+let warnedCloudflareIp = false
+// WHY the prefix is stripped from both sides: a dual-stack socket reports an IPv4 visitor as ::ffff:a.b.c.d while the header carries a.b.c.d;
+// they are the same address, and a correctly configured server must not warn
+const stripMapped = (ip) => (typeof ip === 'string' ? ip.trim().replace(/^::ffff:/i, '') : ip)
 // WHY it never logs the header or the address: both are visitor data, and the message only has to name the fix
 const warnIfProxyHeaderMissing = (req) => {
-  if (warnedNoForwardedFor || process.env.NODE_ENV !== 'production') return
-  if (req.headers && req.headers['x-forwarded-for']) return
-  if (!LOOPBACK.has(req.ip)) return
-  warnedNoForwardedFor = true
-  console.warn('rate limit: requests reach the API from a loopback address with no X-Forwarded-For, so all visitors share one budget; nginx must send X-Forwarded-For; see ops/DEPLOY.md')
+  if (process.env.NODE_ENV !== 'production') return
+  const headers = req.headers || {}
+  if (!warnedNoForwardedFor && !headers['x-forwarded-for'] && LOOPBACK.has(req.ip)) {
+    warnedNoForwardedFor = true
+    console.warn('rate limit: requests reach the API from a loopback address with no X-Forwarded-For, so all visitors share one budget; nginx must send X-Forwarded-For; see ops/DEPLOY.md')
+  }
+  // WHY compare with CF-Connecting-IP: behind Cloudflare, nginx may send X-Forwarded-For yet leave req.ip as a Cloudflare edge address for
+  // everyone; where the real visitor IP is restored the two agree, so a difference means visitors behind one edge share a budget
+  const cf = headers['cf-connecting-ip']
+  if (!warnedCloudflareIp && typeof cf === 'string' && cf.trim() && stripMapped(cf) !== stripMapped(req.ip)) {
+    warnedCloudflareIp = true
+    console.warn("rate limit: req.ip differs from CF-Connecting-IP, so visitors behind one Cloudflare edge share a budget; nginx must set real_ip_header CF-Connecting-IP with Cloudflare's set_real_ip_from ranges; see ops/DEPLOY.md")
+  }
 }
 
 const createIpLimiter = ({ limit = 60, windowMs = 60 * 1000, now = Date.now } = {}) => {
@@ -95,6 +109,6 @@ const createIpLimiter = ({ limit = 60, windowMs = 60 * 1000, now = Date.now } = 
 }
 
 // test hook: the once-per-process flag is module state, so a test must be able to start from "not yet warned"
-const resetProxyWarning = () => { warnedNoForwardedFor = false }
+const resetProxyWarning = () => { warnedNoForwardedFor = false; warnedCloudflareIp = false }
 
 module.exports = { createFixedWindow, tooMany, createIpLimiter, ipKey, resetProxyWarning }

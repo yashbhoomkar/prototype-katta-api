@@ -226,3 +226,55 @@ test('the IP limiter warns once in production when a loopback request has no X-F
     resetProxyWarning()
   }
 })
+
+// Intent: behind Cloudflare nginx can send X-Forwarded-For yet not restore the visitor IP, so req.ip is an edge address for everyone; the
+// guard compares req.ip with CF-Connecting-IP and warns once, without logging either value, and never changes limiting
+test('the IP limiter warns once in production when req.ip differs from CF-Connecting-IP', () => {
+  const realWarn = console.warn
+  const realEnv = process.env.NODE_ENV
+  const warnings = []
+  console.warn = (...args) => warnings.push(args.join(' '))
+  process.env.NODE_ENV = 'production'
+  try {
+    resetProxyWarning()
+    const limiter = createIpLimiter({ limit: 100, now: () => 1000 })
+    const res = { set() { return this }, status() { return this }, json() { return this } }
+    let passed = 0
+    const next = () => { passed += 1 }
+    // a correctly configured server: the same address, in plain, whitespace-padded and ::ffff: forms, must stay silent
+    limiter({ ip: '203.0.113.9', headers: { 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '203.0.113.9' } }, res, next)
+    limiter({ ip: '::ffff:203.0.113.9', headers: { 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': ' 203.0.113.9 ' } }, res, next)
+    limiter({ ip: '203.0.113.9', headers: { 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '::ffff:203.0.113.9' } }, res, next)
+    // no CF-Connecting-IP header (not behind Cloudflare, or a direct call): nothing to compare
+    limiter({ ip: '198.51.100.7', headers: { 'x-forwarded-for': '198.51.100.7' } }, res, next)
+    assert.strictEqual(warnings.length, 0)
+    // a mismatch (req.ip is a Cloudflare edge address): one warning however many requests follow
+    limiter({ ip: '198.51.100.7', headers: { 'x-forwarded-for': '203.0.113.9', 'cf-connecting-ip': '203.0.113.9' } }, res, next)
+    limiter({ ip: '198.51.100.8', headers: { 'x-forwarded-for': '203.0.113.10', 'cf-connecting-ip': '203.0.113.10' } }, res, next)
+    assert.strictEqual(warnings.length, 1)
+    assert.match(warnings[0], /CF-Connecting-IP/)
+    assert.match(warnings[0], /ops\/DEPLOY\.md/)
+    // visitor and edge addresses never reach the log
+    assert.doesNotMatch(warnings[0], /\d+\.\d+\.\d+\.\d+|::/)
+    // the loopback warning has its own flag, so both can fire
+    limiter({ ip: '127.0.0.1', headers: {} }, res, next)
+    assert.strictEqual(warnings.length, 2)
+    assert.match(warnings[1], /X-Forwarded-For/)
+    // the guard never changes limiting: every request above went through
+    assert.strictEqual(passed, 7)
+    // outside production it stays silent, and the reset re-arms it
+    process.env.NODE_ENV = 'test'
+    resetProxyWarning()
+    limiter({ ip: '198.51.100.7', headers: { 'cf-connecting-ip': '203.0.113.9' } }, res, next)
+    assert.strictEqual(warnings.length, 2)
+    process.env.NODE_ENV = 'production'
+    limiter({ ip: '198.51.100.7', headers: { 'cf-connecting-ip': '203.0.113.9' } }, res, next)
+    assert.strictEqual(warnings.length, 3)
+  } finally {
+    // restored even on a failed assertion, so one failure cannot leak a stubbed console or NODE_ENV into other tests
+    console.warn = realWarn
+    if (realEnv === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = realEnv
+    resetProxyWarning()
+  }
+})
