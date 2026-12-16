@@ -194,24 +194,31 @@ const simulate = (doc, lookup) => {
       // cache-aside: when a server calls both a cache and a store it asks the cache first and only misses reach the store;
       // writes go to the store, never to the cache (so the cache is not given a copy to keep warm in this model); if the cache also
       // points at that store the drawing means read-through, so the server sends that store only writes
-      let hit = -1
+      // WHY the reads are split across several caches: a read is answered by one cache, not asked of every cache in turn, so giving each
+      // cache arrow the full read rate would count the same read once per cache (and show two caches each at the whole read load)
+      let hitSum = 0
+      let cacheCount = 0
       let hasStore = false
       for (const e of out) {
         const tr = role(to[e])
         if (tr === 'cache') {
-          hit = Math.max(hit, props[to[e]].hitRatio)
+          hitSum += props[to[e]].hitRatio
+          cacheCount++
           // read-through: a cache that has its own arrow to a store already forwards its misses there (the cache branch above), so
           // the stores it points at are stamped with this compute part's number (i + 1, so 0 stays "unmarked" and the array never
           // needs clearing between parts); a pass over each cache's own out-edges keeps the whole section O(edges)
           for (const ce of all[to[e]]) if (role(to[ce]) === 'store') behindCache[to[ce]] = i + 1
         } else if (tr === 'store') hasStore = true
       }
-      const aside = hit >= 0 && hasStore
+      const aside = cacheCount > 0 && hasStore
+      // WHY the mean hit ratio: with reads spread evenly the share answered by the caches is the average of their hit ratios (the best
+      // one alone would hide the misses of the others); with one cache the mean is that cache's own ratio
+      const miss = cacheCount > 0 ? 1 - hitSum / cacheCount : 0
       for (const e of out) {
         const tr = role(to[e])
         // a store behind the cache gets no reads straight from the server (they would be counted twice: here and through the cache);
         // without the cache's arrow it is plain cache-aside and the server sends the misses itself
-        shareR[e] = aside && tr === 'store' ? (behindCache[to[e]] === i + 1 ? 0 : 1 - hit) : 1
+        shareR[e] = tr === 'cache' ? 1 / cacheCount : aside && tr === 'store' ? (behindCache[to[e]] === i + 1 ? 0 : miss) : 1
         shareW[e] = aside && tr === 'cache' ? 0 : 1
       }
     } else if (r === 'source' || r === 'fanout') {
@@ -343,8 +350,12 @@ const simulate = (doc, lookup) => {
           if (!inject) {
             loopR[e] = er
             loopW[e] = ew
-            edgeRps[e] = er + ew
           }
+          // WHY a queue's cut arrow is shown with the second pass's numbers: the queue now admits its final load and splits it by its final
+          // shares, so its arrows must add up to what it admitted; the amount injected at the target stays the one counted before the
+          // pass, because the loop is counted once and not followed to a fixed point (any other cut arrow keeps showing what it carried
+          // in the first pass, which is the amount that was added back)
+          if (!inject || role(i) === 'queue') edgeRps[e] = er + ew
           continue
         }
         edgeRps[e] = er + ew
@@ -398,7 +409,16 @@ const simulate = (doc, lookup) => {
       const { spares } = spareOf(i)
       const total = spares === null ? 0 : spares.reduce((a, b) => a + b, 0)
       if (total <= 0) continue
-      all[i].forEach((e, k) => { shareR[e] = spares[k] / total; shareW[e] = spares[k] / total })
+      all[i].forEach((e, k) => {
+        shareR[e] = spares[k] / total
+        shareW[e] = spares[k] / total
+        // WHY recomputed here: the first pass recorded a cut arrow's traffic with the even split; the second pass must add back what the
+        // arrow carries with the new share (the first pass's admitted load times it), or the loop would re-inject a stale amount
+        if (looped[e]) {
+          loopR[e] = admR[i] * shareR[e]
+          loopW[e] = admW[i] * shareW[e]
+        }
+      })
     }
     loadPass(true)
   }

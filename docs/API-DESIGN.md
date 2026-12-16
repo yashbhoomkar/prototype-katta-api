@@ -200,7 +200,7 @@ to the default are dropped from the stored copy, so the canonical text stays sma
 | `source` | client, scheduler | Starts traffic: `rps` and `readRatio` (client), or `jobsPerMinute` (scheduler, all writes) |
 | `proxy` | dns, waf, load-balancer, api-gateway | Passes requests on. With several targets it splits them evenly. The API gateway drops whatever is over `rateLimit` |
 | `edge-cache` | cdn | Answers `hitRatio` of reads itself; misses and all writes go on, split evenly when there are several targets |
-| `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store. If the cache also points at that store, it is read-through and the server sends only writes there |
+| `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store. If the cache also points at that store, it is read-through and the server sends only writes there. With several caches the reads are split evenly between them and the store sees the misses of their mean hit ratio |
 | `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go on to its targets, split evenly like a proxy's |
 | `store` | every database, object storage, file storage, data warehouse | End of the line. An arrow out of a store carries only its writes (change data capture), to a pipeline, stream, queue, search engine or warehouse |
 | `queue` | queue | Takes every message; its consumers pull them, so they share in proportion to what each has to spare (capacity for this traffic x the share not already busy with other callers), evenly when none has any spare |
@@ -255,7 +255,7 @@ It returns:
     clients, which also gives the topological order) is ignored in the run.
   - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic or data pipeline is a normal design (a worker
     calling back into the API). Its closing arrow is still cut for the order, but its traffic is not lost: it is added at the
-    arrow's target in a second pass, once (the loop is not followed to a fixed point), and the arrow shows the traffic it carried.
+    arrow's target in a second pass, once (the loop is not followed to a fixed point), and the arrow shows the traffic it carried. A queue's own loop arrow is the exception: it carries the queue's re-weighted share, so the queue's arrows always add up to what it admitted.
   - `UNREACHABLE`: nothing sends this part traffic. A part that is itself unreached sends nothing, so what it points at
     is unreached too.
   - `OVERLOADED` and `HOT`.

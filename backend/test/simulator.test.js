@@ -95,6 +95,27 @@ test('cache-aside vs read-through: a cache with its own arrow to the store means
   assert.deepStrictEqual([aside.nodes.db.read, aside.nodes.db.write], [90, 100])
 })
 
+// Intent: a server with several caches must not count each read once per cache: the reads are split evenly, and the store only sees the
+// misses of the mean hit ratio (the bug it guards: s -> k1 = 900 and s -> k2 = 900 for 900 reads)
+test('a server calling several caches splits the reads between them and the store sees the mean miss rate', () => {
+  const nodes = [['c', 'client', { rps: 1000, readRatio: 0.9 }], ['s', 'server', { instances: 4 }], ['k1', 'cache', { hitRatio: 0.9 }], ['k2', 'cache', { hitRatio: 0.5 }], ['db', 'sql-database']]
+  const r = run(nodes, [['c', 's'], ['s', 'k1'], ['s', 'k2'], ['s', 'db']])
+  // 900 reads split 450 / 450; the caches never get writes in this model
+  assert.deepStrictEqual([r.nodes.k1.read, r.nodes.k1.write], [450, 0])
+  assert.deepStrictEqual([r.nodes.k2.read, r.nodes.k2.write], [450, 0])
+  // mean hit ratio 0.7: 900 x 0.3 = 270 reads miss, plus the 100 writes
+  near(r.nodes.db.read, 1000 * 0.9 * (1 - 0.7))
+  assert.strictEqual(r.nodes.db.write, 100)
+  // WHY latency needs no special case: a read waits for each target in proportion to its read share, so with 1/2 each the client is charged
+  // the mean of the two caches (not both in full) plus the store's read time (5 ms before queueing) for the 0.3 of reads that miss
+  const k = (name) => r.nodes[name].latencyMs
+  near(r.clients.c.readMs, r.nodes.s.latencyMs + 0.5 * k('k1') + 0.5 * k('k2') + 0.3 * (5 / (1 - r.nodes.db.utilisation)), 0.1)
+  // regression: read-through still wins with several caches (the store behind one of them gets only writes from the server)
+  const through = run(nodes, [['c', 's'], ['s', 'k1'], ['s', 'k2'], ['s', 'db'], ['k1', 'db']])
+  assert.strictEqual(through.nodes.db.write, 100)
+  near(through.nodes.db.read, 1000 * 0.9 * 0.5 * (1 - 0.9))
+})
+
 // Intent: a server that calls a cache and some other part (not a store) is not cache-aside, so everything goes to both
 test('a server calling a cache and a non-store sends everything to both', () => {
   const r = run([['c', 'client', { rps: 100, readRatio: 0.5 }], ['s', 'server', { instances: 4 }], ['k', 'cache'], ['x', 'external-service']], [['c', 's'], ['s', 'k'], ['s', 'x']])
@@ -365,6 +386,29 @@ test('a loop through a queue, stream, topic or pipeline is ASYNC_LOOP info and i
   assert.match(find(live, 'CYCLE').message, /put a queue in the loop/)
   assert.strictEqual(find(live, 'ASYNC_LOOP'), undefined)
   assert.strictEqual(live.edges[2].rps, 0)
+})
+
+// Intent: a queue's arrows must add up to what it admitted even when it is re-weighted and one of its arrows closes an async loop (the bug it
+// guards: the cut arrow kept the even split's amount, so 1500 admitted showed as 150 + 500 out)
+test('a re-weighted queue with a cut loop arrow: its outgoing arrows add up to what it admitted', () => {
+  const r = run(
+    [['c', 'client', { rps: 1000, readRatio: 0 }], ['c2', 'client', { rps: 1500, readRatio: 0 }], ['api', 'server', { instances: 10 }], ['q', 'queue'], ['w', 'worker', { instances: 20 }]],
+    [['c', 'api'], ['api', 'q'], ['q', 'w'], ['q', 'api'], ['c2', 'w']]
+  )
+  const rps = (from, to) => r.edges.find((e) => e.from === from && e.to === to).rps
+  const admitted = r.nodes.q.read + r.nodes.q.write
+  // the first pass splits the queue's 1000 evenly, but w already carries 1500 of its 2000 from c2, so the weights become 10 : 90 (w : api);
+  // the loop is added back once with the new share (900), so the queue admits 1000 + 900 and splits it 190 : 1710
+  assert.strictEqual(admitted, 1900)
+  assert.strictEqual(rps('q', 'w'), 190)
+  assert.strictEqual(rps('q', 'api'), 1710)
+  const outSum = rps('q', 'w') + rps('q', 'api')
+  assert.ok(Math.abs(outSum - admitted) <= 0.011, `${outSum} out of ${admitted}`)
+  // every arrow is non-negative, and the queue's input matches what the api sent it
+  for (const e of r.edges) assert.ok(e.rps >= 0)
+  near(rps('api', 'q'), admitted)
+  // the busy worker (1500 of its 2000 from the other client) is given the smaller share, the idle api the bigger one
+  assert.ok(rps('q', 'api') > rps('q', 'w'))
 })
 
 // Intent: autoscale cannot help the stream's share of a consumer's load beyond the partitions, and the answer says so
