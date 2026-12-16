@@ -388,27 +388,65 @@ test('a loop through a queue, stream, topic or pipeline is ASYNC_LOOP info and i
   assert.strictEqual(live.edges[2].rps, 0)
 })
 
-// Intent: a queue's arrows must add up to what it admitted even when it is re-weighted and one of its arrows closes an async loop (the bug it
-// guards: the cut arrow kept the even split's amount, so 1500 admitted showed as 150 + 500 out)
-test('a re-weighted queue with a cut loop arrow: its outgoing arrows add up to what it admitted', () => {
+// Intent: a cut loop arrow shows exactly what is injected at its target, even when it leaves a re-weighted queue (the bug it guards: the cut arrow
+// kept the even split's amount, or a later pass refreshed it, so the arrow and the target's load disagreed)
+// CHANGED from the earlier expectation (q -> api = 1710, so the queue's arrows summed to what it admitted): a cut arrow now shows the amount that
+// was added back once (900), not the share of the queue's final admitted load; the loop is counted once and not followed to a fixed point, so
+// the 900 the api then sends back into the queue is not sent round again, and the queue's arrows (190 + 900) no longer sum to the 1900 it admits
+test('a re-weighted queue with a cut loop arrow: the arrow shows what is injected at its target', () => {
   const r = run(
     [['c', 'client', { rps: 1000, readRatio: 0 }], ['c2', 'client', { rps: 1500, readRatio: 0 }], ['api', 'server', { instances: 10 }], ['q', 'queue'], ['w', 'worker', { instances: 20 }]],
     [['c', 'api'], ['api', 'q'], ['q', 'w'], ['q', 'api'], ['c2', 'w']]
   )
   const rps = (from, to) => r.edges.find((e) => e.from === from && e.to === to).rps
-  const admitted = r.nodes.q.read + r.nodes.q.write
-  // the first pass splits the queue's 1000 evenly, but w already carries 1500 of its 2000 from c2, so the weights become 10 : 90 (w : api);
-  // the loop is added back once with the new share (900), so the queue admits 1000 + 900 and splits it 190 : 1710
-  assert.strictEqual(admitted, 1900)
+  // pass 1 splits the queue's 1000 evenly, but w already carries 1500 of its 2000 from c2, so the weights become 10 : 90 (w : api); the cut arrow
+  // is recorded with that final share (900) and added back once, so the api sees 1000 + 900 and the queue admits 1900, split 190 : 1710
+  assert.strictEqual(r.nodes.q.write, 1900)
   assert.strictEqual(rps('q', 'w'), 190)
-  assert.strictEqual(rps('q', 'api'), 1710)
-  const outSum = rps('q', 'w') + rps('q', 'api')
-  assert.ok(Math.abs(outSum - admitted) <= 0.011, `${outSum} out of ${admitted}`)
-  // every arrow is non-negative, and the queue's input matches what the api sent it
+  assert.strictEqual(rps('q', 'api'), 900)
+  assert.strictEqual(r.nodes.api.write - 1000, rps('q', 'api'))
+  near(rps('api', 'q'), r.nodes.q.write)
   for (const e of r.edges) assert.ok(e.rps >= 0)
-  near(rps('api', 'q'), admitted)
-  // the busy worker (1500 of its 2000 from the other client) is given the smaller share, the idle api the bigger one
-  assert.ok(rps('q', 'api') > rps('q', 'w'))
+  // the busy worker (1500 of its 2000 from the other client) is given the smaller share of the queue's traffic, the idle api the bigger one
+  assert.strictEqual(r.nodes.w.write - 1500, 190)
+})
+
+// Intent: a cut loop arrow DOWNSTREAM of a re-weighted queue is recorded with the final shares, so its rps, the target's extra load and the
+// consumer's displayed share all agree (the bug it guards: pass 1's even split, 500, was injected while the node showed the re-weighted share)
+test('a cut loop arrow downstream of a re-weighted queue: shown rps = injected load, and the consumer shows the re-weighted share', () => {
+  const r = run(
+    [['c', 'client', { rps: 1000, readRatio: 0 }], ['c2', 'client', { rps: 1500, readRatio: 0 }], ['api', 'server', { instances: 10 }], ['q', 'queue'],
+      ['a', 'worker', { instances: 20 }], ['b', 'worker', { instances: 20 }]],
+    [['c', 'api'], ['api', 'q'], ['q', 'a'], ['q', 'b'], ['c2', 'a'], ['b', 'api']]
+  )
+  const rps = (from, to) => r.edges.find((e) => e.from === from && e.to === to).rps
+  assert.ok(find(r, 'ASYNC_LOOP'))
+  // pass 1: a (1500 from c2 already) has 500 spare, b has 2000, so the final weights are 20 : 80 and b hands 800 (not the even split's 500) back
+  assert.strictEqual(rps('b', 'api'), 800)
+  // the api gets exactly that extra load on top of the client's 1000, the queue then admits 1800 and splits it 20 : 80
+  assert.strictEqual(r.nodes.api.write - 1000, rps('b', 'api'))
+  assert.strictEqual(r.nodes.q.write, 1800)
+  assert.strictEqual(rps('q', 'a'), 360)
+  assert.strictEqual(rps('q', 'b'), 1440)
+  assert.strictEqual(r.nodes.b.write, 1440)
+})
+
+// Intent: a loop closed through a store's change-data arrow is as asynchronous as one through a queue, so it is ASYNC_LOOP info, not a CYCLE
+// (the bug it guards: the rest of the engine treats a store's outbound arrows as asynchronous, but the loop check did not, and dropped the arrow)
+test('a loop through a database change arrow is ASYNC_LOOP info and its writes are added back once', () => {
+  const r = run(
+    [['c', 'client', { rps: 100, readRatio: 0 }], ['api', 'server', { instances: 10 }], ['db', 'sql-database'], ['w', 'worker', { instances: 10 }]],
+    [['c', 'api'], ['api', 'db'], ['db', 'w'], ['w', 'api']]
+  )
+  const info = find(r, 'ASYNC_LOOP')
+  assert.strictEqual(info.severity, 'info')
+  assert.deepStrictEqual(info.edge, { from: 'w', to: 'api' })
+  assert.strictEqual(find(r, 'CYCLE'), undefined)
+  // the worker's 100 change events a second go back to the api once: the api sees 100 + 100, the database and the worker the 200 that follows
+  assert.deepStrictEqual([r.nodes.api.read, r.nodes.api.write], [0, 200])
+  assert.strictEqual(r.nodes.db.write, 200)
+  assert.strictEqual(r.nodes.w.write, 200)
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [100, 200, 200, 100])
 })
 
 // Intent: autoscale cannot help the stream's share of a consumer's load beyond the partitions, and the answer says so

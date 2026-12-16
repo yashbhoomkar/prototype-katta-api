@@ -110,10 +110,12 @@ const simulate = (doc, lookup) => {
   // that closes it; the depth-first pass names exactly the arrow that points back at a part still being walked, in O(V+E), and its
   // reversed finishing order is a valid topological order of what remains; walking from the sources first makes the cut arrow the one that
   // points back up the request's path, which is the arrow a reader would call the mistake
-  // a loop that passes through a queue or a fanout part (queue, stream, topic, pipeline) is legitimate, because the hop is asynchronous (a
-  // worker calling back into the API); it is still cut here so the order stays well defined, but it is reported as information and its
+  // a loop that passes through a queue, a fanout part (queue, stream, topic, pipeline) or a store's change arrow is legitimate, because the hop
+  // is asynchronous (a worker calling back into the API); it is still cut here so the order stays well defined, but it is reported as information and its
   // traffic is added back after the main pass (section 4), while a loop of live calls only is an error and is ignored completely
-  const isAsync = (i) => role(i) === 'queue' || role(i) === 'fanout'
+  // WHY a store counts: the rest of the engine already treats a store's outbound arrows (change data capture) as asynchronous (passesSync excludes
+  // stores, CALLS_ONWARD stops at them), so a loop closed through one is not a chain of live calls and must not be reported as a CYCLE
+  const isAsync = (i) => role(i) === 'queue' || role(i) === 'fanout' || role(i) === 'store'
   const state = new Uint8Array(n) // 0 not seen, 1 on the current path, 2 finished
   // async parts on the current path up to and including a part, so "is there one between v and u" is a subtraction, not a walk
   const asyncOnPath = new Int32Array(n)
@@ -133,7 +135,7 @@ const simulate = (doc, lookup) => {
           // the loop is v ... u plus this arrow
           if (asyncOnPath[u] - asyncOnPath[v] + (isAsync(v) ? 1 : 0) > 0) {
             looped[e] = 1
-            raise('info', 'ASYNC_LOOP', from[e], `The arrow from ${nameOf(from[e])} to ${nameOf(v)} closes a loop that passes through a queue or stream, which is a normal design. The run counts the traffic on this arrow once, after everything else, and does not follow it around again.`, e)
+            raise('info', 'ASYNC_LOOP', from[e], `The arrow from ${nameOf(from[e])} to ${nameOf(v)} closes a loop that passes through a queue, stream, topic, pipeline or a database's change arrow, which is a normal design. The run counts the traffic on this arrow once, after everything else, and does not follow it around again.`, e)
           } else {
             active[e] = 0
             raise('error', 'CYCLE', from[e], `The arrow from ${nameOf(from[e])} to ${nameOf(v)} closes a loop of live calls, so the run ignores it. Delete it, or put a queue in the loop so it is not a chain of live calls.`, e)
@@ -239,7 +241,7 @@ const simulate = (doc, lookup) => {
   const admR = new Float64Array(n) // what a part admits (less than inR only at a gateway over its limit)
   const admW = new Float64Array(n)
   const edgeRps = new Float64Array(m)
-  // the traffic on a cut async arrow as the first pass saw it, added back at its target in the second
+  // the traffic on a cut async arrow as the recording pass saw it (with the final shares), added back at its target in the final pass
   const loopR = new Float64Array(m)
   const loopW = new Float64Array(m)
   const reached = new Uint8Array(n)
@@ -292,7 +294,7 @@ const simulate = (doc, lookup) => {
     return { read: base.read * readMult, write: base.write * mult, instances: units, streamFactor }
   }
 
-  // one pass over the parts in topological order; inject is false for the first and true for the second (see below)
+  // one pass over the parts in topological order; inject is false for the passes that only measure and true for the final one (see below)
   const loadPass = (inject) => {
     for (const a of [inR, inW, streamR, streamW, reached, synchronous]) a.fill(0)
     // the second pass starts with the cut async arrows' traffic already waiting at their targets: the loop is counted once, not followed to a fixed point
@@ -346,16 +348,14 @@ const simulate = (doc, lookup) => {
         const er = aR * shareR[e]
         const ew = aW * shareW[e]
         if (looped[e]) {
-          // a cut async arrow is not followed; its traffic is kept from the first pass for the second
+          // WHY recorded only in a pass without injection, and its edgeRps never refreshed afterwards: the recording pass runs with the final shares,
+          // so the amount kept here is the one added back at the target, and the arrow shows exactly that amount (shown = injected); the final
+          // pass is not allowed to overwrite it, or the arrow, the target's load and what follows it would disagree
           if (!inject) {
             loopR[e] = er
             loopW[e] = ew
+            edgeRps[e] = er + ew
           }
-          // WHY a queue's cut arrow is shown with the second pass's numbers: the queue now admits its final load and splits it by its final
-          // shares, so its arrows must add up to what it admitted; the amount injected at the target stays the one counted before the
-          // pass, because the loop is counted once and not followed to a fixed point (any other cut arrow keeps showing what it carried
-          // in the first pass, which is the amount that was added back)
-          if (!inject || role(i) === 'queue') edgeRps[e] = er + ew
           continue
         }
         edgeRps[e] = er + ew
@@ -396,30 +396,32 @@ const simulate = (doc, lookup) => {
   }
 
   loadPass(false)
-  // the second pass is only needed when the first left something unsettled: a cut async arrow with traffic to add back, or a queue with
-  // several consumers, whose split depends on what each already carries from other callers (which the first pass, with an even split, shows)
+  // WHY the extra passes are decided here and nowhere else: a queue with several consumers needs a pass to see what each consumer already
+  // carries (the even-split pass 1) before its split can be re-weighted, and a cut async arrow needs its amount recorded under the FINAL
+  // shares, because a cut arrow can sit downstream of a re-weighted queue and would otherwise inject a stale pass-1 amount
   let multiQueue = false
   for (let i = 0; i < n; i++) if (role(i) === 'queue' && all[i].length > 1) multiQueue = true
   if (loops.length > 0 || multiQueue) {
-    // WHY weighted by spare capacity: consumers pull from a queue, so a busy one takes fewer messages and an idle one more; a consumer is then
-    // overloaded only if the queue as a whole cannot keep up, which is what QUEUE_BACKLOG says; if nothing is spare, or a consumer has no
-    // limit, the split stays even
-    for (let i = 0; i < n; i++) {
-      if (role(i) !== 'queue' || all[i].length < 2) continue
-      const { spares } = spareOf(i)
-      const total = spares === null ? 0 : spares.reduce((a, b) => a + b, 0)
-      if (total <= 0) continue
-      all[i].forEach((e, k) => {
-        shareR[e] = spares[k] / total
-        shareW[e] = spares[k] / total
-        // WHY recomputed here: the first pass recorded a cut arrow's traffic with the even split; the second pass must add back what the
-        // arrow carries with the new share (the first pass's admitted load times it), or the loop would re-inject a stale amount
-        if (looped[e]) {
-          loopR[e] = admR[i] * shareR[e]
-          loopW[e] = admW[i] * shareW[e]
-        }
-      })
+    if (multiQueue) {
+      // WHY weighted by spare capacity: consumers pull from a queue, so a busy one takes fewer messages and an idle one more; a consumer is then
+      // overloaded only if the queue as a whole cannot keep up, which is what QUEUE_BACKLOG says; if nothing is spare, or a consumer has no
+      // limit, the split stays even
+      for (let i = 0; i < n; i++) {
+        if (role(i) !== 'queue' || all[i].length < 2) continue
+        const { spares } = spareOf(i)
+        const total = spares === null ? 0 : spares.reduce((a, b) => a + b, 0)
+        if (total <= 0) continue
+        all[i].forEach((e, k) => {
+          shareR[e] = spares[k] / total
+          shareW[e] = spares[k] / total
+        })
+      }
+      // WHY a recording pass only when there is a loop: it measures the cut arrows' traffic with the final shares (no injection yet); without a
+      // loop the pass below already is the second pass, and without a multi-consumer queue pass 1 already used the final (even) shares
+      if (loops.length > 0) loadPass(false)
     }
+    // the final pass injects each cut arrow's recorded traffic at its target once: the loop is counted once, not followed to a fixed point
+    // (a documented approximation: what the injected traffic itself sends round the loop again is not added)
     loadPass(true)
   }
 

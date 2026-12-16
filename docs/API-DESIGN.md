@@ -253,9 +253,11 @@ It returns:
   - `NO_CLIENT`: nothing starts any traffic.
   - `CYCLE`: a loop of live calls is cut and named. The arrow that closes it (found by one depth-first walk from the
     clients, which also gives the topological order) is ignored in the run.
-  - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic or data pipeline is a normal design (a worker
+  - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic, pipeline or a database's change arrow is a normal design (a worker
     calling back into the API). Its closing arrow is still cut for the order, but its traffic is not lost: it is added at the
-    arrow's target in a second pass, once (the loop is not followed to a fixed point), and the arrow shows the traffic it carried. A queue's own loop arrow is the exception: it carries the queue's re-weighted share, so the queue's arrows always add up to what it admitted.
+    arrow's target in the final pass, once (the loop is not followed to a fixed point: what the added traffic itself sends round the
+    loop again is not counted). The amount is measured with the final queue shares (a multi-consumer queue is re-weighted first), and the
+    arrow shows exactly the amount that was added at its target.
   - `UNREACHABLE`: nothing sends this part traffic. A part that is itself unreached sends nothing, so what it points at
     is unreached too.
   - `OVERLOADED` and `HOT`.
