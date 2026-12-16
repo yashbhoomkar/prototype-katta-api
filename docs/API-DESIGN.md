@@ -33,8 +33,9 @@ From tech.katta.cc and the owner (2026-12-15):
    `/me` responses. On sign-in, `POST /me/sync` uploads it once. So the frontend has one data model, not two.
 5. **Slugs in URLs; numbers only for display.** A problem keeps its slug forever; its `number` (Problem 01) can
    change with the order.
-6. **Few, cheap calls per page.** The problem page is two calls: the problem (public, cached) and the workspace
-   (`/me`). Lists get ticks from one `/me/progress` call, not one call per row.
+6. **Few, cheap calls per page.** The problem page is the problem (public, cached, with its previous/next and links)
+   plus, when signed in, two small `/me` reads: its workspace and its status. Lists get ticks from one `/me/progress`
+   call, not one call per row.
 7. **Errors** are JSON: `{ "error": "<code or message>" }`, as the existing routes do. 400 bad input, 401 signed out,
    404 unknown slug, 409 conflict, 413 request body too large (a field over its own limit, such as `answer` or `design`, is `400` with a message), 429 too many writes.
 8. **Writes** (`PUT`, `POST`, `DELETE` under `/me`) need the session cookie and an `Origin` equal to
@@ -51,12 +52,22 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /articles` | `{ articles: [{ slug, type, series, title, dek, updated, readingMinutes }] }` | exists |
 | `GET /articles/:slug` | `{ article }` | exists |
 | `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated }] }` | exists; add `number` |
-| `GET /problems/:slug` | `{ problem }` (brief, requirements, constraints, other sections) | exists; add `number` |
+| `GET /problems/:slug` | `{ problem, nav, links }` (3.1.1) | exists; `nav` and `links` new (#49) |
 | `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
 
 - **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list
   is sorted by it. Filters stay out of the contract for now: the list is small, so the page can group by difficulty
   on its own. (The existing `?difficulty=` and `?topic=` keep working; nothing new is added.)
+- **The problem page's left panel and top bar (LeetCode's layout, #49).** `GET /problems/:slug` carries everything
+  the left panel and the top bar need, so they cost one cached call:
+  - **`problem`:** the file as written (header and sections), unchanged.
+  - **`nav: { prev, next }`:** the problems before and after this one in `number` order, each
+    `{ slug, number, title, difficulty }` or `null` at either end. They drive the top bar's ‹ › arrows.
+  - **`links: { articles, problems }`:** the problem's `related.articles` as `[{ slug, type, title }]` ("read first"),
+    and its optional `related.problems` as `[{ slug, number, title, difficulty }]` (LeetCode's "Similar questions"),
+    in the order the file lists them.
+  - All three are worked out once at startup; a slug that doesn't exist stops the start, as other links already do.
+  - The problem list drawer is `GET /problems` plus `GET /me/progress` for the ticks; neither changes.
 - **`/daily`:** the same pick for everyone on a UTC date, chosen by a fixed rotation over the problems and the
   articles, so it needs no database and caches until midnight UTC. The rotation is a pure function of the date, so a
   test can check it.
@@ -106,6 +117,7 @@ the same idea for a design instead of code.
 | Route | Body / returns | Notes |
 |---|---|---|
 | `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }` | One call gives every tick on every list |
+| `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
 | `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
