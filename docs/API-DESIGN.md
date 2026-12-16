@@ -289,14 +289,15 @@ It returns:
 | Route | Body / returns | Notes |
 |---|---|---|
 | `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }` | One call gives every tick on every list |
-| `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
+| `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked; once the judge exists, also `acceptedAt` (or `null`) from the submissions | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
 | `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
 
 - **"Solved" is the reader's own word** (owner, 2026-12-15): nobody else sees it, and nothing is ranked by it. Once the
-  judge exists, an Accepted submission also sets `acceptedAt` on the row, which only the judge writes; `DELETE` then
-  sets `status: null` and keeps the row, and `null` reads as no tick everywhere (`JUDGE.md` §9.2). It never goes back to `attempted` by itself.
+  judge exists, an Accepted submission also ticks it, and the separate "Accepted" mark is read from the submissions
+  (`acceptedAt` in the progress reads, `JUDGE.md` §9.2), so unticking never removes it. It never goes back to
+  `attempted` by itself.
 - The `PUT` routes answer `404` for unknown slugs, so a list can never fill with ticks for content that doesn't exist.
   `DELETE` is idempotent: it answers `204` for any slug, so a tick left on removed content can still be cleared.
 
@@ -320,11 +321,9 @@ It returns:
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/sync` | Body `{ progress: { <kind>: { <slug>: { status, at } } }, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; sent from `localStorage`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1). The frontend that sends this shape ships with the API that reads it; until every open page has reloaded, the API also accepts the old shape (`answer` as text, `canvas` as a document and one `updatedAt`), applying that one time to both halves. A local tick with no `at` never replaces a server `null` (an untick after Accepted). Returns `/me/progress` and `/me/stats` after the merge |
+| `POST /me/sync` | Body `{ progress: { <kind>: { <slug>: { status, at } } }, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; sent from `localStorage`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1). The frontend that sends this shape ships with the API that reads it; until every open page has reloaded, the API also accepts the old shape (`answer` as text, `canvas` as a document and one `updatedAt`), applying that one time to both halves. Returns `/me/progress` and `/me/stats` after the merge |
 
-- Merge rules: a tick is kept if either side has it (the higher status wins), except that a server row unticked after
-  an Accepted submission (`status: null`, `JUDGE.md` §9.2) takes a local status only when the local tick is newer than
-  the untick; each half of a workspace (`answer`, `canvas`) keeps the copy with the newer `updatedAt`, independently,
+- Merge rules: a tick is kept if either side has it (the higher status wins); each half of a workspace (`answer`, `canvas`) keeps the copy with the newer `updatedAt`, independently,
   and a half the sync replaces is written as an autosave writes it (its `version` goes up by one, so another tab still
   holding the old version gets `409`); activity dates are joined.
 - One request and one batched write per collection, whatever the size (at most 1 MB).
@@ -336,7 +335,7 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
 | `users` (exists) | person | adds `timezone`, `streak { current, longest, lastDay }` | `googleSub` unique |
-| `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at, acceptedAt (problems, set only by the judge)` | unique `(userId, kind, slug)` |
+| `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` (the Accepted mark lives in `submissions`, `JUDGE.md` §9.2) | unique `(userId, kind, slug)` |
 | `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
 

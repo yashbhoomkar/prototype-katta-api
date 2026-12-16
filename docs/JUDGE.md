@@ -429,7 +429,7 @@ Shown on every result, never changing the verdict:
   section. Code written to get round them on purpose (state hidden in a library object's attributes, behaviour that
   hangs on memory addresses of functions or classes) cheats only its own author, so it is out of scope: each such route
   we learn of becomes a CI escape test and a calibration wrong design (§8.4), and the submission behind each Accepted mark
-  (`acceptedBy`) keeps its files, so it can be checked. Memory addresses are in practice the same in both places, because the same Pyodide build
+  keeps its files (§9.2), so it can be checked. Memory addresses are in practice the same in both places, because the same Pyodide build
   runs the same Python in the same order (the browser and the server differ only in JavaScript), and the CI
   determinism test checks a set of reader functions and classes as well as objects.
 
@@ -447,7 +447,8 @@ not the interpreter**:
   `@raw-io`), `MemoryMax=` and `CPUQuota=`, all **per instance**: an instance judges one submission at a time, so
   runaway memory or a crash can only end that reader's own submission. `MemoryMax=` (1 GB) is a last resort; the
   limits below catch memory first. The API sends an idle instance `{ canvas, files, judge }` over its Unix socket,
-  `/run/judge-runner/<n>.sock` (systemd makes that directory with `RuntimeDirectory=judge-runner`, the one writable
+  `/run/judge-runner/<n>/sock` (systemd makes a directory per instance with `RuntimeDirectory=judge-runner/%i`, so
+  stopping one instance never removes another's socket; the one writable
   path under `ProtectSystem=strict`; the socket's group is shared with the API's user, mode 0660; a path socket works
   across `PrivateNetwork=yes`, which only separates network and abstract sockets), and gets the result back; the runner never touches the database.
 - **Inside an instance, two parts:** the **supervisor** (the main thread: the in-memory world, the scenario runner, the
@@ -512,7 +513,8 @@ not the interpreter**:
   API while it is written can't put the API in a restart loop. After a row's second counted expiry the submission ends as **Judge Error** ("please submit
   again"). Every re-run uses the judge loaded at that moment, and `judgeVersion` records it.
 - **Order of checks on Submit:** first a known `(userId, clientId)` returns the existing submission (a retried request
-  must get the id it can poll), then the one-pending check, then the waiting-count check, then the rate limits (§10). The rate
+  must get the id it can poll) if its problem is the one in the URL, and `409 { error: "client_id_reused" }` if it is
+  another problem's, then the one-pending check, then the waiting-count check, then the rate limits (§10). The rate
   limits are a per-reader counter (minute and day windows) that only an inserted submission increments, so a retried,
   pending or refused request never uses up the reader's quota; they are checked in the handler, not as middleware.
 - **Fair queue:** each reader can have **one** submission `queued` or `running` (every such row counts, whatever its
@@ -686,9 +688,11 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   Stored as given (code is not reformatted). Escaping in JSON can double the size of a body (newlines, quotes,
   backslashes), so the routes' body limits allow for that (§10).
 - **Canvas nodes get two optional fields** (both added to the canvas validator's allowed node keys, `NODE_KEYS` in
-  `backend/models/Canvas.js`, in step 2): `file`, a path in `files` (on compute, store, cache, topic and scheduler
+  `backend/models/Canvas.js`, in step 2): `file`, a path in `files` (validated with the path pattern above; on compute, store, cache, topic and scheduler
   parts), and `app`, a client id matching `^[a-z][a-z0-9_]{0,31}$` (on client parts; the judge checks it against the
-  problem's `clients`). They are strings, so they cannot be `props` (whose values are numbers and booleans, §3.3.3).
+  problem's `clients`). `checkNode` in the same file must also copy both into the
+  node it rebuilds (in a fixed key order, after `props`), or every save would drop them; a round-trip test covers it.
+  They are strings, so they cannot be `props` (whose values are numbers and booleans, §3.3.3).
   Canvases saved today stay valid, so this stays **format 1**: the format number changes only when an old document
   would stop being valid.
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
@@ -726,39 +730,28 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
-| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, restarts, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total (both counting **visible** tests only), hiddenPassed (all hidden tests passed, yes or no), results (compact, per visible test; for hidden tests only the first failed title, §7.2), score { maxRps, headroom, bottleneck } (in bands, §5.5), hints, ms (for us only, never returned to the reader: run time depends on what the code chose to do with hidden inputs), createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule |
+| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, restarts, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, finishedAt, passed, total (both counting **visible** tests only), hiddenPassed (all hidden tests passed, yes or no), results (compact, per visible test; for hidden tests only the first failed title, §7.2), score { maxRps, headroom, bottleneck } (in bands, §5.5), hints, ms (for us only, never returned to the reader: run time depends on what the code chose to do with hidden inputs), createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule; `(userId, verdict, problem, finishedAt)` for the Accepted marks |
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
-- When an Accepted run finishes, **progress is written first**, then the result. The progress write applies
-  only while the row has no `acceptedAt` (the first Accepted submission for the problem): it sets `solved`,
-  `acceptedAt` and `acceptedBy` (the submission id). Once `acceptedAt` is set, no later write touches progress, whether
-  it is a re-run after a crash or a later Accepted submission, so the judge can never undo an untick; a reader who
-  unticked and wants the tick back ticks by hand. The result is then written with a
-  plain update of the submission row (no upsert) that matches its `attempt` (§6.1). A crash between the two leaves the
-  row `running`; the watchdog re-runs it and, the judge being deterministic, writes the same result, so an Accepted
-  mark is never lost and no row has to be revisited. The progress write uses the guard the progress routes already use (`signedOutAfterWrite` in
-  `progressController.js`): write first, then check that the user still exists, and delete the row just written if
-  not. A check before the write would leave a window in which an account deletion is missed. Account deletion also
-  removes the reader's queued work from the runner.
+- **The Accepted mark is read from the submissions, not stored on the tick.** A problem is Accepted for a reader when
+  they have a `done` submission with verdict Accepted; its time is that submission's `finishedAt`. `GET /me/progress`
+  and `GET /me/progress/problems/:slug` add `acceptedAt` per problem from one indexed query on `submissions`
+  (`{ userId, verdict: "Accepted" }`, earliest per problem), and the page shows "Accepted" whenever it is there,
+  whatever the tick says. So the judge's record is one write (the result), it can't be faked by a hand tick, and
+  unticking never touches it: the progress row and its routes stay exactly as they are today.
+- When a run finishes, the result is written with a plain update of the submission row (no upsert) that matches its
+  `attempt` (§6.1). For an Accepted result the API then **ticks** the problem `solved` as a convenience, only if the
+  reader has no tick or an `attempted` one, with the guard the progress routes already use (`signedOutAfterWrite` in
+  `progressController.js`: write first, then check that the user still exists, and delete the row just written if
+  not; a check before the write would leave a window in which an account deletion is missed). If the API dies between
+  the two writes, the tick is simply missing: the Accepted mark doesn't depend on it, and nothing is re-applied later,
+  so the judge never re-ticks a problem the reader unticked. "Solved" stays the reader's own word (they can untick it
+  or tick a problem without the judge). Account deletion also removes the reader's queued work from the runner.
 - At most 50 per reader per problem: inserting the 51st deletes, in the same request, the oldest row that is not the
-  one named by `acceptedBy`, so the submission behind the Accepted mark keeps its files.
-- The **first Accepted** submission sets the problem's progress to `solved` and sets a separate field, `acceptedAt`
-  (its time). Only the judge writes `acceptedAt`; the hand-tick route `PUT /me/progress/...`
-  never touches it, and `DELETE` of the tick clears the row as now **unless `acceptedAt` is set**: then it sets `status:
-  null`, sets `at` to the time of the untick and keeps the row, so unticking never erases the judge's record. Everywhere a status is read, `null` means no
-  tick: `GET /me/progress` returns `{ status: null, at, acceptedAt }` and the list shows no tick but the Accepted mark;
-  the workspace's first save marks it `attempted` only when there is **no progress row** (as today), so a deliberate
-  untick is never overwritten by a later save or after "Start over"; and the sign-in sync replaces a server `null` with a local status only when the
-  local tick is newer than the server's `at` (the untick), so a tick made on another device before the untick never
-  brings it back. So "solved" stays the reader's own tick (they can
-  untick it or mark a problem solved without the judge), and `acceptedAt` is a fact that cannot be faked: the page shows
-  "Accepted" when it is set, whatever the tick says.
-- **Model changes this needs (step 4):** in `backend/models/Progress.js`, `status` is no longer `required` and may
-  be `null` (only the untick path writes `null`; `STATUSES` and the hand-tick route still accept only the named
-  statuses), and `acceptedAt` and `acceptedBy` are new optional fields. The progress reads (`getProgress`, `getProblemStatus`, which the
-  problem page uses for its tick, and the sync merge) add `acceptedAt` to what they read and return, and every count of progress
-  rows (`GET /me/stats` and its solved and attempted counts) counts only rows whose `status` is not `null`.
+  reader's earliest Accepted submission for the problem, so the Accepted mark and its files always remain.
+- **Changes this needs (step 4):** `finishedAt` on submissions, the index below, and the two progress reads gaining
+  `acceptedAt`. `backend/models/Progress.js`, `STATUSES`, `DELETE`, the stats counts and the sync merge don't change.
 - Account deletion gets a line for `submissions`.
 
 ## 10. Routes
@@ -804,8 +797,8 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
 All four answered yes by the owner on 2026-12-16:
 
 1. **Submit limits:** one at a time per reader, 10 a minute and 100 a day.
-2. **Accepted marks the problem solved and is recorded on its own (`acceptedAt`),** and hand-marked "solved" stays as
-   the reader's own tick.
+2. **Accepted marks the problem solved and is recorded on its own** (read from the Accepted submission), and
+   hand-marked "solved" stays as the reader's own tick.
 3. **Hidden tests show only the title of the first one that failed** (as Wrong Answer, whatever went wrong), and
    Submit shows scale figures in bands.
 4. **Two problems first** (the existing ones) before writing more problems in this format.
