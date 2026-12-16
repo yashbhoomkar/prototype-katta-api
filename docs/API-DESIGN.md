@@ -71,7 +71,7 @@ From tech.katta.cc and the owner (2026-12-15):
     and its optional `related.problems` as `[{ slug, number, title, difficulty }]` (LeetCode's "Similar questions"),
     in the order the file lists them.
   - All three are worked out once at startup; a slug that doesn't exist stops the start, as other links already do.
-  - The problem list drawer is `GET /problems` plus `GET /me/progress` for the ticks; neither changes.
+  - The problem list drawer is `GET /problems` plus `GET /me/progress` for the ticks (and, once the judge exists, the Accepted marks; `JUDGE.md` §9.2).
 - **`/daily`:** the same pick for everyone on a UTC date, chosen by a fixed rotation over the problems and the
   articles, so it needs no database and caches until midnight UTC. The rotation is a pure function of the date, so a
   test can check it.
@@ -288,7 +288,7 @@ It returns:
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }` | One call gives every tick on every list |
+| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at, acceptedAt } } }` | One call gives every tick on every list. Once the judge exists, `acceptedAt` comes from the submissions (one indexed query), and a problem that is Accepted but not ticked appears with `status: null` |
 | `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked; once the judge exists, also `acceptedAt` (or `null`) from the submissions | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
