@@ -12,8 +12,8 @@ const FIELDS = { _id: 0, answer: 1, canvas: 1 }
 // WHY the response is built as text: the canvas is stored as its canonical JSON text, so splicing it in as is means a read never parses
 // (and a save never re-stringifies) up to 63 KB; the text can only have come from validateCanvas's own JSON.stringify, so it is valid JSON
 // and cannot inject anything; the small parts still go through JSON.stringify so dates and strings are escaped properly
-// a missing half reads as an untouched one ('' / null, version 0, never saved), so a row the startup migration has not reached yet (or any row
-// without a half) answers normally instead of throwing a 500 on every read, save and 409
+// a missing half reads as an untouched one ('' / null, version 0, never saved) only so a malformed row can never turn a read into a 500;
+// old-shape rows are converted by the startup migration before any traffic, and no code writes that shape any more, so none should exist
 const answerJson = (a) => {
   const { text = '', version = 0, updatedAt = null } = a || {}
   return JSON.stringify({ text, version, updatedAt })
