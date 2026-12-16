@@ -203,7 +203,7 @@ to the default are dropped from the stored copy, so the canonical text stays sma
 | `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store |
 | `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go on to its targets, split evenly like a proxy's |
 | `store` | every database, object storage, file storage, data warehouse | End of the line. An arrow out of a store carries only its writes (change data capture), to a pipeline, stream, queue, search engine or warehouse |
-| `queue` | queue | Takes every message; its consumers share them |
+| `queue` | queue | Takes every message; its consumers pull them, so they share in proportion to what each has to spare (capacity for this traffic x the share not already busy with other callers), evenly when none has any spare |
 | `fanout` | event-stream, pubsub, data-pipeline | Every consumer gets every message. A stream's messages can be worked on by at most `partitions` instances of a consumer (a compute part counted in instances); whatever else the consumer receives can use them all |
 | `sink` | external-service, notification, identity, secrets, monitoring | Receives calls, and may still have a capacity; forwards nothing |
 
@@ -237,8 +237,10 @@ It returns:
 ```
 
 - **`capacity`** per part is the total requests per second it could take at the read/write mix it receives now
-  (`null` for a managed part, which is never the bottleneck); **`instances`** is the units it runs with after autoscale and
-  the stream cap (`null` when the block has no unit setting).
+  (`null` for a managed part, which is never the bottleneck); **`instances`** is the units it runs with, configured or
+  autoscaled (`null` when the block has no unit setting); **`streamInstances`** is present only when an event stream's
+  partitions limit a consumer, and says how many of those instances can work on the stream's messages. Autoscale does
+  not add instances for the stream's share beyond the partitions, because they could not help it.
 - **Status** per part: `ok` under 70 % busy, `hot` from 70 %, `overloaded` at 100 % or more. Latency grows with load by
   a queueing factor, `1 / (1 - utilisation)`, capped at 10×. An overloaded part has no latency, because its requests time out.
 - **Latency per client** follows the request:
@@ -249,8 +251,11 @@ It returns:
 - **Edges** carry the requests per second on each arrow, so the 3D canvas can animate the flow.
 - **Issues** each come with a plain message that says what to change:
   - `NO_CLIENT`: nothing starts any traffic.
-  - `CYCLE`: the loop is cut and named. The arrow that closes it (found by one depth-first walk from the clients, which also
-    gives the topological order) is ignored in the run.
+  - `CYCLE`: a loop of live calls is cut and named. The arrow that closes it (found by one depth-first walk from the
+    clients, which also gives the topological order) is ignored in the run.
+  - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic or data pipeline is a normal design (a worker
+    calling back into the API). Its closing arrow is still cut for the order, but its traffic is not lost: it is added at the
+    arrow's target in a second pass, once (the loop is not followed to a fixed point), and the arrow shows the traffic it carried.
   - `UNREACHABLE`: nothing sends this part traffic. A part that is itself unreached sends nothing, so what it points at
     is unreached too.
   - `OVERLOADED` and `HOT`.
@@ -265,7 +270,7 @@ It returns:
   - `SECRETS_PER_REQUEST`: fetching secrets on every request.
   - `RATE_LIMITED`: requests the gateway drops.
   - `CONSUMERS_CAPPED` (info): a consumer is set to more instances than the event stream it reads has partitions, so only that many work on the stream's messages.
-- An issue may carry `edge: { from, to }` when it is about one arrow (`CYCLE`, `ARROW_INTO_CLIENT`,
+- An issue may carry `edge: { from, to }` when it is about one arrow (`CYCLE`, `ASYNC_LOOP`, `ARROW_INTO_CLIENT`,
   `DIRECT_DATABASE_ACCESS`); `node` is the part to highlight, and is `null` for `NO_CLIENT`. Issues are sorted errors, then
   warnings, then info, then by the order of the parts, and cut at 100.
 - **Busy** (`utilisation`) is `reads / read capacity + writes / write capacity`, each term only when that capacity is finite

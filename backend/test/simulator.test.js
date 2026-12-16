@@ -321,6 +321,101 @@ test('data pipeline: delivers every event to its targets, is not a live path, an
   assert.ok(find(run([['c', 'client', { rps: 10 }], ['p', 'data-pipeline']], [['c', 'p']]), 'NO_CONSUMER', 'p'))
 })
 
+// Intent: a loop through an asynchronous hop is a normal design (a worker calling back into the API): information, not an error, and its traffic is not lost
+test('a loop through a queue, stream, topic or pipeline is ASYNC_LOOP info and its traffic is added back once', () => {
+  const loop = (component) => run(
+    [['c', 'client', { rps: 100, readRatio: 0 }], ['api', 'server', { instances: 10 }], ['x', component], ['w', 'worker', { instances: 10 }]],
+    [['c', 'api'], ['api', 'x'], ['x', 'w'], ['w', 'api']]
+  )
+  for (const component of ['queue', 'event-stream', 'pubsub', 'data-pipeline']) {
+    const r = loop(component)
+    const info = find(r, 'ASYNC_LOOP')
+    assert.strictEqual(info.severity, 'info', component)
+    assert.deepStrictEqual(info.edge, { from: 'w', to: 'api' })
+    assert.strictEqual(find(r, 'CYCLE'), undefined, component)
+    // neutral wording: no error advice and no "put a queue" suggestion
+    assert.doesNotMatch(info.message, /Delete|put a queue/, component)
+    assert.match(info.message, /once/)
+  }
+  const r = loop('queue')
+  // the worker's 100 writes a second go back to the API once: the API sees 100 + 100, and what follows sees the 200; the cut arrow shows the 100 it carried
+  assert.deepStrictEqual([r.nodes.api.read, r.nodes.api.write], [0, 200])
+  assert.deepStrictEqual([r.nodes.w.read, r.nodes.w.write], [0, 200])
+  assert.deepStrictEqual(r.edges.map((e) => e.rps), [100, 200, 200, 100])
+  // a loop whose only async part is the arrow's own target counts too
+  const back = run([['c', 'client', { rps: 10, readRatio: 0 }], ['q', 'queue'], ['w', 'worker', { instances: 4 }]], [['c', 'q'], ['q', 'w'], ['w', 'q']])
+  assert.ok(find(back, 'ASYNC_LOOP'))
+  assert.strictEqual(find(back, 'CYCLE'), undefined)
+  // a loop of live calls only is still an error, and it still says to use a queue
+  const live = run([['c', 'client', { rps: 10 }], ['a', 'server', { instances: 4 }], ['b', 'server', { instances: 4 }]], [['c', 'a'], ['a', 'b'], ['b', 'a']])
+  assert.strictEqual(find(live, 'CYCLE').severity, 'error')
+  assert.match(find(live, 'CYCLE').message, /put a queue in the loop/)
+  assert.strictEqual(find(live, 'ASYNC_LOOP'), undefined)
+  assert.strictEqual(live.edges[2].rps, 0)
+})
+
+// Intent: autoscale cannot help the stream's share of a consumer's load beyond the partitions, and the answer says so
+test('autoscale and stream partitions: instances for the stream share stop at the partitions, and the advice names the stream', () => {
+  // 200 writes from a stream of 2 partitions + 1000 direct: 2.4 instances' worth of work; the stream's 0.4 only ever uses 2 instances,
+  // so n = 5 is the first count where 1 / 5 x 2 + 0.4 / 2 = 0.6
+  const mixed = run(
+    [['c1', 'client', { rps: 200, readRatio: 0 }], ['c2', 'client', { rps: 1000, readRatio: 0 }], ['e', 'event-stream', { partitions: 2 }], ['s', 'server', { instances: 1, autoscale: true }]],
+    [['c1', 'e'], ['e', 's'], ['c2', 's']]
+  )
+  assert.strictEqual(mixed.nodes.s.instances, 5)
+  assert.strictEqual(mixed.nodes.s.streamInstances, 2)
+  assert.strictEqual(mixed.nodes.s.utilisation, 0.6)
+  assert.strictEqual(mixed.nodes.s.status, 'ok')
+  // a stream that alone is over the target cannot be helped by instances: the maximum is used, the part is overloaded, and the advice is partitions
+  const stream = run([['c', 'client', { rps: 1000, readRatio: 0 }], ['e', 'event-stream', { partitions: 2 }], ['s', 'server', { instances: 1, autoscale: true }]], [['c', 'e'], ['e', 's']])
+  assert.strictEqual(stream.nodes.s.instances, 10)
+  assert.strictEqual(stream.nodes.s.streamInstances, 2)
+  assert.strictEqual(stream.nodes.s.status, 'overloaded')
+  assert.match(find(stream, 'OVERLOADED', 's').message, /add partitions to the stream/)
+  // not limited by the partitions: no streamInstances, and the advice is instances
+  const free = run([['c', 'client', { rps: 1000, readRatio: 0 }], ['e', 'event-stream', { partitions: 20 }], ['s', 'server', { instances: 1, autoscale: true }]], [['c', 'e'], ['e', 's']])
+  assert.strictEqual(free.nodes.s.instances, 4)
+  assert.strictEqual('streamInstances' in free.nodes.s, false)
+  // overloaded by the direct load (the bigger share), the advice is the ordinary one
+  const direct = run(
+    [['c1', 'client', { rps: 10, readRatio: 0 }], ['c2', 'client', { rps: 20000, readRatio: 0 }], ['e', 'event-stream', { partitions: 2 }], ['s', 'server', { instances: 3 }]],
+    [['c1', 'e'], ['e', 's'], ['c2', 's']]
+  )
+  assert.match(find(direct, 'OVERLOADED', 's').message, /Raise its "Instances" setting/)
+})
+
+// Intent: consumers pull from a queue, so a busy one takes fewer messages: a consumer is overloaded only if the queue as a whole cannot keep up
+test('queue consumers share in proportion to what they have to spare', () => {
+  const at = (rps, workers) => run(
+    [['c', 'client', { rps, readRatio: 0 }], ['s', 'server', { instances: 20 }], ['q', 'queue'], ['w1', 'worker', workers[0]], ['w2', 'worker', workers[1]]],
+    [['c', 's'], ['s', 'q'], ['s', 'w1'], ['q', 'w1'], ['q', 'w2']]
+  )
+  // 400 a second go straight to w1 (5 instances = 500, 0.8 busy) and into the queue; w1 has 100 to spare and w2 (500) all of it:
+  // the queue's 400 split 100 : 500, so w1 gets 66.67 and w2 333.33, and neither is overloaded
+  const r = at(400, [{ instances: 5 }, { instances: 5 }])
+  assert.deepStrictEqual([r.nodes.w1.write, r.nodes.w2.write], [466.67, 333.33])
+  assert.strictEqual(r.nodes.w1.utilisation, 0.933)
+  assert.strictEqual(r.nodes.w2.utilisation, 0.667)
+  assert.strictEqual(find(r, 'OVERLOADED'), undefined)
+  assert.strictEqual(find(r, 'QUEUE_BACKLOG'), undefined)
+  // 700 a second: w1 is already past its limit with its own 700, so it takes nothing from the queue, w2 takes all 700 and the queue as a whole
+  // is short by 200 (500 to spare against 700 arriving)
+  const over = at(700, [{ instances: 5 }, { instances: 5 }])
+  assert.deepStrictEqual([over.edges[3].rps, over.edges[4].rps], [0, 700])
+  assert.match(find(over, 'QUEUE_BACKLOG', 'q').message, /700 per second.*only 500.*grows by 200/)
+  assert.strictEqual(find(over, 'UNREACHABLE'), undefined)
+  // nothing to spare anywhere: the split is even
+  const none = run(
+    [['c', 'client', { rps: 700, readRatio: 0 }], ['s', 'server', { instances: 20 }], ['q', 'queue'], ['w1', 'worker', { instances: 5 }], ['w2', 'worker', { instances: 5 }]],
+    [['c', 's'], ['s', 'q'], ['s', 'w1'], ['s', 'w2'], ['q', 'w1'], ['q', 'w2']]
+  )
+  assert.deepStrictEqual([none.edges[4].rps, none.edges[5].rps], [350, 350])
+  assert.match(find(none, 'QUEUE_BACKLOG', 'q').message, /only 0.*grows by 700/)
+  // a pubsub with the same wiring stays a full copy to each
+  const topic = run([['c', 'client', { rps: 400, readRatio: 0 }], ['t', 'pubsub'], ['w1', 'worker', { instances: 5 }], ['w2', 'worker', { instances: 5 }]], [['c', 't'], ['t', 'w1'], ['t', 'w2']])
+  assert.deepStrictEqual([topic.nodes.w1.write, topic.nodes.w2.write], [400, 400])
+})
+
 // Intent: an arrow out of a store is change data capture: it carries what was written and never what was read
 test('CDC: an arrow out of a store carries only its writes', () => {
   const r = run(
