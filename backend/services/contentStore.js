@@ -36,8 +36,10 @@ const listFiles = (dir, layout, errors) => {
 }
 
 // everything is validated before anything is served, so bad content stops the deploy rather than reaching readers
-// validate(obj, file) => errors; check(items) => errors needs the whole set; build(item) => { meta, body } is what gets served
-// compare orders the list; label names the content in the error message
+// validate(obj, file) => errors; check(items) => errors needs the whole set; build(item, context) => { meta, body } is what gets served
+// compare orders the validated items (it runs before build, so build can know each item's neighbours, which problem prev/next needs);
+// context is { index, items, bySlug }: the item's place in that sorted order, the sorted items, and a slug lookup built once for all of them
+// label names the content in the error message
 const loadContent = (dir, { validate, layout = 'flat', check = () => [], build, compare, label = 'Content' }) => {
   const errors = []
   const loaded = []
@@ -71,13 +73,15 @@ const loadContent = (dir, { validate, layout = 'flat', check = () => [], build, 
   // throw once with every problem listed so one deploy attempt shows all fixes
   if (errors.length) throw new Error(`${label} load failed:\n${errors.map((e) => `- ${e}`).join('\n')}`)
 
+  // sorted before building (not after) because a body may name its neighbours; compare only reads fields the file itself has
+  const items = loaded.map((l) => l.obj).sort(compare)
+  const itemsBySlug = new Map(items.map((item) => [item.slug, item]))
   // precompute the body and ETag once so requests do no work; data keeps the validated file for cross-checks
-  const entries = loaded.map(({ obj }) => {
-    const { meta, body } = build(obj)
+  const entries = items.map((obj, index) => {
+    const { meta, body } = build(obj, { index, items, bySlug: itemsBySlug })
     const json = JSON.stringify(body)
     return { ...meta, data: obj, json, etag: etagOf(json) }
   })
-  entries.sort(compare)
 
   // Map for O(1) lookups by slug, list for ordered listing
   const bySlug = new Map(entries.map((e) => [e.slug, e]))

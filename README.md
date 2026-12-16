@@ -58,7 +58,7 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 | `GET /v1/articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
 | `GET /v1/articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
 | `GET /v1/problems` | `200` `{"problems":[{slug,number,title,difficulty,topics,updated}]}` (header fields only), sorted by `number`. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
-| `GET /v1/problems/:slug` | `200` `{"problem":{...full problem, number}}`, or `404` `{"error":"Problem not found"}` |
+| `GET /v1/problems/:slug` | `200` `{"problem":{...full problem, number},"nav":{prev,next},"links":{articles,problems}}`, or `404` `{"error":"Problem not found"}`. `nav.prev` / `nav.next` are the neighbours in `number` order, each `{slug,number,title,difficulty}` or `null` at either end (the top bar's arrows). `links.articles` is `related.articles` as `[{slug,type,title}]`, `links.problems` is `related.problems` as `[{slug,number,title,difficulty}]` (`[]` when none), both in the order the file lists them. All three are built once at startup. Public, `ETag`/`304`. |
 | `POST /v1/auth/google` | Body `{credential,termsAccepted}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential or a wrong `termsAccepted` (`terms_required`), `401` failed verification or unverified email. Needs an `Origin` equal to `FRONTEND_ORIGIN`, else `403` `{"error":"bad_origin"}`. |
 | `GET /v1/auth/config` | `200` `{enabled:true,provider:'google',clientId,signinRequired,termsVersion}`. Public (a Google client ID is public by design), `Cache-Control: public, max-age=300`. |
 | `GET /v1/auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
@@ -69,6 +69,7 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 | `PUT /v1/me/problems/:slug/workspace` | Signed in. Body `{answer,design,version}`: `answer` a string of at most 50,000 characters, `design` `null` or a JSON object (not an array) of at most 200,000 bytes serialized, `version` an integer of 0 or more (`0` = first save, otherwise the version last seen). `200` `{workspace}` with `version + 1`. `400` names the bad field, `413` over about 510 KB (200,000 bytes of design + 6 bytes for each of 50,000 answer characters + 10 KB, computed in `models/Workspace.js`; clients must send compact JSON, `JSON.stringify`'s default output without `\uXXXX` escaping of non-ASCII text, because that limit is sized for it), `400` `design is too deeply nested` for a canvas the server cannot serialize, `409` `{error:"version_conflict",workspace}` (current copy, or `null` if deleted) when the version is stale or another tab saved first. The first save (`version: 0`) also marks the problem `attempted` unless it already has a status; later saves leave the tick alone, so unticking a problem sticks. `design` is kept as JSON text, so keys like `$type` or `a.b` are fine. |
 | `DELETE /v1/me/problems/:slug/workspace` | Signed in. `204`, also when there was none. Progress is left as it is. Works for any well-formed slug (`^[a-z0-9][a-z0-9-]{0,63}$`, otherwise `404`), even for a problem since removed from the content, so saved work can always be deleted. |
 | `GET /v1/me/progress` | Signed in. `200` `{articles:{<slug>:{status,at}},problems:{<slug>:{status,at}}}` from one query; ticks for slugs that no longer exist are left out. |
+| `GET /v1/me/progress/problems/:slug` | Signed in. `200` `{status,at}` for the one problem's tick, or `{status:null}` if never ticked (one indexed read; the "Solved" tick by the problem's title). Unknown problem `404` `{"error":"Problem not found"}`. `no-store`; no `Origin` needed. |
 | `PUT /v1/me/progress/articles/:slug` | Signed in. Body `{status:"read"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Article not found"}`. |
 | `PUT /v1/me/progress/problems/:slug` | Signed in. Body `{status:"attempted"\|"solved"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Problem not found"}`. |
 | `DELETE /v1/me/progress/:kind/:slug` | Signed in. `kind` is `articles` or `problems`. `204`, also when there was nothing; any other kind is `404` `{"error":"Not found"}`. |
@@ -103,12 +104,12 @@ Everything under `/v1/me` is personal: responses are `Cache-Control: no-store`, 
 
 ```
 { "format": 1, "slug", "number" (1, 2, 3 ...), "title", "difficulty" (easy|medium|hard), "topics": [1+ lowercase slugs], "updated" (YYYY-MM-DD),
-  "related": { "articles": [slugs] },
+  "related": { "articles": [slugs], "problems": [slugs] (optional) },
   "sections": [{ "id", "title", "blocks": [...] }] }
 ```
 
    `number` is the display number ("Problem 01"): a positive integer, unique across all problems, and the list is sorted by it. The slug never changes, the number may when the order does. `format` must be a known version. Format 1 requires the sections `brief`, `requirements` and `constraints`, first and in that order; more sections may follow, with unique lowercase ids and non-empty blocks. The required sections per version live in `FORMATS` in `backend/models/Problem.js`, so a new version is one entry. Block types come from the shared registry in `backend/models/blocks.js` (the same list articles use; a new type is one entry there).
-3. Every `related.articles` slug must be an existing article, and every article `lab` block's `problem` must be an existing problem. Restart the server: any error stops startup with every problem listed.
+3. Every `related.articles` slug must be an existing article, and every article `lab` block's `problem` must be an existing problem. `related.problems` (optional, LeetCode's "Similar questions") is an array of problem slugs, each an existing problem other than this one, with no repeats; it feeds `links.problems`, so the order is the order shown. The previous/next arrows (`nav`) need no field: they follow `number`. Restart the server: any error stops startup with every problem listed.
 
 ## Google sign-in flow
 

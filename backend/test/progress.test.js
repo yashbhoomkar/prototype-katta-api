@@ -159,3 +159,51 @@ test('a PUT for a user deleted mid-request removes its tick and answers 401', as
   assert.deepStrictEqual(await res.json(), { error: 'Signed out' })
   assert.strictEqual(await Progress.countDocuments({}), 0)
 })
+
+// Intent: the single status read is personal like the rest of /me, so a signed-out caller gets nothing
+test('GET /progress/problems/:slug is 401 when signed out', async () => {
+  const url = await serve()
+  assert.strictEqual((await call(url, 'GET', '/progress/problems/restaurant-search')).status, 401)
+})
+
+// Intent: a typo in the slug must be told apart from "not ticked yet", so the page never shows a tick slot for a problem that does not exist
+test('GET /progress/problems/:slug is 404 for an unknown problem', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const res = await call(url, 'GET', '/progress/problems/ghost', { cookie })
+  assert.strictEqual(res.status, 404)
+  assert.deepStrictEqual(await res.json(), { error: 'Problem not found' })
+})
+
+// Intent: before any tick the answer is { status: null } (the normal state of a new problem), then the PUT's own { status, at } after it,
+// and an untick returns it to null; a GET needs no Origin (reads are not state changes) and is never cached (it is personal)
+test('GET /progress/problems/:slug follows the tick, needs no Origin and is no-store', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const read = (origin) => call(url, 'GET', '/progress/problems/restaurant-search', { cookie, origin })
+
+  const empty = await read(null)
+  assert.strictEqual(empty.status, 200)
+  assert.strictEqual(empty.headers.get('cache-control'), 'no-store')
+  assert.deepStrictEqual(await empty.json(), { status: null })
+
+  const put = await (await putProblem(url, cookie, 'restaurant-search', { status: 'attempted' })).json()
+  assert.deepStrictEqual(await (await read(null)).json(), put)
+  const solved = await (await putProblem(url, cookie, 'restaurant-search', { status: 'solved' })).json()
+  assert.deepStrictEqual(await (await read(null)).json(), solved)
+
+  await call(url, 'DELETE', '/progress/problems/restaurant-search', { cookie })
+  assert.deepStrictEqual(await (await read(null)).json(), { status: null })
+})
+
+// Intent: one reader's tick must never show on another's page, and a tick on another problem or an article must not leak into this one
+test('GET /progress/problems/:slug is per user and per problem', async () => {
+  const url = await serve()
+  const ada = await signIn(url, 'good-1')
+  const bob = await signIn(url, 'good-2')
+  await putProblem(url, ada, 'restaurant-search', { status: 'solved' })
+  await putArticle(url, ada, 'caching', { status: 'read' })
+  assert.deepStrictEqual(await (await call(url, 'GET', '/progress/problems/restaurant-search', { cookie: bob })).json(), { status: null })
+  assert.deepStrictEqual(await (await call(url, 'GET', '/progress/problems/order-status-updates', { cookie: ada })).json(), { status: null })
+  assert.strictEqual((await (await call(url, 'GET', '/progress/problems/restaurant-search', { cookie: ada })).json()).status, 'solved')
+})

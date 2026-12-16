@@ -13,7 +13,7 @@ const createApp = require('../app')
 const contentRoot = path.join(__dirname, '..', '..', 'content')
 const siteFile = path.join(contentRoot, 'site.json')
 const articles = loadArticles(path.join(contentRoot, 'articles'))
-const problems = loadProblems(path.join(contentRoot, 'problems'))
+const problems = loadProblems(path.join(contentRoot, 'problems'), articles)
 const good = JSON.parse(fs.readFileSync(siteFile, 'utf8'))
 
 // writes a site file into a temp dir and returns its path

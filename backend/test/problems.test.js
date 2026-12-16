@@ -13,7 +13,12 @@ const createApp = require('../app')
 const contentRoot = path.join(__dirname, '..', '..', 'content')
 const realProblems = path.join(contentRoot, 'problems')
 const realArticles = path.join(contentRoot, 'articles')
-const sample = JSON.parse(fs.readFileSync(path.join(realProblems, 'restaurant-search.json'), 'utf8'))
+// the problems need the article store to build their links, so every load in this file goes through one real store
+const realArticleStore = loadArticles(realArticles)
+const load = (dir) => loadProblems(dir, realArticleStore)
+// related is reset because the committed file links to its sibling problem, which the one-file temp dirs below don't have; each test then
+// states the links it cares about, so a failure is about the rule under test and not a leftover dangling link
+const sample = { ...JSON.parse(fs.readFileSync(path.join(realProblems, 'restaurant-search.json'), 'utf8')), related: { articles: ['caching'] } }
 const article = JSON.parse(fs.readFileSync(path.join(realArticles, 'concept', 'caching.json'), 'utf8'))
 
 // writes { 'x.json': obj } into a temp dir and returns it
@@ -28,20 +33,22 @@ const makeDir = (files) => {
 
 // one-field tweaks of a known-good problem keep each failure case about a single rule
 const withChange = (change) => ({ ...sample, ...change })
+// a problem with its own slug and number, so a test can lay out a numbered set in a few lines
+const numbered = (slug, number, related = { articles: ['caching'] }) => withChange({ slug, number, title: `Title ${slug}`, related })
 const block = { t: 'p', x: 'x' }
 const section = (id) => ({ id, title: id, blocks: [block] })
 const sections = (...ids) => ids.map(section)
 
 // guards the deploy: if any committed problem is invalid, startup would fail in production
 test('every problem in the real content dir is valid and loads', () => {
-  const store = loadProblems(realProblems)
-  assert.deepStrictEqual(store.list.map((p) => p.slug), ['order-status-updates', 'restaurant-search'])
-  assert.match(store.bySlug.get('restaurant-search').etag, /^"[0-9a-f]{40}"$/)
+  const store = load(realProblems)
+  assert.ok(store.list.length > 0)
+  assert.match(store.list[0].etag, /^"[0-9a-f]{40}"$/)
 })
 
 // related.articles must be real articles; the real files prove the committed links are not dangling
 test('real problems link only to real articles', () => {
-  const problems = loadProblems(realProblems)
+  const problems = load(realProblems)
   const articles = loadArticles(realArticles)
   for (const { data } of problems.list) {
     for (const slug of data.related.articles) assert.ok(articles.bySlug.has(slug), slug)
@@ -83,13 +90,22 @@ const failures = {
   'uppercase topic': { 'restaurant-search.json': withChange({ topics: ['Search'] }) },
   'bad updated date': { 'restaurant-search.json': withChange({ updated: '13/12/2026' }) },
   'related is not an object': { 'restaurant-search.json': withChange({ related: [] }) },
+  'related.problems is not an array': { 'restaurant-search.json': withChange({ related: { articles: [], problems: 'other' } }) },
+  'related.problems holds a non-slug': { 'restaurant-search.json': withChange({ related: { articles: [], problems: ['Not A Slug'] } }) },
+  'related.problems holds a number': { 'restaurant-search.json': withChange({ related: { articles: [], problems: [2] } }) },
+  'related.problems lists the problem itself': { 'restaurant-search.json': withChange({ related: { articles: [], problems: ['restaurant-search'] } }) },
+  'related.problems repeats a slug': {
+    'restaurant-search.json': withChange({ related: { articles: [], problems: ['other', 'other'] } }),
+    'other.json': numbered('other', 3),
+  },
+  'related.problems names a missing problem': { 'restaurant-search.json': withChange({ related: { articles: [], problems: ['ghost'] } }) },
   'invalid JSON': { 'restaurant-search.json': '{ nope' },
   'stray non-JSON file': { 'restaurant-search.json': sample, 'notes.txt': 'hi' },
 }
 // generated from the table above so adding a rule means adding one line
 for (const [name, files] of Object.entries(failures)) {
   test(`fails fast: ${name}`, () => {
-    assert.throws(() => loadProblems(makeDir(files)), /Problem load failed/)
+    assert.throws(() => load(makeDir(files)), /Problem load failed/)
   })
 }
 
@@ -100,7 +116,7 @@ test('fails fast on a duplicate number, naming both files', () => {
     'beta.json': withChange({ slug: 'beta', number: 7 }),
     'gamma.json': withChange({ slug: 'gamma', number: 8 }),
   })
-  assert.throws(() => loadProblems(dir), (err) => {
+  assert.throws(() => load(dir), (err) => {
     assert.match(err.message, /beta\.json: duplicate number 7 \(also used by alpha\.json\)/)
     assert.doesNotMatch(err.message, /gamma/)
     return true
@@ -114,13 +130,77 @@ test('the list is sorted by number, not by difficulty or slug', () => {
     'a-medium.json': withChange({ slug: 'a-medium', number: 2, difficulty: 'medium' }),
     'z-hard.json': withChange({ slug: 'z-hard', number: 1, difficulty: 'hard' }),
   })
-  assert.deepStrictEqual(loadProblems(dir).list.map((p) => p.slug), ['z-hard', 'a-medium', 'b-easy'])
+  assert.deepStrictEqual(load(dir).list.map((p) => p.slug), ['z-hard', 'a-medium', 'b-easy'])
 })
 
-// Intent: the real files must carry the numbers the contract promises (order-status-updates is Problem 01)
-test('the real problems are numbered 1 and 2', () => {
-  const store = loadProblems(realProblems)
-  assert.deepStrictEqual(store.list.map((p) => [p.slug, p.number]), [['order-status-updates', 1], ['restaurant-search', 2]])
+// Intent: the numbering and order are the owner's to change as problems are added, so this pins the rules (unique, sorted) and not the
+// current content, which would fail on every new problem
+test('the real problems have unique numbers and the list is sorted by number', () => {
+  const { list } = load(realProblems)
+  const numbers = list.map((p) => p.number)
+  assert.strictEqual(new Set(numbers).size, numbers.length)
+  assert.deepStrictEqual(numbers, [...numbers].sort((a, b) => a - b))
+})
+
+// Intent: every related problem error is listed in one failure, so one deploy attempt shows all of them; the messages name the file
+test('related.problems errors are listed together', () => {
+  const dir = makeDir({
+    'unknown.json': numbered('unknown', 1, { articles: [], problems: ['ghost'] }),
+    'self.json': numbered('self', 2, { articles: [], problems: ['self'] }),
+    'dupe.json': numbered('dupe', 3, { articles: [], problems: ['unknown', 'unknown'] }),
+    'shape.json': numbered('shape', 4, { articles: [], problems: ['Not A Slug'] }),
+  })
+  assert.throws(() => load(dir), (err) => {
+    assert.match(err.message, /^Problem load failed/)
+    assert.match(err.message, /unknown\.json: related\.problems slug "ghost" does not exist/)
+    assert.match(err.message, /self\.json: related\.problems must not list the problem itself/)
+    assert.match(err.message, /dupe\.json: related\.problems must not repeat a slug/)
+    assert.match(err.message, /shape\.json: related\.problems must be an array of lowercase slugs/)
+    // each dangling slug is named once: the cross-store check does not repeat it
+    assert.strictEqual(err.message.split('"ghost"').length, 2)
+    return true
+  })
+})
+
+// Intent: a store built without the articles would drop every article link, so the wiring mistake must fail loudly at startup
+test('loadProblems requires the article store', () => {
+  assert.throws(() => loadProblems(realProblems), /needs the loaded article store/)
+})
+
+// Intent: the top bar's arrows follow number order, with null at both ends, whatever order the files sit in
+test('nav is the neighbour in number order, null at the ends', () => {
+  const dir = makeDir({ 'c.json': numbered('c', 30), 'a.json': numbered('a', 10), 'b.json': numbered('b', 20) })
+  const nav = (slug) => JSON.parse(load(dir).bySlug.get(slug).json).nav
+  const card = (slug, number) => ({ slug, number, title: `Title ${slug}`, difficulty: 'medium' })
+  assert.deepStrictEqual(nav('a'), { prev: null, next: card('b', 20) })
+  assert.deepStrictEqual(nav('b'), { prev: card('a', 10), next: card('c', 30) })
+  assert.deepStrictEqual(nav('c'), { prev: card('b', 20), next: null })
+})
+
+// Intent: a lone problem has no neighbours, so both arrows are null instead of pointing at itself
+test('nav of a single problem is empty on both sides', () => {
+  const body = JSON.parse(load(makeDir({ 'only.json': numbered('only', 1) })).bySlug.get('only').json)
+  assert.deepStrictEqual(body.nav, { prev: null, next: null })
+})
+
+// Intent: links keep the order the file lists them in (the author's reading order) and carry the fields the links need
+test('links resolve articles and problems in file order', () => {
+  const dir = makeDir({
+    'a.json': numbered('a', 1, { articles: ['caching'], problems: ['c', 'b'] }),
+    'b.json': numbered('b', 2),
+    'c.json': numbered('c', 3),
+  })
+  const { links } = JSON.parse(load(dir).bySlug.get('a').json)
+  const caching = realArticleStore.bySlug.get('caching')
+  assert.deepStrictEqual(links.articles, [{ slug: 'caching', type: caching.type, title: caching.title }])
+  assert.deepStrictEqual(links.problems.map((p) => p.slug), ['c', 'b'])
+  assert.deepStrictEqual(links.problems[0], { slug: 'c', number: 3, title: 'Title c', difficulty: 'medium' })
+})
+
+// Intent: related.problems is optional, so a problem without it has an empty list, not a missing key the page must guard
+test('links.problems is an empty list when the file has no related.problems', () => {
+  const { links } = JSON.parse(load(makeDir({ 'only.json': numbered('only', 1) })).bySlug.get('only').json)
+  assert.deepStrictEqual(links.problems, [])
 })
 
 // reviewers need all problems at once, not one per deploy
@@ -129,7 +209,7 @@ test('fails fast with every error listed', () => {
     'restaurant-search.json': withChange({ title: '', difficulty: 'brutal' }),
     'other.json': withChange({ slug: 'wrong' }),
   })
-  assert.throws(() => loadProblems(dir), (err) => {
+  assert.throws(() => load(dir), (err) => {
     assert.match(err.message, /restaurant-search\.json: title/)
     assert.match(err.message, /restaurant-search\.json: difficulty/)
     assert.match(err.message, /other\.json: slug/)
@@ -139,7 +219,7 @@ test('fails fast with every error listed', () => {
 
 // a wrong PROBLEMS_DIR must not boot an empty-but-healthy site
 test('fails when the problems dir is missing', () => {
-  assert.throws(() => loadProblems('/no/such/dir'), /content directory not found/)
+  assert.throws(() => load('/no/such/dir'), /content directory not found/)
 })
 
 // a future format is one table entry, so a new required list must really change what is demanded
@@ -147,7 +227,7 @@ test('a second format would use its own required sections', () => {
   const { FORMATS } = require('../models/Problem')
   FORMATS[2] = { required: ['brief'] }
   try {
-    const store = loadProblems(makeDir({ 'restaurant-search.json': withChange({ format: 2, sections: sections('brief') }) }))
+    const store = load(makeDir({ 'restaurant-search.json': withChange({ format: 2, sections: sections('brief') }) }))
     assert.strictEqual(store.list.length, 1)
   } finally {
     delete FORMATS[2]
@@ -163,19 +243,19 @@ test('cross-store links', async (t) => {
   })
 
   await t.test('related article missing fails', () => {
-    const problems = loadProblems(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['ghost'] } }) }))
+    const problems = load(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['ghost'] } }) }))
     assert.throws(() => checkCrossRefs(articles, problems), /related\.articles slug "ghost"/)
   })
 
   await t.test('lab block pointing at a missing problem fails', () => {
     const labbed = loadArticles(makeDir({ 'concept/caching.json': withLab('ghost') }))
-    const problems = loadProblems(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['caching'] } }) }))
+    const problems = load(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['caching'] } }) }))
     assert.throws(() => checkCrossRefs(labbed, problems), /lab problem "ghost"/)
   })
 
   await t.test('valid links pass', () => {
     const labbed = loadArticles(makeDir({ 'concept/caching.json': withLab('restaurant-search') }))
-    const problems = loadProblems(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['caching'] } }) }))
+    const problems = load(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['caching'] } }) }))
     checkCrossRefs(labbed, problems)
   })
 })
@@ -184,7 +264,7 @@ test('cross-store links', async (t) => {
 const serve = async () => {
   const app = createApp({
     store: loadArticles(realArticles),
-    problemStore: loadProblems(realProblems),
+    problemStore: load(realProblems),
     verifyToken: async () => ({}),
     sessionSecret: 'test',
     quiet: true,
@@ -241,6 +321,18 @@ test('problem routes', async (t) => {
     assert.deepStrictEqual(problem.sections.map((s) => s.id), ['brief', 'requirements', 'constraints'])
   })
 
+  // the left panel and top bar come from this one call; checked against the list so it holds whatever problems the content has
+  await t.test('every problem carries nav that matches the list and links that resolve', async () => {
+    const { problems } = await (await fetch(`${url}/v1/problems`)).json()
+    const card = (p) => p && { slug: p.slug, number: p.number, title: p.title, difficulty: p.difficulty }
+    for (const [i, p] of problems.entries()) {
+      const { nav, links } = await (await fetch(`${url}/v1/problems/${p.slug}`)).json()
+      assert.deepStrictEqual(nav, { prev: card(problems[i - 1]) || null, next: card(problems[i + 1]) || null })
+      for (const l of links.problems) assert.deepStrictEqual(l, card(problems.find((q) => q.slug === l.slug)))
+      assert.deepStrictEqual(Object.keys(links), ['articles', 'problems'])
+    }
+  })
+
   // missing problems must be a JSON 404 the frontend can show, not an HTML error page
   await t.test('unknown slug is 404', async () => {
     const res = await fetch(`${url}/v1/problems/ghost`)
@@ -266,5 +358,5 @@ test('cross-refs fail on a lab block in a problem that names a missing problem',
     related: { articles: [] },
   })
   const dir = makeDir({ 'restaurant-search.json': lab })
-  assert.throws(() => checkCrossRefs(loadArticles(realArticles), loadProblems(dir)), /lab problem "ghost"/)
+  assert.throws(() => checkCrossRefs(loadArticles(realArticles), load(dir)), /lab problem "ghost"/)
 })

@@ -8,6 +8,8 @@ const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
 const { checkCrossRefs } = require('./services/crossRefs')
+const User = require('./models/User')
+const Session = require('./models/Session')
 const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
 const PendingDeletion = require('./models/PendingDeletion')
@@ -42,7 +44,8 @@ const start = async () => {
   console.log(`Loaded ${store.list.length} articles`)
   // problems are files too, for the same reasons; the env override lets tests and previews point elsewhere
   const problemsDir = process.env.PROBLEMS_DIR || path.join(__dirname, '..', 'content', 'problems')
-  const problemStore = loadProblems(problemsDir)
+  // the problems need the loaded articles to build their links (this is why the articles load first)
+  const problemStore = loadProblems(problemsDir, store)
   console.log(`Loaded ${problemStore.list.length} problems`)
   // links between the two stores can only be checked once both have loaded
   checkCrossRefs(store, problemStore)
@@ -53,9 +56,10 @@ const start = async () => {
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
 
-  // the 409 on a double first save, the one-tick-per-slug rule and one note per deletion all rest on these unique indexes, so wait for them before
+  // the 409 on a double first save, the one-tick-per-slug rule, one note per deletion, one user per Google account (googleSub) and one session per
+  // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
-  await Promise.all([Workspace.init(), Progress.init(), PendingDeletion.init()])
+  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init()])
 
   // finish any account deletion that a crash or a database error left half done: once now, then hourly, so a failed delete
   // doesn't wait for the next restart; unref so the timer never keeps the process alive; only counts and error names are logged

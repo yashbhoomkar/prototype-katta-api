@@ -40,9 +40,18 @@ const validateProblem = (obj, file) => {
   }
   if (!isDate(obj.updated)) fail('updated must be a YYYY-MM-DD date')
 
-  // shape is checked here, existence in validateProblemLinks once the articles have loaded
+  // shape is checked here, existence of articles in validateProblemLinks once the articles have loaded and of problems in validateProblemRelated
   if (!isObject(obj.related) || !Array.isArray(obj.related.articles) || !obj.related.articles.every(isSlug)) {
-    fail('related must be { articles: [slugs] }')
+    fail('related must be { articles: [slugs], problems: [slugs] (optional) }')
+  } else if (obj.related.problems !== undefined) {
+    // "Similar questions" is optional, so a file without it stays valid; when present it must be a clean list: a repeat would show a
+    // link twice, and a problem listed as similar to itself would be a pointless link
+    const { problems } = obj.related
+    if (!Array.isArray(problems) || !problems.every(isSlug)) fail('related.problems must be an array of lowercase slugs')
+    else {
+      if (new Set(problems).size !== problems.length) fail('related.problems must not repeat a slug')
+      if (problems.includes(obj.slug)) fail('related.problems must not list the problem itself')
+    }
   }
 
   // a problem with no sections has nothing to show
@@ -83,6 +92,19 @@ const validateProblemNumbers = (problems) => {
   return errors
 }
 
+// a similar-problem link to a missing problem would be a dead link; the set is known as soon as the problems are read, so this is
+// part of the problem load (not the cross-store check) and the error names the file; runs over the problems that passed validateProblem
+const validateProblemRelated = (problems) => {
+  const slugs = new Set(problems.map((p) => p.slug))
+  const errors = []
+  for (const p of problems) {
+    for (const slug of p.related.problems || []) {
+      if (!slugs.has(slug)) errors.push(`${p.slug}.json: related.problems slug "${slug}" does not exist`)
+    }
+  }
+  return errors
+}
+
 // a lab block in a problem opens another problem in the canvas; a dangling slug would be a dead button
 const validateProblemLabs = (problems, problemSlugs) => {
   const errors = []
@@ -107,4 +129,4 @@ const validateProblemLinks = (problems, articleSlugs) => {
   return errors
 }
 
-module.exports = { DIFFICULTIES, FORMATS, validateProblem, validateProblemNumbers, validateProblemLinks, validateProblemLabs }
+module.exports = { DIFFICULTIES, FORMATS, validateProblem, validateProblemNumbers, validateProblemRelated, validateProblemLinks, validateProblemLabs }

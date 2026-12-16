@@ -12,6 +12,9 @@
   "related": {
     "articles": [
       "caching"
+    ],
+    "problems": [
+      "order-status-updates"
     ]
   },
   "sections": [
