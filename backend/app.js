@@ -9,11 +9,12 @@ const createProblemRoutes = require('./routes/problems')
 const createAuthRoutes = require('./routes/auth')
 const createMeRoutes = require('./routes/me')
 const createSiteRoutes = require('./routes/site')
+const createComponentRoutes = require('./routes/components')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
 // meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
-const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit }) => {
+const createApp = ({ store, problemStore, siteStore, componentStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit }) => {
   const app = express()
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(sessionSecret, secureCookie)
@@ -24,11 +25,11 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   // exposedHeaders because Retry-After is not a CORS-safelisted response header: without it a cross-origin frontend can't read the
   // limiter's backoff hint on a 429 and would have to guess how long to wait
   app.use(cors({ origin: origin || false, credentials: true, exposedHeaders: ['Retry-After'] }))
-  // the default 100 KB body limit for every route except the workspace save, which sets its own bigger limit in routes/me.js;
-  // this parser must skip it, or it would reject a 150 KB canvas with 413 before that route's parser (and sign-in) ever ran
+  // the default 100 KB body limit for every route except the two workspace saves, which set their own limits in routes/me.js;
+  // this parser must skip them, or it would reject a 150 KB answer with 413 before that route's parser (and sign-in) ever ran
   const parseJson = express.json()
-  // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace reaches the route and must skip this parser too
-  const WORKSPACE_PATH = /^\/v1\/me\/problems\/[^/]+\/workspace\/?$/i
+  // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace/Canvas reaches the route and must skip this parser too
+  const WORKSPACE_PATH = /^\/v1\/me\/problems\/[^/]+\/workspace\/(canvas|answer)\/?$/i
   app.use((req, res, next) => (WORKSPACE_PATH.test(req.path) ? next() : parseJson(req, res, next)))
   app.use(cookieParser())
   if (!quiet) app.use(logger)
@@ -43,11 +44,13 @@ const createApp = ({ store, problemStore, siteStore, verifyToken, googleClientId
   // routes are mounted per feature; articles are gated only when sign-in is required
   // site config is public and loaded first by the frontend; skipped when no store is injected (older tests build apps without one)
   if (siteStore) v1.use('/site', createSiteRoutes(siteStore))
+  // the components list is public like the site config: the canvas sidebar loads it before anyone signs in
+  if (componentStore) v1.use('/components', createComponentRoutes(componentStore))
   v1.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired, clientOrigin }, requireAuth))
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
-    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore,
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore,
   }, requireAuth))
   v1.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in

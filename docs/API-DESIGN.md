@@ -158,7 +158,7 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
 |---|---|---|
 | `GET /components` | `{ categories: [{ id, title }], providers: [{ id, title }], components: [{ id, title, category, provider, block, aliases, summary, retired? }] }` | The canvas sidebar. Built once at startup, `ETag`/`304`, `Cache-Control: public, max-age=300` |
 
-- **Two levels.** About 33 **generic building blocks** (`provider: null`, `block: null`), such as `load-balancer`,
+- **Two levels.** About 34 **generic building blocks** (`provider: null`, `block: null`), such as `load-balancer`,
   `cache`, `queue` and `sql-database`: the sidebar's default view, since system design interviews are drawn with these. Then
   **cloud services** from AWS, Google Cloud and Azure (`provider` set), each naming the block it fills (`block`), so
   a search for "cache" finds ElastiCache, Memorystore and Azure Cache for Redis together.

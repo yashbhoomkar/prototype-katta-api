@@ -1,0 +1,316 @@
+// tests: the canvas validator (models/Canvas.js), a plain function with no database: one valid document, then one failing case per rule
+const { test } = require('node:test')
+const assert = require('node:assert')
+const { validateCanvas, MAX_NODES, MAX_GROUPS, MAX_EDGES } = require('../models/Canvas')
+const { MAX_CANVAS_BYTES } = require('../models/Workspace')
+
+// a small fixed set stands in for the components file: these tests are about the canvas rules, not the list
+const IDS = new Set(['client', 'cache', 'sql-database', 'aws.elasticache'])
+
+// a fresh valid document each time, so a test can break one thing without touching the others
+const valid = () => ({
+  v: 1,
+  nodes: [
+    { id: 'n1', component: 'client', pos: [0, 0, 0] },
+    { id: 'n2', component: 'cache', pos: [4, 0, -2], label: 'Session cache', parent: 'g1' },
+  ],
+  groups: [{ id: 'g1', kind: 'region', label: 'Mumbai', pos: [0, 0, 0], size: [20, 12] }],
+  edges: [{ from: 'n1', to: 'n2', label: 'reads' }],
+  view: { target: [0, 0, 0], dist: 30, yaw: 42, pitch: 32 },
+})
+const check = (doc) => validateCanvas(doc, IDS)
+
+// Intent: the error says where the problem is, so the page and the reader can find it
+const refuses = (doc, pattern) => {
+  const r = check(doc)
+  assert.ok(r.error, `expected an error matching ${pattern}`)
+  assert.strictEqual(r.doc, undefined)
+  assert.match(r.error, pattern)
+}
+
+// Intent: the happy path returns both the canonical object and the exact text that is stored
+test('a valid full document is accepted and returned as canonical text', () => {
+  const r = check(valid())
+  assert.strictEqual(r.error, undefined)
+  assert.deepStrictEqual(r.doc, valid())
+  assert.strictEqual(r.text, JSON.stringify(valid()))
+})
+
+// Intent: the smallest legal canvas must work, or a new reader's first autosave would fail; view is optional
+test('empty arrays and no view are accepted, and the view is left out of the output', () => {
+  const r = check({ v: 1, nodes: [], groups: [], edges: [] })
+  assert.strictEqual(r.text, '{"v":1,"nodes":[],"groups":[],"edges":[]}')
+})
+
+// Intent: the same drawing must always become the same bytes, whatever order the client wrote its keys in
+test('output has a fixed key order and omits optional fields that are absent', () => {
+  const r = check({
+    edges: [{ to: 'n2', from: 'n1' }],
+    groups: [{ size: [2, 3], pos: [1, 1, 1], kind: 'zone', id: 'g1' }],
+    nodes: [{ pos: [1, 2, 3], component: 'client', id: 'n1' }, { parent: 'g1', pos: [1, 2, 3], label: 'x', component: 'cache', id: 'n2' }],
+    view: { pitch: 1, yaw: 2, dist: 3, target: [4, 5, 6] },
+    v: 1,
+  })
+  assert.strictEqual(r.text, '{"v":1,"nodes":[{"id":"n1","component":"client","pos":[1,2,3]},{"id":"n2","component":"cache","pos":[1,2,3],"label":"x","parent":"g1"}],'
+    + '"groups":[{"id":"g1","kind":"zone","pos":[1,1,1],"size":[2,3]}],"edges":[{"from":"n1","to":"n2"}],"view":{"target":[4,5,6],"dist":3,"yaw":2,"pitch":1}}')
+})
+
+// Intent: the camera is rounded to 2 decimals, and rounding must not turn a legal distance into 0
+test('view numbers are rounded to 2 decimals', () => {
+  const r = check({ ...valid(), view: { target: [1.234, -2.499, 0.001], dist: 12.3456, yaw: 10.006, pitch: 89.999 } })
+  assert.deepStrictEqual(r.doc.view, { target: [1.23, -2.5, 0], dist: 12.35, yaw: 10.01, pitch: 90 })
+  refuses({ ...valid(), view: { ...valid().view, dist: 0.004 } }, /^canvas\.view\.dist /)
+})
+
+// Intent: the top level must be a real object and refuse null with a pointer to the right way to clear
+test('the document must be an object; null is refused and points to DELETE', () => {
+  refuses(null, /^canvas must be an object, not null .*DELETE/)
+  for (const bad of [undefined, 'text', 7, [], true]) refuses(bad, /^canvas must be an object/)
+})
+
+// Intent: a new format is a new number, so an unknown or missing one is refused rather than guessed
+test('v must be 1', () => {
+  for (const v of [undefined, 0, 2, '1', null]) refuses({ ...valid(), v }, /^canvas\.v must be 1/)
+})
+
+// Intent: a typo or a field from a newer client must not be stored silently, at any level
+test('unknown keys are refused at every level, naming the path', () => {
+  refuses({ ...valid(), extra: 1 }, /^canvas\.extra /)
+  const node = valid(); node.nodes[1].colour = 'red'
+  refuses(node, /^canvas\.nodes\[1\]\.colour /)
+  const group = valid(); group.groups[0].colour = 'red'
+  refuses(group, /^canvas\.groups\[0\]\.colour /)
+  const edge = valid(); edge.edges[0].weight = 1
+  refuses(edge, /^canvas\.edges\[0\]\.weight /)
+  const view = valid(); view.view.fov = 60
+  refuses(view, /^canvas\.view\.fov /)
+  // a JSON key named __proto__ is an own property, so it is caught like any other
+  refuses(JSON.parse('{"v":1,"nodes":[],"groups":[],"edges":[],"__proto__":{}}'), /^canvas\.__proto__ /)
+})
+
+// Intent: the three lists are required, so a client cannot save a document that the page has to special-case
+test('nodes, groups and edges are required arrays', () => {
+  for (const name of ['nodes', 'groups', 'edges']) {
+    const missing = valid(); delete missing[name]
+    refuses(missing, new RegExp(`^canvas\\.${name} must be an array`))
+    refuses({ ...valid(), [name]: {} }, new RegExp(`^canvas\\.${name} must be an array`))
+  }
+})
+
+// Intent: the caps are inclusive, one past each is refused, and the message names the list and the limit
+test('200 nodes, 50 groups and 400 edges are accepted; one more of each is refused', () => {
+  const node = (i) => ({ id: `n${i}`, component: 'client', pos: [0, 0, 0] })
+  const group = (i) => ({ id: `g${i}`, kind: 'group', pos: [0, 0, 0], size: [1, 1] })
+  const nodes = (n) => Array.from({ length: n }, (_, i) => node(i))
+  const groups = (n) => Array.from({ length: n }, (_, i) => group(i))
+  // 400 distinct pairs from 200 nodes: each node to the next two
+  const edges = (n) => Array.from({ length: n }, (_, i) => ({ from: `n${i % 200}`, to: `n${(i % 200 + 1 + Math.floor(i / 200)) % 200}` }))
+  assert.strictEqual(MAX_NODES, 200)
+  assert.strictEqual(MAX_GROUPS, 50)
+  assert.strictEqual(MAX_EDGES, 400)
+  const full = check({ v: 1, nodes: nodes(200), groups: groups(50), edges: edges(400) })
+  assert.strictEqual(full.error, undefined)
+  refuses({ v: 1, nodes: nodes(201), groups: [], edges: [] }, /^canvas\.nodes must have at most 200 items/)
+  refuses({ v: 1, nodes: [], groups: groups(51), edges: [] }, /^canvas\.groups must have at most 50 items/)
+  refuses({ v: 1, nodes: nodes(200), groups: [], edges: edges(401) }, /^canvas\.edges must have at most 400 items/)
+})
+
+// Intent: ids appear in references and in the stored text, so they are short and quote-free
+test('ids must match the pattern', () => {
+  for (const id of ['', 'a b', 'a'.repeat(33), 'a"b', 'ä', 5, null, undefined]) {
+    const nodeDoc = valid(); nodeDoc.nodes[0].id = id
+    refuses(nodeDoc, /^canvas\.nodes\[0\]\.id must match \^\[A-Za-z0-9_-\]\{1,32\}\$/)
+    const groupDoc = valid(); groupDoc.groups[0].id = id
+    refuses(groupDoc, /^canvas\.groups\[0\]\.id must match/)
+  }
+  const ok = valid(); ok.nodes[0].id = 'A_b-9'.padEnd(32, 'z')
+  ok.edges = []
+  assert.strictEqual(check(ok).error, undefined)
+})
+
+// Intent: parents and arrows must never be ambiguous, so one id space covers nodes and groups
+test('ids are unique across nodes and groups together', () => {
+  const twoNodes = valid(); twoNodes.nodes[1].id = 'n1'
+  refuses(twoNodes, /^canvas\.nodes\[1\]\.id "n1" is already used/)
+  const twoGroups = valid(); twoGroups.groups.push({ ...twoGroups.groups[0] })
+  refuses(twoGroups, /^canvas\.groups\[1\]\.id "g1" is already used/)
+  const shared = valid(); shared.groups[0].id = 'n1'; shared.nodes[1].parent = 'n1'
+  refuses(shared, /^canvas\.groups\[0\]\.id "n1" is already used/)
+})
+
+// Intent: a node can only use a part the sidebar offers (a retired one still counts, because the Set holds every id)
+test('a node component must be in the components list', () => {
+  const doc = valid(); doc.nodes[0].component = 'quantum-database'
+  refuses(doc, /^canvas\.nodes\[0\]\.component is not a known component/)
+  for (const component of [undefined, 5, null]) {
+    const bad = valid(); bad.nodes[0].component = component
+    refuses(bad, /^canvas\.nodes\[0\]\.component /)
+  }
+  const service = valid(); service.nodes[0].component = 'aws.elasticache'
+  assert.strictEqual(check(service).error, undefined)
+})
+
+// Intent: whole numbers keep the document small and make grid snapping exact
+test('pos must be 3 whole numbers within range, for nodes and groups', () => {
+  for (const pos of [[0, 0], [0, 0, 0, 0], [0.5, 0, 0], ['1', 0, 0], [10001, 0, 0], [0, -10001, 0], [0, 0, null], 'x', undefined, [1e999, 0, 0]]) {
+    const n = valid(); n.nodes[1].pos = pos
+    refuses(n, /^canvas\.nodes\[1\]\.pos must be 3 whole numbers/)
+    const g = valid(); g.groups[0].pos = pos
+    refuses(g, /^canvas\.groups\[0\]\.pos must be 3 whole numbers/)
+  }
+  const edge = valid(); edge.nodes[0].pos = [10000, -10000, 10000]
+  assert.strictEqual(check(edge).error, undefined)
+})
+
+// Intent: a group needs a real, drawable footprint
+test('group size must be 2 whole numbers from 1 to 10,000', () => {
+  for (const size of [[0, 5], [5, 0], [1.5, 2], [10001, 2], [1, 2, 3], [1], 'x', undefined]) {
+    const g = valid(); g.groups[0].size = size
+    refuses(g, /^canvas\.groups\[0\]\.size must be 2 whole numbers/)
+  }
+})
+
+// Intent: only the kinds the client can draw are stored
+test('group kind must be one of the known kinds', () => {
+  for (const kind of ['planet', undefined, 5]) {
+    const g = valid(); g.groups[0].kind = kind
+    refuses(g, /^canvas\.groups\[0\]\.kind must be one of region, zone, network, subnet, group/)
+  }
+  for (const kind of ['region', 'zone', 'network', 'subnet', 'group']) {
+    const g = valid(); g.groups[0].kind = kind
+    assert.strictEqual(check(g).error, undefined)
+  }
+})
+
+// Intent: labels are shown on the canvas, so they are short strings; a limit is inclusive
+test('label limits: 60 characters on nodes and groups, 40 on edges, strings only', () => {
+  const ok = valid(); ok.nodes[0].label = 'x'.repeat(60); ok.groups[0].label = 'y'.repeat(60); ok.edges[0].label = 'z'.repeat(40)
+  assert.strictEqual(check(ok).error, undefined)
+  const n = valid(); n.nodes[0].label = 'x'.repeat(61)
+  refuses(n, /^canvas\.nodes\[0\]\.label must be a string of at most 60 characters/)
+  const g = valid(); g.groups[0].label = 'y'.repeat(61)
+  refuses(g, /^canvas\.groups\[0\]\.label must be a string of at most 60 characters/)
+  const e = valid(); e.edges[0].label = 'z'.repeat(41)
+  refuses(e, /^canvas\.edges\[0\]\.label must be a string of at most 40 characters/)
+  const notText = valid(); notText.nodes[0].label = 5
+  refuses(notText, /^canvas\.nodes\[0\]\.label /)
+  const nullLabel = valid(); nullLabel.edges[0].label = null
+  refuses(nullLabel, /^canvas\.edges\[0\]\.label /)
+})
+
+// Intent: a node can only sit inside a group, so a parent that is a node or does not exist is refused
+test('a node parent must be an existing group id', () => {
+  const missing = valid(); missing.nodes[1].parent = 'nope'
+  refuses(missing, /^canvas\.nodes\[1\]\.parent must be the id of a group/)
+  const aNode = valid(); aNode.nodes[1].parent = 'n1'
+  refuses(aNode, /^canvas\.nodes\[1\]\.parent must be the id of a group/)
+  const badShape = valid(); badShape.nodes[1].parent = 5
+  refuses(badShape, /^canvas\.nodes\[1\]\.parent /)
+  // a group listed after the node that uses it is fine
+  const forward = valid(); forward.nodes[0].parent = 'g1'
+  assert.strictEqual(check(forward).error, undefined)
+})
+
+// Intent: groups nest, but only inside other groups
+test('a group parent must be another existing group', () => {
+  const missing = valid(); missing.groups[0].parent = 'nope'
+  refuses(missing, /^canvas\.groups\[0\]\.parent must be the id of another group/)
+  const aNode = valid(); aNode.groups[0].parent = 'n1'
+  refuses(aNode, /^canvas\.groups\[0\]\.parent must be the id of another group/)
+})
+
+// a chain of groups g1 <- g2 <- ... (each the parent of the next), as a list ready for a document
+const chain = (length) => Array.from({ length }, (_, i) => ({ id: `g${i + 1}`, kind: 'group', pos: [0, 0, 0], size: [1, 1], ...(i > 0 && { parent: `g${i}` }) }))
+
+// Intent: four levels is the deepest real diagram, a fifth is refused, wherever in the list it sits
+test('groups nest at most 4 deep: 4 is accepted, 5 is refused', () => {
+  assert.strictEqual(check({ v: 1, nodes: [], groups: chain(4), edges: [] }).error, undefined)
+  refuses({ v: 1, nodes: [], groups: chain(5), edges: [] }, /^canvas\.groups\[4\]\.parent groups can nest at most 4 deep and never in a loop/)
+  // the deepest group listed first must be caught too
+  refuses({ v: 1, nodes: [], groups: chain(5).reverse(), edges: [] }, /^canvas\.groups\[0\]\.parent groups can nest at most 4 deep/)
+})
+
+// Intent: a group inside itself would make the page loop forever, so loops of any length are refused
+test('a group cycle is refused, including a group that is its own parent', () => {
+  const self = chain(1); self[0].parent = 'g1'
+  refuses({ v: 1, nodes: [], groups: self, edges: [] }, /^canvas\.groups\[0\]\.parent .*never in a loop/)
+  const two = chain(2); two[0].parent = 'g2'
+  refuses({ v: 1, nodes: [], groups: two, edges: [] }, /never in a loop/)
+  const three = chain(3); three[0].parent = 'g3'
+  refuses({ v: 1, nodes: [], groups: three, edges: [] }, /never in a loop/)
+})
+
+// Intent: arrows must point at real nodes, never at a group or at nothing
+test('edge endpoints must be existing node ids', () => {
+  const from = valid(); from.edges[0].from = 'nope'
+  refuses(from, /^canvas\.edges\[0\]\.from must be the id of a node/)
+  const to = valid(); to.edges[0].to = 'g1'
+  refuses(to, /^canvas\.edges\[0\]\.to must be the id of a node/)
+  const shape = valid(); shape.edges[0].from = 5
+  refuses(shape, /^canvas\.edges\[0\]\.from /)
+})
+
+// Intent: an arrow from a node to itself is meaningless on the canvas
+test('an edge may not join a node to itself', () => {
+  const doc = valid(); doc.edges[0] = { from: 'n1', to: 'n1' }
+  refuses(doc, /^canvas\.edges\[0\] must join two different nodes/)
+})
+
+// Intent: an arrow is identified by its from-to pair, so a repeat is refused, but the reverse pair is a different arrow (two-way traffic)
+test('a repeated from-to pair is refused, the reverse pair is not', () => {
+  const dup = valid(); dup.edges.push({ from: 'n1', to: 'n2', label: 'again' })
+  refuses(dup, /^canvas\.edges\[1\] repeats the arrow from "n1" to "n2"/)
+  const reverse = valid(); reverse.edges.push({ from: 'n2', to: 'n1' })
+  assert.strictEqual(check(reverse).error, undefined)
+})
+
+// Intent: the camera must be fully specified and within range, or the page cannot place it
+test('view fields are required and range-checked', () => {
+  const base = valid().view
+  const cases = {
+    target: [[0, 0], [0, 0, 'x'], [10001, 0, 0], [0, 0, 1e999], 'x', null],
+    dist: [0, -1, 1000.5, 'far', null, undefined],
+    yaw: [361, -361, 'x', undefined],
+    pitch: [91, -91, 'x', undefined],
+  }
+  for (const [field, values] of Object.entries(cases)) {
+    for (const value of values) {
+      const doc = valid(); doc.view = { ...base, [field]: value }
+      refuses(doc, new RegExp(`^canvas\\.view\\.${field} `))
+    }
+  }
+  refuses({ ...valid(), view: null }, /^canvas\.view must be an object/)
+  const edge = valid(); edge.view = { target: [-10000, 10000, 0], dist: 1000, yaw: -360, pitch: 90 }
+  assert.strictEqual(check(edge).error, undefined)
+})
+
+// Intent: the stored size is what is bounded (64 KB is also what keepalive can send), so a document that is legal piece by piece but too big is refused
+test('a canonical document over 64 KB is refused, and one just under it is accepted', () => {
+  const id = (prefix, i) => `${prefix}${i}`.padEnd(32, 'x')
+  const groups = Array.from({ length: 50 }, (_, i) => ({ id: id('g', i), kind: 'group', label: 'l'.repeat(60), pos: [-10000, -10000, -10000], size: [10000, 10000] }))
+  const nodes = Array.from({ length: 200 }, (_, i) => ({ id: id('n', i), component: 'client', pos: [-10000, -10000, -10000], label: 'l'.repeat(60), parent: groups[0].id }))
+  const edges = Array.from({ length: 400 }, (_, i) => ({ from: nodes[i % 200].id, to: nodes[(i % 200 + 1 + Math.floor(i / 200)) % 200].id, label: 'e'.repeat(40) }))
+  const big = { v: 1, nodes, groups, edges }
+  assert.ok(Buffer.byteLength(JSON.stringify(big)) > MAX_CANVAS_BYTES, 'the fixture must be over the limit')
+  refuses(big, /^canvas must be at most 65536 bytes when saved/)
+  // dropping edges until it fits proves the limit is on the size, not on the counts
+  let fits = null
+  for (let n = 400; n >= 0 && !fits; n -= 10) {
+    const r = check({ ...big, edges: edges.slice(0, n) })
+    if (!r.error) fits = r
+  }
+  assert.ok(fits)
+  assert.ok(Buffer.byteLength(fits.text) <= MAX_CANVAS_BYTES)
+  assert.ok(Buffer.byteLength(fits.text) > MAX_CANVAS_BYTES - 2000, 'and it is close to the limit')
+})
+
+// Intent: the check must stay linear (a full canvas validates in well under a frame), since it runs on every autosave
+test('a full canvas validates quickly', () => {
+  const nodes = Array.from({ length: 200 }, (_, i) => ({ id: `n${i}`, component: 'client', pos: [i, 0, 0] }))
+  const edges = Array.from({ length: 400 }, (_, i) => ({ from: `n${i % 200}`, to: `n${(i % 200 + 1 + Math.floor(i / 200)) % 200}` }))
+  const doc = { v: 1, nodes, groups: [], edges }
+  const start = process.hrtime.bigint()
+  for (let i = 0; i < 100; i++) check(doc)
+  const ms = Number(process.hrtime.bigint() - start) / 1e6 / 100
+  assert.ok(ms < 10, `took ${ms} ms per validation`)
+})

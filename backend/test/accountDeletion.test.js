@@ -21,7 +21,7 @@ const seed = async (googleSub) => {
   const user = await User.create({ googleSub, email: `${googleSub}@example.com` })
   const now = new Date()
   await Session.create({ tokenHash: `hash-${googleSub}`, userId: user._id, expiresAt: new Date(now.getTime() + 60000) })
-  await Workspace.create({ userId: user._id, problem: 'restaurant-search', version: 1, updatedAt: now })
+  await Workspace.create({ userId: user._id, problem: 'restaurant-search', updatedAt: now })
   await Progress.create({ userId: user._id, kind: 'article', slug: 'caching', status: 'read', at: now })
   return user._id
 }
@@ -46,7 +46,7 @@ test('a failed user delete, then retry: note removed, the account and all data s
   t.mock.restoreAll()
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
   // work saved after the failure
-  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
+  await Workspace.create({ userId: id, problem: 'order-status-updates', updatedAt: new Date() })
 
   assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 0, finished: 0, abandoned: 1 })
   assert.strictEqual(await PendingDeletion.countDocuments({}), 0)
@@ -81,7 +81,7 @@ test('a failed data delete after the commit, then retry: data gone, note kept in
 test('an orphan workspace for a gone user with a note is swept by the retry', async () => {
   const id = await seed('g-a')
   await deleteAccount(id)
-  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
+  await Workspace.create({ userId: id, problem: 'order-status-updates', updatedAt: new Date() })
   await retryPendingDeletions({ minAgeMs: 0 })
   assert.strictEqual(await Workspace.countDocuments({ userId: id }), 0)
 })
@@ -155,7 +155,7 @@ test('the retry does not delete a note that was refreshed after it read the user
   assert.strictEqual(await PendingDeletion.countDocuments({ userId: id }), 1)
 
   // a late save's row for the now-gone user, which only a surviving note lets the next run sweep
-  await Workspace.create({ userId: id, problem: 'order-status-updates', version: 1, updatedAt: new Date() })
+  await Workspace.create({ userId: id, problem: 'order-status-updates', updatedAt: new Date() })
   assert.deepStrictEqual(await retryPendingDeletions({ minAgeMs: 0 }), { swept: 1, finished: 0, abandoned: 0 })
   assert.strictEqual(await rowsOf(id), 0)
 })

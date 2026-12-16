@@ -1,0 +1,52 @@
+{
+  "categories": [
+    {"id": "edge", "title": "Clients and edge"},
+    {"id": "compute", "title": "Compute"},
+    {"id": "data", "title": "Data and storage"},
+    {"id": "messaging", "title": "Messaging"},
+    {"id": "security", "title": "Security"},
+    {"id": "operations", "title": "Operations"},
+    {"id": "ai", "title": "AI"}
+  ],
+  "providers": [
+    {"id": "aws", "title": "AWS"},
+    {"id": "gcp", "title": "Google Cloud"},
+    {"id": "azure", "title": "Microsoft Azure"}
+  ],
+  "components": [
+    {"id": "client", "title": "Client", "category": "edge", "provider": null, "block": null, "aliases": ["browser", "mobile", "app", "user", "frontend", "web"], "summary": "The browser, mobile app or device that sends requests to your system."},
+    {"id": "dns", "title": "DNS", "category": "edge", "provider": null, "block": null, "aliases": ["domain", "name server", "route53", "cloud dns"], "summary": "Turns a domain name into the address of the server that should answer, and can route users by location or health."},
+    {"id": "cdn", "title": "CDN", "category": "edge", "provider": null, "block": null, "aliases": ["content delivery network", "edge cache", "cloudfront", "cloudflare", "akamai"], "summary": "Caches content in many places close to users, so pages and files load fast and the origin does less work."},
+    {"id": "waf", "title": "Web firewall (WAF)", "category": "edge", "provider": null, "block": null, "aliases": ["firewall", "web application firewall", "security", "ddos"], "summary": "Filters incoming web traffic and blocks common attacks such as SQL injection and bad bots before they reach the app."},
+    {"id": "load-balancer", "title": "Load balancer", "category": "edge", "provider": null, "block": null, "aliases": ["lb", "nginx", "haproxy", "alb", "elb", "reverse proxy"], "summary": "Spreads incoming requests across many servers and stops sending traffic to servers that fail their health checks."},
+    {"id": "api-gateway", "title": "API gateway", "category": "edge", "provider": null, "block": null, "aliases": ["gateway", "rate limiting", "throttling", "kong", "reverse proxy"], "summary": "The single front door of an API: routing, authentication and rate limiting in one place."},
+    {"id": "external-service", "title": "External service", "category": "edge", "provider": null, "block": null, "aliases": ["third party", "payment", "stripe", "webhook", "saas"], "summary": "A third-party system you call but do not run, such as a payment provider or an email sender."},
+    {"id": "server", "title": "App server", "category": "compute", "provider": null, "block": null, "aliases": ["vm", "virtual machine", "container", "ec2", "instance", "backend", "kubernetes"], "summary": "A machine or container that runs your application code and answers requests."},
+    {"id": "function", "title": "Serverless function", "category": "compute", "provider": null, "block": null, "aliases": ["lambda", "faas", "serverless", "cloud functions"], "summary": "Code that runs on demand in response to an event or request, with no server to manage and billing per use."},
+    {"id": "worker", "title": "Background worker", "category": "compute", "provider": null, "block": null, "aliases": ["job", "consumer", "async", "background job", "celery", "sidekiq"], "summary": "A process that takes jobs from a queue and does slow work, such as sending email or resizing images, outside the request."},
+    {"id": "scheduler", "title": "Scheduler", "category": "compute", "provider": null, "block": null, "aliases": ["cron", "timer", "batch", "cron job"], "summary": "Starts jobs at set times or intervals, like a cron job, so recurring work happens without anyone triggering it."},
+    {"id": "workflow", "title": "Workflow", "category": "compute", "provider": null, "block": null, "aliases": ["orchestration", "state machine", "saga", "step functions", "temporal"], "summary": "Runs a multi-step process in order, with retries, waits and branches, and remembers where it got to if a step fails."},
+    {"id": "sql-database", "title": "SQL database", "category": "data", "provider": null, "block": null, "aliases": ["relational", "rdbms", "postgres", "postgresql", "mysql", "rds"], "summary": "Stores data in tables with a fixed schema and supports joins and transactions."},
+    {"id": "key-value-store", "title": "Key-value store", "category": "data", "provider": null, "block": null, "aliases": ["kv", "dynamodb", "redis", "dynamo"], "summary": "Looks up a value by its key very quickly and scales out easily; best for simple access patterns."},
+    {"id": "document-database", "title": "Document database", "category": "data", "provider": null, "block": null, "aliases": ["nosql", "mongodb", "json", "firestore", "cosmos"], "summary": "Stores flexible JSON-like documents that can differ from one record to the next."},
+    {"id": "wide-column-database", "title": "Wide-column database", "category": "data", "provider": null, "block": null, "aliases": ["cassandra", "bigtable", "hbase", "nosql"], "summary": "Spreads huge tables across many machines and absorbs very high write rates; queries are designed around the key."},
+    {"id": "graph-database", "title": "Graph database", "category": "data", "provider": null, "block": null, "aliases": ["neo4j", "relationships", "social graph", "neptune"], "summary": "Stores items and the relationships between them, so questions like friends of friends stay fast."},
+    {"id": "time-series-database", "title": "Time-series database", "category": "data", "provider": null, "block": null, "aliases": ["metrics", "influxdb", "timescale", "prometheus", "iot"], "summary": "Stores measurements stamped with a time, such as metrics or sensor readings, and queries them over time ranges."},
+    {"id": "search-engine", "title": "Search engine", "category": "data", "provider": null, "block": null, "aliases": ["full text", "elasticsearch", "opensearch", "solr", "lucene", "text search"], "summary": "Indexes text so people can search it by keyword, with ranking, typo tolerance and filters."},
+    {"id": "vector-database", "title": "Vector database", "category": "data", "provider": null, "block": null, "aliases": ["embeddings", "similarity search", "semantic search", "pinecone", "pgvector", "rag"], "summary": "Stores embeddings and finds the closest matches by meaning, used for similarity search and AI retrieval."},
+    {"id": "cache", "title": "Cache", "category": "data", "provider": null, "block": null, "aliases": ["redis", "memcached", "in-memory", "memory", "ttl"], "summary": "Keeps frequently read data in fast memory so repeat requests skip the slower database."},
+    {"id": "object-storage", "title": "Object storage", "category": "data", "provider": null, "block": null, "aliases": ["blob", "s3", "files", "bucket", "images", "video"], "summary": "Stores large files such as images, videos and backups as objects, cheaply and almost without limit."},
+    {"id": "file-storage", "title": "File storage", "category": "data", "provider": null, "block": null, "aliases": ["nfs", "shared disk", "efs", "network drive", "filesystem"], "summary": "A shared file system that many servers can mount and use like a local folder."},
+    {"id": "data-warehouse", "title": "Data warehouse", "category": "data", "provider": null, "block": null, "aliases": ["analytics", "olap", "bigquery", "redshift", "snowflake", "bi"], "summary": "Holds large amounts of history organised for analytics, so reports and dashboards can scan it quickly."},
+    {"id": "data-pipeline", "title": "Data pipeline (ETL)", "category": "data", "provider": null, "block": null, "aliases": ["etl", "elt", "batch", "spark", "airflow", "ingestion"], "summary": "Moves data from one place to another and cleans or reshapes it on the way, in batches or as a stream."},
+    {"id": "queue", "title": "Queue", "category": "messaging", "provider": null, "block": null, "aliases": ["message queue", "sqs", "rabbitmq", "buffer", "async"], "summary": "Holds messages until a consumer takes them, so work can be done later and traffic spikes are smoothed out."},
+    {"id": "event-stream", "title": "Event stream", "category": "messaging", "provider": null, "block": null, "aliases": ["kafka", "kinesis", "log", "streaming", "event hubs"], "summary": "An ordered, replayable log of events that many consumers can read at their own pace."},
+    {"id": "pubsub", "title": "Pub/sub", "category": "messaging", "provider": null, "block": null, "aliases": ["topic", "publish subscribe", "sns", "fan-out", "fanout", "broadcast"], "summary": "Publishers send a message to a topic and every subscriber gets a copy, so senders need not know who is listening."},
+    {"id": "notification", "title": "Notifications", "category": "messaging", "provider": null, "block": null, "aliases": ["push", "email", "sms", "push notification", "ses", "fcm", "apns"], "summary": "Sends push, email or SMS messages to users."},
+    {"id": "realtime-gateway", "title": "Real-time gateway (WebSocket)", "category": "messaging", "provider": null, "block": null, "aliases": ["websocket", "websockets", "socket", "chat", "push", "live", "sse"], "summary": "Keeps long-lived connections open to many clients so the server can push updates instantly, as in chat or live scores."},
+    {"id": "identity", "title": "Identity and sign-in", "category": "security", "provider": null, "block": null, "aliases": ["auth", "authentication", "oauth", "sso", "login", "cognito", "iam", "oidc"], "summary": "Handles sign-up, login, sessions and permissions, including social login and single sign-on."},
+    {"id": "secrets", "title": "Secrets manager", "category": "security", "provider": null, "block": null, "aliases": ["vault", "kms", "keys", "credentials", "password", "encryption"], "summary": "Stores passwords, keys and tokens safely, hands them to apps at run time and can rotate them."},
+    {"id": "monitoring", "title": "Monitoring", "category": "operations", "provider": null, "block": null, "aliases": ["observability", "logging", "metrics", "alerts", "grafana", "datadog", "tracing"], "summary": "Collects metrics, logs and traces and raises alerts, so you know when something is wrong."},
+    {"id": "ml-model", "title": "ML model", "category": "ai", "provider": null, "block": null, "aliases": ["machine learning", "ai", "llm", "inference", "prediction", "recommendation", "model serving"], "summary": "A trained model that serves predictions, recommendations or generated text and images through an API."}
+  ]
+}

@@ -3,16 +3,16 @@ const express = require('express')
 const { createMeController } = require('../controllers/meController')
 const { createWorkspaceController } = require('../controllers/workspaceController')
 const { createProgressController } = require('../controllers/progressController')
-const { MAX_BODY_BYTES } = require('../models/Workspace')
+const { CANVAS_BODY_LIMIT, ANSWER_BODY_LIMIT } = require('../models/Workspace')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../middleware/writeGuards')
 
 // every route here acts on the caller's own account, so every route carries the guards
-const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore }, requireAuth) => {
-  // both stores are required: without them the first progress or workspace request would die with a TypeError (a 500 on a user's
+const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore, componentStore }, requireAuth) => {
+  // all three stores are required: without them the first progress or workspace request would die with a TypeError (a 500 on a user's
   // request), so a wiring mistake is made to fail when the app is built, at startup or in a test
-  if (!articleStore || !problemStore) throw new Error('createMeRoutes needs articleStore and problemStore')
+  if (!articleStore || !problemStore || !componentStore) throw new Error('createMeRoutes needs articleStore, problemStore and componentStore')
   const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
-  const { requireProblem, requireSlugShape, getWorkspace, putWorkspace, deleteWorkspace } = createWorkspaceController(problemStore)
+  const { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, deleteWorkspace } = createWorkspaceController(problemStore, componentStore.ids)
   const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore })
   const router = express.Router()
 
@@ -32,12 +32,14 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   router.put('/progress/problems/:slug', ...guards, putProblem)
   router.delete('/progress/:kind/:slug', ...guards, deleteProgress)
 
-  // a workspace holds a design of up to 200 KB plus an answer of up to 50,000 characters, so this route alone accepts a bigger body
-  // than the 100 KB default; the limit is computed from those constants (see MAX_BODY_BYTES) so it can't fall behind them
-  // it is a route-level parser so it only runs after sign-in, the Origin check and the slug check, and app.js skips the default parser for this path
-  const workspaceJson = express.json({ limit: MAX_BODY_BYTES })
+  // the two halves are saved by separate routes so dragging a part never resends the answer and typing never conflicts with the canvas
+  // each has its own body limit, computed from the half's own maximum (see models/Workspace.js), so neither can fall behind its constants
+  // they are route-level parsers so they only run after sign-in, the Origin check and the slug check, and app.js skips the default parser for these paths
+  const canvasBody = express.json({ limit: CANVAS_BODY_LIMIT })
+  const answerBody = express.json({ limit: ANSWER_BODY_LIMIT })
   router.get('/problems/:slug/workspace', ...guards, requireProblem, getWorkspace)
-  router.put('/problems/:slug/workspace', ...guards, requireProblem, workspaceJson, putWorkspace)
+  router.put('/problems/:slug/workspace/canvas', ...guards, requireProblem, canvasBody, putCanvas)
+  router.put('/problems/:slug/workspace/answer', ...guards, requireProblem, answerBody, putAnswer)
   // delete needs only a slug-shaped name, not a current problem: a reader must be able to remove the saved work for a problem
   // that was later removed from the content, or that data could never be deleted (account deletion is the only other way)
   router.delete('/problems/:slug/workspace', ...guards, requireSlugShape, deleteWorkspace)

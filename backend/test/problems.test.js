@@ -6,6 +6,7 @@ const os = require('os')
 const path = require('path')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
+const { loadComponents } = require('../services/componentStore')
 const { checkCrossRefs } = require('../services/crossRefs')
 const createApp = require('../app')
 
@@ -265,6 +266,7 @@ const serve = async () => {
   const app = createApp({
     store: loadArticles(realArticles),
     problemStore: load(realProblems),
+    componentStore: loadComponents(path.join(__dirname, '..', '..', 'content', 'components.json')),
     verifyToken: async () => ({}),
     sessionSecret: 'test',
     quiet: true,

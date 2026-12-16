@@ -1,44 +1,39 @@
-// controller: the signed-in reader's workspace (written answer and canvas) for one problem
+// controller: the signed-in reader's workspace (the canvas and the written answer) for one problem
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
-const { MAX_ANSWER_LENGTH, MAX_DESIGN_BYTES } = require('../models/Workspace')
-const { isObject, isSlug } = require('../models/rules')
+const { MAX_ANSWER_LENGTH } = require('../models/Workspace')
+const { validateCanvas } = require('../models/Canvas')
+const { isSlug } = require('../models/rules')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
 
-// the fields the client may see; a whitelist so userId and _id never leak
-// design is stored as JSON text (see models/Workspace.js), so it is parsed back here and the API shape stays an object
-const publicWorkspace = (w) => (w ? { answer: w.answer, design: w.design === null ? null : JSON.parse(w.design), version: w.version, updatedAt: w.updatedAt } : null)
-const FIELDS = { _id: 0, answer: 1, design: 1, version: 1, updatedAt: 1 }
+// only these fields are read, so userId and _id never leak and the version of the other half costs nothing extra
+const FIELDS = { _id: 0, answer: 1, canvas: 1 }
 
-// each rule names its field, so an autosave failure tells the page what to fix
-// returns { message } for a bad body, or the checked values with design already serialized: it must be stringified to measure
-// its size, so the same text is what gets stored (one stringify per save, not two)
-const checkBody = (body) => {
-  const { answer, design, version } = body || {}
-  if (typeof answer !== 'string') return { message: 'answer must be a string' }
-  // length counts UTF-16 units, which is cheap and never lets through more than the limit
-  if (answer.length > MAX_ANSWER_LENGTH) return { message: `answer must be at most ${MAX_ANSWER_LENGTH} characters` }
-  // an array or a number would be valid JSON but is not a canvas; null means nothing drawn yet
-  if (design !== null && !isObject(design)) return { message: 'design must be null or an object' }
-  // bytes, not characters, because the stored size is what we bound
-  // a canvas nested deeper than the stack allows makes JSON.stringify throw a RangeError; that is the client's bad input, not our 500
-  let designText = null
-  if (design !== null) {
-    try {
-      designText = JSON.stringify(design)
-    } catch (err) {
-      if (err instanceof RangeError) return { message: 'design is too deeply nested' }
-      throw err
-    }
-  }
-  if (designText !== null && Buffer.byteLength(designText) > MAX_DESIGN_BYTES) return { message: `design must be at most ${MAX_DESIGN_BYTES} bytes` }
-  if (!Number.isInteger(version) || version < 0) return { message: 'version must be an integer of 0 or more' }
-  return { answer, design, designText, version }
+// WHY the response is built as text: the canvas is stored as its canonical JSON text, so splicing it in as is means a read never parses
+// (and a save never re-stringifies) up to 64 KB; the text can only have come from validateCanvas's own JSON.stringify, so it is valid JSON
+// and cannot inject anything; the small parts still go through JSON.stringify so dates and strings are escaped properly
+const answerJson = (a) => JSON.stringify({ text: a.text, version: a.version, updatedAt: a.updatedAt })
+const canvasJson = (c) => `{"doc":${c.doc === null ? 'null' : c.doc},"version":${c.version},"updatedAt":${JSON.stringify(c.updatedAt)}}`
+// the same shape for GET and for the 409 body, so the page needs one parser for "the current copy"
+const workspaceJson = (row) => (row ? `{"answer":${answerJson(row.answer)},"canvas":${canvasJson(row.canvas)}}` : 'null')
+
+const sendJson = (res, status, json) => res.status(status).type('application/json').send(json)
+
+// the two halves differ only in field names, so one writer serves both; built once so a save does no lookups to find them
+// otherDefaults is what the OTHER half looks like in a row this save creates (an untouched half: version 0, nothing in it), set explicitly
+// because the half being saved is written by the same update and Mongoose's automatic defaults could collide with those paths
+const HALVES = {
+  answer: { field: 'text', otherDefaults: { 'canvas.doc': null, 'canvas.version': 0, 'canvas.updatedAt': null } },
+  canvas: { field: 'doc', otherDefaults: { 'answer.text': '', 'answer.version': 0, 'answer.updatedAt': null } },
 }
 
+// each rule names its field, so an autosave failure tells the page what to fix
+const versionError = (version) => (Number.isInteger(version) && version >= 0 ? null : 'version must be an integer of 0 or more')
+
 // problemStore is the loaded problem files, used only to refuse slugs that are not problems
-const createWorkspaceController = (problemStore) => {
-  // runs before the body is parsed, so an unknown slug costs a Map lookup instead of buffering up to 300 kb
+// componentIds is the Set of known component ids, so a canvas can only use parts the sidebar offers
+const createWorkspaceController = (problemStore, componentIds) => {
+  // runs before the body is parsed, so an unknown slug costs a Map lookup instead of buffering up to 300 KB
   // 404 (not an empty workspace) so the table can never fill with rows for problems that don't exist
   const requireProblem = (req, res, next) => {
     if (!problemStore.bySlug.has(req.params.slug)) return res.status(404).json({ error: 'Problem not found' })
@@ -54,57 +49,54 @@ const createWorkspaceController = (problemStore) => {
 
   // null (not 404) before the first save, because "nothing saved yet" is the normal state of a new problem
   const getWorkspace = async (req, res) => {
-    const workspace = await Workspace.findOne({ userId: req.user._id, problem: req.params.slug }, FIELDS).lean()
-    res.status(200).json({ workspace: publicWorkspace(workspace) })
+    const row = await Workspace.findOne({ userId: req.user._id, problem: req.params.slug }, FIELDS).lean()
+    sendJson(res, 200, `{"workspace":${workspaceJson(row)}}`)
   }
 
-  // the 409 body carries the current copy so the page can offer "keep mine / take theirs" without another request
+  // the 409 body carries the current copy of both halves so the page can offer "keep mine / take theirs" without another request
   const conflict = async (res, userId, problem) => {
-    const current = await Workspace.findOne({ userId, problem }, FIELDS).lean()
-    return res.status(409).json({ error: 'version_conflict', workspace: publicWorkspace(current) })
+    const row = await Workspace.findOne({ userId, problem }, FIELDS).lean()
+    return sendJson(res, 409, `{"error":"version_conflict","workspace":${workspaceJson(row)}}`)
   }
 
-  const putWorkspace = async (req, res) => {
-    const checked = checkBody(req.body)
-    if (checked.message) return res.status(400).json({ error: checked.message })
-    const { answer, design, designText, version } = checked
-    const userId = req.user._id
-    const problem = req.params.slug
-    const updatedAt = new Date()
+  // WHY one atomic write per save: the version is part of the filter and is bumped in the same update, so the check and the write cannot
+  // be split by another tab; a first save (version 0) is an upsert, so "create the row" and "save this half" are also one step
+  // a stale save matches nothing and a lost insert race hits the unique index (11000); both mean someone else got there first, so both are 409
+  const saveHalf = async (res, userId, problem, half, content, version) => {
+    const { field, otherDefaults } = HALVES[half]
+    const now = new Date()
+    let result
+    try {
+      result = await Workspace.findOneAndUpdate(
+        { userId, problem, [`${half}.version`]: version },
+        { $set: { [`${half}.${field}`]: content, [`${half}.updatedAt`]: now, updatedAt: now }, $inc: { [`${half}.version`]: 1 }, $setOnInsert: otherDefaults },
+        // upsert only for version 0: a stale save of a later version must never create a row, it must conflict
+        // setDefaultsOnInsert off because otherDefaults already says what the other half starts as, and the half being saved must not be defaulted twice
+        // includeResultMetadata tells us whether this save created the row, which is the only save that marks the problem attempted
+        { upsert: version === 0, returnDocument: 'after', includeResultMetadata: true, setDefaultsOnInsert: false, projection: FIELDS }
+      ).lean()
+    } catch (err) {
+      // 11000 = duplicate key: the row exists but this half is no longer at version 0 (or another tab inserted it a moment ago)
+      if (err && err.code === 11000) return conflict(res, userId, problem)
+      throw err
+    }
+    const saved = result.value
+    if (!saved) return conflict(res, userId, problem)
 
-    let saved
-    if (version === 0) {
-      // a first save is one insert guarded by the unique index, not "look, then insert", so two tabs can't both win
-      try {
-        saved = await Workspace.create({ userId, problem, answer, design: designText, version: 1, updatedAt })
-      } catch (err) {
-        // 11000 = duplicate key: another tab saved first
-        if (err && err.code === 11000) return conflict(res, userId, problem)
-        throw err
-      }
-      // the first save is what marks the problem attempted; $setOnInsert never touches an existing row, so a solved problem stays solved
-      // only here, not on every autosave: otherwise a reader who unticked the problem would have the tick put back by the next autosave
-      // runs after the save, not alongside it: a rejected (409) or failed save must not tick the problem
-      // a failure here must not become a 500: the workspace is already stored, so the client would retry with version 0 and get a
-      // 409 about its own save; the tick is secondary, so the error is logged (by name only, no user data) and the save still answers 200
+    // only the save that created the row marks the problem attempted: $setOnInsert never touches an existing tick, so a solved problem stays solved,
+    // and later saves (of either half) leave the tick alone, so a reader who unticked the problem is not ticked again by the next autosave
+    // it runs after the save so a rejected (409) or failed save never ticks the problem; a failure here must not become a 500: the work is already stored,
+    // so a retry would 409 on its own save; the tick is secondary, so the error is logged (by name only, no user data) and the save still answers 200
+    if (!result.lastErrorObject.updatedExisting) {
       try {
         await Progress.updateOne(
           { userId, kind: 'problem', slug: problem },
-          { $setOnInsert: { status: 'attempted', at: updatedAt } },
+          { $setOnInsert: { status: 'attempted', at: now } },
           { upsert: true }
         )
       } catch (err) {
         console.error(`Marking a problem attempted failed: ${err && err.name}`)
       }
-    } else {
-      // the version is part of the filter and is bumped in the same update, so the check and the write are one atomic step
-      saved = await Workspace.findOneAndUpdate(
-        { userId, problem, version },
-        { $set: { answer, design: designText, updatedAt }, $inc: { version: 1 } },
-        { returnDocument: 'after' }
-      ).lean()
-      // no match = a newer save exists, or the row was deleted meanwhile
-      if (!saved) return conflict(res, userId, problem)
     }
 
     // the user may have been deleted while this request was running (it passed sign-in before the delete committed); checking after the
@@ -117,17 +109,38 @@ const createWorkspaceController = (problemStore) => {
       return res.status(401).json({ error: 'Signed out' })
     }
 
-    // the request's own design object is what was stored, so it is sent back as is instead of parsing the text again
-    res.status(200).json({ workspace: { answer: saved.answer, design, version: saved.version, updatedAt: saved.updatedAt } })
+    // only the half that was saved comes back: the page already holds the other one
+    sendJson(res, 200, half === 'canvas' ? `{"canvas":${canvasJson(saved.canvas)}}` : `{"answer":${answerJson(saved.answer)}}`)
+  }
+
+  // the canvas is checked before anything is written, so a bad autosave can never store a document the page cannot reopen
+  const putCanvas = async (req, res) => {
+    const { canvas, version } = req.body || {}
+    const bad = versionError(version)
+    if (bad) return res.status(400).json({ error: bad })
+    const checked = validateCanvas(canvas, componentIds)
+    if (checked.error) return res.status(400).json({ error: checked.error })
+    return saveHalf(res, req.user._id, req.params.slug, 'canvas', checked.text, version)
+  }
+
+  const putAnswer = async (req, res) => {
+    const { answer, version } = req.body || {}
+    if (typeof answer !== 'string') return res.status(400).json({ error: 'answer must be a string' })
+    // length counts UTF-16 units, which is cheap and never lets through more than the limit
+    if (answer.length > MAX_ANSWER_LENGTH) return res.status(400).json({ error: `answer must be at most ${MAX_ANSWER_LENGTH} characters` })
+    const bad = versionError(version)
+    if (bad) return res.status(400).json({ error: bad })
+    return saveHalf(res, req.user._id, req.params.slug, 'answer', answer, version)
   }
 
   // "start over": 204 whether or not a row existed, so a double click or retry is harmless; progress stays as it is
+  // one delete clears both halves because they are one row
   const deleteWorkspace = async (req, res) => {
     await Workspace.deleteOne({ userId: req.user._id, problem: req.params.slug })
     res.status(204).end()
   }
 
-  return { requireProblem, requireSlugShape, getWorkspace, putWorkspace, deleteWorkspace }
+  return { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, deleteWorkspace }
 }
 
 module.exports = { createWorkspaceController }

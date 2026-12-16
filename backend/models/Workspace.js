@@ -1,30 +1,43 @@
 // model: one reader's work on one problem (the written answer and the canvas), saved by autosave
 const mongoose = require('mongoose')
 
-// limits live here so the controller and the tests share one definition
+// limits live here so the controller, the validator and the tests share one definition
 // 50,000 characters is far more than an answer needs, yet small enough that a stuck autosave can't fill the database
 const MAX_ANSWER_LENGTH = 50000
-// the canvas is opaque JSON the server never reads, so its size is the only thing we can bound
-const MAX_DESIGN_BYTES = 200000
+// 64 KB is the most a fetch with keepalive may send, and the save on leaving the page must always fit, so the canvas is capped at exactly that
+// (a full 200-node canvas is about 20 KB, so real work never gets near it)
+const MAX_CANVAS_BYTES = 64 * 1024
 
-// the largest request body a save can legitimately be, computed from the limits above so they can't drift apart:
-// a full canvas, plus an answer of the worst case 6 bytes a character (every character escaped as \uXXXX), plus 10 KB for the other fields and slack
-// (UTF-8 Devanagari or CJK text is 3 bytes a character, so 50,000 of it plus a full canvas is already about 350 KB)
-const MAX_BODY_BYTES = MAX_DESIGN_BYTES + 6 * MAX_ANSWER_LENGTH + 10 * 1024
+// the largest request body each save route accepts, computed from the limits above so they can't drift apart
+// 1 KB of slack covers the JSON around the content ({"canvas":...,"version":N}) and a client that adds a little whitespace
+const BODY_SLACK_BYTES = 1024
+const CANVAS_BODY_LIMIT = MAX_CANVAS_BYTES + BODY_SLACK_BYTES
+// worst case 6 bytes a character (every character escaped as \uXXXX); UTF-8 Devanagari or CJK is 3 bytes a character, so real bodies are smaller
+const ANSWER_BODY_LIMIT = 6 * MAX_ANSWER_LENGTH + BODY_SLACK_BYTES
 
-// one row per (user, problem)
-// design is a String holding the canvas's JSON text, not a Mixed object: MongoDB refuses keys that start with $ or contain a dot
-// inside $set, so a canvas such as {"$type":"rect"} would save once and then fail every later autosave with a 500; a string has no keys
-// versionKey false so Mongoose's own __v never sits next to our `version`, which clients rely on for conflict detection
+// one row per (user, problem), with the two halves versioned separately so typing an answer never conflicts with dragging a part
+// canvas.doc is a String holding the canonical JSON text, not a Mixed object: MongoDB refuses keys that start with $ or contain a dot
+// inside $set, and a string lets GET send the canvas back without parsing it
+// the defaults are what an untouched half looks like (version 0 = "first save still to come"), so the other half's first save never conflicts
+// versionKey false so Mongoose's own __v never sits next to our versions, which clients rely on for conflict detection
 const workspaceSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, required: true },
   // the problem slug (not an id): content lives in files, and slugs never change (API-DESIGN rule 5)
   problem: { type: String, required: true },
-  answer: { type: String, default: '' },
-  // null before anything is drawn; the controller parses it back to an object for responses
-  design: { type: String, default: null },
-  // counts saves; the PUT must send the version it last saw, so two tabs can't silently overwrite each other
-  version: { type: Number, required: true },
+  answer: {
+    text: { type: String, default: '' },
+    // counts saves of this half; the PUT must send the version it last saw, so two tabs can't silently overwrite each other
+    version: { type: Number, default: 0 },
+    // null until the first save of this half, so the page can tell "never saved" from "saved empty"
+    updatedAt: { type: Date, default: null },
+  },
+  canvas: {
+    // null before anything is drawn
+    doc: { type: String, default: null },
+    version: { type: Number, default: 0 },
+    updatedAt: { type: Date, default: null },
+  },
+  // the last save of either half, so "continue where you left off" (API-DESIGN 3.5) needs one field
   updatedAt: { type: Date, required: true },
 }, { versionKey: false })
 
@@ -33,5 +46,6 @@ workspaceSchema.index({ userId: 1, problem: 1 }, { unique: true })
 
 module.exports = mongoose.model('Workspace', workspaceSchema)
 module.exports.MAX_ANSWER_LENGTH = MAX_ANSWER_LENGTH
-module.exports.MAX_DESIGN_BYTES = MAX_DESIGN_BYTES
-module.exports.MAX_BODY_BYTES = MAX_BODY_BYTES
+module.exports.MAX_CANVAS_BYTES = MAX_CANVAS_BYTES
+module.exports.CANVAS_BODY_LIMIT = CANVAS_BODY_LIMIT
+module.exports.ANSWER_BODY_LIMIT = ANSWER_BODY_LIMIT

@@ -2,7 +2,7 @@
 
 An Express backend (Net Ninja "MERN Stack Tutorial" layout) that serves system design articles and handles Google sign-in.
 
-The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces and their progress ticks, and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
+The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces (a canvas and a written answer) and their progress ticks, and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
 
 ## Layout
 
@@ -12,12 +12,13 @@ The site is free for now: there is no free/paid logic. Articles are JSON files i
 | `backend/routes/` | Which URL maps to which controller |
 | `backend/controllers/` | What to do when a route is hit |
 | `backend/middleware/` | Code that runs before the routes (logger, `requireAuth`, `writeGuards.js`: no-store, Origin check and write rate limit for `/v1/me`) |
-| `backend/models/` | `Article.js` and `Problem.js` (plain validators), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js`, `Session.js`, `Workspace.js`, `Progress.js` and `PendingDeletion.js` (Mongoose) |
-| `backend/services/` | `contentStore.js` is the generic file loader; `articleStore.js` and `problemStore.js` use it; `crossRefs.js` checks links between the two |
+| `backend/models/` | `Article.js`, `Problem.js`, `Component.js` and `Canvas.js` (plain validators; `Canvas.js` checks a saved canvas), `blocks.js` (shared block registry), `rules.js` (shared slug/date checks), `User.js`, `Session.js`, `Workspace.js`, `Progress.js` and `PendingDeletion.js` (Mongoose) |
+| `backend/services/` | `contentStore.js` is the generic file loader; `articleStore.js` and `problemStore.js` use it; `componentStore.js` and `siteStore.js` load their single files; `crossRefs.js` checks links between the two |
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
 | `content/articles/<type>/<slug>.json` | The articles |
 | `content/problems/<slug>.json` | The problems |
 | `content/site.json` | Site name, tagline, nav and example disclaimer (validated at startup) |
+| `content/components.json` | The canvas sidebar: categories, providers and components (validated at startup) |
 
 ## Run
 
@@ -45,6 +46,7 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `MONGODB_UR
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
 | `PROBLEMS_DIR` | Problem directory (default `content/problems` at the repo root) |
 | `SITE_FILE` | Site config file (default `content/site.json` at the repo root) |
+| `COMPONENTS_FILE` | Components file (default `content/components.json` at the repo root) |
 | `RELEASE_NAME` | Release folder name echoed by `/health` (set by the deploy) |
 | `NODE_ENV` | `production` makes the session cookie `Secure` |
 
@@ -65,14 +67,18 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 | `POST /v1/auth/signout` | `204`, clears the cookie. Needs the `Origin` (else `403` `bad_origin`). |
 | `POST /v1/auth/signout-all` | Signed in only. Deletes every session of the user (every browser), clears the cookie, `204`. `401` without a session. Needs the `Origin` (else `403` `bad_origin`). |
 | `DELETE /v1/me` | Signed in only. Body `{"confirm":"delete my account"}` (otherwise `400`). Deletes the account and all its data (`services/accountDeletion.js`). The commit point is deleting the user row: before it nothing is deleted and a failure is a `500` you can repeat; after it, sessions, workspaces and progress are cleanup that the server retries (at startup and hourly, `retryPendingDeletions`) until it works. A pending-deletion note stays for a 24 h grace period, so a late save's stray rows are swept too; a note whose user row still exists (the delete never committed) is just dropped and the person's data is left alone. A save that was already running when the delete committed checks, after its write, that the user still exists and removes its own rows if not (`401`). Clears the cookie, `204`. `401` without a session. |
-| `GET /v1/me/problems/:slug/workspace` | Signed in. `200` `{workspace:{answer,design,version,updatedAt}}`, or `{workspace:null}` before the first save. Unknown problem `404` `{"error":"Problem not found"}`. |
-| `PUT /v1/me/problems/:slug/workspace` | Signed in. Body `{answer,design,version}`: `answer` a string of at most 50,000 characters, `design` `null` or a JSON object (not an array) of at most 200,000 bytes serialized, `version` an integer of 0 or more (`0` = first save, otherwise the version last seen). `200` `{workspace}` with `version + 1`. `400` names the bad field, `413` over about 510 KB (200,000 bytes of design + 6 bytes for each of 50,000 answer characters + 10 KB, computed in `models/Workspace.js`; clients must send compact JSON, `JSON.stringify`'s default output without `\uXXXX` escaping of non-ASCII text, because that limit is sized for it), `400` `design is too deeply nested` for a canvas the server cannot serialize, `409` `{error:"version_conflict",workspace}` (current copy, or `null` if deleted) when the version is stale or another tab saved first. The first save (`version: 0`) also marks the problem `attempted` unless it already has a status; later saves leave the tick alone, so unticking a problem sticks. `design` is kept as JSON text, so keys like `$type` or `a.b` are fine. |
-| `DELETE /v1/me/problems/:slug/workspace` | Signed in. `204`, also when there was none. Progress is left as it is. Works for any well-formed slug (`^[a-z0-9][a-z0-9-]{0,63}$`, otherwise `404`), even for a problem since removed from the content, so saved work can always be deleted. |
+| `GET /v1/components` | `200` `{categories:[{id,title}],providers:[{id,title}],components:[{id,title,category,provider,block,aliases,summary,retired?}]}`: the canvas sidebar (API-DESIGN 3.3.2), built once at startup. Always public; `ETag`/`304`, `Cache-Control: public, max-age=300`. |
+| `GET /v1/me/problems/:slug/workspace` | Signed in. `200` `{workspace:{answer:{text,version,updatedAt},canvas:{doc,version,updatedAt}}}`, or `{workspace:null}` before the first save. `canvas.doc` is the saved canvas (`null` before anything is drawn) and is sent from its stored text without parsing it; `answer.text` is `""` and `updatedAt` `null` until saved. Unknown problem `404` `{"error":"Problem not found"}`. |
+| `PUT /v1/me/problems/:slug/workspace/canvas` | Signed in. Body `{canvas,version}`: `canvas` a canvas document (format 1, see below), `version` an integer of 0 or more (`0` = this half's first save, otherwise the canvas version last seen). `200` `{canvas:{doc,version,updatedAt}}` with `version + 1` and `doc` the stored canonical copy. `400` with a message that starts with the path of the problem (`canvas.nodes[3].pos must be 3 whole numbers ...`); `null` is refused (to clear, use `DELETE`). `413` over 65,536 + 1,024 bytes. |
+| `PUT /v1/me/problems/:slug/workspace/answer` | Signed in. Body `{answer,version}`: `answer` a string of at most 50,000 characters, `version` as above for the answer half. `200` `{answer:{text,version,updatedAt}}` with `version + 1`. `400` names the bad field; `413` over 301,024 bytes (6 bytes for each of 50,000 characters + 1 KB, computed in `models/Workspace.js`). |
+| `DELETE /v1/me/problems/:slug/workspace` | Signed in. `204`, also when there was none; clears both halves. Progress is left as it is. Works for any well-formed slug (`^[a-z0-9][a-z0-9-]{0,63}$`, otherwise `404`), even for a problem since removed from the content, so saved work can always be deleted. |
 | `GET /v1/me/progress` | Signed in. `200` `{articles:{<slug>:{status,at}},problems:{<slug>:{status,at}}}` from one query; ticks for slugs that no longer exist are left out. |
 | `GET /v1/me/progress/problems/:slug` | Signed in. `200` `{status,at}` for the one problem's tick, or `{status:null}` if never ticked (one indexed read; the "Solved" tick by the problem's title). Unknown problem `404` `{"error":"Problem not found"}`. `no-store`; no `Origin` needed. |
 | `PUT /v1/me/progress/articles/:slug` | Signed in. Body `{status:"read"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Article not found"}`. |
 | `PUT /v1/me/progress/problems/:slug` | Signed in. Body `{status:"attempted"\|"solved"}`. `200` `{status,at}`. Other status `400`, unknown slug `404` `{"error":"Problem not found"}`. |
 | `DELETE /v1/me/progress/:kind/:slug` | Signed in. `kind` is `articles` or `problems`. `204`, also when there was nothing; any other kind is `404` `{"error":"Not found"}`. |
+
+The two workspace halves (canvas and answer) have separate versions, so typing an answer never conflicts with dragging a part. Each save is one atomic write: it matches only if that half's version is the one sent, and a first save (`version: 0`) creates the row if it does not exist. A stale or lost save is `409` `{error:"version_conflict",workspace}`, where `workspace` is the current copy of both halves in the same shape as `GET` (or `null` if deleted). The save that creates the row also marks the problem `attempted` unless it already has a status; later saves of either half leave the tick alone, so unticking a problem sticks, and after `DELETE` the next save marks it again.
 
 Article and problem responses carry an `ETag` and `Cache-Control: public, max-age=300, stale-while-revalidate=86400`, and answer `If-None-Match` with `304`. When `SIGNIN_REQUIRED=1` they use `private` instead of `public`. Anything else returns `404` `{"error":"Not found"}`.
 
@@ -110,6 +116,26 @@ Everything under `/v1/me` is personal: responses are `Cache-Control: no-store`, 
 
    `number` is the display number ("Problem 01"): a positive integer, unique across all problems, and the list is sorted by it. The slug never changes, the number may when the order does. `format` must be a known version. Format 1 requires the sections `brief`, `requirements` and `constraints`, first and in that order; more sections may follow, with unique lowercase ids and non-empty blocks. The required sections per version live in `FORMATS` in `backend/models/Problem.js`, so a new version is one entry. Block types come from the shared registry in `backend/models/blocks.js` (the same list articles use; a new type is one entry there).
 3. Every `related.articles` slug must be an existing article, and every article `lab` block's `problem` must be an existing problem. `related.problems` (optional, LeetCode's "Similar questions") is an array of problem slugs, each an existing problem other than this one, with no repeats; it feeds `links.problems`, so the order is the order shown. The previous/next arrows (`nav`) need no field: they follow `number`. Restart the server: any error stops startup with every problem listed.
+
+## The canvas document
+
+A saved canvas is one JSON document (full contract: `docs/API-DESIGN.md` 3.3.1):
+
+```
+{ "v": 1,
+  "nodes":  [{ "id", "component" (an id from components.json), "pos": [x,y,z], "label"?, "parent"? (a group id) }],
+  "groups": [{ "id", "kind" (region|zone|network|subnet|group), "label"?, "pos": [x,y,z], "size": [w,d], "parent"? }],
+  "edges":  [{ "from", "to" (node ids), "label"? }],
+  "view":   { "target": [x,y,z], "dist", "yaw", "pitch" } (optional) }
+```
+
+Whole-number positions within +-10,000; at most 200 nodes, 50 groups and 400 edges; ids `^[A-Za-z0-9_-]{1,32}$`, unique across nodes and groups; groups nest at most 4 deep with no loops; one arrow per `from`-`to` pair; at most 64 KB once saved. The server checks the document (`models/Canvas.js`, one pass) and never grades the design. It stores a canonical compact copy (fixed key order, optional fields left out, `view` rounded to 2 decimals) as text and sends that text back unchanged.
+
+## Adding a component
+
+1. Edit `content/components.json`. A generic block is `{ "id": "cache", "title", "category", "provider": null, "block": null, "aliases": [lowercase search words, at most 12], "summary" (at most 160 characters) }`; a cloud service is the same with `"id": "<provider>.<name>"` (`aws.elasticache`), `provider` set and `block` naming the generic block it fills. `category` and `provider` must be ids from the file's `categories` and `providers`; `title` is at most 60 characters.
+2. Never delete a component that a saved canvas may use: set `"retired": true` instead, so old canvases still open and save.
+3. Restart the server: a bad file stops startup with every problem listed (`models/Component.js`).
 
 ## Google sign-in flow
 

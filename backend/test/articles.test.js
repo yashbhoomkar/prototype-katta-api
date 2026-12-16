@@ -6,12 +6,14 @@ const os = require('os')
 const path = require('path')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
+const { loadComponents } = require('../services/componentStore')
 const createApp = require('../app')
 
 // the real content is the fixture, so a bad article committed to git fails the tests too
 const realDir = path.join(__dirname, '..', '..', 'content', 'articles')
 // the app needs a problem store to be built (the /v1/me routes use it), though these tests never touch problems
 const realProblemsDir = path.join(__dirname, '..', '..', 'content', 'problems')
+const componentStore = loadComponents(path.join(__dirname, '..', '..', 'content', 'components.json'))
 const sample = JSON.parse(fs.readFileSync(path.join(realDir, 'concept', 'caching.json'), 'utf8'))
 
 // writes { 'concept/x.json': obj } into a temp dir and returns it
@@ -98,7 +100,7 @@ const serve = async () => {
     'concept/caching.json': sample,
     'design/url-shortener.json': withChange({ slug: 'url-shortener', type: 'design', series: '02.01' }),
   })
-  const app = createApp({ store: loadArticles(dir), problemStore: loadProblems(realProblemsDir, loadArticles(realDir)), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true })
+  const app = createApp({ store: loadArticles(dir), problemStore: loadProblems(realProblemsDir, loadArticles(realDir)), componentStore, verifyToken: async () => ({}), sessionSecret: 'test', quiet: true })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })
@@ -200,7 +202,7 @@ test('/health stays at the root and is not under /v1', async () => {
 // the deploy waits for its own release name, so /health must echo it when the server is given one
 test('health includes the release when set', async () => {
   const dir = makeDir({ 'concept/caching.json': sample })
-  const app = createApp({ store: loadArticles(dir), problemStore: loadProblems(realProblemsDir, loadArticles(realDir)), verifyToken: async () => ({}), sessionSecret: 'test', quiet: true, release: '20261213T000000Z-abc1234' })
+  const app = createApp({ store: loadArticles(dir), problemStore: loadProblems(realProblemsDir, loadArticles(realDir)), componentStore, verifyToken: async () => ({}), sessionSecret: 'test', quiet: true, release: '20261213T000000Z-abc1234' })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
   })

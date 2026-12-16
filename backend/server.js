@@ -7,6 +7,7 @@ const createApp = require('./app')
 const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
+const { loadComponents } = require('./services/componentStore')
 const { checkCrossRefs } = require('./services/crossRefs')
 const User = require('./models/User')
 const Session = require('./models/Session')
@@ -52,6 +53,10 @@ const start = async () => {
   // the site config is a file too; it needs both stores for its counts, so it loads last
   const siteFile = process.env.SITE_FILE || path.join(__dirname, '..', 'content', 'site.json')
   const siteStore = loadSite(siteFile, store, problemStore)
+  // the components file is content too: it must load before the routes, because the canvas validator checks every saved node against its ids
+  const componentsFile = process.env.COMPONENTS_FILE || path.join(__dirname, '..', 'content', 'components.json')
+  const componentStore = loadComponents(componentsFile)
+  console.log(`Loaded ${componentStore.ids.size} components`)
 
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
@@ -89,6 +94,7 @@ const start = async () => {
     store,
     problemStore,
     siteStore,
+    componentStore,
     verifyToken,
     // public by design; /auth/config hands it to the frontend
     googleClientId: process.env.GOOGLE_CLIENT_ID,

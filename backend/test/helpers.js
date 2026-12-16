@@ -12,11 +12,14 @@ const PendingDeletion = require('../models/PendingDeletion')
 const { TERMS_VERSION } = require('../config')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
+const { loadComponents } = require('../services/componentStore')
 
 const contentRoot = path.join(__dirname, '..', '..', 'content')
 // the real content is the fixture, so a bad committed file fails these tests too
 const store = loadArticles(path.join(contentRoot, 'articles'))
 const problemStore = loadProblems(path.join(contentRoot, 'problems'), store)
+// the canvas validator checks every node against these ids, so the real file is the fixture here too
+const componentStore = loadComponents(path.join(contentRoot, 'components.json'))
 
 // the one origin the frontend is served from in these tests; /v1/me writes must send exactly this
 const ORIGIN = 'http://localhost:5173'
@@ -52,7 +55,7 @@ const useDatabase = () => {
 // each test gets its own app (own rate-limit memory) on a free port; clientOrigin defaults to ORIGIN so writes can pass the origin check
 const serveApp = async (servers, options = {}) => {
   const app = createApp({
-    store, problemStore, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options,
+    store, problemStore, componentStore, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options,
   })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
@@ -83,4 +86,4 @@ const call = (url, method, route, { cookie, body, origin = ORIGIN, raw } = {}) =
     ...(raw !== undefined ? { body: raw } : body !== undefined ? { body: JSON.stringify(body) } : {}),
   })
 
-module.exports = { ORIGIN, store, problemStore, useDatabase, serveApp, signIn, call }
+module.exports = { ORIGIN, store, problemStore, componentStore, useDatabase, serveApp, signIn, call }
