@@ -372,11 +372,17 @@ not the interpreter**:
 - **A fresh worker for every submission:** nothing a reader's code leaves in memory or in Python's state can reach the
   next reader, and the memory limit measures only this submission. One spare worker is started ahead, so readers
   don't wait for Pyodide to load (about 1-2 s).
-- **Leases:** when the API hands a submission to the runner it sets `leaseUntil` to 60 s ahead (twice the backstop).
-  The runner's result clears it. A watchdog in the API runs every 15 s and puts any `running` row whose lease has
-  expired back in the queue (the runner crashed, was killed at `MemoryMax`, or restarted); after its second expiry the
-  submission ends as **Judge Error** ("please submit again") and frees the reader's slot.
-- **Fair queue:** each reader can have **one** submission queued or running (a row with a live lease, or queued); another Submit meanwhile gets
+- **The queue lives in the API (the `submissions` rows), not in the runner.** The API hands a submission over only
+  when a runner worker is idle, so a handed-over submission starts at once and never waits inside the runner.
+- **Leases with an attempt id:** at hand-over the API sets the row to `running` with a new `attempt` id and
+  `leaseUntil` 60 s ahead (twice the backstop). The runner returns the result with that `attempt` id, and the API
+  writes it with an update that matches the row **and** its current `attempt`, so a result from an older hand-over is
+  ignored and a submission's verdict is written once. A watchdog in the API runs every 15 s (and once at startup, which
+  covers deploys) and puts any `running` row whose lease has expired back in the queue (the runner crashed, was killed
+  at `MemoryMax`, or restarted); after its second expiry the submission ends as **Judge Error** ("please submit
+  again"). Every re-run uses the judge loaded at that moment, and `judgeVersion` records it.
+- **Fair queue:** each reader can have **one** submission `queued` or `running` (every such row counts, whatever its
+  lease); another Submit meanwhile gets
   `429 { error: "submission_pending" }`. At most 10 readers wait in all; beyond that, `503 { error: "judge_busy" }`
   with `Retry-After`. Submissions are judged in the background (§10), so no HTTP request waits for the queue.
 
@@ -403,8 +409,13 @@ Its title and the stage's message ("Retrying place_order charged the card twice"
 is the lesson; the inputs would let readers write code for the test instead of for the problem. So nothing a reader's
 code can print or raise reaches them from a hidden test: `log` output, exception messages, exception types (a reader can
 name a class after the input), file and line numbers (a reader can pick the line from the input) and returned values
-are all dropped. A failed hidden test shows exactly its verdict, its title and the stage's own fixed message. This holds
-in the stored submission as well as in the response.
+are all dropped. This holds in the stored submission as well as in the response.
+
+Even the kind of failure is a signal a reader's code controls (it can crash on one input and loop on another), so for
+hidden **correctness** tests the result is one combined outcome: **Wrong Answer** with the title of the **first**
+hidden test that failed, whatever went wrong in it (an exception, a wrong value or the line budget), and no count of
+how many hidden tests passed. What remains is one bit per submission (passed or not, and which test failed first),
+limited by the submit limits (§10). LeetCode accepts the same.
 
 ### 7.3 Constants (teaching numbers, labelled as such)
 
@@ -544,8 +555,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 |---|---|---|---|
 | `submissions` | submission | `userId, problem, clientId, status, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)`; unique `(userId, clientId)` |
 
-- A submission left `queued` or `running` when the API restarts (usually a deploy) is judged again at startup **with
-  the judge now loaded**, and its `judgeVersion` records that version, so the verdict always matches the version shown.
+- A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
+  through the lease watchdog (§6.1).
 - When a run finishes, the result is written with a plain update of the submission row (no upsert). Only if that update
   matched is progress written, and it uses the guard the progress routes already use (`signedOutAfterWrite` in
   `progressController.js`): write first, then check that the user still exists, and delete the row just written if
@@ -557,8 +568,9 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   never touches it, and `DELETE` of the tick clears the row as now **unless `acceptedAt` is set**: then it sets `status:
   null` and keeps the row, so unticking never erases the judge's record. Everywhere a status is read, `null` means no
   tick: `GET /me/progress` returns `{ status: null, at, acceptedAt }` and the list shows no tick but the Accepted mark;
-  the workspace's first save marks it `attempted` when there is no row **or** its status is `null`; and the sync merge
-  ranks `null` below `attempted`. So "solved" stays the reader's own tick (they can
+  the workspace's first save marks it `attempted` only when there is **no progress row** (as today), so a deliberate
+  untick is never overwritten by a later save or after "Start over"; and the sync merge ranks `null` below
+  `attempted`. So "solved" stays the reader's own tick (they can
   untick it or mark a problem solved without the judge), and `acceptedAt` is a fact that cannot be faked: the page shows
   "Accepted" when it is set, whatever the tick says.
 - Account deletion gets a line for `submissions`.
