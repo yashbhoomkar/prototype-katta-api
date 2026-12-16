@@ -73,20 +73,26 @@ const createWorkspaceController = (problemStore, componentIds) => {
   const saveHalf = async (res, userId, problem, half, content, version) => {
     const { field, otherDefaults } = HALVES[half]
     const now = new Date()
+    // the one write, as a function so a lost insert race can run it a second time (below); upsert is a parameter for that
+    // upsert only for version 0: a stale save of a later version must never create a row, it must conflict
+    // setDefaultsOnInsert off because otherDefaults already says what the other half starts as, and the half being saved must not be defaulted twice
+    // includeResultMetadata tells us whether this save created the row, which is the only save that marks the problem attempted
+    const write = (upsert) => Workspace.findOneAndUpdate(
+      { userId, problem, [`${half}.version`]: version },
+      { $set: { [`${half}.${field}`]: content, [`${half}.updatedAt`]: now, updatedAt: now }, $inc: { [`${half}.version`]: 1 }, $setOnInsert: otherDefaults },
+      { upsert, returnDocument: 'after', includeResultMetadata: true, setDefaultsOnInsert: false, projection: FIELDS }
+    ).lean()
     let result
     try {
-      result = await Workspace.findOneAndUpdate(
-        { userId, problem, [`${half}.version`]: version },
-        { $set: { [`${half}.${field}`]: content, [`${half}.updatedAt`]: now, updatedAt: now }, $inc: { [`${half}.version`]: 1 }, $setOnInsert: otherDefaults },
-        // upsert only for version 0: a stale save of a later version must never create a row, it must conflict
-        // setDefaultsOnInsert off because otherDefaults already says what the other half starts as, and the half being saved must not be defaulted twice
-        // includeResultMetadata tells us whether this save created the row, which is the only save that marks the problem attempted
-        { upsert: version === 0, returnDocument: 'after', includeResultMetadata: true, setDefaultsOnInsert: false, projection: FIELDS }
-      ).lean()
+      result = await write(version === 0)
     } catch (err) {
-      // 11000 = duplicate key: the row exists but this half is no longer at version 0 (or another tab inserted it a moment ago)
-      if (err && err.code === 11000) return conflict(res, userId, problem)
-      throw err
+      if (!err || err.code !== 11000) throw err
+      // 11000 = duplicate key: the row exists but the filter did not match it. Two causes: this half is no longer at version 0 (a real conflict), or
+      // the OTHER half's first save inserted the row a moment before ours (a fresh problem, both halves saved together), so this half is still at 0
+      // the standard answer to a lost upsert race is to run the same update once more without upsert: it now matches the row in the second case
+      // and still matches nothing in the first, which is the 409; the retry never creates the row, so it can't be the save that marks the problem attempted
+      if (version !== 0) return conflict(res, userId, problem)
+      result = await write(false)
     }
     const saved = result.value
     if (!saved) return conflict(res, userId, problem)

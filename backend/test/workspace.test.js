@@ -246,22 +246,52 @@ test('two simultaneous first saves of the same half give one 200 and one 409, an
   }
 })
 
-// Intent: two different halves saved at the same moment must both land: they do not compete for a version
-test('a first answer save and a first canvas save at the same moment both succeed', async () => {
+// Intent: a fresh problem where the answer and the canvas are first saved together must not give either one a spurious 409
+test('a first answer save and a first canvas save at the same moment both succeed, and the problem is marked attempted once', async () => {
   const url = await serve()
   const cookie = await signIn(url)
-  // either may create the row; the other must then update it; a lost insert race is the one case that may 409, so retry it as the page would
-  const results = await Promise.all([saveAnswer(url, cookie, { answer: 'a', version: 0 }), saveCanvas(url, cookie, { canvas: canvas(), version: 0 })])
-  for (const [i, r] of results.entries()) {
-    if (r.status === 409) {
-      const retry = i === 0 ? await saveAnswer(url, cookie, { answer: 'a', version: 0 }) : await saveCanvas(url, cookie, { canvas: canvas(), version: 0 })
-      assert.strictEqual(retry.status, 200)
-    } else assert.strictEqual(r.status, 200)
+  // repeated so the insert race is hit often enough to matter; each round starts from a fresh problem
+  for (let round = 0; round < 5; round++) {
+    await Promise.all([Workspace.deleteMany({}), Progress.deleteMany({})])
+    const results = await Promise.all([saveAnswer(url, cookie, { answer: 'a', version: 0 }), saveCanvas(url, cookie, { canvas: canvas(), version: 0 })])
+    assert.deepStrictEqual(results.map((r) => r.status), [200, 200])
+    const row = await rowOf()
+    assert.strictEqual(row.answer.version, 1)
+    assert.strictEqual(row.canvas.version, 1)
+    assert.strictEqual(row.answer.text, 'a')
+    assert.deepStrictEqual(JSON.parse(row.canvas.doc), canvas())
+    assert.strictEqual(await Workspace.countDocuments({}), 1)
+    assert.strictEqual(await Progress.countDocuments({ kind: 'problem', slug: SLUG, status: 'attempted' }), 1)
   }
+})
+
+// Intent: the race above made deterministic: the other half's insert lands just before ours and ours hits 11000; the retry must save without marking the problem
+test('a first save that loses the insert race to the other half retries without upsert, saves, and does not mark attempted', async (t) => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const me = await User.findOne({})
+  const original = Workspace.findOneAndUpdate
+  let calls = 0
+  t.mock.method(Workspace, 'findOneAndUpdate', function (...args) {
+    calls += 1
+    if (calls > 1) return original.apply(this, args)
+    // the first attempt: the canvas save creates the row (without ticking the problem), then our upsert reports the duplicate key
+    return {
+      lean: async () => {
+        await Workspace.create({ userId: me._id, problem: SLUG, canvas: { doc: JSON.stringify(canvas()), version: 1, updatedAt: new Date() }, updatedAt: new Date() })
+        throw Object.assign(new Error('E11000 duplicate key'), { code: 11000 })
+      },
+    }
+  })
+  const res = await saveAnswer(url, cookie, { answer: 'raced', version: 0 })
+  assert.strictEqual(res.status, 200)
+  assert.strictEqual((await res.json()).answer.version, 1)
+  assert.strictEqual(calls, 2)
   const row = await rowOf()
-  assert.strictEqual(row.answer.version, 1)
+  assert.strictEqual(row.answer.text, 'raced')
   assert.strictEqual(row.canvas.version, 1)
-  assert.strictEqual(await Workspace.countDocuments({}), 1)
+  // the row was created by the other save, so this one must not have ticked the problem
+  assert.strictEqual(await progressOf(), null)
 })
 
 // Intent: one row per person: someone else's work on the same problem is invisible and unaffected

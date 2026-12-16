@@ -109,9 +109,12 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
   A half's first save sends `version: 0`. Each save is one atomic write: the row is upserted when it does not exist
   yet, and the update matches only if that half's version is still the one sent.
 - **`answer`** is one free Markdown string (owner, 2026-12-15), at most 50,000 characters, or `""`.
-- **Autosave** (browser): save to `localStorage` at once, to the server 2 s after edits stop and at most every 10 s,
-  and once on leaving the page (`fetch` with `keepalive`, which caps a body at 64 KB). Unchanged content is not sent.
-  Undo history stays in the browser.
+- **Autosave** (browser): save to `localStorage` at once, to the server 2 s after edits stop and at most every 10 s.
+  Unchanged content is not sent. Undo history stays in the browser.
+- **Leaving the page:** the browser lets all requests sent while a page closes (`fetch` with `keepalive`) share one
+  64 KB budget, so the page sends **one** of them: the canvas if it changed (at most 63 KB, so it always fits),
+  otherwise the answer if it changed and fits. Whatever is not sent is already in `localStorage`, and the next visit
+  saves it. That is why every edit goes to `localStorage` first.
 - The **first** save that creates the row (either half) marks the problem `attempted` (3.4), never downgrading `solved`.
   Later saves leave the tick alone, so a reader who unticks a problem keeps it unticked. "Start over" removes the row,
   so the next save marks it `attempted` again. Every save counts as activity for today (3.5, step 2).
