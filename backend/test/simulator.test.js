@@ -82,6 +82,19 @@ test('cache-aside: the database sees reads x (1 - hit ratio), the cache sees rea
   near(r.clients.c.writeMs, 20 * s + 10 / (1 - 0.118), 0.02)
 })
 
+// Intent: read-through, drawn as a cache that also points at the store: the cache forwards its own misses, so the server must send that
+// store only writes, otherwise the misses would be counted twice (90 directly + 90 through the cache = 180)
+test('cache-aside vs read-through: a cache with its own arrow to the store means the server sends that store only writes', () => {
+  const nodes = [['c', 'client', { rps: 1000, readRatio: 0.9 }], ['s', 'server', { instances: 4 }], ['k', 'cache', { hitRatio: 0.9 }], ['db', 'sql-database']]
+  const through = run(nodes, [['c', 's'], ['s', 'k'], ['s', 'db'], ['k', 'db']])
+  // reads: only the cache's 90 misses reach the database (not 180); writes still go to it from the server
+  assert.deepStrictEqual([through.nodes.db.read, through.nodes.db.write], [90, 100])
+  assert.deepStrictEqual([through.nodes.k.read, through.nodes.k.write], [900, 0])
+  // regression: without the cache -> database arrow the server sends the misses itself (today's cache-aside)
+  const aside = run(nodes, [['c', 's'], ['s', 'k'], ['s', 'db']])
+  assert.deepStrictEqual([aside.nodes.db.read, aside.nodes.db.write], [90, 100])
+})
+
 // Intent: a server that calls a cache and some other part (not a store) is not cache-aside, so everything goes to both
 test('a server calling a cache and a non-store sends everything to both', () => {
   const r = run([['c', 'client', { rps: 100, readRatio: 0.5 }], ['s', 'server', { instances: 4 }], ['k', 'cache'], ['x', 'external-service']], [['c', 's'], ['s', 'k'], ['s', 'x']])

@@ -169,6 +169,8 @@ const simulate = (doc, lookup) => {
   // total partitions of the event streams that feed a part, set only for the parts a partition limit really applies to: a compute part
   // counted in instances (a worker, a server); a store, a cache or another stream is never limited by a stream's partitions
   const streamPartitions = new Float64Array(n)
+  // per store, the number (index + 1) of the last compute part whose cache points at it; one shared array instead of a Set per compute part
+  const behindCache = new Int32Array(n)
   const isInstanceConsumer = (i) => role(i) === 'compute' && spec[i].model.units === 'instances'
   for (let i = 0; i < n; i++) {
     const out = all[i]
@@ -190,18 +192,26 @@ const simulate = (doc, lookup) => {
       for (const e of out) { shareR[e] = 0; shareW[e] = 1 }
     } else if (r === 'compute') {
       // cache-aside: when a server calls both a cache and a store it asks the cache first and only misses reach the store;
-      // writes go to the store, never to the cache (so the cache is not given a copy to keep warm in this model)
+      // writes go to the store, never to the cache (so the cache is not given a copy to keep warm in this model); if the cache also
+      // points at that store the drawing means read-through, so the server sends that store only writes
       let hit = -1
       let hasStore = false
       for (const e of out) {
         const tr = role(to[e])
-        if (tr === 'cache') hit = Math.max(hit, props[to[e]].hitRatio)
-        else if (tr === 'store') hasStore = true
+        if (tr === 'cache') {
+          hit = Math.max(hit, props[to[e]].hitRatio)
+          // read-through: a cache that has its own arrow to a store already forwards its misses there (the cache branch above), so
+          // the stores it points at are stamped with this compute part's number (i + 1, so 0 stays "unmarked" and the array never
+          // needs clearing between parts); a pass over each cache's own out-edges keeps the whole section O(edges)
+          for (const ce of all[to[e]]) if (role(to[ce]) === 'store') behindCache[to[ce]] = i + 1
+        } else if (tr === 'store') hasStore = true
       }
       const aside = hit >= 0 && hasStore
       for (const e of out) {
         const tr = role(to[e])
-        shareR[e] = aside && tr === 'store' ? 1 - hit : 1
+        // a store behind the cache gets no reads straight from the server (they would be counted twice: here and through the cache);
+        // without the cache's arrow it is plain cache-aside and the server sends the misses itself
+        shareR[e] = aside && tr === 'store' ? (behindCache[to[e]] === i + 1 ? 0 : 1 - hit) : 1
         shareW[e] = aside && tr === 'cache' ? 0 : 1
       }
     } else if (r === 'source' || r === 'fanout') {

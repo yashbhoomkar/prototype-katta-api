@@ -69,13 +69,32 @@ const ipKey = (ip) => {
 // 60 a minute is a run a second, far above a reader pressing Run by hand or a debounced live preview, yet stops a script from using
 // the CPU for free; req.ip is the real client only when Express trusts the one proxy in front (app.js `trust proxy`), otherwise every
 // visitor would share the proxy's address and one bucket
+// WHY a loud guard: if nginx does not send X-Forwarded-For, req.ip is the proxy's own loopback address for every visitor, so all readers
+// silently share one 60/min budget; the nginx fix is a server step this code cannot make, so the next best thing is one warning per process
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+// module-level (not per limiter) so the log shows the problem once, not once per limiter or per request
+let warnedNoForwardedFor = false
+// WHY it never logs the header or the address: both are visitor data, and the message only has to name the fix
+const warnIfProxyHeaderMissing = (req) => {
+  if (warnedNoForwardedFor || process.env.NODE_ENV !== 'production') return
+  if (req.headers && req.headers['x-forwarded-for']) return
+  if (!LOOPBACK.has(req.ip)) return
+  warnedNoForwardedFor = true
+  console.warn('rate limit: requests reach the API from a loopback address with no X-Forwarded-For, so all visitors share one budget; nginx must send X-Forwarded-For; see ops/DEPLOY.md')
+}
+
 const createIpLimiter = ({ limit = 60, windowMs = 60 * 1000, now = Date.now } = {}) => {
   const hit = createFixedWindow({ limit, windowMs, now })
   return (req, res, next) => {
+    // only a warning: limiting behaviour is unchanged, so a misconfigured proxy never turns into an outage
+    warnIfProxyHeaderMissing(req)
     const wait = hit(ipKey(req.ip))
     if (wait) return tooMany(res, wait)
     next()
   }
 }
 
-module.exports = { createFixedWindow, tooMany, createIpLimiter, ipKey }
+// test hook: the once-per-process flag is module state, so a test must be able to start from "not yet warned"
+const resetProxyWarning = () => { warnedNoForwardedFor = false }
+
+module.exports = { createFixedWindow, tooMany, createIpLimiter, ipKey, resetProxyWarning }

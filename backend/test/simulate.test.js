@@ -2,7 +2,7 @@
 const { test, after } = require('node:test')
 const assert = require('node:assert')
 const { serveApp } = require('./helpers')
-const { createIpLimiter, ipKey } = require('../middleware/rateLimit')
+const { createIpLimiter, ipKey, resetProxyWarning } = require('../middleware/rateLimit')
 const { parseTrustProxy } = require('../config')
 const { CANVAS_BODY_LIMIT } = require('../models/Workspace')
 
@@ -181,4 +181,48 @@ test('the IP limiter buckets an IPv6 /64 together', () => {
   assert.ok(hit('203.0.113.7'))
   assert.ok(hit('::ffff:203.0.113.7'))
   assert.strictEqual(hit('203.0.113.7'), false)
+})
+
+// Intent: a production request from loopback with no X-Forwarded-For means nginx is not forwarding the client IP (everyone shares one
+// budget); the API says so once per process, never logs the header or address, and still limits as before
+test('the IP limiter warns once in production when a loopback request has no X-Forwarded-For', () => {
+  const realWarn = console.warn
+  const realEnv = process.env.NODE_ENV
+  const warnings = []
+  console.warn = (...args) => warnings.push(args.join(' '))
+  process.env.NODE_ENV = 'production'
+  try {
+    resetProxyWarning()
+    const limiter = createIpLimiter({ limit: 100, now: () => 1000 })
+    const res = { set() { return this }, status() { return this }, json() { return this } }
+    let passed = 0
+    const next = () => { passed += 1 }
+    // with the header present (a real client behind nginx) nothing is logged, even from a loopback hop
+    limiter({ ip: '127.0.0.1', headers: { 'x-forwarded-for': '203.0.113.9' } }, res, next)
+    assert.strictEqual(warnings.length, 0)
+    // a non-loopback address without the header is not this misconfiguration
+    limiter({ ip: '203.0.113.9', headers: {} }, res, next)
+    assert.strictEqual(warnings.length, 0)
+    // loopback without the header: one warning, however many requests and whichever loopback form
+    limiter({ ip: '127.0.0.1', headers: {} }, res, next)
+    limiter({ ip: '::1', headers: {} }, res, next)
+    limiter({ ip: '::ffff:127.0.0.1', headers: {} }, res, next)
+    assert.strictEqual(warnings.length, 1)
+    assert.match(warnings[0], /X-Forwarded-For/)
+    assert.match(warnings[0], /ops\/DEPLOY\.md/)
+    assert.doesNotMatch(warnings[0], /127\.0\.0\.1|::1/)
+    // the guard never changes limiting: every request above still went through
+    assert.strictEqual(passed, 5)
+    // outside production the guard stays silent (dev and tests always run from loopback)
+    process.env.NODE_ENV = 'test'
+    resetProxyWarning()
+    limiter({ ip: '127.0.0.1', headers: {} }, res, next)
+    assert.strictEqual(warnings.length, 1)
+  } finally {
+    // restored even on a failed assertion, so one failure cannot leak a stubbed console or NODE_ENV into other tests
+    console.warn = realWarn
+    if (realEnv === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = realEnv
+    resetProxyWarning()
+  }
 })

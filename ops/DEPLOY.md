@@ -46,6 +46,7 @@ reads the client address from `X-Forwarded-For`. So the nginx site for `prototyp
 
 Without the first, every visitor is one address (127.0.0.1) and shares one bucket; without the second, every visitor is a Cloudflare
 address, so visitors behind the same Cloudflare node share one. This deploy does not change nginx; set both by hand on the server.
+In production the API logs one warning (`nginx must send X-Forwarded-For`) the first time a request arrives from loopback with no `X-Forwarded-For`; if you see it in the logs, the first line is missing.
 `TRUST_PROXY` is only needed in `api.env` if the setup changes (a number is a count of proxies; `false` turns trust off).
 
 ## Before the first deploy
