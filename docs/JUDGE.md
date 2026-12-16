@@ -164,9 +164,10 @@ The only way the reader's code reaches other parts. The same names in the browse
 - Allowed imports: the `katta` and `contract` modules and a short list of the standard library (`math`, `json`, `re`,
   `datetime`, `dataclasses`, `typing`, `enum`, `collections`, `itertools`, `functools`, `heapq`, `bisect`, `decimal`,
   `uuid` with ids replaced by `new_id`, and `random`, seeded). `datetime.now()`, `today()` and `utcnow()` return the
-  virtual clock, and `random` is seeded: `random.seed()` with no argument reseeds with the fixed seed, and
+  virtual clock, and `random` is seeded: `random.seed()` with no argument, and every `random.Random()` made without a seed, use the fixed
+  seed (the harness replaces `Random.seed`, which `Random.__init__` calls), and
   `random.SystemRandom` raises (it reads the operating system's real randomness); `secrets` is not allowed. So nothing
-  reads the real time or real randomness, and the CI determinism test (§8.4) covers each of these. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
+  reads the real time or real randomness, and the CI determinism test (§8.4) covers each of these, `random.Random()` included. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
   `pyodide`, `ctypes`, `open`) raises an import error naming the line.
 
 ## 5. The stages of a run
@@ -226,18 +227,23 @@ Runtime checks:
 - Limits are **counted, not timed**, so the browser and the server give the same verdict on any machine: executed
   lines of the reader's code (a trace hook installed only on frames of the reader's modules, so the harness runs at
   full speed), with a budget **per scenario** (`LINES_PER_SCENARIO`) and one **per submission** (`LINES_PER_SUBMISSION`,
-  far less than scenarios x the per-scenario budget), 10,000 SDK calls per scenario and call depth 20. Over a line
-  budget: **Time Limit Exceeded** on the scenario that crossed it. The two budgets are set in step 1 (§11) by
+  far less than scenarios x the per-scenario budget), 10,000 SDK calls per scenario and call depth 20. Over the
+  per-scenario budget: **Time Limit Exceeded** on that scenario. Over the per-submission budget: **Time Limit
+  Exceeded** for the submission as a whole, naming no test ("the tests together ran more than 2,000,000 lines"),
+  whichever scenario was running, so a correct but heavy design is never told that a hidden test is wrong. The two budgets are set in step 1 (§11) by
   measuring the trace hook on the VPS: the whole submission budget must run in at most a third of the wall-clock
   backstop, so a design inside the budgets never meets the backstop. A starting point to measure against: 200,000
   lines per scenario, 2,000,000 per submission. Memory: 256 MB of WebAssembly memory per submission, measured on a
   worker that starts fresh for every submission (§6.1), so earlier readers' memory never counts; over it:
   **Memory Limit Exceeded**, naming the scenario that was running.
-- Runtime Error, Time Limit Exceeded and Memory Limit Exceeded are reported as such for **visible** tests only. A
-  hidden scenario that fails in any way gives the combined hidden outcome of §7.2.
+- Runtime Error, a scenario's Time Limit Exceeded, Memory Limit Exceeded and Judge Timeout (below) are reported as such
+  for **visible** tests only. A hidden scenario that fails in any way, including running out of memory or meeting the
+  backstop while it runs, gives the combined hidden outcome of §7.2, because the reader's code can choose to fail in
+  one of these ways on a given input.
 - A **wall-clock backstop** of 30 s per submission catches what the counts cannot (a slow built-in such as sorting a
   huge list counts as one line). It ends the run with **Judge Timeout**, a separate verdict ("cut off by the time
-  limit; long built-in work on big data is the usual cause"), never with Time Limit Exceeded.
+  limit; long built-in work on big data is the usual cause"), never with Time Limit Exceeded; during a hidden scenario,
+  with the combined hidden outcome instead (above).
 
 Verdict: **Wrong Answer** (test title; for a visible test also the step, the input, what was expected and what came
 back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
@@ -280,7 +286,10 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
 - A cache `get` that missed, followed in the same call by a store read, is recorded as **one cached read**. The scale
   stage then uses the **problem's** hit ratio for that function (`functions[].hitRatio`, §8.1), never the cache's
   `hitRatio` setting on the canvas: like traffic, how cacheable the data is belongs to the problem, not to the reader.
-  A cache only counts when the trace shows it both read and filled.
+  A cache only counts when the trace shows it both read and filled, and its own settings limit what it earns: the hit
+  ratio used is the problem's `hitRatio` x min(1, `max_items` / the function's `workingSet`) x min(1, `ttl_seconds` /
+  the function's `ttlFullSeconds`), where a cache with no `ttl_seconds` counts as 1. So `Cache(ttl_seconds=1,
+  max_items=1)` earns almost nothing, and a cache sized for the working set earns the problem's full ratio.
 - **Scheduled functions** are traced when an `advance` step makes their schedule fire.
 - Every contract function has a profile (the visible tests call each one). A reader's **handler or schedule that no
   scenario triggered** has none: it is charged nothing and the review shows a hint ("nightly_cleanup never ran in the
@@ -315,10 +324,17 @@ Tests (§8.3):
 | `failure` | one run per **reader-provisioned** part on a request path, with **one unit of it removed**: one instance of a server, one replica of a database (or its primary, which a replica then replaces), one node of a cache or cluster. A part with a single unit is removed entirely, which is what a single point of failure means. Managed parts (no unit setting) are not removed. `each_zone` removes every part in a zone group instead. Clients and the problem's external services are never removed: the reader cannot add a second one, and how the design handles an external failing is tested in the correctness stage with a scripted mock fault (a declined or timed-out payment) | every function still has a path, and the `load` checks still pass at `scale` |
 
 Verdict: **Doesn't Scale** (load and stress) or **Not Fault Tolerant** (failure), naming the function, the part and the
-number ("place_order: orders_db is 140 % busy at the peak").
+number ("place_order: orders_db is over 100 % busy at the peak").
 
-The stress result is also the reader's **score** on an Accepted design: "Holds 47,000 req/s, 2.4 x the peak; first to
-break: orders_db (writes)". Once a problem has enough Accepted submissions, the score adds "more than 80 % of
+The stress result is also the reader's **score** on an Accepted design: "Holds at least 40,000 req/s, 2 x the peak;
+first to break: orders_db (writes)".
+
+**What Submit shows of this stage.** Profiles include the hidden scenarios (§5.4), and reader code can make its work
+depend on a hidden input, so exact numbers would carry hidden inputs out. On Submit every figure is therefore shown, and
+stored, in fixed bands: how busy a part is as `under 70 %`, `70-100 %` or `over 100 %`; latency as within or over its
+target; the stress score as the largest of 1, 1.5, 2, 3, 5, 10, 20, 50 and 100 x the peak that the design holds (and
+that many req/s). Run uses the visible tests only, so it shows exact numbers, labelled an estimate. The review hints
+(§5.6) are taken from the visible scenarios' traces only. Once a problem has enough Accepted submissions, the score adds "more than 80 % of
 Accepted designs".
 
 Limits: each scale test does at most `1 + 24 + parts on request paths` simulator passes (one for `load`, up to 24 for
@@ -346,8 +362,9 @@ Shown on every result, never changing the verdict:
 | Trusted | No (anyone can change their browser) | Yes |
 
 - **One engine everywhere: Pyodide**, the Python interpreter compiled to WebAssembly, pinned to one version. The
-  browser and the server run the same harness (Python: the SDK and the in-memory parts) and the same orchestrator and
-  simulator (plain JavaScript with no Node-only APIs). That code lives in `backend/judge/core/`; the frontend copies it
+  browser and the server run the same harness: the in-memory parts, the scenario runner, the checks and the simulator are plain
+  JavaScript with no Node-only APIs, and the Python side is only the `katta` SDK, a thin layer that forwards each SDK
+  call to them. That code lives in `backend/judge/core/`; the frontend copies it
   at the API commit pinned in its `.api-ref` (the pattern the old frontend used for its judge).
 - **Determinism:** `new_id()`, `now()` (and `datetime`'s clock), `random`, the hash seed (`PYTHONHASHSEED`) and the
   round-robin order are fixed, so the same submission always
@@ -359,30 +376,51 @@ The reader's code is untrusted. Node's worker threads and `vm` are not security 
 blocklists can be got round (`__subclasses__()`, the built-in importer), so **the boundary is the operating system,
 not the interpreter**:
 
-- **A separate process, `judge-runner`,** not part of the API process. systemd runs it as its own user with **no
+- **Separate processes, `judge-runner@1` (and `@2`),** not part of the API process: a systemd template unit, one
+  instance per judge slot (`JUDGE_WORKERS`, default 1 on a single-CPU VPS, at most 2). systemd runs each as its own user with **no
   secrets in its environment** (no `DATABASE_URL`, no session secret), **no network** (`PrivateNetwork=yes`,
   `IPAddressDeny=any`), a read-only file system (`ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
   `NoNewPrivileges=yes`), a system-call filter (`SystemCallFilter=@system-service`, minus `@mount`, `@privileged`,
-  `@raw-io`), `MemoryMax=` and `CPUQuota=`. The API sends it `{ canvas, files, judge }` over a Unix socket and gets the
-  result back; the runner never touches the database.
-- Inside it, a pool of worker threads (`JUDGE_WORKERS`, default 1 on a single-CPU VPS, at most 2), each with its own
-  Pyodide, so a crash or a kill takes one worker.
-- **Extra layers inside WebAssembly**, on top of the process boundary: before reader code loads, the worker removes
-  `process`, `require`, `fetch`, `WebSocket` and other host objects from its JavaScript global scope, and the Python
-  import hook blocks `js`, `pyodide`, `pyodide_js` and `ctypes`. The Python file system is Pyodide's in-memory one.
-- **CI escape tests** try each known route out (the import hook, `__subclasses__()`, `BuiltinImporter`, reaching
-  `process.env`, opening a socket, reading `/etc`) and must fail; the systemd unit is checked with
+  `@raw-io`), `MemoryMax=` and `CPUQuota=`, all **per instance**: an instance judges one submission at a time, so
+  runaway memory or a crash can only end that reader's own submission. `MemoryMax=` (1 GB) is a last resort; the
+  limits below catch memory first. The API sends an idle instance `{ canvas, files, judge }` over its Unix socket and
+  gets the result back; the runner never touches the database.
+- **Inside an instance, two parts:** the **supervisor** (the main thread: the in-memory world, the scenario runner, the
+  checks, the hidden tests and the verdict) and the **worker** (a worker thread with Pyodide and the reader's code).
+  The reader's Python never shares an interpreter or a JavaScript scope with the hidden tests or the verdict. An SDK
+  call from Python is a message to the supervisor, answered synchronously (`SharedArrayBuffer` and `Atomics.wait`); a
+  scenario step is a message the other way, carrying only that call's arguments, and the supervisor checks the
+  returned value itself. So even code that gets round Python's import blocks (an allowed module's own imports, such as
+  `random._os` or `dataclasses.sys`, lead to `os` and `sys`) reaches only the worker's own scope: it can change what
+  its own functions return, which the tests judge like any return value, but it cannot read the hidden tests or write a
+  verdict. The SDK call counts and the profiles (§5.4) are taken in the supervisor, so they cannot be faked either.
+- **Known limit:** the line counts (§5.3) are taken inside Python, so code that gets out of the import blocks can switch
+  the trace hook off. It then meets the 30 s backstop instead of the line budget; at most, slow code passes a
+  correctness test that should have been Time Limit Exceeded. It cannot change a check or the scale result. We accept
+  that.
+- **Memory:** Pyodide's WebAssembly memory is created with a 256 MB maximum and the worker thread's JavaScript heap is
+  capped (`resourceLimits`); when either runs out the worker fails and the supervisor records Memory Limit Exceeded
+  (§5.3).
+- **Extra layers inside the worker**, on top of the supervisor split and the process boundary: before reader code
+  loads, the worker removes `process`, `require`, `fetch`, `WebSocket` and other host objects from its JavaScript
+  global scope (leaving only the message bridge), the Python import hook blocks `js`, `pyodide`, `pyodide_js` and
+  `ctypes`, and the allowed modules' references to blocked ones (`random._os`, `dataclasses.sys` and the like) are
+  removed. These make escapes harder; they are not what the security rests on. The Python file system is Pyodide's in-memory one.
+- **CI escape tests** try each known route out (the import hook, `__subclasses__()`, `BuiltinImporter`, `random._os`,
+  `dataclasses.sys`, reaching `process.env`, opening a socket, reading `/etc`, reading the hidden tests and sending a
+  verdict through the message bridge) and must fail; the systemd unit is checked with
   `systemd-analyze security`.
 - **Reader files can't shadow the harness:** they are loaded as modules of a private package (`user.order_service`),
   never on the top-level import path, and names of the harness, `katta`, `contract` and the allowed standard library
   modules are reserved (a file named `katta.py` or `json.py` is a Compile Error).
 - **Limits:** the counted limits of §5.3, 256 MB of WebAssembly memory and the 30 s wall-clock backstop per
-  submission (one value everywhere; §5.3). A worker over the backstop is terminated (Judge Timeout).
-- **A fresh worker for every submission:** nothing a reader's code leaves in memory or in Python's state can reach the
+  submission (one value everywhere; §5.3). The supervisor terminates a worker over the backstop (Judge Timeout, or the combined hidden outcome
+  during a hidden scenario).
+- **A fresh worker thread for every submission:** nothing a reader's code leaves in memory or in Python's state can reach the
   next reader, and the memory limit measures only this submission. One spare worker is started ahead, so readers
   don't wait for Pyodide to load (about 1-2 s).
 - **The queue lives in the API (the `submissions` rows), not in the runner.** The API hands a submission over only
-  when a runner worker is idle, so a handed-over submission starts at once and never waits inside the runner.
+  when a runner instance is idle, so a handed-over submission starts at once and never waits inside the runner.
 - **Leases with an attempt id:** at hand-over the API sets the row to `running` with a new `attempt` id and
   `leaseUntil` 60 s ahead (twice the backstop). The runner returns the result with that `attempt` id, and the API
   writes it with an update that matches the row **and** its current `attempt`, so a result from an older hand-over is
@@ -402,8 +440,10 @@ not the interpreter**:
 - The frontend self-hosts the pinned Pyodide build (about 10 MB, cached after the first load) and starts it only when
   the editor opens.
 - Run never calls the API, so it works signed out and costs nothing.
-- The limits are counted inside Python (§5.3), so the page needs no `SharedArrayBuffer` and no cross-origin isolation
-  headers (which would break the Google sign-in popup). As a backstop the page ends the Web Worker after 60 s and says
+- The limits are counted inside Python (§5.3), and in the browser the supervisor's code runs in the same Web Worker as
+  Pyodide, so SDK calls are plain function calls: the page needs no `SharedArrayBuffer` and no cross-origin isolation
+  headers (which would break the Google sign-in popup). The split of §6.1 is not needed there: Run judges only visible
+  tests and decides nothing, and the reader can change anything in their own browser anyway. As a backstop the page ends the Web Worker after 60 s and says
   Run was cut off on this device; Run never decides a verdict, Submit does.
 
 ## 7. Numbers and rules the judge uses
@@ -411,8 +451,8 @@ not the interpreter**:
 ### 7.1 Verdicts, in order
 
 `Compile Error` → `Wiring Error` → `Runtime Error` / `Wrong Answer` / `Time Limit Exceeded` / `Memory Limit Exceeded`
-→ `Doesn't Scale` → `Not Fault Tolerant` → **`Accepted`**. Apart from these, `Judge Timeout` (the wall-clock backstop,
-§5.3) says the run was cut off, and `Judge Error` (§6.1, the runner failed twice) asks the reader to submit again.
+→ `Doesn't Scale` → `Not Fault Tolerant` → **`Accepted`**. Apart from these, `Judge Timeout` (the wall-clock backstop
+outside a hidden scenario, §5.3) says the run was cut off, and `Judge Error` (§6.1, the runner failed twice) asks the reader to submit again.
 
 ### 7.2 What is shown for a hidden test
 
@@ -424,9 +464,11 @@ are all dropped. This holds in the stored submission as well as in the response.
 
 Even the kind of failure is a signal a reader's code controls (it can crash on one input and loop on another), so for
 hidden **correctness** tests the result is one combined outcome: **Wrong Answer** with the title of the **first**
-hidden test that failed, whatever went wrong in it (an exception, a wrong value or the line budget), and no count of
-how many hidden tests passed. What remains is one bit per submission (passed or not, and which test failed first),
-limited by the submit limits (§10). LeetCode accepts the same.
+hidden test that failed, whatever went wrong in it (an exception, a wrong value, its line budget, memory or the wall-clock backstop), and no
+count of how many hidden tests passed. Everything else a Submit shows also comes from a small fixed set: the
+per-submission line budget (Time Limit Exceeded naming no test, §5.3) and the scale stage's bands and first part to
+break (§5.5). So each Submit tells a reader one outcome out of a few hundred at most, and the submit limits (§10) cap
+how many they get. LeetCode accepts the same.
 
 ### 7.3 Constants (teaching numbers, labelled as such)
 
@@ -458,9 +500,9 @@ the server.
     { "id": "courier_app", "title": "Courier app" }
   ],
   "functions": [
-    { "name": "get_menu", "client": "customer_app", "params": ["restaurant_id: str"], "returns": "Menu", "share": 0.70, "latencyMs": 200, "hitRatio": 0.95 },
+    { "name": "get_menu", "client": "customer_app", "params": ["restaurant_id: str"], "returns": "Menu", "share": 0.70, "latencyMs": 200, "hitRatio": 0.95, "workingSet": 50000, "ttlFullSeconds": 300 },
     { "name": "place_order", "client": "customer_app", "params": ["customer_id: str", "restaurant_id: str", "items: list[OrderItem]", "idempotency_key: str"], "returns": "Order", "share": 0.10, "latencyMs": 500 },
-    { "name": "get_order", "client": "customer_app", "params": ["order_id: str"], "returns": "Order", "share": 0.20, "latencyMs": 200, "hitRatio": 0.5 }
+    { "name": "get_order", "client": "customer_app", "params": ["order_id: str"], "returns": "Order", "share": 0.20, "latencyMs": 200, "hitRatio": 0.5, "workingSet": 200000, "ttlFullSeconds": 30 }
   ],
   "traffic": { "peakRps": 20000 },
   "externals": [
@@ -471,7 +513,9 @@ the server.
 ```
 
 - `share`s add up to 1 (here 0.70 + 0.10 + 0.20). `hitRatio` is how often that function's cached reads hit, used by
-  the scale stage (§5.4); without it a cached read is treated as a miss.
+  the scale stage (§5.4); without it a cached read is treated as a miss. `workingSet` (how many keys the function's
+  reads touch) and `ttlFullSeconds` (the TTL from which entries live long enough to earn the full ratio) come with it,
+  and scale it down for a cache that is too small or expires too soon.
 - Every function a test calls must be in `functions`, and every type a function names must be in `types` or be one of
   `str`, `int`, `number`, `bool`, `list[...]`, `dict`; validation names the path otherwise. A client part on the canvas
   says which of `clients` it is with its node field `app` (§9.1).
@@ -538,7 +582,12 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
 
 The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on its own, like `canvas` and `answer`:
 
-- `doc` is `{ language: "python", files: { "<path>": "<text>" } }`. Paths match `^[a-z][a-z0-9_]{0,40}\.py$`.
+- `doc` is `{ language: "python", files: { "<path>": "<text>" } }` in the API, and is **stored as its canonical JSON
+  text**, like `canvas.doc`: every path has a dot, and MongoDB refuses dots in field names. Paths match
+  `^[a-z][a-z0-9_]{0,40}\.py$`.
+- File text must be valid Unicode with no control characters other than tab, newline and carriage return (`400`
+  naming the file and line; the editor strips them on paste). JSON writes other control characters as six bytes each,
+  so this is what keeps a body within twice its files' size.
 - Limits: 40 files, 20 KB each, 200 KB in all, counted in **UTF-8 bytes** of the file text and checked after parsing.
   Stored as given (code is not reformatted). Escaping in JSON can double the size of a body (newlines, quotes,
   backslashes), so the routes' body limits allow for that (§10).
@@ -550,6 +599,10 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   would stop being valid.
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
   files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
+- **Rows saved before the judge** have no `files`. A startup migration adds `files: { doc: null, version: 0,
+  updatedAt: null }` to them, as `workspaceMigration.js` does for `canvas`, and in step 2 `files` joins `HALVES` in
+  `workspaceController.js` (each half's `otherDefaults` gains the files defaults, and `files` gets its own entry), the
+  fields read and `workspaceJson`, so a first save with version 0 matches the row.
 - **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, and
   "Start over" clears all three.
 - **Signing in after coding signed out:** `POST /me/sync` stays small (its body is capped at 1 MB and files can be
@@ -564,7 +617,7 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
-| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), attempt, attempts, leaseUntil, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; `(userId, status)` for the one-pending check |
+| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), attempt, attempts, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; `(userId, status)` for the one-pending check |
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
@@ -584,14 +637,19 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   `attempted`. So "solved" stays the reader's own tick (they can
   untick it or mark a problem solved without the judge), and `acceptedAt` is a fact that cannot be faked: the page shows
   "Accepted" when it is set, whatever the tick says.
+- **Model changes this needs (step 4):** in `backend/models/Progress.js`, `status` is no longer `required` and may
+  be `null` (only the untick path writes `null`; `STATUSES` and the hand-tick route still accept only the named
+  statuses), and `acceptedAt` is a new optional date. The progress reads (`getProgress` and the sync merge) add
+  `acceptedAt` to what they read and return.
 - Account deletion gets a line for `submissions`.
 
 ## 10. Routes
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /problems/:slug/judge` | `{ judge: { version, language, types, clients, functions (with share, latencyMs, hitRatio), traffic, caps, externals, templates, tests: { visible: [correctness and scale tests, in full], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs to judge the visible tests exactly as Submit does: the browser clamps to the same caps and uses the same traffic and hit ratios |
-| `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 512 KB (200 KB of files, doubled at worst by JSON escaping, and the rest of the body) |
+| `GET /problems/:slug/judge` | `{ judge: { version, language, types, clients, functions (with share, latencyMs, hitRatio, workingSet, ttlFullSeconds), traffic, caps, externals, templates, tests: { visible: [correctness and scale tests, in full], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs to judge the visible tests exactly as Submit does: the browser clamps to the same caps and uses the same traffic and hit ratios |
+| `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 512 KB (200 KB of files, doubled at worst by JSON escaping since control characters are refused (§9.1), and the rest of
+the body) |
 | `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 640 KB (a 63 KB canvas, the files as above, and the rest) |
 | `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
 | `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and every result | Only the reader's own. The page polls it once a second until `done` |
@@ -607,7 +665,7 @@ parser a reader with 150 KB of code could never save or submit.
 Each step is one issue and one PR into `claude/local-workspace`, one agent at a time, `/code-review` until clean.
 
 1. **The runtime:** `backend/judge/core/` (the `katta` SDK, the in-memory parts, the import hook), the `judge-runner`
-   process with its Pyodide pool, its systemd unit and the escape tests. No routes yet.
+   supervisor and worker (§6.1), its systemd template unit and the escape tests. No routes yet.
 2. **Compile, wiring and correctness**, the judge file format and validation, the verdicts, and the `files` half.
 3. **Trace and scale:** profiles, the simulator per function, load, stress and failure tests.
 4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion.
@@ -628,5 +686,6 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
 1. **Submit limits:** one at a time per reader, 10 a minute and 100 a day. Enough?
 2. **Accepted marks the problem solved and is recorded on its own (`acceptedAt`),** and hand-marked "solved" stays as
    the reader's own tick. Agreed?
-3. **Hidden tests show their title and message only.** Agreed?
+3. **Hidden tests show only the title of the first one that failed** (as Wrong Answer, whatever went wrong), and
+   Submit shows scale figures in bands. Agreed?
 4. **Two problems first** (the existing ones) before writing more problems in this format. Agreed?
