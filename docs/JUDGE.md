@@ -31,8 +31,10 @@ the way any correct program passes on LeetCode.
 
 - The canvas as today, plus a **file per part**. Tapping a part opens its file in an editor beside the canvas
   (tabs, like an IDE). A new part gets a file from a template the moment it is first opened.
-- **Several parts can share one file.** Two servers drawn behind a load balancer that run the same service point at the
-  same file (the settings panel has "File: order_service.py").
+- **Compute parts can share one file.** Two servers drawn behind a load balancer that run the same service point at
+  the same file (the settings panel has "File: order_service.py"); they are copies of one service. Every other part
+  (store, cache, topic, schedule) has a file of its own: two of them naming the same file is a Compile Error, because a
+  store's replicas and shards are its settings, not extra parts.
 - **Contract panel:** the functions the problem requires, each with its caller, traffic share and latency target.
   A function no service defines yet is shown in red.
 - **Run** (browser, visible tests, free, instant) and **Submit** (server, all tests, saved). Results panel per stage;
@@ -211,16 +213,20 @@ Runtime checks:
 - A contract function's return value must match its declared type: the problem's record types list required fields and
   their kinds (`Order` must have `id: str`, `status: str`, `total: number`). Extra fields are fine.
 - An uncaught exception that is not a `UserError` is a **Runtime Error** with the Python traceback (only the reader's
-  frames) in a visible test; in a hidden test only the exception's type and the reader's file and line.
-- Limits are **counted, not timed**, so the browser and the server give the same verdict on any machine: per scenario
-  2,000,000 executed lines of the reader's code (a trace hook installed only on frames of the reader's modules, so
-  the harness runs at full speed), 10,000 SDK calls and call depth 20. Over the line budget: **Time Limit Exceeded**
-  on that scenario while the rest still run. Memory: 256 MB of WebAssembly memory per submission, measured on a
+  frames) in a visible test; in a hidden test only the verdict and the test's title (§7.2).
+- Limits are **counted, not timed**, so the browser and the server give the same verdict on any machine: executed
+  lines of the reader's code (a trace hook installed only on frames of the reader's modules, so the harness runs at
+  full speed), with a budget **per scenario** (`LINES_PER_SCENARIO`) and one **per submission** (`LINES_PER_SUBMISSION`,
+  far less than scenarios x the per-scenario budget), 10,000 SDK calls per scenario and call depth 20. Over a line
+  budget: **Time Limit Exceeded** on the scenario that crossed it. The two budgets are set in step 1 (§11) by
+  measuring the trace hook on the VPS: the whole submission budget must run in at most a third of the wall-clock
+  backstop, so a design inside the budgets never meets the backstop. A starting point to measure against: 200,000
+  lines per scenario, 2,000,000 per submission. Memory: 256 MB of WebAssembly memory per submission, measured on a
   worker that starts fresh for every submission (§6.1), so earlier readers' memory never counts; over it:
   **Memory Limit Exceeded**, naming the scenario that was running.
-- A **wall-clock backstop** of 10 s per submission catches what the counts cannot (a slow built-in on a huge input).
-  It ends the run with **Judge Timeout**, a separate verdict that says it may pass on a retry, never with Time Limit
-  Exceeded.
+- A **wall-clock backstop** of 30 s per submission catches what the counts cannot (a slow built-in such as sorting a
+  huge list counts as one line). It ends the run with **Judge Timeout**, a separate verdict ("cut off by the time
+  limit; long built-in work on big data is the usual cause"), never with Time Limit Exceeded.
 
 Verdict: **Wrong Answer** (test title; for a visible test also the step, the input, what was expected and what came
 back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
@@ -259,12 +265,16 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
   stage then uses the **problem's** hit ratio for that function (`functions[].hitRatio`, §8.1), never the cache's
   `hitRatio` setting on the canvas: like traffic, how cacheable the data is belongs to the problem, not to the reader.
   A cache only counts when the trace shows it both read and filled.
-- A function that no test called has no profile; the scale stage then fails it as "untested path" (the problem's tests
-  are written so every contract function is called).
+- **Scheduled functions** are traced when an `advance` step makes their schedule fire.
+- A function that no test called (a contract function, a handler, or a scheduled function) has no profile; the scale
+  stage then fails it as "untested path" (the problem's tests are written so every contract function is called and
+  every schedule fires at least once).
 
 ### 5.5 Scale
 
-The simulator (§3.3.3) runs **per contract function** instead of on one stream of traffic.
+The simulator (§3.3.3) gets **traffic per contract function** instead of one stream. **Every pass routes all the
+functions together** (a database used by `get_menu` and `place_order` is judged on their combined load); latency and
+paths are then read **per function** from that one pass.
 
 - **Traffic** comes from the problem, never from the client part's settings, so a reader cannot pass by setting the
   client to 1 request a second. The same goes for cache hit ratios (§5.4). Each contract function gets `peakRps x share`.
@@ -272,8 +282,10 @@ The simulator (§3.3.3) runs **per contract function** instead of on one stream 
   follows its **profile**: each call, read, write and publish in the profile puts that much traffic on that part, and
   handlers' profiles run behind their topics. A gateway or load balancer sends a function only to the parts behind it
   that serve it (routing by function, like path routing).
-- Load on a part is the sum over all functions. Capacity, utilisation, autoscale, status and latency are the existing
-  model's (§3.3.3).
+- **Schedules** add traffic too: a schedule's rate (`Every(minutes=5)` is one run every 300 s) times its function's
+  profile, so heavy work moved into a scheduler is still charged.
+- Load on a part is the sum over all functions and schedules. Capacity, utilisation, autoscale, status and latency are
+  the existing model's (§3.3.3), with settings clamped to the problem's caps (§8.3.1).
 - **Latency per function** is the sum along its live chain (publishes and handlers don't add to it).
 - **Full scans** cost `SCAN_COST` reads each (§7.3).
 
@@ -283,7 +295,7 @@ Tests (§8.3):
 |---|---|---|
 | `load` | traffic x `scale` (1 = the peak, 3 = a lunch rush) | no part overloaded, every function within its latency target, no queue backlog unless the test allows it |
 | `stress` | traffic raised by binary search (≤ 24 runs) until the first part overloads | the breaking point is at least `minHeadroom` x the peak |
-| `failure` | one run per part on a request path with that part removed (or a whole zone group removed) | every function still has a path, and the `load` checks still pass at `scale` |
+| `failure` | one run per **reader-provisioned** part on a request path with that part removed (or a whole zone group removed). Clients and the problem's external services are never removed: the reader cannot add a second one, and how the design handles an external failing is tested in the correctness stage with a scripted mock fault (a declined or timed-out payment) | every function still has a path, and the `load` checks still pass at `scale` |
 
 Verdict: **Doesn't Scale** (load and stress) or **Not Fault Tolerant** (failure), naming the function, the part and the
 number ("place_order: orders_db is 140 % busy at the peak").
@@ -292,9 +304,9 @@ The stress result is also the reader's **score** on an Accepted design: "Holds 4
 break: orders_db (writes)". Once a problem has enough Accepted submissions, the score adds "more than 80 % of
 Accepted designs".
 
-Limits: the scale stage does at most `functions x (1 + 24 + parts on request paths)` simulator passes, each
-O(parts + arrows); with the canvas limits (200 parts, 400 arrows) and at most 12 contract functions that stays well
-under a second.
+Limits: each scale test does at most `1 + 24 + parts on request paths` simulator passes (one for `load`, up to 24 for
+`stress`, one per removed part for `failure`), each routing every function at once, O(functions x (parts + arrows));
+with the canvas limits (200 parts, 400 arrows) and at most 12 contract functions that stays well under a second.
 
 ### 5.6 Review (hints)
 
@@ -312,7 +324,7 @@ Shown on every result, never changing the verdict:
 |---|---|---|
 | Where | The browser, in a Web Worker | The server, in the separate `judge-runner` process (§6.1) |
 | Tests | Visible only | All, hidden included |
-| Cost to us | Nothing | One judge slot for up to 10 s |
+| Cost to us | Nothing | One judge slot, usually a few seconds (30 s at most) |
 | Saved | No | Yes (§9.2), and Accepted marks the problem solved |
 | Trusted | No (anyone can change their browser) | Yes |
 
@@ -362,8 +374,8 @@ not the interpreter**:
   the editor opens.
 - Run never calls the API, so it works signed out and costs nothing.
 - The limits are counted inside Python (§5.3), so the page needs no `SharedArrayBuffer` and no cross-origin isolation
-  headers (which would break the Google sign-in popup). As a backstop the page ends the Web Worker after 10 s, so a
-  loop never hangs the tab.
+  headers (which would break the Google sign-in popup). As a backstop the page ends the Web Worker after 60 s and says
+  Run was cut off on this device; Run never decides a verdict, Submit does.
 
 ## 7. Numbers and rules the judge uses
 
@@ -377,9 +389,10 @@ not the interpreter**:
 
 Its title and the stage's message ("Retrying place_order charged the card twice"), not its steps or inputs. The title
 is the lesson; the inputs would let readers write code for the test instead of for the problem. So nothing a reader's
-code can print reaches them from a hidden test: `log` output is dropped, exception messages are replaced by the
-exception's type and the reader's file and line (a message can carry the input), and returned values are never shown.
-This holds in the stored submission as well as in the response.
+code can print or raise reaches them from a hidden test: `log` output, exception messages, exception types (a reader can
+name a class after the input), file and line numbers (a reader can pick the line from the input) and returned values
+are all dropped. A failed hidden test shows exactly its verdict, its title and the stage's own fixed message. This holds
+in the stored submission as well as in the response.
 
 ### 7.3 Constants (teaching numbers, labelled as such)
 
@@ -426,7 +439,8 @@ the server.
 - `share`s add up to 1 (here 0.70 + 0.10 + 0.20). `hitRatio` is how often that function's cached reads hit, used by
   the scale stage (§5.4); without it a cached read is treated as a miss.
 - Every function a test calls must be in `functions`, and every type a function names must be in `types` or be one of
-  `str`, `int`, `number`, `bool`, `list[...]`, `dict`; validation names the path otherwise. The canvas's client parts map to `clients` by a client setting ("App: Customer app").
+  `str`, `int`, `number`, `bool`, `list[...]`, `dict`; validation names the path otherwise. A client part on the canvas
+  says which of `clients` it is with its node field `app` (§9.1).
 - `externals[].mock` names a mock shipped with the harness (`backend/judge/core/mocks/`), so mocks are reviewed code,
   not content.
 
@@ -489,16 +503,22 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 - `doc` is `{ language: "python", files: { "<path>": "<text>" } }`. Paths match `^[a-z][a-z0-9_]{0,40}\.py$`.
 - Limits: 40 files, 20 KB each, 200 KB in all. Stored as given (code is not reformatted).
-- Canvas nodes get one optional field, `file` (a path in `files`); format 1 stays valid without it.
+- **Canvas nodes get two optional fields** (both added to the canvas validator's allowed node keys, `NODE_KEYS` in
+  `backend/models/Canvas.js`, in step 2): `file`, a path in `files` (on compute, store, cache, topic and scheduler
+  parts), and `app`, a client id matching `^[a-z][a-z0-9_]{0,31}$` (on client parts; the judge checks it against the
+  problem's `clients`). They are strings, so they cannot be `props` (whose values are numbers and booleans, §3.3.3).
+  Canvases saved today stay valid, so this stays **format 1**: the format number changes only when an old document
+  would stop being valid.
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
   files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
 - **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, and
   "Start over" clears all three.
 - **Signing in after coding signed out:** `POST /me/sync` stays small (its body is capped at 1 MB and files can be
   200 KB per problem), so it does **not** carry files. After the sync, the page uploads each signed-out problem's files
-  with the normal `PUT .../workspace/files`, one problem at a time, using the version from the synced workspace. If the
-  server already has newer files (its `files.updatedAt` is later than the local copy's), the page asks which to keep,
-  as for a version conflict. `answer` and `canvas` in the sync body each carry their own `updatedAt` and are merged
+  one problem at a time: it reads `GET .../workspace` (which returns `files { doc, version, updatedAt }`), and if the
+  server has no files it sends the local ones with `PUT .../workspace/files` and that version; if the server's
+  `files.updatedAt` is later than the local copy's, it asks which to keep, as for a version conflict, and never
+  overwrites without asking. `answer` and `canvas` in the sync body each carry their own `updatedAt` and are merged
   half by half (API-DESIGN §3.6), so a newer canvas on the server never hides a newer local answer.
 
 ### 9.2 Submissions
@@ -509,19 +529,24 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 - A submission left `queued` or `running` when the API restarts (usually a deploy) is judged again at startup **with
   the judge now loaded**, and its `judgeVersion` records that version, so the verdict always matches the version shown.
-- When a run finishes, the result is written with a plain update of the submission row (no upsert), and progress is
-  set to `solved` only if that update matched and the user still exists. So a reader who deletes their account while a
-  submission is queued gets no rows back; account deletion also removes their queued work from the runner.
+- When a run finishes, the result is written with a plain update of the submission row (no upsert). Only if that update
+  matched is progress written, and it uses the guard the progress routes already use (`signedOutAfterWrite` in
+  `progressController.js`): write first, then check that the user still exists, and delete the row just written if
+  not. A check before the write would leave a window in which an account deletion is missed. Account deletion also
+  removes the reader's queued work from the runner.
 - At most 50 per reader per problem: inserting the 51st deletes the oldest in the same request.
-- An **Accepted** submission sets the problem's progress to `solved` with `by: "judge"`. Marking solved by hand stays
-  possible and is shown as the reader's own tick, not a judged one.
+- An **Accepted** submission sets the problem's progress to `solved` and sets a separate field, `acceptedAt` (the time
+  of the first Accepted submission). Only the judge writes `acceptedAt`; the hand-tick route `PUT /me/progress/...`
+  never touches it, and `DELETE` of the tick clears the row as now. So "solved" stays the reader's own tick (they can
+  untick it or mark a problem solved without the judge), and `acceptedAt` is a fact that cannot be faked: the page shows
+  "Accepted" when it is set, whatever the tick says.
 - Account deletion gets a line for `submissions`.
 
 ## 10. Routes
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /problems/:slug/judge` | `{ judge: { version, language, contract, templates, externals, tests: { visible: [...], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs |
+| `GET /problems/:slug/judge` | `{ judge: { version, language, types, clients, functions (with share, latencyMs, hitRatio), traffic, caps, externals, templates, tests: { visible: [correctness and scale tests, in full], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs to judge the visible tests exactly as Submit does: the browser clamps to the same caps and uses the same traffic and hit ratios |
 | `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves |
 | `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice |
 | `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
@@ -553,6 +578,7 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
 ## 13. Questions for the owner
 
 1. **Submit limits:** one at a time per reader, 10 a minute and 100 a day. Enough?
-2. **Accepted marks the problem solved,** and hand-marked "solved" stays as the reader's own tick. Agreed?
+2. **Accepted marks the problem solved and is recorded on its own (`acceptedAt`),** and hand-marked "solved" stays as
+   the reader's own tick. Agreed?
 3. **Hidden tests show their title and message only.** Agreed?
 4. **Two problems first** (the existing ones) before writing more problems in this format. Agreed?

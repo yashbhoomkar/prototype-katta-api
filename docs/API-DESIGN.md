@@ -294,8 +294,8 @@ It returns:
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
 | `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
 
-- **"Solved" is the reader's own word** (owner, 2026-12-15) until submissions exist: there is no judge on the server, nobody else sees
-  it, and nothing is ranked by it. It never goes back to `attempted` by itself.
+- **"Solved" is the reader's own word** (owner, 2026-12-15): nobody else sees it, and nothing is ranked by it. Once the
+  judge exists, an Accepted submission also sets `acceptedAt` on the row, which only the judge writes (`JUDGE.md` §9.2). It never goes back to `attempted` by itself.
 - The `PUT` routes answer `404` for unknown slugs, so a list can never fill with ticks for content that doesn't exist.
   `DELETE` is idempotent: it answers `204` for any slug, so a tick left on removed content can still be cleared.
 
@@ -332,7 +332,7 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
 | `users` (exists) | person | adds `timezone`, `streak { current, longest, lastDay }` | `googleSub` unique |
-| `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` | unique `(userId, kind, slug)` |
+| `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at, acceptedAt (problems, set only by the judge)` | unique `(userId, kind, slug)` |
 | `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
 
