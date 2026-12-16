@@ -238,7 +238,8 @@ jobs:
               sudo -n systemctl daemon-reload
               # With no earlier release this was the first deploy: the checkout was the default branch, not a renovate build, so
               # the service is stopped instead of being started on code that was never meant to run here.
-              if [ -z "$PREV_REL" ]; then sudo -n systemctl stop "$SVC"; echo 'First deploy failed; the service is stopped.'; exit 1; fi
+              # It is also disabled (no restart on reboot) and the release link is removed, so the next deploy is again treated as the first.
+              if [ -z "$PREV_REL" ]; then sudo -n systemctl disable --now "$SVC" >/dev/null 2>&1; app rm -f "$BASE/current"; echo 'First deploy failed; the service is stopped and disabled.'; exit 1; fi
               sudo -n systemctl restart "$SVC"
               if [ -n "$PREV_REL" ] && healthy "$(basename "$PREV_REL")"; then echo "Rolled back to $PREV_SHA."; else echo 'The previous release did not come back either (or there was none).'; fi
               exit 1
@@ -279,6 +280,8 @@ jobs:
             if sudo -n test -e "$DROPIN"; then sudo -n cp -a "$DROPIN" "$DROPIN.prev"; fi
             write_dropin
             sudo -n systemctl daemon-reload
+            # enabled on every deploy, because a failed first deploy disables it
+            sudo -n systemctl enable "$SVC" >/dev/null 2>&1
             sudo -n systemctl restart "$SVC"
             # success means the new release answers /health; anything else triggers the rollback trap
             healthy "$NAME" || { echo "The renovate API did not come back serving $NAME."; exit 1; }
