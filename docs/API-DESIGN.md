@@ -251,8 +251,9 @@ It returns:
 - **Edges** carry the requests per second on each arrow, so the 3D canvas can animate the flow.
 - **Issues** each come with a plain message that says what to change:
   - `NO_CLIENT`: nothing starts any traffic.
-  - `CYCLE`: a loop of live calls is cut and named. The arrow that closes it (found by one depth-first walk from the
-    clients, which also gives the topological order) is ignored in the run.
+  - `CYCLE`: a loop of live calls is cut and named. A loop counts as live when it can be closed using live calls alone (an arrow out of a queue,
+    stream, topic, pipeline or database is not live), however the walk reached its parts. The arrow that closes it (found by a depth-first walk over the
+    live arrows from the clients, in canvas order) is ignored in the run; a second walk then gives the topological order.
   - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic, pipeline or a database's change arrow is a normal design (a worker
     calling back into the API). Its closing arrow is still cut for the order, but its traffic is not lost: it is added at the
     arrow's target in the final pass, once (the loop is not followed to a fixed point: what the added traffic itself sends round the

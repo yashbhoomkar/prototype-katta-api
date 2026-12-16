@@ -388,6 +388,26 @@ test('a loop through a queue, stream, topic or pipeline is ASYNC_LOOP info and i
   assert.strictEqual(live.edges[2].rps, 0)
 })
 
+// Intent: whether a loop is live must not depend on the order the walk reached its parts (the bug it guards: s3 was first reached through the
+// queue, so s1 -> s3 became a forward edge, and the back edge s3 -> s1 had the queue on its tree path and was wrongly called ASYNC_LOOP)
+test('a loop of live calls is CYCLE even when the walk first reached its target through a queue', () => {
+  const nodes = [['c', 'client', { rps: 100, readRatio: 0 }], ['s1', 'server', { instances: 10 }], ['q', 'queue'], ['s3', 'server', { instances: 10 }]]
+  const r = run(nodes, [['c', 's1'], ['s1', 'q'], ['q', 's3'], ['s1', 's3'], ['s3', 's1']])
+  const cycle = find(r, 'CYCLE')
+  assert.strictEqual(cycle.severity, 'error')
+  // the arrow that closes the live loop s1 <-> s3 is the one named, whichever of the two the walk cut
+  assert.ok(['s1', 's3'].includes(cycle.edge.from) && ['s1', 's3'].includes(cycle.edge.to) && cycle.edge.from !== cycle.edge.to)
+  // the run has to inject no loop traffic: s1 receives only what the client sends
+  assert.strictEqual(find(r, 'ASYNC_LOOP'), undefined)
+  assert.deepStrictEqual([r.nodes.s1.read, r.nodes.s1.write], [0, 100])
+  // the same input always names the same arrow
+  assert.deepStrictEqual(run(nodes, [['c', 's1'], ['s1', 'q'], ['q', 's3'], ['s1', 's3'], ['s3', 's1']]).issues, r.issues)
+  // the mirror: without the live arrow s1 -> s3 the only loop goes through the queue, so it is still a normal async loop
+  const viaQueue = run(nodes, [['c', 's1'], ['s1', 'q'], ['q', 's3'], ['s3', 's1']])
+  assert.deepStrictEqual(viaQueue.issues.find((i) => i.code === 'ASYNC_LOOP').edge, { from: 's3', to: 's1' })
+  assert.strictEqual(find(viaQueue, 'CYCLE'), undefined)
+})
+
 // Intent: a cut loop arrow shows exactly what is injected at its target, even when it leaves a re-weighted queue (the bug it guards: the cut arrow
 // kept the even split's amount, or a later pass refreshed it, so the arrow and the target's load disagreed)
 // CHANGED from the earlier expectation (q -> api = 1710, so the queue's arrows summed to what it admitted): a cut arrow now shows the amount that

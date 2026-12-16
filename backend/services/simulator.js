@@ -105,7 +105,7 @@ const simulate = (doc, lookup) => {
     edgesOf[from[e]].push(e)
   }
 
-  // ---- 2. one depth-first pass: the topological order, and the arrows that close a loop ----
+  // ---- 2. two depth-first passes: first the loops of live calls, then the topological order and the arrows that close an async loop ----
   // WHY depth-first rather than Kahn's: when Kahn stalls, every node left over is on or behind a loop and none of its arrows is "the" one
   // that closes it; the depth-first pass names exactly the arrow that points back at a part still being walked, in O(V+E), and its
   // reversed finishing order is a valid topological order of what remains; walking from the sources first makes the cut arrow the one that
@@ -116,44 +116,57 @@ const simulate = (doc, lookup) => {
   // WHY a store counts: the rest of the engine already treats a store's outbound arrows (change data capture) as asynchronous (passesSync excludes
   // stores, CALLS_ONWARD stops at them), so a loop closed through one is not a chain of live calls and must not be reported as a CYCLE
   const isAsync = (i) => role(i) === 'queue' || role(i) === 'fanout' || role(i) === 'store'
+  // WHY two passes instead of judging each back edge by the path the walk happened to take: whether a loop is live must not depend on which way the
+  // walk reached its parts (a part first reached through a queue makes the live arrow into it a forward edge, and the back edge's tree path then
+  // contains the queue, hiding a loop that can be closed with live calls alone). A loop is live when it uses live arrows only, so the first pass
+  // walks only the arrows that leave a non-async part (an arrow out of a queue, stream, topic, pipeline or store is asynchronous): every back edge
+  // there closes a loop of live calls, whatever the order. Cutting those leaves the live arrows acyclic, so any loop the second pass finds over
+  // all the remaining arrows must pass through an asynchronous arrow
   const state = new Uint8Array(n) // 0 not seen, 1 on the current path, 2 finished
-  // async parts on the current path up to and including a part, so "is there one between v and u" is a subtraction, not a walk
-  const asyncOnPath = new Int32Array(n)
   const cursor = new Int32Array(n)
   const looped = new Uint8Array(m)
   const finished = []
-  const walk = (root) => {
+  // one iterative walk serves both passes (no recursion, so a long chain cannot overflow the stack); liveOnly skips the arrows out of async parts,
+  // and an arrow cut as a CYCLE is already inactive, so the second pass never sees it
+  const walk = (root, liveOnly) => {
     const stack = [root]
     state[root] = 1
-    asyncOnPath[root] = isAsync(root) ? 1 : 0
     while (stack.length) {
       const u = stack[stack.length - 1]
-      if (cursor[u] < edgesOf[u].length) {
+      // an async part has no live arrows, so in the first pass it is finished at once; otherwise skip the arrows already cut as a CYCLE
+      const skipAll = liveOnly && isAsync(u)
+      if (!skipAll) while (cursor[u] < edgesOf[u].length && !active[edgesOf[u][cursor[u]]]) cursor[u]++
+      if (!skipAll && cursor[u] < edgesOf[u].length) {
         const e = edgesOf[u][cursor[u]++]
         const v = to[e]
         if (state[v] === 1) {
-          // the loop is v ... u plus this arrow
-          if (asyncOnPath[u] - asyncOnPath[v] + (isAsync(v) ? 1 : 0) > 0) {
-            looped[e] = 1
-            raise('info', 'ASYNC_LOOP', from[e], `The arrow from ${nameOf(from[e])} to ${nameOf(v)} closes a loop that passes through a queue, stream, topic, pipeline or a database's change arrow, which is a normal design. The run counts the traffic on this arrow once, after everything else, and does not follow it around again.`, e)
-          } else {
+          if (liveOnly) {
             active[e] = 0
             raise('error', 'CYCLE', from[e], `The arrow from ${nameOf(from[e])} to ${nameOf(v)} closes a loop of live calls, so the run ignores it. Delete it, or put a queue in the loop so it is not a chain of live calls.`, e)
+          } else {
+            looped[e] = 1
+            raise('info', 'ASYNC_LOOP', from[e], `The arrow from ${nameOf(from[e])} to ${nameOf(v)} closes a loop that passes through a queue, stream, topic, pipeline or a database's change arrow, which is a normal design. The run counts the traffic on this arrow once, after everything else, and does not follow it around again.`, e)
           }
         } else if (state[v] === 0) {
           state[v] = 1
-          asyncOnPath[v] = asyncOnPath[u] + (isAsync(v) ? 1 : 0)
           stack.push(v)
         }
       } else {
         state[u] = 2
-        finished.push(u)
+        if (!liveOnly) finished.push(u)
         stack.pop()
       }
     }
   }
-  for (let i = 0; i < n; i++) if (role(i) === 'source' && state[i] === 0) walk(i)
-  for (let i = 0; i < n; i++) if (state[i] === 0) walk(i)
+  // roots in canvas order, sources first, so the same canvas always names the same arrow
+  const walkAll = (liveOnly) => {
+    state.fill(0)
+    cursor.fill(0)
+    for (let i = 0; i < n; i++) if (role(i) === 'source' && state[i] === 0) walk(i, liveOnly)
+    for (let i = 0; i < n; i++) if (state[i] === 0) walk(i, liveOnly)
+  }
+  walkAll(true)
+  walkAll(false)
   const order = finished.reverse()
   // the arrows are sorted into lists once, so no later pass tests them: `all` is every arrow that still means something (the shares are worked
   // out over it, so a cut async arrow keeps its share of the traffic), `outs` is the ones the main pass follows, `loops` the cut async ones
