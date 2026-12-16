@@ -322,8 +322,11 @@ It returns:
 |---|---|
 | `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1) from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
 
-- Merge rules: a tick is kept if either side has it (the higher status wins); each half of a workspace
-  (`answer`, `canvas`) keeps the copy with the newer `updatedAt`, independently; activity dates are joined.
+- Merge rules: a tick is kept if either side has it (the higher status wins), except that a server row unticked after
+  an Accepted submission (`status: null`, `JUDGE.md` §9.2) takes a local status only when the local tick is newer than
+  the untick; each half of a workspace (`answer`, `canvas`) keeps the copy with the newer `updatedAt`, independently,
+  and a half the sync replaces is written as an autosave writes it (its `version` goes up by one, so another tab still
+  holding the old version gets `409`); activity dates are joined.
 - One request and one batched write per collection, whatever the size (at most 1 MB).
 
 ## 4. Storage (MongoDB, database `techkatta_v2`)

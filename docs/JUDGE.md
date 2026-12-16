@@ -184,6 +184,20 @@ gives the verdict. Run and Submit use the same code (§6).
 - **The contract:** each contract function is defined exactly once, with the same parameter names in the same order.
   Type hints are optional and not compared as text; types are checked at runtime (§5.3).
 - Every part that needs a file has one, and every file is used by some part (an unused file is a hint, not an error).
+  A part with only a description (§9.1) has no file: Submit names it ("menu_service is described, not coded").
+- **Restricted Python**, so reader code can't reach the interpreter's internals (`sys`, frames, other modules' state),
+  which would let it switch off the line count (§5.3), keep state where a restart doesn't clear it, or talk to the
+  harness. Checked on the `ast`, each a Compile Error naming the file and line:
+  - no name or attribute that starts with `__` (a class may still *define* `__init__`, `__eq__` and the like);
+  - no frame, code or traceback attributes (`gi_frame`, `cr_frame`, `ag_frame`, `tb_frame`, `tb_next`, and any
+    attribute starting `f_` or `co_`);
+  - no assignment to an attribute of an imported name (`math.orders = {}`, `Counter.store = {}`) or `del` of one;
+  - the builtins `getattr`, `setattr`, `delattr`, `vars`, `globals`, `locals`, `eval`, `exec`, `compile`,
+    `__import__`, `open`, `input`, `breakpoint` and `help` don't exist.
+
+  At runtime, every allowed module a reader imports is a **read-only view** of the real one: it shows only public
+  names, never a module (so `dataclasses.sys` and `random._os` are not there), and refuses attribute writes. The real
+  modules keep working as usual underneath. CI tries every known route past these rules (§6.1).
 
 Verdict: **Compile Error**.
 
@@ -197,6 +211,9 @@ The code and the canvas must agree. Before any test, the harness reads every SDK
 - `@on(topic)` needs an arrow from the topic to the part.
 - A contract function must be reachable from its client through the canvas.
 - A name that is not a file of the right kind (`db("menu_cache")` when `menu_cache.py` is on a cache part) is an error.
+- A call found only at runtime (a name built from data) that breaks these rules during a **hidden** scenario gives the
+  combined hidden outcome of §7.2, not a Wiring Error: the reader's code chooses when to make it, so its file and line
+  could carry a hidden input out. Only the static check and visible scenarios name the file and line.
 
 Verdict: **Wiring Error**, naming the file, line, the call and the missing arrow, and highlighting the two parts.
 
@@ -291,7 +308,9 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
   `hitRatio` setting on the canvas: like traffic, how cacheable the data is belongs to the problem, not to the reader.
   A cache only counts when the trace shows it both read and filled, and its own settings limit what it earns: the hit
   ratio used is the problem's `hitRatio` x min(1, `max_items` / the function's `workingSet`) x min(1, `ttl_seconds` /
-  the function's `ttlFullSeconds`), where a cache with no `ttl_seconds` counts as 1. So `Cache(ttl_seconds=1,
+  the function's `ttlFullSeconds`), where the TTL used is the shortest of the file's `ttl_seconds`
+  and every `ttl=` the function's trace passed to `set`, no TTL at all counts as 1, and no `max_items` (no size
+  limit) counts as 1. So `Cache(ttl_seconds=1,
   max_items=1)` earns almost nothing, and a cache sized for the working set earns the problem's full ratio.
 - **Scheduled functions** are traced when an `advance` step makes their schedule fire.
 - Every contract function has a profile (the visible tests call each one). A reader's **handler or schedule that no
@@ -393,25 +412,33 @@ not the interpreter**:
   The reader's Python never shares an interpreter or a JavaScript scope with the hidden tests or the verdict. An SDK
   call from Python is a message to the supervisor, answered synchronously (`SharedArrayBuffer` and `Atomics.wait`); a
   scenario step is a message the other way, carrying only that call's arguments, and the supervisor checks the
-  returned value itself. So even code that gets round Python's import blocks (an allowed module's own imports, such as
-  `random._os` or `dataclasses.sys`, lead to `os` and `sys`) reaches only the worker's own scope: it can change what
-  its own functions return, which the tests judge like any return value, but it cannot read the hidden tests or write a
-  verdict. The SDK call counts and the profiles (§5.4) are taken in the supervisor, so they cannot be faked either.
-- **Known limit:** the line counts (§5.3) are taken inside Python, so code that gets out of the import blocks can switch
-  the trace hook off. It then meets the 30 s backstop instead of the line budget; at most, slow code passes a
-  correctness test that should have been Time Limit Exceeded. It cannot change a check or the scale result. We accept
-  that.
-- **Memory:** Pyodide's WebAssembly memory is created with a 256 MB maximum and the worker thread's JavaScript heap is
-  capped (`resourceLimits`); when either runs out the worker fails and the supervisor records Memory Limit Exceeded
-  (§5.3).
+  returned value itself.
+- **The supervisor decides what runs, so it knows who is calling.** Its answer to a `call` message is either a result
+  or "run function f of part X with these arguments"; the worker runs it and sends back "returned", and only then does
+  the supervisor answer the original call. So the supervisor holds the stack of running parts itself: an SDK message
+  carries no caller (any caller field is ignored), every wiring check (§5.2), count and profile (§5.4) uses the
+  supervisor's stack, and a message out of order (a "returned" for a call it didn't start) ends the scenario as a
+  Runtime Error ("the harness protocol was broken").
+- **What escaping would buy.** The restricted Python of §5.1 keeps `sys` and the bridge out of reach on every route we
+  know. If a new route is found, the code still reaches only the worker's own scope: it can change what its own
+  functions return, which the tests judge like any return value, and switch off the line count (then the 30 s backstop
+  applies), but it cannot read the hidden tests, write a verdict or change a check, a count or the scale result. Each
+  route found is a bug in `backend/judge/core/` and gets an escape test.
+- **Memory:** Pyodide's WebAssembly memory is created with a maximum a little above 256 MB, and WebAssembly memory
+  never shrinks. After every step the worker's JavaScript (outside Python's reach) reports the memory size to the
+  supervisor; once it has passed 256 MB the step is **Memory Limit Exceeded**, whatever the Python code did, so
+  catching `MemoryError` hides nothing, and an uncaught `MemoryError` is reported as Memory Limit Exceeded, not as a
+  Runtime Error. The worker thread's JavaScript heap is capped too (`resourceLimits`), and a worker that dies of it is
+  Memory Limit Exceeded as well.
 - **Extra layers inside the worker**, on top of the supervisor split and the process boundary: before reader code
   loads, the worker removes `process`, `require`, `fetch`, `WebSocket` and other host objects from its JavaScript
-  global scope (leaving only the message bridge), the Python import hook blocks `js`, `pyodide`, `pyodide_js` and
-  `ctypes`. These make escapes harder; they are not what the security rests on. The allowed modules keep their own
-  references to `sys` and `os` (`dataclasses`, `enum`, `typing` and `collections` need them to work), so those are
-  reachable, and reach only the worker's own scope and Pyodide's in-memory file system. The Python file system is Pyodide's in-memory one.
+  global scope (leaving only the message bridge), and the Python import hook blocks `js`, `pyodide`, `pyodide_js` and
+  `ctypes`. The real allowed modules keep their own references to `sys` and `os` (`dataclasses`, `enum`, `typing` and
+  `collections` need them); readers see them only through the read-only views of §5.1. The Python file system is
+  Pyodide's in-memory one.
 - **CI escape tests** try each known route out (the import hook, `__subclasses__()`, `BuiltinImporter`, `random._os`,
-  `dataclasses.sys`, reaching `process.env`, opening a socket, reading `/etc`, reading the hidden tests and sending a
+  `dataclasses.sys`, `__globals__`, generator and traceback frames, `str.format` field lookups, writing to an
+  imported class, `typing.get_type_hints` on a string annotation, reaching `process.env`, opening a socket, reading `/etc`, reading the hidden tests and sending a
   verdict through the message bridge) and check that none of them reaches the network, the host's files, the hidden
   tests or a verdict; the systemd unit is checked with
   `systemd-analyze security`.
@@ -437,7 +464,9 @@ not the interpreter**:
   covers deploys) and puts any `running` row whose lease has expired back in the queue (the runner crashed, was killed
   at `MemoryMax`, or restarted). Each attempt records the API process that handed it over; the startup pass puts back
   the `running` rows of earlier API processes (their results would come back to a connection that no longer exists)
-  without counting them, so a deploy never pushes a submission towards Judge Error. After a row's second counted expiry the submission ends as **Judge Error** ("please submit
+  without counting them as expiries, so a deploy never pushes a submission towards Judge Error. They are counted
+  separately (`restarts`), and a row put back at startup a third time ends as Judge Error, so a result that crashes the
+  API while it is written can't put the API in a restart loop. After a row's second counted expiry the submission ends as **Judge Error** ("please submit
   again"). Every re-run uses the judge loaded at that moment, and `judgeVersion` records it.
 - **Order of checks on Submit:** first a known `(userId, clientId)` returns the existing submission (a retried request
   must get the id it can poll), then the rate limits (§10, counted only for new submissions, so they are applied in the
@@ -586,7 +615,7 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
 - Every wrong design that should fail on scale still fails with every setting at its cap.
 - The starting design (templates only) fails.
 - Every wrong design fails with exactly its expected verdict and test. Typical ones: orders kept in a Python dict
-  (Wrong Answer on `restart_services`), no idempotency key check (hidden retry test), `find` without an index (Doesn't
+  (Wrong Answer on `restart_services`), orders kept on an imported class (Compile Error, §5.1), no idempotency key check (hidden retry test), `find` without an index (Doesn't
   Scale), one database without replicas (Not Fault Tolerant), a missing arrow (Wiring Error).
 - The same submission twice gives the same result, in Node and in the browser build (Run's visible-only results).
 
@@ -613,6 +642,12 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   would stop being valid.
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
   files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
+- **A description per part** (owner, 2026-12-16): `doc` also holds `notes: { "<node id>": "<text>" }`, a free-text box
+  on every part where a reader can write what it does instead of (or before) writing code. At most 2 KB each and 40 KB
+  in all (UTF-8 bytes, the same character rules as files), saved with the files. **The judge never reads it.** A
+  part with a description and no code is "described, not coded": Run then shows the canvas-only check the simulator
+  gives today (§3.3.3), labelled "Design checked, logic not judged", and Submit names the parts still to code (§5.1).
+  So Accepted always means working code. The descriptions are what grading the written answer (§12) will read later.
 - **Rows saved before the judge** have no `files`. A startup migration adds `files: { doc: null, version: 0,
   updatedAt: null }` to them, as `workspaceMigration.js` does for `canvas`, and in step 2 `files` joins `HALVES` in
   `workspaceController.js` (each half's `otherDefaults` gains the files defaults, and `files` gets its own entry), the
@@ -632,12 +667,15 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
-| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule |
+| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), pending, attempt, attempts, restarts, progressPending, leaseUntil, judgeVersion, language, canvas (canonical text), files (canonical text), verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; unique `userId` where `pending: true` (a partial index) for the one-pending rule; `progressPending` (partial) for the re-apply |
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
-- When a run finishes, the result is written with a plain update of the submission row (no upsert). Only if that update
-  matched is progress written, and it uses the guard the progress routes already use (`signedOutAfterWrite` in
+- When a run finishes, the result is written with a plain update of the submission row (no upsert); an Accepted result
+  sets `progressPending: true` in that same update. Only if that update matched is progress written, and the progress
+  write then clears `progressPending`. The watchdog and the startup pass re-apply progress for any done row still
+  marked (the progress write is idempotent: `solved`, and `acceptedAt` only if unset), so a crash between the two
+  writes never loses an Accepted mark. Progress is written and it uses the guard the progress routes already use (`signedOutAfterWrite` in
   `progressController.js`): write first, then check that the user still exists, and delete the row just written if
   not. A check before the write would leave a window in which an account deletion is missed. Account deletion also
   removes the reader's queued work from the runner.
@@ -645,11 +683,12 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - An **Accepted** submission sets the problem's progress to `solved` and sets a separate field, `acceptedAt` (the time
   of the first Accepted submission). Only the judge writes `acceptedAt`; the hand-tick route `PUT /me/progress/...`
   never touches it, and `DELETE` of the tick clears the row as now **unless `acceptedAt` is set**: then it sets `status:
-  null` and keeps the row, so unticking never erases the judge's record. Everywhere a status is read, `null` means no
+  null`, sets `at` to the time of the untick and keeps the row, so unticking never erases the judge's record. Everywhere a status is read, `null` means no
   tick: `GET /me/progress` returns `{ status: null, at, acceptedAt }` and the list shows no tick but the Accepted mark;
   the workspace's first save marks it `attempted` only when there is **no progress row** (as today), so a deliberate
-  untick is never overwritten by a later save or after "Start over"; and the sync merge ranks `null` below
-  `attempted`. So "solved" stays the reader's own tick (they can
+  untick is never overwritten by a later save or after "Start over"; and the sign-in sync replaces a server `null` with a local status only when the
+  local tick is newer than the server's `at` (the untick), so a tick made on another device before the untick never
+  brings it back. So "solved" stays the reader's own tick (they can
   untick it or mark a problem solved without the judge), and `acceptedAt` is a fact that cannot be faked: the page shows
   "Accepted" when it is set, whatever the tick says.
 - **Model changes this needs (step 4):** in `backend/models/Progress.js`, `status` is no longer `required` and may
@@ -696,11 +735,15 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
 - Copy detection against a published solution (the old lab's `sameDesign`), once solutions are published.
 - Grading the written answer.
 
-## 13. Questions for the owner
+## 13. Owner decisions (2026-12-16)
 
-1. **Submit limits:** one at a time per reader, 10 a minute and 100 a day. Enough?
+All four answered yes by the owner on 2026-12-16:
+
+1. **Submit limits:** one at a time per reader, 10 a minute and 100 a day.
 2. **Accepted marks the problem solved and is recorded on its own (`acceptedAt`),** and hand-marked "solved" stays as
-   the reader's own tick. Agreed?
+   the reader's own tick.
 3. **Hidden tests show only the title of the first one that failed** (as Wrong Answer, whatever went wrong), and
-   Submit shows scale figures in bands. Agreed?
-4. **Two problems first** (the existing ones) before writing more problems in this format. Agreed?
+   Submit shows scale figures in bands.
+4. **Two problems first** (the existing ones) before writing more problems in this format.
+
+Also decided the same day: a free-text description per part that the judge never reads (§9.1).
