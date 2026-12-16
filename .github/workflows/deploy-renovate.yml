@@ -182,6 +182,9 @@ jobs:
             if ! sudo -n test -s "$TLS/origin.key"; then
               sudo -n openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$HOST_NAME" -keyout "$TLS/origin.key" -out "$TLS/origin.csr" 2>/dev/null
               sudo -n chmod 600 "$TLS/origin.key"
+              # a certificate left from an earlier key would no longer match it (nginx -t fails for the whole server) and would hide
+              # the need for a new request, so the old certificate files go and the stand-in plus a fresh CSR are made below
+              sudo -n rm -f "$TLS/origin.pem" "$TLS/origin.pem.prev"
               echo 'made a new private key'
             fi
             # the stand-in is made whenever there is no certificate file (also after a run that stopped halfway), so Nginx always has one to load
@@ -233,6 +236,9 @@ jobs:
               if sudo -n test -e "$ETC/api.env.prev"; then sudo -n mv -f "$ETC/api.env.prev" "$ETC/api.env"; fi
               if sudo -n test -e "$DROPIN.prev"; then sudo -n mv -f "$DROPIN.prev" "$DROPIN"; fi
               sudo -n systemctl daemon-reload
+              # With no earlier release this was the first deploy: the checkout was the default branch, not a renovate build, so
+              # the service is stopped instead of being started on code that was never meant to run here.
+              if [ -z "$PREV_REL" ]; then sudo -n systemctl stop "$SVC"; echo 'First deploy failed; the service is stopped.'; exit 1; fi
               sudo -n systemctl restart "$SVC"
               if [ -n "$PREV_REL" ] && healthy "$(basename "$PREV_REL")"; then echo "Rolled back to $PREV_SHA."; else echo 'The previous release did not come back either (or there was none).'; fi
               exit 1
