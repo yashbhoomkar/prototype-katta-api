@@ -15,6 +15,7 @@ const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
 const PendingDeletion = require('./models/PendingDeletion')
 const { retryPendingDeletions } = require('./services/accountDeletion')
+const { migrateOldWorkspaces } = require('./services/workspaceMigration')
 const { normaliseOrigin } = require('./config')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
@@ -65,6 +66,11 @@ const start = async () => {
   // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
   await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init()])
+
+  // rows saved before the canvas/answer split would 500 on every read and save, so they are converted before traffic is taken;
+  // after the indexes so the collection exists, and a failure stops the start (like the indexes) rather than serving broken rows; only the count is logged
+  const migrated = await migrateOldWorkspaces()
+  if (migrated) console.log(`Migrated ${migrated} old-format workspaces`)
 
   // finish any account deletion that a crash or a database error left half done: once now, then hourly, so a failed delete
   // doesn't wait for the next restart; unref so the timer never keeps the process alive; only counts and error names are logged

@@ -5,6 +5,7 @@ const mongoose = require('mongoose')
 const Progress = require('../models/Progress')
 const Workspace = require('../models/Workspace')
 const User = require('../models/User')
+const { migrateOldWorkspaces } = require('../services/workspaceMigration')
 const { ORIGIN, useDatabase, serveApp, signIn, call } = require('./helpers')
 
 const servers = useDatabase()
@@ -367,11 +368,11 @@ test('an answer of 50,000 characters and a 40,000-character Devanagari answer ar
   assert.strictEqual((await (await get(url, cookie)).json()).workspace.answer.text, answer)
 })
 
-// Intent: each route's own parser limit protects memory: the canvas route stops just over 64 KB + slack, the answer route far above that
+// Intent: each route's own parser limit protects memory: the canvas route stops just over 63 KB + 1 KB slack (64 KiB, keepalive's cap), the answer route far above that
 test('a body over the route limit is 413 on each save route', async () => {
   const url = await serve()
   const cookie = await signIn(url)
-  // 64 KB + 1 KB slack is 66,560 bytes; this is over it
+  // 63 KB + 1 KB slack is 65,536 bytes; this is over it
   const bigCanvas = await call(url, 'PUT', route(SLUG, '/canvas'), { cookie, raw: JSON.stringify({ canvas: { v: 1, pad: 'x'.repeat(67000) }, version: 0 }) })
   assert.strictEqual(bigCanvas.status, 413)
   // worst case 6 bytes a character plus 1 KB is 301,024 bytes; 600 KB is over it
@@ -584,4 +585,62 @@ test('a save answers 200 and keeps its row when the post-write user check throws
   assert.strictEqual((await rowOf()).answer.text, 'kept')
   // only the error's name is logged
   assert.ok(logged.some((l) => l.includes('MongoNetworkError') && !l.includes('db down')))
+})
+
+// the row as the old combined PUT wrote it, inserted with the native collection so Mongoose's new schema cannot reshape it
+const insertOldRow = async (userId, problem = SLUG) => {
+  const at = new Date('2026-12-10T10:00:00Z')
+  await Workspace.collection.insertOne({ userId, problem, answer: 'old answer', design: '{"nodes":[{"id":"a"}]}', version: 4, updatedAt: at })
+  return at
+}
+
+// Intent: a row written before the split must not 500 while it waits for the migration: a missing half reads as untouched
+test('an old-shape row reads as an untouched half instead of failing', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const me = await User.findOne({})
+  await insertOldRow(me._id)
+  const res = await get(url, cookie)
+  assert.strictEqual(res.status, 200)
+  const { workspace } = await res.json()
+  assert.deepStrictEqual(workspace.canvas, { doc: null, version: 0, updatedAt: null })
+  assert.strictEqual(workspace.answer.version, 0)
+})
+
+// Intent: the startup migration turns old rows into the two-half shape in one batched write, keeping the answer and its version and dropping the old design
+test('the migration converts old rows: answer kept, canvas empty, design and version removed, and saves work at the right versions', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const me = await User.findOne({})
+  const at = await insertOldRow(me._id)
+  // a second old row and a new-shape row, so the count proves it is one write over exactly the old ones
+  await insertOldRow(me._id, 'order-status-updates')
+  await Workspace.create({ userId: me._id, problem: 'some-new-row', updatedAt: new Date() })
+
+  assert.strictEqual(await migrateOldWorkspaces(), 2)
+  const row = await Workspace.collection.findOne({ problem: SLUG })
+  assert.deepStrictEqual(row.answer, { text: 'old answer', version: 4, updatedAt: at })
+  assert.deepStrictEqual(row.canvas, { doc: null, version: 0, updatedAt: null })
+  assert.strictEqual(row.updatedAt.getTime(), at.getTime())
+  assert.ok(!('design' in row) && !('version' in row))
+
+  const { workspace } = await (await get(url, cookie)).json()
+  assert.strictEqual(workspace.answer.text, 'old answer')
+  assert.strictEqual(workspace.answer.version, 4)
+  assert.deepStrictEqual(workspace.canvas, { doc: null, version: 0, updatedAt: null })
+  // the first canvas save (version 0) and an answer save at the old version both succeed on the migrated row
+  assert.strictEqual((await saveCanvas(url, cookie, { canvas: canvas(), version: 0 })).status, 200)
+  const answer = await saveAnswer(url, cookie, { answer: 'edited', version: 4 })
+  assert.strictEqual(answer.status, 200)
+  assert.strictEqual((await answer.json()).answer.version, 5)
+})
+
+// Intent: the migration runs at every start, so a second run (or a second server starting at once) must change nothing
+test('the migration is idempotent', async () => {
+  const me = await mongoose.model('User').create({ googleSub: 'g-mig', email: 'mig@example.com', name: 'mig' })
+  await insertOldRow(me._id)
+  assert.strictEqual(await migrateOldWorkspaces(), 1)
+  const first = await Workspace.collection.findOne({})
+  assert.strictEqual(await migrateOldWorkspaces(), 0)
+  assert.deepStrictEqual(await Workspace.collection.findOne({}), first)
 })

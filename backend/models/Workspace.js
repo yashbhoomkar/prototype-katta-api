@@ -4,12 +4,14 @@ const mongoose = require('mongoose')
 // limits live here so the controller, the validator and the tests share one definition
 // 50,000 characters is far more than an answer needs, yet small enough that a stuck autosave can't fill the database
 const MAX_ANSWER_LENGTH = 50000
-// 64 KB is the most a fetch with keepalive may send, and the save on leaving the page must always fit, so the canvas is capped at exactly that
-// (a full 200-node canvas is about 20 KB, so real work never gets near it)
-const MAX_CANVAS_BYTES = 64 * 1024
+// fetch with keepalive caps the WHOLE request body at 64 KiB, and the save on leaving the page must always fit; the body is the canvas plus the
+// {"canvas":...,"version":N} wrapper, so the canonical canvas gets 63 KiB and the last 1 KiB is room for the wrapper and for a client's own copy
+// being a little bigger than ours (unrounded view numbers, whitespace); a full 200-node canvas is about 20 KB, so real work never gets near it
+const MAX_CANVAS_BYTES = 64 * 1024 - 1024
 
 // the largest request body each save route accepts, computed from the limits above so they can't drift apart
-// 1 KB of slack covers the JSON around the content ({"canvas":...,"version":N}) and a client that adds a little whitespace
+// 1 KB of slack covers the JSON around the content ({"canvas":...,"version":N}) and a client that adds a little whitespace;
+// for the canvas route that makes the limit exactly 64 KiB, the same ceiling keepalive puts on the client
 const BODY_SLACK_BYTES = 1024
 const CANVAS_BODY_LIMIT = MAX_CANVAS_BYTES + BODY_SLACK_BYTES
 // worst case 6 bytes a character (every character escaped as \uXXXX); UTF-8 Devanagari or CJK is 3 bytes a character, so real bodies are smaller

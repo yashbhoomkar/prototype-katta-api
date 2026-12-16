@@ -145,8 +145,9 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
   are never ambiguous.
 - **The server checks, never grades.** Every write is validated in one pass: the known version, no unknown fields,
   unique ids, every component in the components file, every `parent` and arrow pointing at something that exists,
-  whole numbers in range, text lengths, and at most 64 KB serialized (a full 200-node canvas is about 20 KB; 64 KB is
-  also what `keepalive` can send). A bad body is `400` naming the path, e.g. `canvas.nodes[3].pos must be 3 whole
+  whole numbers in range, text lengths, and at most 63 KB serialized (a full 200-node canvas is about 20 KB; `keepalive`
+  caps the whole request at 64 KB, so the canonical canvas gets 63 KB and the last 1 KB is room for `{"canvas":...,"version":N}`
+  and a client's unrounded or padded copy). A bad body is `400` naming the path, e.g. `canvas.nodes[3].pos must be 3 whole
   numbers`. A wrong design is still allowed; only a broken document is refused, so a bad autosave can never store a
   canvas the page cannot reopen.
 - **Stored canonical:** the server writes the checked document as compact JSON text with a fixed key order and

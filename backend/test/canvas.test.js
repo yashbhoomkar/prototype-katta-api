@@ -284,15 +284,16 @@ test('view fields are required and range-checked', () => {
   assert.strictEqual(check(edge).error, undefined)
 })
 
-// Intent: the stored size is what is bounded (64 KB is also what keepalive can send), so a document that is legal piece by piece but too big is refused
-test('a canonical document over 64 KB is refused, and one just under it is accepted', () => {
+// Intent: the stored size is what is bounded (63 KB leaves room for the request wrapper under keepalive's 64 KB body cap), so a document that is legal piece by piece but too big is refused
+test('a canonical document over 63 KB is refused, and one just under it is accepted', () => {
   const id = (prefix, i) => `${prefix}${i}`.padEnd(32, 'x')
   const groups = Array.from({ length: 50 }, (_, i) => ({ id: id('g', i), kind: 'group', label: 'l'.repeat(60), pos: [-10000, -10000, -10000], size: [10000, 10000] }))
   const nodes = Array.from({ length: 200 }, (_, i) => ({ id: id('n', i), component: 'client', pos: [-10000, -10000, -10000], label: 'l'.repeat(60), parent: groups[0].id }))
   const edges = Array.from({ length: 400 }, (_, i) => ({ from: nodes[i % 200].id, to: nodes[(i % 200 + 1 + Math.floor(i / 200)) % 200].id, label: 'e'.repeat(40) }))
   const big = { v: 1, nodes, groups, edges }
   assert.ok(Buffer.byteLength(JSON.stringify(big)) > MAX_CANVAS_BYTES, 'the fixture must be over the limit')
-  refuses(big, /^canvas must be at most 65536 bytes when saved/)
+  refuses(big, new RegExp(`^canvas must be at most ${MAX_CANVAS_BYTES} bytes when saved`))
+  assert.strictEqual(MAX_CANVAS_BYTES, 63 * 1024)
   // dropping edges until it fits proves the limit is on the size, not on the counts
   let fits = null
   for (let n = 400; n >= 0 && !fits; n -= 10) {
@@ -302,6 +303,8 @@ test('a canonical document over 64 KB is refused, and one just under it is accep
   assert.ok(fits)
   assert.ok(Buffer.byteLength(fits.text) <= MAX_CANVAS_BYTES)
   assert.ok(Buffer.byteLength(fits.text) > MAX_CANVAS_BYTES - 2000, 'and it is close to the limit')
+  // the point of the 1 KiB headroom: even the largest accepted canvas, wrapped as the client sends it, fits keepalive's 64 KiB body cap
+  assert.ok(Buffer.byteLength(JSON.stringify({ canvas: fits.doc, version: 123456 })) <= 64 * 1024)
 })
 
 // Intent: the check must stay linear (a full canvas validates in well under a frame), since it runs on every autosave
