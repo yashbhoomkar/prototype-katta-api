@@ -192,7 +192,11 @@ gives the verdict. Run and Submit use the same code (§6).
 - **Restricted Python**, so reader code can't reach the interpreter's internals (`sys`, frames, other modules' state),
   which would let it switch off the line count (§5.3), keep state where a restart doesn't clear it, or talk to the
   harness. Checked on the `ast`, each a Compile Error naming the file and line:
-  - no name or attribute that starts with `__` (a class may still *define* `__init__`, `__eq__` and the like);
+  - no name or attribute that starts with `__`, except `__name__`, `__doc__` and `__init__`, and any dunder method
+    called directly on `super()` (`super().__init__(m)`). A class may still *define* `__init__`, `__eq__` and the like,
+    and `if __name__ == "__main__":` is fine. `self.__dict__`, `__class__` and the rest stay out (they lead to
+    `__subclasses__()` and the importer); the templates show the usual alternatives (`type(x).__name__`,
+    `dataclasses.asdict(x)`);
   - no frame, code or traceback attributes (`gi_frame`, `cr_frame`, `ag_frame`, `tb_frame`, `tb_next`, and any
     attribute starting `f_` or `co_`);
   - no assignment to an attribute of an imported name (`math.orders = {}`, `Counter.store = {}`) or `del` of one;
@@ -223,6 +227,9 @@ The code and the canvas must agree. Before any test, the harness reads every SDK
 - `call`, `db`, `cache`, `publish` and `external` need an arrow from the calling part to the target, either direct or
   through proxies only (client → load balancer → server counts, server → queue → server does not).
 - `@on(topic)` needs an arrow from the topic to the part.
+- A schedule (`Every(..., call=("order_service", "expire_unpaid_orders"))`) needs an arrow from its scheduler part to
+  a part running that service. A service or function that doesn't exist is a Compile Error (§5.1); a missing arrow is a
+  Wiring Error.
 - A contract function must be reachable from its client through the canvas.
 - A name that is not a file of the right kind (`db("menu_cache")` when `menu_cache.py` is on a cache part) is an error.
 - A call found only at runtime (a name built from data) that breaks these rules during a **hidden** scenario gives the
@@ -330,7 +337,7 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
   limit) counts as 1. So `Cache(ttl_seconds=1,
   max_items=1)` earns almost nothing, and a cache sized for the working set earns the problem's full ratio.
 - **Scheduled functions** are traced when an `advance` step makes their schedule fire.
-- Every contract function has a profile (the visible tests call each one). A reader's **handler or schedule that no
+- Every contract function has a profile (a visible test calls each one successfully, §8.1). A reader's **handler or schedule that no
   scenario triggered** has none: it is charged nothing and the review shows a hint ("nightly_cleanup never ran in the
   tests, so its load is not counted"). A handler only runs when something publishes to its topic, and the publish is
   in the profile, so this only leaves out work the tests never caused.
@@ -418,8 +425,8 @@ Shown on every result, never changing the verdict:
   and the same verdict in the browser and on the server. These hold for ordinary code by the rules of §5.1 and this
   section. Code written to get round them on purpose (state hidden in a library object's attributes, behaviour that
   hangs on memory addresses of functions or classes) cheats only its own author, so it is out of scope: each such route
-  we learn of becomes a CI escape test and a calibration wrong design (§8.4), and Accepted submissions keep their files
-  so they can be checked. Memory addresses are in practice the same in both places, because the same Pyodide build
+  we learn of becomes a CI escape test and a calibration wrong design (§8.4), and the submission behind each Accepted mark
+  (`acceptedBy`) keeps its files, so it can be checked. Memory addresses are in practice the same in both places, because the same Pyodide build
   runs the same Python in the same order (the browser and the server differ only in JavaScript), and the CI
   determinism test checks a set of reader functions and classes as well as objects.
 
@@ -594,6 +601,8 @@ the server.
   the scale stage (§5.4); without it a cached read is treated as a miss. `workingSet` (how many keys the function's
   reads touch) and `ttlFullSeconds` (the TTL from which entries live long enough to earn the full ratio) come with it,
   and scale it down for a cache that is too small or expires too soon.
+- Every contract function must be called **successfully** (returning a value, not a `UserError`) by at least one
+  visible test, so it always has a profile (§5.4); validation names a function that isn't.
 - Every function a test calls must be in `functions`, and every type a function names must be in `types` or be one of
   `str`, `int`, `number`, `bool`, `list[...]`, `dict`; validation names the path otherwise. A client part on the canvas
   says which of `clients` it is with its node field `app` (§9.1).
@@ -681,14 +690,16 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 - **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
   files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
 - **A description per part** (owner, 2026-12-16): `doc` also holds `notes: { "<node id>": "<text>" }`, a free-text box
-  on every part where a reader can write what it does instead of (or before) writing code. At most 2 KB each and 40 KB
+  on every part where a reader can write what it does instead of (or before) writing code. Deleting a part deletes its
+  description in the same edit (undo brings both back), so notes never outlive their parts and fill the limit. At most 2 KB each and 40 KB
   in all (UTF-8 bytes, the same character rules as files), saved with the files. **The judge never reads it.** A
   part with a description and no code is "described, not coded": Run then shows the canvas-only check the simulator
   gives today (§3.3.3), labelled "Design checked, logic not judged", and Submit is a Compile Error naming the parts
   still to code (§5.1).
   So Accepted always means working code. The descriptions are what grading the written answer (§12) will read later.
-- **Rows saved before the judge** have no `files`. A startup migration adds `files: { doc: null, version: 0,
-  updatedAt: null }` to them, as `workspaceMigration.js` does for `canvas`, and in step 2 `files` joins `HALVES` in
+- **Rows saved before the judge** have no `files`. A separate, idempotent startup update adds
+  them: `updateMany({ files: { $exists: false } }, { $set: { files: { doc: null, version: 0, updatedAt: null } } })`
+  (not the existing canvas migration, whose filter and pipeline are for rows from before the canvas half), and in step 2 `files` joins `HALVES` in
   `workspaceController.js` (each half's `otherDefaults` gains the files defaults, and `files` gets its own entry), the
   fields read and `workspaceJson`, so a first save with version 0 matches the row.
 - **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, and
@@ -710,18 +721,21 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
-- When an Accepted run finishes, **progress is written first**, then the result. The progress write sets `solved`,
-  `acceptedAt` if unset, and `acceptedBy` (the submission id); a second write for the same submission (a re-run after
-  a crash) changes nothing, so it can't undo an untick the reader made in between. The result is then written with a
+- When an Accepted run finishes, **progress is written first**, then the result. The progress write applies
+  only while the row has no `acceptedAt` (the first Accepted submission for the problem): it sets `solved`,
+  `acceptedAt` and `acceptedBy` (the submission id). Once `acceptedAt` is set, no later write touches progress, whether
+  it is a re-run after a crash or a later Accepted submission, so the judge can never undo an untick; a reader who
+  unticked and wants the tick back ticks by hand. The result is then written with a
   plain update of the submission row (no upsert) that matches its `attempt` (§6.1). A crash between the two leaves the
   row `running`; the watchdog re-runs it and, the judge being deterministic, writes the same result, so an Accepted
   mark is never lost and no row has to be revisited. The progress write uses the guard the progress routes already use (`signedOutAfterWrite` in
   `progressController.js`): write first, then check that the user still exists, and delete the row just written if
   not. A check before the write would leave a window in which an account deletion is missed. Account deletion also
   removes the reader's queued work from the runner.
-- At most 50 per reader per problem: inserting the 51st deletes the oldest in the same request.
-- An **Accepted** submission sets the problem's progress to `solved` and sets a separate field, `acceptedAt` (the time
-  of the first Accepted submission). Only the judge writes `acceptedAt`; the hand-tick route `PUT /me/progress/...`
+- At most 50 per reader per problem: inserting the 51st deletes, in the same request, the oldest row that is not the
+  one named by `acceptedBy`, so the submission behind the Accepted mark keeps its files.
+- The **first Accepted** submission sets the problem's progress to `solved` and sets a separate field, `acceptedAt`
+  (its time). Only the judge writes `acceptedAt`; the hand-tick route `PUT /me/progress/...`
   never touches it, and `DELETE` of the tick clears the row as now **unless `acceptedAt` is set**: then it sets `status:
   null`, sets `at` to the time of the untick and keeps the row, so unticking never erases the judge's record. Everywhere a status is read, `null` means no
   tick: `GET /me/progress` returns `{ status: null, at, acceptedAt }` and the list shows no tick but the Accepted mark;
