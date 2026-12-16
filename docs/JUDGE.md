@@ -113,9 +113,16 @@ class Orders(Table):
 - A table is the reader's own class; `insert` takes a record or a dict with its fields (a contract `Order` fits
   `Orders` when the fields match) and checks the declared fields are present.
 - A store file may declare several tables. `key()` is required, once per table; `index()` and `unique()` are optional.
-- Which operations a store allows depends on its block. All of them have `insert`, `get(key)`, `update(key, **fields)`,
-  `delete(key)`, `find(**equals)` and `find_one(**equals)`. SQL and document databases add `transaction()`
-  (all-or-nothing) and `update_if(key, expect={...}, **fields)`. Key-value stores allow only `get`/`put`/`delete` by key.
+- Which operations a store allows depends on its block:
+
+  | Store kind | Operations |
+  |---|---|
+  | SQL, document, graph databases | `insert(row)`, `get(key)`, `update(key, **fields)`, `delete(key)`, `find(**equals)`, `find_one(**equals)`, `update_if(key, expect={...}, **fields)`, `transaction()` (all-or-nothing) |
+  | Wide-column, search, time-series, other databases | `insert`, `get`, `update`, `delete`, `find`, `find_one` (no transactions) |
+  | Key-value store, object storage | `put(row)` (insert or replace by key), `get(key)`, `delete(key)` only |
+
+  Any other operation on a store is an `AttributeError` naming the store kind, the same in the browser and on the
+  server (the in-memory store classes are shared code, §6).
 - `find` on a field without an index works, but it is a **full scan**: correct in the tests, and charged as expensive
   in the scale stage (§7.3).
 
@@ -226,6 +233,8 @@ Runtime checks:
   lines per scenario, 2,000,000 per submission. Memory: 256 MB of WebAssembly memory per submission, measured on a
   worker that starts fresh for every submission (§6.1), so earlier readers' memory never counts; over it:
   **Memory Limit Exceeded**, naming the scenario that was running.
+- Runtime Error, Time Limit Exceeded and Memory Limit Exceeded are reported as such for **visible** tests only. A
+  hidden scenario that fails in any way gives the combined hidden outcome of §7.2.
 - A **wall-clock backstop** of 30 s per submission catches what the counts cannot (a slow built-in such as sorting a
   huge list counts as one line). It ends the run with **Judge Timeout**, a separate verdict ("cut off by the time
   limit; long built-in work on big data is the usual cause"), never with Time Limit Exceeded.
@@ -381,6 +390,8 @@ not the interpreter**:
   covers deploys) and puts any `running` row whose lease has expired back in the queue (the runner crashed, was killed
   at `MemoryMax`, or restarted); after its second expiry the submission ends as **Judge Error** ("please submit
   again"). Every re-run uses the judge loaded at that moment, and `judgeVersion` records it.
+- **Order of checks on Submit:** first a known `(userId, clientId)` returns the existing submission (a retried request
+  must get the id it can poll), then the one-pending check, then the waiting-count check.
 - **Fair queue:** each reader can have **one** submission `queued` or `running` (every such row counts, whatever its
   lease); another Submit meanwhile gets
   `429 { error: "submission_pending" }`. At most 10 readers wait in all; beyond that, `503 { error: "judge_busy" }`
@@ -553,7 +564,7 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
-| `submissions` | submission | `userId, problem, clientId, status, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)`; unique `(userId, clientId)` |
+| `submissions` | submission (also the judge queue, §6.1) | `userId, problem, clientId, status (queued, running, done), attempt, attempts, leaseUntil, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` for history; unique `(userId, clientId)`; `(status, createdAt)` for the next queued row and the waiting count; `(status, leaseUntil)` for the watchdog; `(userId, status)` for the one-pending check |
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
