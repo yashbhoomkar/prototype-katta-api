@@ -200,11 +200,15 @@ gives the verdict. Run and Submit use the same code (§6).
     and `if __name__ == "__main__":` is fine. `self.__dict__`, `__class__` and the rest stay out (they lead to
     `__subclasses__()` and the importer); the templates show the usual alternatives (`type(x).__name__`,
     `dataclasses.asdict(x)`);
-  - no frame, code or traceback attributes (`gi_frame`, `cr_frame`, `ag_frame`, `tb_frame`, `tb_next`, and any
-    attribute starting `f_` or `co_`);
+  - no frame, code or traceback attributes, by pattern rather than by list: any attribute starting `gi_`, `cr_`,
+    `ag_`, `tb_`, `f_` or `co_`, or ending `_code` or `_frame` (so `gi_code.replace(...)` is out too);
+  - no string annotations (`x: "Order"`), since a library may evaluate them as code later; `from __future__` is out
+    by the `__` rule above;
   - no assignment to an attribute of an imported name (`math.orders = {}`, `Counter.store = {}`) or `del` of one;
   - the builtins `getattr`, `setattr`, `delattr`, `vars`, `globals`, `locals`, `eval`, `exec`, `compile`,
-    `__import__`, `open`, `input`, `breakpoint`, `help` and `id` don't exist;
+    `__import__`, `open`, `input`, `breakpoint`, `help` and `id` don't exist, and `type` takes one argument
+    and refuses (TypeError) to return the type of a function, code object, frame, generator, coroutine or method,
+    so no function can be rebuilt from parts;
   - `.format(...)` and `.format_map(...)` only on a string literal, whose replacement fields follow the attribute rules
     above (`"{0.name}"` is fine, `"{0.__class__}"` is not); f-strings are checked as ordinary expressions.
 
@@ -216,7 +220,10 @@ gives the verdict. Run and Submit use the same code (§6).
     works. Classes built into C (`defaultdict`, `deque`, `OrderedDict`) refuse new attributes anyway and pass through;
   - public module-level lists, dicts and sets are given as copies, and `decimal`'s shared context (`getcontext`,
     `setcontext`, `localcontext` and the named contexts) is left out; the harness resets that context at every load;
-  - `typing.get_type_hints`, `typing.ForwardRef` and anything else that evaluates a string as code is left out.
+  - anything that evaluates a string as code, or builds a function, is left out: `typing.get_type_hints`,
+    `typing.ForwardRef`, `functools.singledispatch` and `singledispatchmethod` (which call `get_type_hints`
+    underneath). Step 1 audits every allowed module for such paths, and each one found is left out of the view and
+    gets an escape test.
 
   The real modules keep working as usual underneath. CI tries every known route past these rules (§6.1).
 
@@ -481,7 +488,7 @@ not the interpreter**:
   `collections` need them); readers see them only through the read-only views of §5.1. The Python file system is
   Pyodide's in-memory one.
 - **CI escape tests** try each known route out (the import hook, `__subclasses__()`, `BuiltinImporter`, `random._os`,
-  `dataclasses.sys`, `__globals__`, `super(type(f), f).__getattribute__`, `super().__getattribute__`, generator and traceback frames, `str.format` field lookups, writing to an
+  `dataclasses.sys`, `__globals__`, `super(type(f), f).__getattribute__`, `super().__getattribute__`, generator and traceback frames, `str.format` field lookups, `gi_code.replace` with `type(f)(code, {})`, `singledispatch` on a string annotation, writing to an
   imported class, `typing.get_type_hints` on a string annotation, reaching `process.env`, opening a socket, reading `/etc`, reading the hidden tests and sending a
   verdict through the message bridge) and check that none of them reaches the network, the host's files, the hidden
   tests or a verdict; the systemd unit is checked with
@@ -521,7 +528,8 @@ not the interpreter**:
   lease); another Submit meanwhile gets
   `429 { error: "submission_pending" }`. The database enforces it, so two Submits sent at once can't both get in: such
   rows carry `pending: true` (removed when the row is done), with a unique index on `userId` limited to them; the
-  insert's duplicate-key error becomes the same `429`. At most 10 readers wait in all; beyond that, `503 { error: "judge_busy" }`
+  insert's duplicate-key error becomes the same `429`. At most 10 readers wait in all (a soft limit: a count before
+  the insert, so Submits arriving in the same moment can take it a few over, which only lengthens the wait); beyond that, `503 { error: "judge_busy" }`
   with `Retry-After`. Submissions are judged in the background (§10), so no HTTP request waits for the queue.
 
 ### 6.2 The browser
@@ -736,7 +744,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   through the lease watchdog (§6.1).
 - **The Accepted mark is read from the submissions, not stored on the tick.** A problem is Accepted for a reader when
   they have a `done` submission with verdict Accepted; its time is that submission's `finishedAt`. `GET /me/progress`
-  and `GET /me/progress/problems/:slug` add `acceptedAt` per problem from one indexed query on `submissions`
+  gains a separate map, `accepted: { <slug>: <time> }`, beside the ticks (so `problems` still holds ticks only), and
+  `GET /me/progress/problems/:slug` gains `acceptedAt`; both come from one indexed query on `submissions`
   (`{ userId, verdict: "Accepted" }`, earliest per problem), and the page shows "Accepted" whenever it is there,
   whatever the tick says. So the judge's record is one write (the result), it can't be faked by a hand tick, and
   unticking never touches it: the progress row and its routes stay exactly as they are today.

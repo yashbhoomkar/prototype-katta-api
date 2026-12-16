@@ -288,7 +288,7 @@ It returns:
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at, acceptedAt } } }` | One call gives every tick on every list. Once the judge exists, `acceptedAt` comes from the submissions (one indexed query), and a problem that is Accepted but not ticked appears with `status: null` |
+| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }`, and once the judge exists also `accepted: { <slug>: <time> }` | One call gives every tick on every list. `problems` holds ticks only, as today; the Accepted marks are their own map, read from the submissions in one indexed query (`JUDGE.md` §9.2) |
 | `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked; once the judge exists, also `acceptedAt` (or `null`) from the submissions | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
@@ -321,7 +321,7 @@ It returns:
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/sync` | Body `{ progress: { <kind>: { <slug>: { status, at } } }, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; sent from `localStorage`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1). The frontend that sends this shape ships with the API that reads it; until every open page has reloaded, the API also accepts the old shape (`answer` as text, `canvas` as a document and one `updatedAt`), applying that one time to both halves. Returns `/me/progress` and `/me/stats` after the merge |
+| `POST /me/sync` | Body `{ progress: { <kind>: { <slug>: { status, at } } }, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; sent from `localStorage`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1). The frontend that sends this shape ships with the API that reads it; until every open page has reloaded, the API also accepts the old shape (`answer` as text, `canvas` as a document and one `updatedAt`), applying that one time to both halves. A workspace entry is the old shape exactly when it has a top-level `updatedAt` (the new shape keeps `updatedAt` inside each half); an old-shape entry may lack `answer` or `canvas`, and a test covers one with a canvas only. Returns `/me/progress` and `/me/stats` after the merge |
 
 - Merge rules: a tick is kept if either side has it (the higher status wins); each half of a workspace (`answer`, `canvas`) keeps the copy with the newer `updatedAt`, independently,
   and a half the sync replaces is written as an autosave writes it (its `version` goes up by one, so another tab still
