@@ -19,7 +19,7 @@ const { loadProblems } = require('../services/problemStore')
 const ORIGIN = 'http://localhost:5173'
 const store = loadArticles(path.join(__dirname, '..', '..', 'content', 'articles'))
 // the app refuses to be built without the problem store (the /v1/me routes need it), so every test app gets the real one
-const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'))
+const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'), store)
 
 // no network in tests, so a fake verifier stands in for Google
 // 'good' is the person under test; 'good-2' is a second person for the per-user limit test

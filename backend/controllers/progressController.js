@@ -23,6 +23,16 @@ const createProgressController = ({ articleStore, problemStore }) => {
     res.status(200).json(result)
   }
 
+  // the "Solved" tick by a problem's title (LeetCode's userQuestionStatus): one indexed read (the unique userId, kind, slug key), projected to
+  // the two fields sent, so the problem page doesn't have to download every tick of GET /me/progress to show one
+  // 404 for an unknown slug, like the PUT, so the page can tell a typo from a problem the reader simply hasn't ticked; null status (not 404) is the normal new-problem state
+  const getProblemStatus = async (req, res) => {
+    const { slug } = req.params
+    if (!problemStore.bySlug.has(slug)) return res.status(404).json({ error: notFound.problem })
+    const tick = await Progress.findOne({ userId: req.user._id, kind: 'problem', slug }, { _id: 0, status: 1, at: 1 }).lean()
+    res.status(200).json(tick || { status: null })
+  }
+
   // one handler per kind, built from the table, so the article and problem routes share the same checks
   const putProgress = (kind) => async (req, res) => {
     const { slug } = req.params
@@ -52,7 +62,7 @@ const createProgressController = ({ articleStore, problemStore }) => {
     res.status(204).end()
   }
 
-  return { getProgress, putArticle: putProgress('article'), putProblem: putProgress('problem'), deleteProgress }
+  return { getProgress, getProblemStatus, putArticle: putProgress('article'), putProblem: putProgress('problem'), deleteProgress }
 }
 
 module.exports = { createProgressController }

@@ -13,7 +13,7 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   if (!articleStore || !problemStore) throw new Error('createMeRoutes needs articleStore and problemStore')
   const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
   const { requireProblem, requireSlugShape, getWorkspace, putWorkspace, deleteWorkspace } = createWorkspaceController(problemStore)
-  const { getProgress, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore })
+  const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore })
   const router = express.Router()
 
   // order matters: no-store first so even refusals are uncacheable; origin before auth because it is a free header
@@ -25,6 +25,8 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   router.delete('/', ...guards, deleteMe)
 
   router.get('/progress', ...guards, getProgress)
+  // the problem page's single tick, so it needs one small read instead of the whole progress map
+  router.get('/progress/problems/:slug', ...guards, getProblemStatus)
   // the literal kinds come before the generic delete so each has its own status rules
   router.put('/progress/articles/:slug', ...guards, putArticle)
   router.put('/progress/problems/:slug', ...guards, putProblem)

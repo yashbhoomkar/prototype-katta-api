@@ -16,7 +16,7 @@ const { loadProblems } = require('../services/problemStore')
 // the real articles, so the gating tests exercise real routes
 const store = loadArticles(path.join(__dirname, '..', '..', 'content', 'articles'))
 // the app refuses to be built without the problem store (the /v1/me routes need it), so every test app gets the real one
-const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'))
+const problemStore = loadProblems(path.join(__dirname, '..', '..', 'content', 'problems'), store)
 
 // the fake verifier: the "credential" picks what Google would have said
 // the fake verifier: the "credential" picks what Google would have said (no network in tests)

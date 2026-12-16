@@ -6,7 +6,7 @@
   "difficulty": "easy",
   "topics": ["real-time", "notifications"],
   "updated": "2026-12-13",
-  "related": { "articles": ["caching"] },
+  "related": { "articles": ["caching"], "problems": ["restaurant-search"] },
   "sections": [
     {
       "id": "brief",
