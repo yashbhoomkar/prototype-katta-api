@@ -15,7 +15,8 @@ From tech.katta.cc and the owner (2026-12-15):
 - **Free, for as long as the owner wants.** No paid fields, no gating, no previews.
 - **Retention:** people should want to come back tomorrow. Progress, a streak, a daily problem and "continue where
   you left off" carry that.
-- **Not now:** list filters, hints, solutions, submissions, a server-side judge.
+- **Not now:** list filters, hints, solutions. Submissions and the judge (Python in each component, Run and Submit)
+  are specified in `JUDGE.md` (draft, 2026-12-16).
 
 ## 2. Rules for every route
 
@@ -55,6 +56,7 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /problems/:slug` | `{ problem, nav, links }` (3.1.1) | exists; `nav` and `links` new (#49) |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
 | `POST /simulate` | Runs a canvas: load, latency, flow and issues per part (3.3.3) | new |
+| `GET /problems/:slug/judge` | The problem's contract, file templates and visible tests (`JUDGE.md` §10) | planned |
 | `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
 
 - **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list
@@ -336,6 +338,7 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 
 - The streak is kept on the user row and updated in the same request that records the activity, so
   `GET /me/stats` reads one user row and two small counts, not a year of days.
+- The judge adds a `files` half to `workspaces` and a `submissions` collection (`JUDGE.md` §9).
 - **Account deletion** gets one line each for `progress`, `workspaces` and `activity` in
   `services/accountDeletion.js`.
 
@@ -353,8 +356,8 @@ block.
 
 - **Hints and the solution:** `GET /problems/:slug/hints`, `GET /problems/:slug/solution`, separate from the problem
   so the problem response never carries them (`13-PROBLEM-FORMAT.md` §4).
-- **Submissions and a judge:** `POST /me/problems/:slug/submissions` and the history. A judged "solved" makes a
-  leaderboard possible.
+- **Submissions and a judge:** now specified in `JUDGE.md` (files per component in Python, Run in the browser,
+  Submit on the server, load, stress and failure tests). A judged "solved" makes a leaderboard possible.
 - **Filters and search** on the list, bookmarks and lists, notes per problem, milestones (first problem solved,
   7-day streak), reminder emails (only with consent), LLD problems.
 

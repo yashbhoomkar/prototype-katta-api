@@ -1,0 +1,481 @@
+# The judge: Python logic in every component, Run and Submit
+
+Status: **draft for the owner's review (2026-12-16)**. Nothing here is built yet. It extends `API-DESIGN.md`
+(§3.3 workspace, §3.3.1 canvas, §3.3.3 simulator) and replaces the "Submissions and a judge" line in its §6.
+
+Owner's direction (2026-12-16):
+- "LeetCode for system design": a problem set, and a judge that says whether a design is right.
+- The reader drags components onto the canvas and wires them; **tapping a component opens a file** where they write
+  its logic. This is where the low-level design (LLD) happens.
+- **Python** is the language (owner: "people are more comfortable with python"). C++ and Java may follow.
+- A **stress test** is part of the judge.
+
+## 1. The idea in one picture
+
+```
+ problem (us)                     reader                               judge
+ ─────────────                    ──────                               ─────
+ contract: the functions   ──►  canvas: parts + arrows          ──►  1. Compile     does it parse, match the contract?
+ the apps must be able to        files: Python per part              2. Wiring      does the code only use the arrows drawn?
+ call, the data shapes,          (services, schemas, caches,         3. Correctness the LeetCode-style tests, run for real
+ the traffic                     topics, schedulers)                 4. Trace       what each function actually did
+                                                                     5. Scale       load, stress, failure on the simulator
+ tests: correctness                                                  6. Review      hints that don't change the verdict
+ scenarios + scale targets                                           ──► verdict + stress score + hints
+```
+
+The judge never compares a design with a model answer. Any design that behaves correctly and holds the load passes,
+the way any correct program passes on LeetCode.
+
+## 2. What the reader sees
+
+- The canvas as today, plus a **file per part**. Tapping a part opens its file in an editor beside the canvas
+  (tabs, like an IDE). A new part gets a file from a template the moment it is first opened.
+- **Several parts can share one file.** Two servers drawn behind a load balancer that run the same service point at the
+  same file (the settings panel has "File: order_service.py").
+- **Contract panel:** the functions the problem requires, each with its caller, traffic share and latency target.
+  A function no service defines yet is shown in red.
+- **Run** (browser, visible tests, free, instant) and **Submit** (server, all tests, saved). Results panel per stage;
+  clicking a failure jumps to the file and line, or highlights the part.
+
+## 3. The files
+
+All files are Python. Each kind of part has its own kind of file; the template says what goes in it.
+
+| Part (role, §3.3.3) | File | Holds |
+|---|---|---|
+| `compute` (server, function, worker, workflow, realtime-gateway) | **service** `*.py` | Functions: contract functions it serves, internal functions others call, message handlers |
+| `store` (every database, object storage) | **schema** `*_db.py` | Tables: fields, key, indexes |
+| `cache` | **cache** `*_cache.py` | One `Cache(...)` line: TTL, eviction, size |
+| `queue`, `fanout` (queue, event-stream, pubsub) | **topic** `*_topic.py` | The message type and delivery mode |
+| `source` scheduler | **schedule** `*_schedule.py` | Which function runs, how often |
+| `sink` external services | **read-only** | The problem's mock of the outside service (payments, push, maps): its functions and behaviour, documented |
+| `source` client, `proxy`, `edge-cache` | none | Clients are driven by the tests; proxies route automatically (§3.6) |
+
+### 3.1 Service file
+
+```python
+from katta import call, db, cache, publish, external, on, new_id, now, UserError
+from contract import Order, OrderItem  # types the problem gives
+
+def place_order(customer_id: str, restaurant_id: str, items: list[OrderItem], idempotency_key: str) -> Order:
+    orders = db("orders_db")
+    seen = orders.Order.find_one(idempotency_key=idempotency_key)
+    if seen:
+        return seen
+    total = sum(i.price * i.qty for i in items)
+    payment = external("payments").charge(customer_id, total, idempotency_key)
+    if not payment.ok:
+        raise UserError("payment_failed")
+    order = Order(id=new_id(), customer_id=customer_id, restaurant_id=restaurant_id,
+                  items=items, total=total, status="paid", idempotency_key=idempotency_key)
+    orders.Order.insert(order)
+    publish("order_events", {"type": "order_placed", "order_id": order.id})
+    return order
+
+@on("order_events")
+def on_order_event(msg):
+    if msg["type"] == "order_placed":
+        external("push").send(...)
+```
+
+- **Contract functions** are found by name. Each must be defined in exactly one file, and that file must be on a part
+  the caller's client can reach.
+- **Internal functions** are any other top-level functions; other services call them with `call("order_service", "fn", ...)`.
+- **Handlers** are marked `@on("<topic file>")`.
+- Module-level variables are allowed but **not shared**: every service runs as at least two copies (§5.3), so state kept
+  in a Python global is lost or split, as it would be on real servers. State belongs in a store or cache.
+
+### 3.2 Schema file
+
+```python
+from katta import Table, key, index, unique
+
+class Order(Table):
+    id: str = key()
+    customer_id: str = index()
+    idempotency_key: str = unique()
+    restaurant_id: str
+    items: list
+    total: float
+    status: str
+```
+
+- A store file may declare several tables. `key()` is required, once per table; `index()` and `unique()` are optional.
+- Which operations a store allows depends on its block. All of them have `insert`, `get(key)`, `update(key, **fields)`,
+  `delete(key)`, `find(**equals)` and `find_one(**equals)`. SQL and document databases add `transaction()`
+  (all-or-nothing) and `update_if(key, expect={...}, **fields)`. Key-value stores allow only `get`/`put`/`delete` by key.
+- `find` on a field without an index works, but it is a **full scan**: correct in the tests, and charged as expensive
+  in the scale stage (§7.3).
+
+### 3.3 Cache, topic and schedule files
+
+```python
+# menu_cache.py
+from katta import Cache
+cache = Cache(ttl_seconds=300, eviction="lru", max_items=100_000)
+
+# order_events_topic.py
+from katta import Topic
+topic = Topic(delivery="at_least_once")      # queue: each message to one consumer; pubsub/stream: to every consumer
+# a stream may add: ordered_by="order_id"
+
+# expire_schedule.py
+from katta import Every
+schedule = Every(minutes=5, call=("order_service", "expire_unpaid_orders"))
+```
+
+## 4. The SDK (`katta`)
+
+The only way the reader's code reaches other parts. The same names in the browser and on the server.
+
+| Call | Does | Arrow needed (§5.2) |
+|---|---|---|
+| `call(service, fn, *args)` | Live call to a function in another service file | this part → a part running `service` |
+| `db(store).<Table>.<op>(...)` | Store operation (§3.2) | this part → that store |
+| `cache(name).get(k)` / `.set(k, v, ttl=None)` / `.delete(k)` | Cache operation | this part → that cache |
+| `publish(topic, msg)` | Send a message, returns at once | this part → that topic |
+| `@on(topic)` | Marks a handler | that topic → this part |
+| `external(name).<fn>(...)` | Call the problem's mock outside service | this part → that sink |
+| `new_id()`, `now()` | Seeded ids and a virtual clock, so every run is the same | none |
+| `log(*args)` | Shown in the results, at most 64 KB per run | none |
+| `UserError(code)` | An expected failure the tests can check for (`{"error": "payment_failed"}`) | none |
+
+- Values crossing a call, a store, a cache or a topic are **copied** (as JSON-like data), as they would be over a
+  network. Changing an object after storing it does not change the stored row.
+- Allowed imports: the `katta` and `contract` modules and a short list of the standard library (`math`, `json`, `re`,
+  `datetime`, `dataclasses`, `typing`, `enum`, `collections`, `itertools`, `functools`, `heapq`, `bisect`, `decimal`,
+  `uuid` with ids replaced by `new_id`). Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
+  `pyodide`, `ctypes`, `open`) raises an import error naming the line.
+
+## 5. The stages of a run
+
+A run takes the canvas (format 1, §3.3.1) and the files (§9.1). The stages run in order, and the first stage that fails
+gives the verdict. Run and Submit use the same code (§6).
+
+### 5.1 Compile
+
+- Every file parses (`ast`). Errors give file, line, column and Python's message.
+- Every file kind has the shape its template needs (a schema declares tables, a cache file has one `Cache`, ...).
+- **The contract:** each contract function is defined exactly once, with the same parameter names in the same order.
+  Type hints are optional and not compared as text; types are checked at runtime (§5.3).
+- Every part that needs a file has one, and every file is used by some part (an unused file is a hint, not an error).
+
+Verdict: **Compile Error**.
+
+### 5.2 Wiring
+
+The code and the canvas must agree. Before any test, the harness reads every SDK call it can see in the code (from the
+`ast`: calls with literal names), and during the tests it checks every call it makes.
+
+- `call`, `db`, `cache`, `publish` and `external` need an arrow from the calling part to the target, either direct or
+  through proxies only (client → load balancer → server counts, server → queue → server does not).
+- `@on(topic)` needs an arrow from the topic to the part.
+- A contract function must be reachable from its client through the canvas.
+- A name that is not a file of the right kind (`db("orders")` when `orders_db.py` is a cache) is an error.
+
+Verdict: **Wiring Error**, naming the file, line, the call and the missing arrow, and highlighting the two parts.
+
+### 5.3 Correctness
+
+The LeetCode part. Every part becomes a working in-memory version:
+
+| Part | In-memory behaviour |
+|---|---|
+| Service | The file loaded as a module, **at least two copies**, called in turn (round robin), so state in Python globals is caught |
+| Store | Real tables with the declared key, indexes and uniqueness; `transaction()` rolls back on an exception |
+| Cache | Real TTL on the virtual clock, real eviction at `max_items` |
+| Topic | Messages wait until the test delivers them (§5.3.1); at-least-once topics may deliver a message twice in hidden tests |
+| External | The problem's mock, scriptable by the test (a declined card, a timeout) |
+
+Each test is a **scenario**: a list of steps written by us (§8.2), for example:
+
+1. `place_order("c1", "r1", [burger x2], "k1")` → expect `{status: "paid", total: 25.0}`, remember it as `o1`.
+2. `deliver()` → every waiting message is handled.
+3. expect external `push.send` called once for `c1`.
+4. `place_order(..., "k1")` again (a client retry) → expect the same `o1.id`, and `payments.charge` still called once.
+
+Runtime checks:
+- A contract function's return value must match its declared type: the problem's record types list required fields and
+  their kinds (`Order` must have `id: str`, `status: str`, `total: number`). Extra fields are fine.
+- An uncaught exception that is not a `UserError` is a **Runtime Error** with the Python traceback (only the reader's
+  frames).
+- Limits per scenario: 2 s of CPU, 64 MB, 10,000 SDK calls, call depth 20. Over them: **Time Limit Exceeded** or
+  **Memory Limit Exceeded**.
+
+Verdict: **Wrong Answer** (test title; for a visible test also the step, the input, what was expected and what came
+back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
+
+#### 5.3.1 Scenario steps
+
+| Step | Meaning |
+|---|---|
+| `call` | Calls a contract function as a given client app, with arguments; `as` names the result for later steps (`$o1.id`) |
+| `expect` | On the last result: a partial match (`{status: "paid"}`), a type (`"$str"`), or an error code (`{error: "payment_failed"}`) |
+| `deliver` | Delivers waiting messages until none are left (handlers can publish more), at most 1,000 |
+| `advance` | Moves the virtual clock (`"10m"`): TTLs expire, schedules fire |
+| `fault` | Scripts the next behaviour of an external mock, makes a topic deliver twice, **flushes every cache**, or **restarts every service** (module globals reset) |
+| `expect_external` | How many times an external function was called, optionally with matching arguments |
+| `expect_query` | Calls a contract read function and compares, for checks like "the history shows every status in order" |
+
+Flushing caches and restarting services are how **durability** is tested: data that only lived in a cache or a global
+is gone after the fault, and the next `expect` fails.
+
+### 5.4 Trace
+
+While the correctness stage runs, the harness records what each contract function and handler actually did, per call:
+every live call (to which part, which function), every store read and write (which table, by key, by index or by full
+scan), every cache get, hit or miss, every publish and every external call, with the part that did it.
+
+Averaging over all of a function's successful calls gives its **profile**, for example:
+
+```
+place_order  @ order_service:  1 x external payments.charge
+                               1 x orders_db read (unique index)    1 x orders_db write
+                               1 x publish order_events  →  on_order_event @ notifier: 1 x external push.send
+get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read by key)
+```
+
+- A cache `get` that missed, followed in the same call by a store read, is recorded as **one cached read**: the scale
+  stage applies the cache's `hitRatio` setting instead of the tests' cold-cache misses.
+- A function that no test called has no profile; the scale stage then fails it as "untested path" (the problem's tests
+  are written so every contract function is called).
+
+### 5.5 Scale
+
+The simulator (§3.3.3) runs **per contract function** instead of on one stream of traffic.
+
+- **Traffic** comes from the problem, never from the client part's settings, so a reader cannot pass by setting the
+  client to 1 request a second. Each contract function gets `peakRps x share`.
+- Each function's traffic flows from its client, through the proxies on the canvas, to the part that serves it, then
+  follows its **profile**: each call, read, write and publish in the profile puts that much traffic on that part, and
+  handlers' profiles run behind their topics. A gateway or load balancer sends a function only to the parts behind it
+  that serve it (routing by function, like path routing).
+- Load on a part is the sum over all functions. Capacity, utilisation, autoscale, status and latency are the existing
+  model's (§3.3.3).
+- **Latency per function** is the sum along its live chain (publishes and handlers don't add to it).
+- **Full scans** cost `SCAN_COST` reads each (§7.3).
+
+Tests (§8.3):
+
+| Kind | Run | Passes when |
+|---|---|---|
+| `load` | traffic x `scale` (1 = the peak, 3 = a lunch rush) | no part overloaded, every function within its latency target, no queue backlog unless the test allows it |
+| `stress` | traffic raised by binary search (≤ 24 runs) until the first part overloads | the breaking point is at least `minHeadroom` x the peak |
+| `failure` | one run per part on a request path with that part removed (or a whole zone group removed) | every function still has a path, and the `load` checks still pass at `scale` |
+
+Verdict: **Doesn't Scale** (load and stress) or **Not Fault Tolerant** (failure), naming the function, the part and the
+number ("place_order: orders_db is 140 % busy at the peak").
+
+The stress result is also the reader's **score** on an Accepted design: "Holds 47,000 req/s, 2.4 x the peak; first to
+break: orders_db (writes)". Once a problem has enough Accepted submissions, the score adds "more than 80 % of
+Accepted designs".
+
+Limits: the scale stage does at most `functions x (1 + 24 + parts on request paths)` simulator passes, each
+O(parts + arrows); with the canvas limits (200 parts, 400 arrows) and at most 12 contract functions that stays well
+under a second.
+
+### 5.6 Review (hints)
+
+Shown on every result, never changing the verdict:
+
+- A `find` on a field with no index (with the table, file and line).
+- A live call that the tests show could be a publish (nothing waits for its result).
+- A cache that is written but never read, or read but never written.
+- A service file serving functions for two different clients with very different traffic (split candidates).
+- The simulator's own warnings (`SINGLE_POINT_OF_FAILURE`, `HOT`, ...), as today.
+
+## 6. Where it runs
+
+| | **Run** | **Submit** |
+|---|---|---|
+| Where | The browser, in a Web Worker | The API server, in a worker thread |
+| Tests | Visible only | All, hidden included |
+| Cost to us | Nothing | One judge slot for up to 10 s |
+| Saved | No | Yes (§9.2), and Accepted marks the problem solved |
+| Trusted | No (anyone can change their browser) | Yes |
+
+- **One engine everywhere: Pyodide**, the Python interpreter compiled to WebAssembly, pinned to one version. The
+  browser and the server run the same harness (Python: the SDK and the in-memory parts) and the same orchestrator and
+  simulator (plain JavaScript with no Node-only APIs). That code lives in `backend/judge/core/`; the frontend copies it
+  at the API commit pinned in its `.api-ref` (the pattern the old frontend used for its judge).
+- **Determinism:** `new_id()`, `now()`, hash seeds and the round-robin order are fixed, so the same submission always
+  gets the same verdict in the browser and on the server.
+
+### 6.1 The sandbox (server)
+
+The reader's code is untrusted. On the server it runs:
+
+- In a pool of **worker threads**, each with its own Pyodide, so a crash or a kill takes one worker, not the API.
+  Pool size `JUDGE_WORKERS` (default 1 on a single-CPU VPS, at most 2).
+- **No way out of WebAssembly:** before any reader code is loaded, the worker removes `process`, `require`, `fetch`,
+  `WebSocket`, `importScripts` and every other host object from its JavaScript global scope, and the Python import
+  hook blocks `js`, `pyodide`, `pyodide_js` and `ctypes`. (Pyodide's `import js` would otherwise reach the Node
+  global scope.) The Python file system is the in-memory one Pyodide starts with; nothing from the host is mounted.
+  A test in CI tries each escape and must fail.
+- **Limits:** per scenario 2 s CPU; per submission 10 s wall time; worker `resourceLimits` and a WebAssembly memory
+  maximum of 256 MB. A worker over a limit is terminated and replaced.
+- **No leaks between readers:** every submission gets fresh module namespaces and a fresh copy of the harness; a worker
+  is replaced after 20 submissions or after any timeout or error.
+- **Queue:** at most 10 waiting submissions. Beyond that, `503 { error: "judge_busy" }` with `Retry-After`.
+
+### 6.2 The browser
+
+- The frontend self-hosts the pinned Pyodide build (about 10 MB, cached after the first load) and starts it only when
+  the editor opens.
+- Run never calls the API, so it works signed out and costs nothing.
+
+## 7. Numbers and rules the judge uses
+
+### 7.1 Verdicts, in order
+
+`Compile Error` → `Wiring Error` → `Runtime Error` / `Wrong Answer` / `Time Limit Exceeded` / `Memory Limit Exceeded`
+→ `Doesn't Scale` → `Not Fault Tolerant` → **`Accepted`**.
+
+### 7.2 What is shown for a hidden test
+
+Its title and the stage's message ("Retrying place_order charged the card twice"), not its steps or inputs. The title
+is the lesson; the inputs would let readers write code for the test instead of for the problem.
+
+### 7.3 Constants (teaching numbers, labelled as such)
+
+- `SCAN_COST = 100`: a full scan costs as much as 100 indexed reads.
+- Services run as 2 copies in the correctness stage.
+- Latency targets, `peakRps`, shares and `minHeadroom` come from each problem.
+
+## 8. The problem's judge file
+
+`content/judges/<slug>.json`, one per problem, read at startup and validated like the other content (a bad file stops
+startup, naming the path). The public part is served by `GET /problems/:slug/judge` (§10); hidden tests never leave
+the server.
+
+### 8.1 Contract
+
+```json
+{
+  "format": 1,
+  "version": 1,
+  "language": "python",
+  "types": {
+    "OrderItem": { "item_id": "str", "price": "number", "qty": "int" },
+    "Order": { "id": "str", "customer_id": "str", "status": "str", "total": "number" }
+  },
+  "clients": [
+    { "id": "customer_app", "title": "Customer app" },
+    { "id": "courier_app", "title": "Courier app" }
+  ],
+  "functions": [
+    { "name": "place_order", "client": "customer_app", "params": ["customer_id: str", "restaurant_id: str", "items: list[OrderItem]", "idempotency_key: str"], "returns": "Order", "share": 0.08, "latencyMs": 500 },
+    { "name": "get_menu", "client": "customer_app", "params": ["restaurant_id: str"], "returns": "Menu", "share": 0.70, "latencyMs": 200 }
+  ],
+  "traffic": { "peakRps": 20000 },
+  "externals": [
+    { "name": "payments", "doc": "charge(customer_id, amount, idempotency_key) -> {ok, payment_id}; declines when scripted", "mock": "payments" }
+  ],
+  "templates": { "service": "...", "schema": "..." }
+}
+```
+
+- `share`s add up to 1. The canvas's client parts map to `clients` by a client setting ("App: Customer app").
+- `externals[].mock` names a mock shipped with the harness (`backend/judge/core/mocks/`), so mocks are reviewed code,
+  not content.
+
+### 8.2 Correctness tests
+
+```json
+{ "id": "pay-and-store", "title": "A paid order is stored", "hidden": false,
+  "steps": [
+    { "call": "place_order", "args": ["c1", "r1", [{ "item_id": "b", "price": 12.5, "qty": 2 }], "k1"], "as": "o1" },
+    { "expect": { "status": "paid", "total": 25.0 } },
+    { "fault": "restart_services" },
+    { "call": "get_order", "args": ["$o1.id"] },
+    { "expect": { "id": "$o1.id", "status": "paid" } }
+  ] }
+```
+
+### 8.3 Scale tests
+
+```json
+[
+  { "id": "peak", "kind": "load", "scale": 1 },
+  { "id": "lunch-rush", "kind": "load", "scale": 3, "hidden": true },
+  { "id": "headroom", "kind": "stress", "minHeadroom": 2 },
+  { "id": "one-down", "kind": "failure", "remove": "each_part", "scale": 1 },
+  { "id": "zone-down", "kind": "failure", "remove": "each_zone", "scale": 1, "hidden": true }
+]
+```
+
+### 8.4 Calibration (CI, every problem)
+
+Each problem ships a **reference design** (canvas + files) and a few **wrong designs**, each with the verdict and test
+it must get. CI runs the judge on all of them (the old lab's calibration rules, kept):
+
+- The reference is Accepted with no warning, and its stress score is at least `minHeadroom`.
+- The starting design (templates only) fails.
+- Every wrong design fails with exactly its expected verdict and test. Typical ones: orders kept in a Python dict
+  (Wrong Answer on `restart_services`), no idempotency key check (hidden retry test), `find` without an index (Doesn't
+  Scale), one database without replicas (Not Fault Tolerant), a missing arrow (Wiring Error).
+- The same submission twice gives the same result, in Node and in the browser build.
+
+## 9. Storage
+
+### 9.1 The files: a third half of the workspace
+
+The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on its own, like `canvas` and `answer`:
+
+- `doc` is `{ language: "python", files: { "<path>": "<text>" } }`. Paths match `^[a-z][a-z0-9_]{0,40}\.py$`.
+- Limits: 40 files, 20 KB each, 200 KB in all. Stored as given (code is not reformatted).
+- Canvas nodes get one optional field, `file` (a path in `files`); format 1 stays valid without it.
+- **Leaving the page:** the one keepalive request (§3.3) sends the canvas if it changed, else the answer, else the
+  files if they changed and fit in 63 KB. Everything is in `localStorage` first, as now.
+
+### 9.2 Submissions
+
+| Collection | One row per | Fields | Index |
+|---|---|---|---|
+| `submissions` | submission | `userId, problem, judgeVersion, language, canvas (canonical text), files, verdict, passed, total, results (compact, per test), score { maxRps, headroom, bottleneck }, hints, ms, createdAt` | `(userId, problem, createdAt desc)` |
+
+- At most 50 per reader per problem: inserting the 51st deletes the oldest in the same request.
+- An **Accepted** submission sets the problem's progress to `solved` with `by: "judge"`. Marking solved by hand stays
+  possible and is shown as the reader's own tick, not a judged one.
+- Account deletion gets a line for `submissions`.
+
+## 10. Routes
+
+| Route | Body / returns | Notes |
+|---|---|---|
+| `GET /problems/:slug/judge` | `{ judge: { version, language, contract, templates, externals, tests: { visible: [...], hidden: [{ id, title }] } } }` | Public, cached (`ETag`). Everything Run needs |
+| `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves |
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files }`; returns `{ submission }` (§9.2 without `canvas` and `files`) | Signed in, `Origin` checked. 10 a minute and 100 a day per reader. Waits for the verdict (≤ 10 s plus the queue); `503 judge_busy` when the queue is full |
+| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, score, createdAt }] }` | Newest first, at most 50 |
+| `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `canvas`, `files` and every result | Only the reader's own |
+
+The workspace `GET` returns the `files` half too.
+
+## 11. Order of work
+
+Each step is one issue and one PR into `claude/local-workspace`, one agent at a time, `/code-review` until clean.
+
+1. **The runtime:** `backend/judge/core/` (the `katta` SDK, the in-memory parts, the import hook), the Pyodide
+   worker pool and its sandbox, with the escape tests. No routes yet.
+2. **Compile, wiring and correctness**, the judge file format and validation, the verdicts, and the `files` half.
+3. **Trace and scale:** profiles, the simulator per function, load, stress and failure tests.
+4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion.
+5. **The two problems' judges** (`order-status-updates`, `restaurant-search`) with reference and wrong designs, and
+   the calibration test.
+6. **Frontend** (`claude/basic-frontend`): a file per part, the editor, Run in the browser, Submit, results and history.
+
+## 12. Later
+
+- C++ and Java (a container sandbox on the server; the SDK and tests stay the same, only the runner changes).
+- A playback view: the same run shown over time, for spikes and backlogs draining.
+- Cost: a price per part and a monthly budget test.
+- Copy detection against a published solution (the old lab's `sameDesign`), once solutions are published.
+- Grading the written answer.
+
+## 13. Questions for the owner
+
+1. **Submit limits:** 10 a minute and 100 a day per reader. Enough?
+2. **Accepted marks the problem solved,** and hand-marked "solved" stays as the reader's own tick. Agreed?
+3. **Hidden tests show their title and message only.** Agreed?
+4. **Two problems first** (the existing ones) before writing more problems in this format. Agreed?
