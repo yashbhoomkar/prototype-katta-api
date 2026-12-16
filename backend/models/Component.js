@@ -10,7 +10,25 @@ const SUMMARY_MAX = 160
 const ALIASES_MAX = 12
 
 const TOP_KEYS = ['categories', 'providers', 'components']
-const COMPONENT_KEYS = ['id', 'title', 'category', 'provider', 'block', 'aliases', 'summary', 'retired']
+const COMPONENT_KEYS = ['id', 'title', 'category', 'provider', 'block', 'aliases', 'summary', 'docs', 'retired']
+
+// a service's "docs" link opens from the sidebar, so it may only point at a provider's own pages: a typo or a hijacked
+// link then cannot send readers to another site, and a list of prefixes is simple to extend when a provider moves its docs
+const DOCS_PREFIXES = [
+  'https://aws.amazon.com/',
+  'https://docs.aws.amazon.com/',
+  'https://cloud.google.com/',
+  'https://firebase.google.com/',
+  'https://learn.microsoft.com/',
+  'https://azure.microsoft.com/',
+]
+// a generous cap so one runaway value cannot bloat the list every visitor downloads
+const DOCS_MAX = 200
+
+// true when the value is an https link on an official provider domain; a prefix must be followed by something, and
+// whitespace is refused because a link with a space or newline in it is a broken or smuggled one
+const isOfficialDocsUrl = (v) =>
+  typeof v === 'string' && v.length <= DOCS_MAX && !/\s/.test(v) && DOCS_PREFIXES.some((p) => v.startsWith(p) && v.length > p.length)
 
 // a category or provider is just { id, title }; one checker so they cannot drift apart
 // returns the set of ids it accepted, which the component checks use
@@ -69,6 +87,13 @@ const validateComponents = (obj, file) => {
     if (!isText(c.title) || c.title.length > TITLE_MAX) fail(`${name}.title must be a non-empty string of at most ${TITLE_MAX} characters`)
     if (!isText(c.summary) || c.summary.length > SUMMARY_MAX) fail(`${name}.summary must be a non-empty string of at most ${SUMMARY_MAX} characters`)
     if (typeof c.category !== 'string' || !categoryIds.has(c.category)) fail(`${name}.category must be one of the categories`)
+    // docs is required for a service and refused on a block: a block is a generic idea with no single official page,
+    // while every service must let a reader check its name where the provider publishes it
+    if (c.provider === null) {
+      if (c.docs !== undefined) fail(`${name}.docs is not allowed on a generic block`)
+    } else if (!isOfficialDocsUrl(c.docs)) {
+      fail(`${name}.docs must be an https link of at most ${DOCS_MAX} characters on an official provider domain (${DOCS_PREFIXES.join(' ')})`)
+    }
     if (c.retired !== undefined && typeof c.retired !== 'boolean') fail(`${name}.retired must be true or false when present`)
 
     // lowercase and unique so the browser's search can compare them without normalising and a word is never listed twice
@@ -99,4 +124,4 @@ const validateComponents = (obj, file) => {
   return errors
 }
 
-module.exports = { validateComponents, NAME_REGEX }
+module.exports = { validateComponents, NAME_REGEX, DOCS_PREFIXES }
