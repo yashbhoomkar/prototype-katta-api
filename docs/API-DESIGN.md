@@ -54,6 +54,7 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated }] }` | exists; add `number` |
 | `GET /problems/:slug` | `{ problem, nav, links }` (3.1.1) | exists; `nav` and `links` new (#49) |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
+| `POST /simulate` | Runs a canvas: load, latency, flow and issues per part (3.3.3) | new |
 | `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
 
 - **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list
@@ -177,6 +178,85 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
 - The list is a file, `content/components.json`, validated at startup like the articles and problems (unique ids, a
   known category and provider, `block` naming a generic block): a bad file stops the deploy.
 
+#### 3.3.3 How each component works: settings, traffic model, `POST /simulate` (#54)
+
+The canvas is more than a drawing. A reader sets each part's settings, presses **Run**, and sees where the design
+breaks. The server keeps one simulator, a pure function that the browser can also use later, so the numbers are the same
+everywhere. It **teaches, it does not grade**: the numbers below are round teaching assumptions, labelled as such in the
+UI, not any provider's limits or prices.
+
+**Settings (`props`).** A canvas node may carry `props: { <key>: <value> }`. Each generic block declares its settings
+in `content/components.json` (`props: [{ key, title, kind: "int" | "number" | "bool", min, max, default, unit }]`),
+and a service uses its block's settings. On save, a key the block does not declare, or a value of the wrong kind or out
+of range, is `400` naming the path (`canvas.nodes[2].props.replicas must be a whole number from 0 to 15`). Values equal
+to the default are dropped from the stored copy, so the canonical text stays small.
+
+**Roles.** Every block has one `role`, which decides how traffic moves through it:
+
+| Role | Blocks | What it does with traffic |
+|---|---|---|
+| `source` | client, scheduler | Starts traffic: `rps` and `readRatio` (client), or `jobsPerMinute` (scheduler, all writes) |
+| `proxy` | dns, waf, load-balancer, api-gateway | Passes requests on. With several targets it splits them evenly. The API gateway drops whatever is over `rateLimit` |
+| `edge-cache` | cdn | Answers `hitRatio` of reads itself; misses and all writes go on |
+| `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store |
+| `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go to its targets |
+| `store` | every database, object storage, file storage, data warehouse | End of the line. An arrow out of a store carries only its writes (change data capture), to a pipeline, stream, queue, search engine or warehouse |
+| `queue` | queue | Takes every message; its consumers share them |
+| `fanout` | event-stream, pubsub | Every consumer gets every message. A stream's consumer can use at most `partitions` instances |
+| `sink` | external-service, notification, identity, secrets, monitoring, data-pipeline | Receives calls, and may still have a capacity |
+
+**Capacity and latency.** Each block's `model` gives a read capacity and a write capacity in requests per second, per
+instance, node, shard or partition, plus a read and a write latency in ms. A capacity of `null` means managed: never the
+bottleneck. Examples:
+- App server: 500 rps per instance, 20 ms.
+- SQL database: 5,000 reads and 1,000 writes per node, 5 ms and 10 ms. Read replicas add read capacity; shards multiply both.
+- Cache: 50,000 per node, 1 ms.
+
+A server with `autoscale` grows from `instances` up to `maxInstances` to stay under 60 % busy.
+
+**The run.** `POST /v1/simulate` takes `{ canvas }`, in the same format and with the same checks as a save (3.3.1).
+- It is public with no sign-in, so a signed-out reader can run a design too.
+- It has its **own limiter, keyed by client IP** (60 runs a minute), because the write limiter keys on the signed-in user
+  and a signed-out reader has none. The IP must be the real client's (Express `trust proxy` set to the one proxy in
+  front), or every reader would share one bucket.
+- Its body limit is the canvas route's, so a run can never cost more than a save. It needs no `Origin` check: it sends no
+  cookie, reads no account and changes nothing. It is sent `no-store`.
+- It runs in one pass over the graph in topological order, so it costs microseconds even for 200 parts.
+
+It returns:
+
+```json
+{
+  "nodes": { "n1": { "read": 900, "write": 100, "capacity": 1000, "utilisation": 0.42, "instances": 2, "status": "ok", "latencyMs": 20 } },
+  "edges": [{ "from": "n1", "to": "n2", "rps": 1000 }],
+  "clients": { "c1": { "readMs": 27, "writeMs": 41 } },
+  "issues": [{ "severity": "warning", "code": "SINGLE_POINT_OF_FAILURE", "node": "n3", "message": "..." }]
+}
+```
+
+- **Status** per part: `ok` under 70 % busy, `hot` from 70 %, `overloaded` at 100 % or more. Latency grows with load by
+  a queueing factor, `1 / (1 - utilisation)`, capped at 10×. An overloaded part has no latency, because its requests time out.
+- **Latency per client** follows the request:
+  - it adds up down a chain of calls;
+  - at a cache it is weighted by the hit ratio;
+  - across a load balancer's targets it is averaged;
+  - it stops at a queue or stream, which is why you add one.
+- **Edges** carry the requests per second on each arrow, so the 3D canvas can animate the flow.
+- **Issues** each come with a plain message that says what to change:
+  - `NO_CLIENT`: nothing starts any traffic.
+  - `CYCLE`: the loop is cut and named.
+  - `UNREACHABLE`: nothing sends this part traffic.
+  - `OVERLOADED` and `HOT`.
+  - `SINGLE_POINT_OF_FAILURE`: one instance of a server or proxy in a request path, or a database without replicas.
+  - `QUEUE_BACKLOG`: messages arrive faster than the consumers finish; reports the growth per second.
+  - `NO_CONSUMER`: a queue or stream with no arrow out.
+  - `DIRECT_DATABASE_ACCESS`: a client calling a database or cache directly.
+  - `ARROW_INTO_CLIENT`.
+  - `ANALYTICS_IN_REQUEST_PATH`: a data warehouse answering live requests.
+  - `SECRETS_PER_REQUEST`: fetching secrets on every request.
+  - `RATE_LIMITED`: requests the gateway drops.
+- **Groups** do not change the numbers in this version.
+
 ### 3.4 Progress (signed in)
 
 | Route | Body / returns | Notes |
@@ -265,4 +345,5 @@ block.
 1. **The canvas is 3D,** with a Miro-style left sidebar of components and services and a search bar (3.3.1, 3.3.2).
 2. **The canvas and the answer are saved separately**, each with its own version, in the same row (3.3).
 3. **Groups** (region, zone, network) are in format 1; the **camera** is saved with the canvas.
-4. **Proposed, owner to confirm:** the sidebar offers generic building blocks plus the cloud services that fill them, not every cloud service.
+4. **The sidebar offers generic building blocks plus the cloud services that fill them**, not every cloud service (owner: "Build the cloud services list").
+5. **Each component works:** settings, a traffic model and a run that shows load, latency and issues (3.3.3).

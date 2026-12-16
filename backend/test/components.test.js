@@ -5,6 +5,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { loadComponents } = require('../services/componentStore')
+const { DOCS_PREFIXES } = require('../models/Component')
 const { serveApp, componentStore } = require('./helpers')
 
 // the real file is the fixture, so a bad committed components.json fails the tests too
@@ -28,7 +29,7 @@ const small = () => ({
   providers: [{ id: 'aws', title: 'AWS' }],
   components: [
     { id: 'cache', title: 'Cache', category: 'data', provider: null, block: null, aliases: ['redis'], summary: 'Keeps hot data in memory.' },
-    { id: 'aws.elasticache', title: 'ElastiCache', category: 'data', provider: 'aws', block: 'cache', aliases: ['redis'], summary: 'Managed in-memory cache.' },
+    { id: 'aws.elasticache', title: 'ElastiCache', category: 'data', provider: 'aws', block: 'cache', aliases: ['redis'], summary: 'Managed in-memory cache.', docs: 'https://aws.amazon.com/elasticache/' },
   ],
 })
 const load = (obj) => loadComponents(makeFile(obj))
@@ -58,6 +59,40 @@ test('every generic block has a summary and search aliases', () => {
     assert.ok(c.aliases.length > 0, c.id)
   }
   assert.ok(real.components.find((c) => c.id === 'cache').aliases.includes('redis'))
+})
+
+// Intent: the shipped list is big enough to be useful to a designer and stays balanced, so one cloud is never an afterthought
+// and a bad merge that drops a block of services is noticed
+test('the real file has 100 to 200 services, at least 30 per provider, each filling a generic block', () => {
+  const services = real.components.filter((c) => c.provider !== null)
+  assert.ok(services.length >= 100 && services.length <= 200, `services: ${services.length}`)
+  const blockIds = new Set(real.components.filter((c) => c.provider === null).map((c) => c.id))
+  for (const p of real.providers) {
+    const n = services.filter((c) => c.provider === p.id).length
+    assert.ok(n >= 30, `${p.id} has ${n} services`)
+  }
+  for (const s of services) {
+    assert.ok(blockIds.has(s.block), `${s.id} names block ${s.block}`)
+    // the category must follow the block, otherwise the sidebar groups a service away from its block
+    assert.strictEqual(s.category, real.components.find((c) => c.id === s.block).category, s.id)
+  }
+  assert.strictEqual(new Set(real.components.map((c) => c.id)).size, real.components.length)
+})
+
+// Intent: every service can be checked against the provider's own page, and no block pretends to have one
+test('every real service has an official docs link and no block has one', () => {
+  for (const c of real.components) {
+    if (c.provider === null) assert.strictEqual(c.docs, undefined, c.id)
+    else assert.ok(DOCS_PREFIXES.some((p) => c.docs.startsWith(p)), `${c.id}: ${c.docs}`)
+  }
+})
+
+// Intent: the docs link must reach the browser unchanged, so the sidebar can show a "docs" link without any lookup
+test('docs is part of the served service entries', async () => {
+  const url = await serveApp(servers)
+  const body = await (await fetch(`${url}/v1/components`)).json()
+  const svc = body.components.find((c) => c.id === real.components.find((x) => x.provider).id)
+  assert.match(svc.docs, /^https:\/\//)
 })
 
 // Intent: the sidebar loads this before sign-in, and it is cached like the other public content
@@ -97,10 +132,10 @@ test('validation failures are listed together in one error', () => {
       // duplicate id, unknown category, a block that names a provider, a bad alias and a long summary
       { id: 'cache', title: 'Cache', category: 'data', provider: null, block: null, aliases: ['Redis'], summary: 'ok' },
       { id: 'cache', title: 'Cache 2', category: 'nowhere', provider: null, block: null, aliases: [], summary: 'x'.repeat(161) },
-      { id: 'queue', title: 'Queue', category: 'data', provider: 'aws', block: null, aliases: ['a', 'a'], summary: 'ok' },
+      { id: 'queue', title: 'Queue', category: 'data', provider: 'aws', block: null, aliases: ['a', 'a'], summary: 'ok', docs: 'https://aws.amazon.com/queue/' },
       // a service whose block does not exist, and whose id does not start with its provider
-      { id: 'aws.thing', title: 'Thing', category: 'data', provider: 'aws', block: 'ghost', aliases: [], summary: 'ok' },
-      { id: 'thing', title: 'Thing', category: 'data', provider: 'aws', block: 'cache', aliases: [], summary: 'ok', retired: 'yes' },
+      { id: 'aws.thing', title: 'Thing', category: 'data', provider: 'aws', block: 'ghost', aliases: [], summary: 'ok', docs: 'https://aws.amazon.com/thing/' },
+      { id: 'thing', title: 'Thing', category: 'data', provider: 'aws', block: 'cache', aliases: [], summary: 'ok', retired: 'yes', docs: 'https://aws.amazon.com/thing/' },
     ],
   }
   assert.throws(() => load(bad), (err) => {
@@ -138,8 +173,20 @@ test('each component rule is enforced', () => {
   fails(withComponent({ block: null }, 1), 'block must be the id of a generic block')
   // a service may not name another service as its block
   const chained = small()
-  chained.components.push({ id: 'aws.other', title: 'Other', category: 'data', provider: 'aws', block: 'aws.elasticache', aliases: [], summary: 'ok' })
+  chained.components.push({ id: 'aws.other', title: 'Other', category: 'data', provider: 'aws', block: 'aws.elasticache', aliases: [], summary: 'ok', docs: 'https://aws.amazon.com/' })
   fails(chained, 'components[2] (aws.other).block must be the id of a generic block')
+  // docs: a good link passes elsewhere; each bad case is refused with the same message
+  const docsMsg = 'docs must be an https link'
+  fails(withComponent({ docs: 'http://aws.amazon.com/elasticache/' }, 1), docsMsg)
+  fails(withComponent({ docs: 'https://example.com/elasticache/' }, 1), docsMsg)
+  fails(withComponent({ docs: 'https://aws.amazon.com.evil.example/x' }, 1), docsMsg)
+  fails(withComponent({ docs: 'https://aws.amazon.com/' }, 1), docsMsg)
+  fails(withComponent({ docs: 'https://aws.amazon.com/a b' }, 1), docsMsg)
+  fails(withComponent({ docs: 42 }, 1), docsMsg)
+  const noDocs = small()
+  delete noDocs.components[1].docs
+  fails(noDocs, 'components[1] (aws.elasticache).docs must be an https link')
+  fails(withComponent({ docs: 'https://aws.amazon.com/cache/' }, 0), 'docs is not allowed on a generic block')
   fails({ ...small(), extra: 1 }, 'extra is not a known field')
   fails({ ...small(), categories: [] }, 'categories must be a non-empty array')
   fails({ ...small(), components: [] }, 'components must be a non-empty array')
