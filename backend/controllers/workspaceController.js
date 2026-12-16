@@ -39,8 +39,8 @@ const HALVES = {
 const versionError = (version) => (Number.isInteger(version) && version >= 0 ? null : 'version must be an integer of 0 or more')
 
 // problemStore is the loaded problem files, used only to refuse slugs that are not problems
-// componentIds is the Set of known component ids, so a canvas can only use parts the sidebar offers
-const createWorkspaceController = (problemStore, componentIds) => {
+// lookup is the components lookup (id -> block spec), so a canvas can only use parts the sidebar offers, with settings its block declares
+const createWorkspaceController = (problemStore, lookup) => {
   // runs before the body is parsed, so an unknown slug costs a Map lookup instead of buffering up to 300 KB
   // 404 (not an empty workspace) so the table can never fill with rows for problems that don't exist
   const requireProblem = (req, res, next) => {
@@ -132,7 +132,7 @@ const createWorkspaceController = (problemStore, componentIds) => {
     const { canvas, version } = req.body || {}
     const bad = versionError(version)
     if (bad) return res.status(400).json({ error: bad })
-    const checked = validateCanvas(canvas, componentIds)
+    const checked = validateCanvas(canvas, lookup)
     if (checked.error) return res.status(400).json({ error: checked.error })
     return saveHalf(res, req.user._id, req.params.slug, 'canvas', checked.text, version)
   }

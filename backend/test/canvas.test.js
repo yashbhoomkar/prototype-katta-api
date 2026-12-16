@@ -3,9 +3,12 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const { validateCanvas, MAX_NODES, MAX_GROUPS, MAX_EDGES } = require('../models/Canvas')
 const { MAX_CANVAS_BYTES } = require('../models/Workspace')
+const { loadComponents } = require('../services/componentStore')
+const path = require('path')
 
-// a small fixed set stands in for the components file: these tests are about the canvas rules, not the list
-const IDS = new Set(['client', 'cache', 'sql-database', 'aws.elasticache'])
+// the real components file is the fixture: the validator takes the resolved lookup (id -> block spec), and the props rules are only
+// meaningful against the settings the shipped blocks really declare, so a changed block fails these tests too
+const LOOKUP = loadComponents(path.join(__dirname, '..', '..', 'content', 'components.json')).lookup
 
 // a fresh valid document each time, so a test can break one thing without touching the others
 const valid = () => ({
@@ -18,7 +21,7 @@ const valid = () => ({
   edges: [{ from: 'n1', to: 'n2', label: 'reads' }],
   view: { target: [0, 0, 0], dist: 30, yaw: 42, pitch: 32 },
 })
-const check = (doc) => validateCanvas(doc, IDS)
+const check = (doc) => validateCanvas(doc, LOOKUP)
 
 // Intent: the error says where the problem is, so the page and the reader can find it
 const refuses = (doc, pattern) => {
@@ -316,4 +319,92 @@ test('a full canvas validates quickly', () => {
   for (let i = 0; i < 100; i++) check(doc)
   const ms = Number(process.hrtime.bigint() - start) / 1e6 / 100
   assert.ok(ms < 10, `took ${ms} ms per validation`)
+})
+
+// a canvas with one node of the given component and props, for the settings tests below
+const withProps = (component, props, extra = {}) => ({ v: 1, nodes: [{ id: 'a', component, pos: [0, 0, 0] }, { id: 'n', component, pos: [1, 0, 0], props, ...extra }], groups: [], edges: [] })
+
+// Intent: a node's settings are stored, in the order its block declares, and a service uses its block's settings
+test('props are accepted for a block and for a service that fills it', () => {
+  const r = check(withProps('sql-database', { replicas: 2, shards: 4 }))
+  assert.strictEqual(r.error, undefined)
+  // declared order is shards, replicas, readFromReplicas, whatever order the client wrote
+  assert.strictEqual(JSON.stringify(r.doc.nodes[1].props), '{"shards":4,"replicas":2}')
+  assert.strictEqual(check(withProps('aws.elasticache', { nodes: 3 })).error, undefined)
+})
+
+// Intent: the stored text stays small and the same design is always the same text, so defaults are dropped and an empty props disappears
+test('values equal to the default are dropped, and props is left out when nothing is left', () => {
+  const r = check(withProps('server', { instances: 2, autoscale: false, maxInstances: 20 }))
+  assert.deepStrictEqual(r.doc.nodes[1].props, { maxInstances: 20 })
+  const none = check(withProps('server', { instances: 2 }))
+  assert.strictEqual('props' in none.doc.nodes[1], false)
+  const empty = check(withProps('server', {}))
+  assert.strictEqual('props' in empty.doc.nodes[1], false)
+  // a block with no settings accepts an empty object
+  assert.strictEqual(check(withProps('queue', {})).error, undefined)
+})
+
+// Intent: props is the last key of a node, after id, component, pos, label and parent
+test('props comes last in a node', () => {
+  const r = check({ v: 1, nodes: [{ props: { instances: 3 }, parent: 'g', label: 'x', pos: [1, 2, 3], component: 'server', id: 'n1' }], groups: [{ id: 'g', kind: 'group', pos: [0, 0, 0], size: [1, 1] }], edges: [] })
+  assert.deepStrictEqual(Object.keys(r.doc.nodes[0]), ['id', 'component', 'pos', 'label', 'parent', 'props'])
+})
+
+// Intent: old canvases must keep saving after components.json changes, so a setting the block no longer declares is dropped, not refused
+test('an unknown setting is dropped from the stored copy', () => {
+  const r = check(withProps('server', { colour: 'red', instances: 3 }))
+  assert.strictEqual(r.error, undefined)
+  assert.deepStrictEqual(r.doc.nodes[1].props, { instances: 3 })
+  // a block with no settings, a service given another block's setting, and names from Object.prototype are all just dropped keys
+  assert.strictEqual('props' in check(withProps('queue', { instances: 2 })).doc.nodes[1], false)
+  assert.strictEqual('props' in check(withProps('aws.elasticache', { shards: 2 })).doc.nodes[1], false)
+  assert.strictEqual('props' in check(withProps('server', JSON.parse('{"constructor":1,"__proto__":1}'))).doc.nodes[1], false)
+  // only unknown keys: props is left out entirely
+  assert.strictEqual(check(withProps('server', { colour: 'red' })).text.includes('props'), false)
+})
+
+// Intent: the kind of each setting is enforced exactly, so the engine never sees "2" for a count or 1 for a switch
+test('settings must have the right kind', () => {
+  refuses(withProps('server', { instances: 2.5 }), /^canvas\.nodes\[1\]\.props\.instances must be a whole number from 1 to 1000/)
+  refuses(withProps('server', { instances: Infinity }), /props\.instances must be a whole number/)
+  refuses(withProps('server', { instances: '2' }), /props\.instances must be a whole number/)
+  refuses(withProps('server', { instances: null }), /props\.instances must be a whole number/)
+  refuses(withProps('server', { autoscale: 1 }), /^canvas\.nodes\[1\]\.props\.autoscale must be true or false/)
+  refuses(withProps('cdn', { hitRatio: '0.5' }), /props\.hitRatio must be a number from 0 to 0.99/)
+  refuses(withProps('cdn', { hitRatio: Infinity }), /props\.hitRatio must be a number/)
+  refuses(withProps('cdn', { hitRatio: null }), /props\.hitRatio must be a number/)
+  refuses(withProps('server', []), /^canvas\.nodes\[1\]\.props must be an object/)
+  refuses(withProps('server', null), /^canvas\.nodes\[1\]\.props must be an object/)
+})
+
+// Intent: a value outside the block's range is clamped to it (ends included), so a range narrowed later never locks out an old canvas; ints stay whole
+test('settings out of range are clamped, ends included', () => {
+  const props = (component, p) => check(withProps(component, p)).doc.nodes[1].props
+  assert.deepStrictEqual(props('sql-database', { replicas: 16 }), { replicas: 15 })
+  assert.strictEqual(check(withProps('sql-database', { replicas: -1 })).doc.nodes[1].props, undefined)
+  assert.deepStrictEqual(props('sql-database', { replicas: 15 }), { replicas: 15 })
+  // 800 with a maximum of 500 is stored as 500
+  assert.deepStrictEqual(props('client', { rps: 5000000 }), { rps: 1000000 })
+  assert.deepStrictEqual(props('client', { rps: 0 }), { rps: 1 })
+  assert.deepStrictEqual(props('cdn', { hitRatio: 1 }), { hitRatio: 0.99 })
+  assert.deepStrictEqual(props('cdn', { hitRatio: -3 }), { hitRatio: 0 })
+  assert.deepStrictEqual(props('server', { instances: 1e30 }), { instances: 1000 })
+  // clamped to the default, a value is dropped like any default
+  assert.strictEqual(check(withProps('cdn', { hitRatio: 0.8 })).doc.nodes[1].props, undefined)
+  // a stale maximum from an older file, simulated with a trimmed copy of the block
+  const narrowed = new Map(LOOKUP)
+  const server = LOOKUP.get('server')
+  narrowed.set('server', { ...server, props: server.props.map((p) => (p.key === 'instances' ? { ...p, max: 500 } : p)) })
+  const r = validateCanvas(withProps('server', { instances: 800 }), narrowed)
+  assert.deepStrictEqual(r.doc.nodes[1].props, { instances: 500 })
+})
+
+// Intent: a number setting is rounded to 2 decimals like the camera, before the range check, so what is stored is what passed it
+test('number settings are rounded to 2 decimals', () => {
+  assert.deepStrictEqual(check(withProps('cdn', { hitRatio: 0.123456 })).doc.nodes[1].props, { hitRatio: 0.12 })
+  // 0.801 rounds to the default 0.8 and so is dropped
+  assert.strictEqual('props' in check(withProps('cdn', { hitRatio: 0.801 })).doc.nodes[1], false)
+  // 0.995 rounds up to 1, which is over the 0.99 maximum, so it is clamped
+  assert.deepStrictEqual(check(withProps('cdn', { hitRatio: 0.995 })).doc.nodes[1].props, { hitRatio: 0.99 })
 })

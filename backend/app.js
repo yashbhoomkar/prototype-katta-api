@@ -10,12 +10,19 @@ const createAuthRoutes = require('./routes/auth')
 const createMeRoutes = require('./routes/me')
 const createSiteRoutes = require('./routes/site')
 const createComponentRoutes = require('./routes/components')
+const createSimulateRoutes = require('./routes/simulate')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
 // meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
-const createApp = ({ store, problemStore, siteStore, componentStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit }) => {
+// simulateLimit is runs per minute per IP on POST /v1/simulate (default 60); an option for the same reason
+// trustProxy is Express's `trust proxy` setting (see below)
+const createApp = ({ store, problemStore, siteStore, componentStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback' }) => {
   const app = express()
+  // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
+  // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
+  // machine, so a visitor who reaches the app any other way cannot forge their own address; nginx must send X-Forwarded-For (ops/DEPLOY.md)
+  app.set('trust proxy', trustProxy)
   // built once here so every route shares one guard bound to the same secret
   const requireAuth = createRequireAuth(sessionSecret, secureCookie)
 
@@ -25,12 +32,13 @@ const createApp = ({ store, problemStore, siteStore, componentStore, verifyToken
   // exposedHeaders because Retry-After is not a CORS-safelisted response header: without it a cross-origin frontend can't read the
   // limiter's backoff hint on a 429 and would have to guess how long to wait
   app.use(cors({ origin: origin || false, credentials: true, exposedHeaders: ['Retry-After'] }))
-  // the default 100 KB body limit for every route except the two workspace saves, which set their own limits in routes/me.js;
-  // this parser must skip them, or it would reject a 150 KB answer with 413 before that route's parser (and sign-in) ever ran
+  // the default 100 KB body limit for every route except the two workspace saves and the simulate run, which set their own limits (routes/me.js,
+  // routes/simulate.js); this parser must skip them, or it would reject a 150 KB answer with 413 before that route's parser (and sign-in, or the
+  // simulate limiter) ever ran
   const parseJson = express.json()
   // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace/Canvas reaches the route and must skip this parser too
-  const WORKSPACE_PATH = /^\/v1\/me\/problems\/[^/]+\/workspace\/(canvas|answer)\/?$/i
-  app.use((req, res, next) => (WORKSPACE_PATH.test(req.path) ? next() : parseJson(req, res, next)))
+  const OWN_PARSER_PATH = /^\/v1\/(me\/problems\/[^/]+\/workspace\/(canvas|answer)|simulate)\/?$/i
+  app.use((req, res, next) => (OWN_PARSER_PATH.test(req.path) ? next() : parseJson(req, res, next)))
   app.use(cookieParser())
   if (!quiet) app.use(logger)
 
@@ -46,6 +54,8 @@ const createApp = ({ store, problemStore, siteStore, componentStore, verifyToken
   if (siteStore) v1.use('/site', createSiteRoutes(siteStore))
   // the components list is public like the site config: the canvas sidebar loads it before anyone signs in
   if (componentStore) v1.use('/components', createComponentRoutes(componentStore))
+  // the run is public too (a signed-out reader can press Run), with its own per-IP limiter instead of the per-user write limiter
+  if (componentStore) v1.use('/simulate', createSimulateRoutes({ lookup: componentStore.lookup, limit: simulateLimit }))
   v1.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired, clientOrigin }, requireAuth))
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)

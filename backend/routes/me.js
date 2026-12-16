@@ -12,7 +12,7 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   // request), so a wiring mistake is made to fail when the app is built, at startup or in a test
   if (!articleStore || !problemStore || !componentStore) throw new Error('createMeRoutes needs articleStore, problemStore and componentStore')
   const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
-  const { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, deleteWorkspace } = createWorkspaceController(problemStore, componentStore.ids)
+  const { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, deleteWorkspace } = createWorkspaceController(problemStore, componentStore.lookup)
   const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore })
   const router = express.Router()
 

@@ -16,7 +16,7 @@ const Progress = require('./models/Progress')
 const PendingDeletion = require('./models/PendingDeletion')
 const { retryPendingDeletions } = require('./services/accountDeletion')
 const { migrateOldWorkspaces } = require('./services/workspaceMigration')
-const { normaliseOrigin } = require('./config')
+const { normaliseOrigin, parseTrustProxy } = require('./config')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
 // FRONTEND_ORIGIN is required because without it sign-in and every /v1/me write fail closed (403 bad_origin), so a deploy missing it
@@ -57,7 +57,7 @@ const start = async () => {
   // the components file is content too: it must load before the routes, because the canvas validator checks every saved node against its ids
   const componentsFile = process.env.COMPONENTS_FILE || path.join(__dirname, '..', 'content', 'components.json')
   const componentStore = loadComponents(componentsFile)
-  console.log(`Loaded ${componentStore.ids.size} components`)
+  console.log(`Loaded ${componentStore.lookup.size} components`)
 
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
@@ -112,6 +112,8 @@ const start = async () => {
     secureCookie: process.env.NODE_ENV === 'production',
     // set by the deploy to the release folder name so /health proves which version is serving
     release: process.env.RELEASE_NAME,
+    // which proxy to believe for the client IP (the simulate limiter keys on it); default 'loopback' = nginx on this host
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   })
 
   const port = process.env.PORT || 4000

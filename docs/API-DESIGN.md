@@ -187,8 +187,10 @@ UI, not any provider's limits or prices.
 
 **Settings (`props`).** A canvas node may carry `props: { <key>: <value> }`. Each generic block declares its settings
 in `content/components.json` (`props: [{ key, title, kind: "int" | "number" | "bool", min, max, default, unit }]`),
-and a service uses its block's settings. On save, a key the block does not declare, or a value of the wrong kind or out
-of range, is `400` naming the path (`canvas.nodes[2].props.replicas must be a whole number from 0 to 15`). Values equal
+and a service uses its block's settings. On save, a value of the wrong kind
+is `400` naming the path (`canvas.nodes[2].props.replicas must be a whole number from 0 to 15`). A key the block does not
+declare is dropped and a number out of range is clamped to it (ints stay whole), because the components file changes over
+time and a saved canvas must keep saving (the same spirit as retiring a component instead of removing it). Values equal
 to the default are dropped from the stored copy, so the canonical text stays small.
 
 **Roles.** Every block has one `role`, which decides how traffic moves through it:
@@ -197,13 +199,13 @@ to the default are dropped from the stored copy, so the canonical text stays sma
 |---|---|---|
 | `source` | client, scheduler | Starts traffic: `rps` and `readRatio` (client), or `jobsPerMinute` (scheduler, all writes) |
 | `proxy` | dns, waf, load-balancer, api-gateway | Passes requests on. With several targets it splits them evenly. The API gateway drops whatever is over `rateLimit` |
-| `edge-cache` | cdn | Answers `hitRatio` of reads itself; misses and all writes go on |
-| `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store |
-| `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go to its targets |
+| `edge-cache` | cdn | Answers `hitRatio` of reads itself; misses and all writes go on, split evenly when there are several targets |
+| `compute` | server, function, worker, workflow, realtime-gateway, ml-model | Handles each request and calls **every** target, one after another. **Cache-aside:** when it calls both a cache and a store, reads go to the cache first and only misses reach the store; writes go to the store. With several caches the reads are split evenly between them, and so are the writes when the server has no store arrow (each cache forwards its writes, so a store behind two would count them twice); the server sends a store the misses of those caches that don't point at it (a cache that points at the store forwards its own misses there, so if every cache does, it is read-through and the server sends only writes) |
+| `cache` | cache | Answers `hitRatio` of reads; misses and writes (write-through) go on to its targets, split evenly like a proxy's |
 | `store` | every database, object storage, file storage, data warehouse | End of the line. An arrow out of a store carries only its writes (change data capture), to a pipeline, stream, queue, search engine or warehouse |
-| `queue` | queue | Takes every message; its consumers share them |
-| `fanout` | event-stream, pubsub | Every consumer gets every message. A stream's consumer can use at most `partitions` instances |
-| `sink` | external-service, notification, identity, secrets, monitoring, data-pipeline | Receives calls, and may still have a capacity |
+| `queue` | queue | Takes every message; its consumers pull them, so they share in proportion to what each has to spare (capacity for this traffic x the share not already busy with other callers), evenly when none has any spare |
+| `fanout` | event-stream, pubsub, data-pipeline | Every consumer gets every message. A stream's messages can be worked on by at most `partitions` instances of a consumer (a compute part counted in instances); whatever else the consumer receives can use them all |
+| `sink` | external-service, notification, identity, secrets, monitoring | Receives calls, and may still have a capacity; forwards nothing |
 
 **Capacity and latency.** Each block's `model` gives a read capacity and a write capacity in requests per second, per
 instance, node, shard or partition, plus a read and a write latency in ms. A capacity of `null` means managed: never the
@@ -216,7 +218,7 @@ A server with `autoscale` grows from `instances` up to `maxInstances` to stay un
 
 **The run.** `POST /v1/simulate` takes `{ canvas }`, in the same format and with the same checks as a save (3.3.1).
 - It is public with no sign-in, so a signed-out reader can run a design too.
-- It has its **own limiter, keyed by client IP** (60 runs a minute), because the write limiter keys on the signed-in user
+- It has its **own limiter, keyed by client IP** (60 runs a minute; an IPv6 address counts as its /64, and an IPv4-mapped one as the IPv4), because the write limiter keys on the signed-in user
   and a signed-out reader has none. The IP must be the real client's (Express `trust proxy` set to the one proxy in
   front), or every reader would share one bucket.
 - Its body limit is the canvas route's, so a run can never cost more than a save. It needs no `Origin` check: it sends no
@@ -234,6 +236,11 @@ It returns:
 }
 ```
 
+- **`capacity`** per part is the total requests per second it could take at the read/write mix it receives now
+  (`null` for a managed part, which is never the bottleneck); **`instances`** is the units it runs with, configured or
+  autoscaled (`null` when the block has no unit setting); **`streamInstances`** is present only when an event stream's
+  partitions limit a consumer, and says how many of those instances can work on the stream's messages. Autoscale does
+  not add instances for the stream's share beyond the partitions, because they could not help it.
 - **Status** per part: `ok` under 70 % busy, `hot` from 70 %, `overloaded` at 100 % or more. Latency grows with load by
   a queueing factor, `1 / (1 - utilisation)`, capped at 10×. An overloaded part has no latency, because its requests time out.
 - **Latency per client** follows the request:
@@ -244,17 +251,35 @@ It returns:
 - **Edges** carry the requests per second on each arrow, so the 3D canvas can animate the flow.
 - **Issues** each come with a plain message that says what to change:
   - `NO_CLIENT`: nothing starts any traffic.
-  - `CYCLE`: the loop is cut and named.
-  - `UNREACHABLE`: nothing sends this part traffic.
+  - `CYCLE`: a loop of live calls is cut and named. A loop counts as live when it can be closed using live calls alone (an arrow out of a queue,
+    stream, topic, pipeline or database is not live, and an arrow out of a sink carries nothing, so it is ignored for loops: server -> external service -> server is no loop), however the walk reached its parts. The arrow that closes it (found by a depth-first walk over the
+    live arrows from the clients, in canvas order) is ignored in the run; a second walk then gives the topological order.
+  - `ASYNC_LOOP` (info): a loop that passes through a queue, stream, topic, pipeline or a database's change arrow is a normal design (a worker
+    calling back into the API). Its closing arrow is still cut for the order, but its traffic is not lost: it is added at the
+    arrow's target in the final pass, once (the loop is not followed to a fixed point: what the added traffic itself sends round the
+    loop again is not counted). The amount is measured with the final queue shares (a multi-consumer queue is re-weighted first, and queues chained one after another in turn, up to 4 rounds), and the
+    arrow shows exactly the amount that was added at its target.
+  - `UNREACHABLE`: nothing sends this part traffic. A part that is itself unreached sends nothing, so what it points at
+    is unreached too.
   - `OVERLOADED` and `HOT`.
-  - `SINGLE_POINT_OF_FAILURE`: one instance of a server or proxy in a request path, or a database without replicas.
-  - `QUEUE_BACKLOG`: messages arrive faster than the consumers finish; reports the growth per second.
-  - `NO_CONSUMER`: a queue or stream with no arrow out.
+  - `SINGLE_POINT_OF_FAILURE`: a compute part that traffic reaches and the run left at one instance (an autoscaled server counts too when autoscale kept it at 1), a SQL, document or
+    graph database without replicas, or a wide-column cluster of fewer than 3 nodes. Managed parts and the key-value store
+    are skipped. (Proxies have no instance setting in this version, so they are not checked.)
+  - `QUEUE_BACKLOG`: messages arrive faster than the consumers can finish with the capacity they have to spare (a consumer with other work counts only what is free); reports the growth per second.
+  - `NO_CONSUMER`: a queue, stream, topic or data pipeline with no arrow out.
   - `DIRECT_DATABASE_ACCESS`: a client calling a database or cache directly.
   - `ARROW_INTO_CLIENT`.
   - `ANALYTICS_IN_REQUEST_PATH`: a data warehouse answering live requests.
   - `SECRETS_PER_REQUEST`: fetching secrets on every request.
   - `RATE_LIMITED`: requests the gateway drops.
+  - `CONSUMERS_CAPPED` (info): a consumer is set to more instances than the event stream it reads has partitions, so only that many work on the stream's messages.
+- An issue may carry `edge: { from, to }` when it is about one arrow (`CYCLE`, `ASYNC_LOOP`, `ARROW_INTO_CLIENT`,
+  `DIRECT_DATABASE_ACCESS`); `node` is the part to highlight, and is `null` for `NO_CLIENT`. Issues are sorted errors, then
+  warnings, then info, then by the order of the parts, and cut at 100.
+- **Busy** (`utilisation`) is `reads / read capacity + writes / write capacity`, each term only when that capacity is finite
+  (0 when both are unlimited). It is a sum, not the larger of the two, because reads and writes compete for the same
+  instances: a part using 60 % of its read limit and 60 % of its write limit is overloaded, not 60 % busy. A server's
+  `autoscale` picks the instances that keep that figure at 60 % or less.
 - **Groups** do not change the numbers in this version.
 
 ### 3.4 Progress (signed in)

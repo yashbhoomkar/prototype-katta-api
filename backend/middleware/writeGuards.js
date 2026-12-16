@@ -1,4 +1,5 @@
 // middleware: the guards every /v1/me route shares, so they are written, ordered and tested in one place
+const { createFixedWindow, tooMany } = require('./rateLimit')
 
 // GET and HEAD change nothing, so they need neither the Origin check nor the write limit
 const isRead = (method) => method === 'GET' || method === 'HEAD'
@@ -27,35 +28,15 @@ const createRequireOrigin = (clientOrigin) => {
 }
 
 // fixed-window limiter per user for writes: a runaway autosave loop or a script can't flood the database
-// per process, not shared: the prototype runs one process, so memory is enough; a second process would need a shared store
 // 120 a minute is far above the ~12 a minute of a debounced autosave, yet stops a loop within seconds
 // must run after requireAuth because the key is the user id (an IP would punish everyone behind one office address)
+// the counting itself is shared with the simulate limiter (middleware/rateLimit.js), so the two cannot drift apart
 const createWriteLimiter = ({ limit = 120, windowMs = 60 * 1000, now = Date.now } = {}) => {
-  // user id -> { count, resetAt }
-  const windows = new Map()
-  let nextSweep = now() + windowMs
-
+  const hit = createFixedWindow({ limit, windowMs, now })
   return (req, res, next) => {
     if (isRead(req.method)) return next()
-    const t = now()
-    // expired windows are deleted here, at most once per window, so the map holds only users active in the last minute
-    // (no timer to start or stop, and the cost is spread over many requests)
-    if (t >= nextSweep) {
-      for (const [key, w] of windows) if (w.resetAt <= t) windows.delete(key)
-      nextSweep = t + windowMs
-    }
-    const key = String(req.user._id)
-    let w = windows.get(key)
-    if (!w || w.resetAt <= t) {
-      w = { count: 0, resetAt: t + windowMs }
-      windows.set(key, w)
-    }
-    w.count += 1
-    if (w.count > limit) {
-      // at least 1 so a client never gets "retry after 0" and hammers again at once
-      res.set('Retry-After', String(Math.max(1, Math.ceil((w.resetAt - t) / 1000))))
-      return res.status(429).json({ error: 'too_many_requests' })
-    }
+    const wait = hit(String(req.user._id))
+    if (wait) return tooMany(res, wait)
     next()
   }
 }
