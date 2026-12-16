@@ -31,7 +31,8 @@ the way any correct program passes on LeetCode.
 
 - The canvas as today, plus a **file per part**. Tapping a part opens its file in an editor beside the canvas
   (tabs, like an IDE). A part's panel opens on its **Description** tab (§9.1); the file is made from a template only when the reader first
-  opens the **Code** tab, and a file still exactly equal to its template counts as not coded.
+  opens the **Code** tab, and a **service** file still exactly equal to its template counts as not coded (a cache, topic or schedule template
+  is a complete one-line setting that a reader may keep as it is).
 - **Compute parts can share one file.** Two servers drawn behind a load balancer that run the same service point at
   the same file (the settings panel has "File: order_service.py"); they are copies of one service. Every other part
   (store, cache, topic, schedule) has a file of its own: two of them naming the same file is a Compile Error, because a
@@ -168,7 +169,8 @@ The only way the reader's code reaches other parts. The same names in the browse
   wrapper module: its `datetime` and `date` are subclasses of the real ones whose `now()`, `today()` and `utcnow()`
   read the virtual clock (the C types can't be patched in place). `random` is seeded: `random.seed()` with no argument, and every `random.Random()` made without a seed, use the fixed
   seed (the harness replaces `Random.seed`, which `Random.__init__` calls), the functions a reader calls on the module
-  (`random.choice` and the like) belong to a generator made for each service copy each time its modules load (so it is
+  (`random.choice` and the like) belong to a generator made for each service copy each time its modules load, seeded from the fixed seed, the
+  part and the copy's index so two copies don't draw the same numbers (so it is
   fresh in every scenario and after a restart), `setstate` and `getstate` are left out, and
   `random.SystemRandom` raises (it reads the operating system's real randomness); `secrets` is not allowed. So nothing
   reads the real time or real randomness, and the CI determinism test (§8.4) covers each of these, `random.Random()` included. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
@@ -220,7 +222,9 @@ gives the verdict. Run and Submit use the same code (§6).
     works. Classes built into C (`defaultdict`, `deque`, `OrderedDict`) refuse new attributes anyway and pass through;
   - public module-level lists, dicts and sets are given as copies, and `decimal`'s shared context (`getcontext`,
     `setcontext`, `localcontext` and the named contexts) is left out; the harness resets that context at every load;
-  - anything that evaluates a string as code, or builds a function, is left out: `typing.get_type_hints`,
+  - anything that evaluates a string the reader supplies as code, or builds a function from parts the reader supplies,
+    is left out. `dataclass`, `namedtuple`, `typing.NamedTuple` and `Enum` stay: they build methods themselves but take
+    only field names, which they check are identifiers, and escape tests cover them. Left out: `typing.get_type_hints`,
     `typing.ForwardRef`, `functools.singledispatch` and `singledispatchmethod` (which call `get_type_hints`
     underneath). Step 1 audits every allowed module for such paths, and each one found is left out of the view and
     gets an escape test.
@@ -426,7 +430,7 @@ Shown on every result, never changing the verdict:
   round-robin order are fixed. Memory addresses can differ between the browser and the server, so nothing a reader
   sees depends on them: `id` is not a builtin (§5.1), classes defined in reader files get, at load, a default hash and
   `repr` from a counter in creation order when they don't define their own, and the SDK's records hash by value. The
-  CI determinism test (§8.4) iterates a set of reader objects. So so the same submission always
+  CI determinism test (§8.4) iterates a set of reader objects. So the same submission always
   gets the same verdict in the browser and on the server.
 
 - **What is guaranteed, and against whom.** Two kinds of promise. **Hard:** no reader reaches the server, the network,
@@ -750,16 +754,17 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   whatever the tick says. So the judge's record is one write (the result), it can't be faked by a hand tick, and
   unticking never touches it: the progress row and its routes stay exactly as they are today.
 - When a run finishes, the result is written with a plain update of the submission row (no upsert) that matches its
-  `attempt` (§6.1). For an Accepted result the API then **ticks** the problem `solved` as a convenience, only if the
-  reader has no tick or an `attempted` one, with the guard the progress routes already use (`signedOutAfterWrite` in
+  `attempt` (§6.1). For an Accepted result the API then **ticks** the problem `solved` as a convenience, only for the
+  reader's **first** Accepted submission on the problem (none earlier exists) and only if the reader has no tick or an
+  `attempted` one, with the guard the progress routes already use (`signedOutAfterWrite` in
   `progressController.js`: write first, then check that the user still exists, and delete the row just written if
   not; a check before the write would leave a window in which an account deletion is missed). If the API dies between
   the two writes, the tick is simply missing: the Accepted mark doesn't depend on it, and nothing is re-applied later,
-  so the judge never re-ticks a problem the reader unticked. "Solved" stays the reader's own word (they can untick it
+  and a later Accepted submission doesn't tick, so the judge never re-ticks a problem the reader unticked. "Solved" stays the reader's own word (they can untick it
   or tick a problem without the judge). Account deletion also removes the reader's queued work from the runner.
 - At most 50 per reader per problem: inserting the 51st deletes, in the same request, the oldest row that is not the
   reader's earliest Accepted submission for the problem, so the Accepted mark and its files always remain.
-- **Changes this needs (step 4):** `finishedAt` on submissions, the index below, and the two progress reads gaining
+- **Changes this needs (step 4):** `finishedAt` on submissions, the `(userId, verdict, problem, finishedAt)` index in the table above, and the two progress reads gaining
   `acceptedAt`. `backend/models/Progress.js`, `STATUSES`, `DELETE`, the stats counts and the sync merge don't change.
 - Account deletion gets a line for `submissions`.
 
