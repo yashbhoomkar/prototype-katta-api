@@ -287,6 +287,46 @@ test('view fields are required and range-checked', () => {
   assert.strictEqual(check(edge).error, undefined)
 })
 
+// Intent: `file` and `app` (JUDGE.md 9.1) must survive a save, in the canonical key order after props, so the judge reads the same document the page drew
+test('node file and app round-trip, in canonical order after props', () => {
+  const doc = {
+    v: 1,
+    nodes: [
+      { app: 'customer_app', pos: [0, 0, 0], component: 'client', id: 'app' },
+      { file: 'order_service.py', props: { maxInstances: 20 }, label: 'Orders', pos: [2, 0, 0], component: 'server', id: 'api' },
+      { file: 'orders_db.py', pos: [4, 0, 0], component: 'sql-database', id: 'db' },
+      { file: 'menu_cache.py', pos: [6, 0, 0], component: 'cache', id: 'mc' },
+      { file: 'order_events.py', pos: [8, 0, 0], component: 'queue', id: 'q' },
+      { file: 'expire.py', pos: [10, 0, 0], component: 'scheduler', id: 'sch' },
+    ],
+    groups: [],
+    edges: [],
+  }
+  const r = check(doc)
+  assert.strictEqual(r.error, undefined)
+  assert.deepStrictEqual(Object.keys(r.doc.nodes[0]), ['id', 'component', 'pos', 'app'])
+  assert.deepStrictEqual(Object.keys(r.doc.nodes[1]), ['id', 'component', 'pos', 'label', 'props', 'file'])
+  assert.ok(r.text.includes('"props":{"maxInstances":20},"file":"order_service.py"}'), r.text)
+  // the saved text is a fixed point: checking it again changes nothing
+  assert.strictEqual(check(JSON.parse(r.text)).text, r.text)
+  // two parts may name one file (a service on two servers), and a canvas with neither field is unchanged
+  assert.strictEqual(check({ ...doc, nodes: [{ ...doc.nodes[1] }, { ...doc.nodes[1], id: 'api2' }] }).error, undefined)
+  assert.strictEqual(check(valid()).text, JSON.stringify(valid()))
+})
+
+// Intent: a bad path or client id, or a field on a part that cannot use it, must be refused by path, not stored for the judge to trip over
+test('node file and app are refused when badly formed or on the wrong kind of part', () => {
+  const node = (extra, component = 'server') => ({ ...valid(), nodes: [{ id: 'x', component, pos: [0, 0, 0], ...extra }], groups: [], edges: [] })
+  for (const file of ['Api.py', 'a/b.py', 'a.txt', '1a.py', '.py', 'a'.repeat(42) + '.py', 5, null, '']) refuses(node({ file }), /^canvas\.nodes\[0\]\.file /)
+  for (const app of ['Bad', '1x', 'a'.repeat(33), 'with space', 5, null]) refuses(node({ app }, 'client'), /^canvas\.nodes\[0\]\.app /)
+  // a file belongs to a part that has code, and an app only to a client
+  refuses(node({ file: 'a.py' }, 'client'), /^canvas\.nodes\[0\]\.file /)
+  refuses(node({ file: 'a.py' }, 'load-balancer'), /^canvas\.nodes\[0\]\.file /)
+  refuses(node({ app: 'customer_app' }, 'server'), /^canvas\.nodes\[0\]\.app /)
+  // unknown node fields are still refused, so adding two fields did not open the door to others
+  refuses(node({ files: 'a.py' }), /^canvas\.nodes\[0\]\.files /)
+})
+
 // Intent: the stored size is what is bounded (63 KB leaves room for the request wrapper under keepalive's 64 KB body cap), so a document that is legal piece by piece but too big is refused
 test('a canonical document over 63 KB is refused, and one just under it is accepted', () => {
   const id = (prefix, i) => `${prefix}${i}`.padEnd(32, 'x')

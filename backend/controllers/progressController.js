@@ -2,23 +2,35 @@
 const Progress = require('../models/Progress')
 const { STATUSES } = require('../models/Progress')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
+const { acceptedMap, acceptedAt } = require('../services/accepted')
 
 // the URL says "articles" or "problems", the stored kind is singular; one table so the two never drift
 const KINDS = { articles: 'article', problems: 'problem' }
 
 // the stores are the loaded content files, used to refuse and to skip slugs that are not content
-const createProgressController = ({ articleStore, problemStore }) => {
+// withAccepted adds the judge's Accepted marks to the two reads (JUDGE.md 9.2); off where there is no judge, so those apps answer exactly what they always did
+const createProgressController = ({ articleStore, problemStore, withAccepted = false }) => {
   const stores = { article: articleStore, problem: problemStore }
   const notFound = { article: 'Article not found', problem: 'Problem not found' }
 
   // one query returns every tick, so a list page needs one call instead of one per row
   const getProgress = async (req, res) => {
-    const rows = await Progress.find({ userId: req.user._id }, { _id: 0, kind: 1, slug: 1, status: 1, at: 1 }).lean()
+    // both reads start together: they are independent, so a list page waits for the slower of the two, not the sum
+    const [rows, accepted] = await Promise.all([
+      Progress.find({ userId: req.user._id }, { _id: 0, kind: 1, slug: 1, status: 1, at: 1 }).lean(),
+      withAccepted ? acceptedMap(req.user._id) : null,
+    ])
     const result = { articles: {}, problems: {} }
     for (const { kind, slug, status, at } of rows) {
       // a slug removed from the content would show a tick on nothing, so rows for it are skipped (they stay stored in case it returns)
       if (!stores[kind].bySlug.has(slug)) continue
       result[`${kind}s`][slug] = { status, at }
+    }
+    // the Accepted marks are their own map, beside the ticks (JUDGE.md 9.2): `problems` stays ticks only, and unticking never touches a mark
+    // (a problem removed from the content is left out, like a tick on one)
+    if (accepted) {
+      result.accepted = {}
+      for (const [slug, at] of accepted) if (problemStore.bySlug.has(slug)) result.accepted[slug] = at
     }
     res.status(200).json(result)
   }
@@ -29,8 +41,12 @@ const createProgressController = ({ articleStore, problemStore }) => {
   const getProblemStatus = async (req, res) => {
     const { slug } = req.params
     if (!problemStore.bySlug.has(slug)) return res.status(404).json({ error: notFound.problem })
-    const tick = await Progress.findOne({ userId: req.user._id, kind: 'problem', slug }, { _id: 0, status: 1, at: 1 }).lean()
-    res.status(200).json(tick || { status: null })
+    const [tick, accepted] = await Promise.all([
+      Progress.findOne({ userId: req.user._id, kind: 'problem', slug }, { _id: 0, status: 1, at: 1 }).lean(),
+      withAccepted ? acceptedAt(req.user._id, slug) : undefined,
+    ])
+    // acceptedAt comes from the submissions, so it is there whatever the tick says (JUDGE.md 9.2)
+    res.status(200).json({ ...(tick || { status: null }), ...(withAccepted && { acceptedAt: accepted }) })
   }
 
   // one handler per kind, built from the table, so the article and problem routes share the same checks

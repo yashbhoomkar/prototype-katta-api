@@ -6,5 +6,15 @@ module.exports = {
   Engine: require('./engine').Engine,
   ScenarioRunner: require('./scenario').ScenarioRunner,
   judgeSubmission: require('./submission').judgeSubmission,
+  // the whole judge for a design: compile, wiring and correctness, as one verdict (step 2)
+  judgeDesign: require('./judge').judgeDesign,
+  // the scale stage (step 3): the shared simulator model, the profiles, the per-submission model, its tests and the review hints
+  simModel: require('./simModel'),
+  profiles: require('./profiles'),
+  scale: require('./scale'),
+  scaleTests: require('./scaleTests'),
+  review: require('./review'),
+  parts: require('./parts'),
+  types: require('./types'),
   pyinit: require('./pyinit')
 }

@@ -714,6 +714,158 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
   including code that iterates a set of its own objects, makes unseeded `random.Random()` instances and reads
   `datetime.now()`.
 
+### 8.5 Where step 2 differs from the text above
+
+What was built in step 2 (`backend/judge/core/judge.js`, `backend/models/Judge.js`), where it is not word for word what
+§5 and §8 say:
+
+- **The file's shape.** Correctness tests are the top-level array `correctness` (each with an optional `hidden` and its
+  `steps`) and scale tests the top-level array `scale` (§8.3, with an optional `title`; a hidden one shows its `title`,
+  or its `id` when it has none). `GET /problems/:slug/judge` returns them as `tests.visible` (in full) and
+  `tests.hidden` (`{ id, title }` only), as §10 says.
+- **The entry point** is `judgeDesign(host, { judge, canvas, files, mode, lookup, options })`: the engine host and the
+  components lookup (id to `{ role, block }`) are arguments, `canvas` is the parsed canvas and `files` the files document.
+  It accepts the public judge for Run and needs the full one for Submit.
+- **Described, not coded.** Submit returns Compile Error naming every such part (§5.1). Run returns the verdict
+  `Design Checked` with a `described` list instead: the canvas alone is checked, so a reader can sketch before coding.
+- **Hidden tests after a visible failure.** They are not run once a visible test has failed, so `hiddenPassed` is
+  `false` then, and always in Run (Run never runs hidden tests).
+- **A UserError the test does not look at** is a Wrong Answer: a call that ends in a `UserError` must be followed by an
+  `expect` (`{ "error": "<code>" }`) or the next step, or the end of the test, fails it. Otherwise a test could pass
+  without checking what it was meant to check.
+- **External services** on the canvas are not tied to a name: `external(name)` is allowed when the calling part has an
+  arrow to any part with the `sink` role (§5.2).
+- **Client reachability** of a contract function passes through proxy parts and edge caches (a CDN); a call between
+  services passes through proxy parts only.
+- **Parts sharing a file:** a call is allowed if any part running that file has the arrow; a service calling its own
+  file needs none.
+- **The data pipeline** has no file (it is a fan-out part but declares no message type), so it is not given a `file`.
+- **Declarations under a branch.** Defs, imports and rebinding of SDK names are read through module-level `if`, `try`,
+  `with` and loops (not into function or class bodies). `Cache(...)`, `Topic(...)` and `Every(...)` are counted only
+  when they are direct top-level statements, so a file that runs exactly one of two in an `if`/`else` is not refused as
+  having two, and a file whose only one is under a branch is not told it has none; whether such a file ends up with
+  exactly one is left to the run-time check. Likewise two defs of a contract function in the arms of one `if` are
+  alternatives, not a duplicate (a def in two files always is).
+- **Numbers in `expect`** match within a relative 1e-9 (absolute 1e-12 near zero) when either has a fractional part, so a reader's
+  floating-point sum (0.1 + 0.2 for 0.3) is not a Wrong Answer. Two whole numbers are compared exactly (a timestamp one
+  second off is wrong), and so is everything else. A call that ended in a UserError is Wrong Answer unless the test's
+  `expect` has an `error` key, whatever else it says (`$dict`, `$any`, `{}`).
+- **A step's kind** is one shared rule (`judge/core/steps.js`) for the validator and the runner: a step with
+  `expect_query` is an `expect_query` (it carries its own `expect`), whatever the order of its keys.
+- **Scale tests** are run since step 3 (§8.6): a design that passes correctness is `Accepted` only when its scale tests pass too.
+  `passed` and `total` still count visible correctness tests only. A runtime Wiring Error in a hidden test collapses to
+  Wrong Answer like any other hidden failure (§7.2).
+
+### 8.6 Where step 3 differs from the text above
+
+What was built in step 3 (`backend/judge/core/{simModel,profiles,scale,scaleTests,review,scaleStage}.js`, the trace in
+`engine.js`), where it is not word for word what §5.4 to §5.6 and §8.3 say:
+
+- **One shared model.** The simulator's capacity, busy figure, queueing factor, status and single-point-of-failure rules moved from
+  `services/simulator.js` into `judge/core/simModel.js`, which both call, so the frontend copy of `core/` is self-contained and the two
+  cannot drift. The simulator's numbers did not change.
+- **The entry point** needs the full components lookup (`role`, `block`, `model`, `defaults`, `propsByKey`), not only `{ role, block }`
+  (§8.5). `GET /components` does not carry the capacity model yet; the browser's Run (step 6) needs it. The result of a design that
+  passed correctness has `scale: { estimate, bands, tests, score }` (`estimate` true on Run, `bands` true on Submit), `stage: "scale"` and
+  `parts` (the part ids to highlight) on a scale failure, and its hints appended to `hints`.
+- **`update_if`** counts as a write in the trace (it was a read), because it changes the row.
+- **Calls to the part's own file** add no request or invocation: they are one process (§5.2).
+- **What a miss costs** is the store reads, and the cache fill (`set`), that follow a missed `get` in the same call (also in a nested
+  `call`); they are charged on the share of gets that miss. A function whose tests never missed is charged no miss cost, and no
+  other function's is borrowed for it.
+- **Edge caches** (CDN) on a request path pass requests through: their `hitRatio` setting is not credited, like every cache's (§5.4).
+- **Outside services.** Latency is a fixed `EXTERNAL_CALL_MS` (100 ms) a call, whatever block the reader drew and its `latencyMs`
+  setting; their load goes evenly to the sink parts the calling part can reach.
+- **Managed ceilings.** `caps.managed` is a ceiling (the smaller of the two) for a block that has a capacity (a function's
+  concurrency, a key-value store) and the capacity itself for a block that has none. An API gateway's `rateLimit` is its capacity
+  (over it is overloaded), not dropped requests.
+- **Queues and streams.** A queue's messages are shared evenly by the handler functions listening (no weighting by spare capacity);
+  an event stream's partitions limit its consumers as in the simulator. A handler's rate is the rate of the publishes that feed it.
+- **Failure.** A lost unit is the setting minus one (`replicas`, `instances`, `nodes`; `maxInstances` too when autoscale is on); a part
+  with one unit is removed whole. Clients, schedulers, outside services, proxies and edge caches are never removed (they have no
+  unit setting). `each_zone` uses the groups of kind `zone`; with none drawn, the whole design except clients, schedulers and outside
+  services is one zone. A handler left with no part is a backlog, which failure tests never allow.
+- **`allowBacklog`** lets a load test accept work behind a queue that lags: a part is not overloaded for that test when its synchronous
+  load alone fits, and function latency is then worked out without the handlers' load on the parts they share.
+- **The caps** clamp `instances`, `maxInstances` (only for autoscaled servers), `replicas`, `shards`, `nodes` and `partitions`, one
+  hint (`clamped`) each. Validation also requires scale tests to ask for at most 100 x the peak (a stress search cannot see beyond
+  it), at most 12 scale tests, and `caps.maxInstances >= caps.instances`.
+- **Verdict order and what a failure ends.** Load and stress tests run before failure tests, visible before hidden in each kind; the
+  first one that fails is the verdict and the tests after it are `skipped`. A hidden scale test shows its title, status and message
+  (in bands), nothing else. The score is the first stress test's, and `atLeastMax` is true when it held 100 x.
+- **Stress.** The search is geometric (traffic is multiplicative): the peak, 100 x, then halving the ratio until within 0.5 %, at most
+  `STRESS_RUNS` (24) passes, the last always the test's own `minHeadroom`, so the verdict never depends on where the search stopped.
+  Because of the 0.5 % tolerance a Run may show 4.98 where the exact figure is 5.
+- **Review hints** are read from the visible scenarios' traces only, and only on results that reached the scale stage. A handler or
+  schedule no visible test triggered reads "never ran in the tests, so its load is not counted" on Run and "never ran in the visible
+  tests (if no hidden test runs it either, its load is not counted)" on Submit, because Submit's profile also holds the hidden ones.
+  The simulator's own warnings (`HOT`, `SINGLE_POINT_OF_FAILURE`) come from one pass at the peak on the visible profiles. A split
+  candidate is a service file serving two clients whose traffic shares are at least 5 x apart.
+- **The trace** gained what the review and the scale model need: the profiled runs (`world.runs`), what the files declared
+  (`world.declared()`), `ret` on a call, `fields` and `at` (file, line) on a `find`, and `behind` on the reads and fills after a missed `get`.
+
+### 8.7 Where step 4 differs from the text above
+
+What was built in step 4 (`backend/models/Submission.js`, `backend/services/{judgeQueue,runnerClient,submissionResult,accepted}.js`,
+`backend/controllers/submissionController.js`, `backend/judge/runner/{job,frame}.js`), where it is not word for word what §6.1, §9.2, §10 and §13 say:
+
+- **The result is stored as text.** The row keeps the summary fields as columns (`verdict`, `passed`, `total`, `hiddenPassed`, `score`, `finishedAt`, `ms`) and the rest of
+  the redacted result (`stage`, `message`, `results`, `hints`, `failed`, `errors`, `parts`, `described`, `scale`) as one JSON text, `result`, like the canvas: a visible test holds
+  values the reader's code returned, whose keys MongoDB may refuse as field names. `GET .../:id` sends them flat beside the summary, built without parsing.
+- **`score` is `{ maxRps, headroom, atLeastMax, bottleneck }`**, from the first stress test: step 3 added `atLeastMax` ("holds at least 100 x"), and `bottleneck` is the name of the
+  first part to break (the full `firstToBreak` stays in `scale.score`). The whole of step 3's `scale: { estimate, bands, tests, score }` is stored, with `estimate: false` and
+  `bands: true` forced.
+- **Redaction is done twice.** `core/verdict.js` already collapses a hidden failure; `services/submissionResult.js` rebuilds the result from an allowlist before it is stored:
+  a hidden test keeps its id, title and status only, a hidden failure has no message and no errors, a hidden scale test keeps its status and (banded) message, and the exact
+  figures `busy` and `latencyMs` are dropped from the visible ones. A result with a verdict the judge does not know is refused and counts as a failed attempt. A log is cut at 64 KB,
+  and a result over 512 KB loses its logs and failure details before it is stored.
+- **The list rows also carry `status`**, and `verdict`, `passed`, `total`, `hiddenPassed` and `score` are `null` while a row is queued or running, so the page can show the one in flight.
+- **`accepted` and `acceptedAt` exist only where the app has a judge** (`judgeStore` and the queue are given to `createApp`; the real server always does). Apps built without
+  one, which older tests do, answer the two progress reads exactly as before. The first Accepted ticks `solved` with the time it finished.
+- **The job the runner is sent** is `{ mode: "submit", canvas, files, judge, lookup }`: `judge` is the full file (the one place the hidden tests go), and `lookup` holds only the
+  components the canvas uses, as `[id, spec]` pairs without `propsByKey` (a Map does not cross JSON; the runner rebuilds it). The runner has no components file and no database.
+  `runJob` calls `judgeDesign` for this shape and keeps the step 1 shape for the runtime tests; the framing of the socket moved to `judge/runner/frame.js` so the API's client and
+  the server cannot drift. `ms` is added by the runner, stored on the row and never returned.
+- **What counts as a failed attempt** (the second ends as Judge Error): the runner cannot be reached or closes without a whole answer, answers `error`, answers for another attempt,
+  sends an unreadable or unknown result, does not answer within the lease (the API cuts the socket, which frees the runner), or the lease expires and the watchdog finds it. A
+  `busy` answer is not one. After a failure the instance is left alone for 2 s, after `busy` for 3 s. A problem that has lost its judge between Submit and hand-over ends as Judge
+  Error at once (retrying cannot help).
+- **The limits are counters in the API's memory**, the minute and the day window both, so a restart of the API resets them (the same choice as the write limiter, §6.1 "in the handler").
+  `submission_pending` carries `Retry-After: 5`, `judge_busy` `10`. The waiting count counts `queued` rows only. A retry of a known `clientId` is `202` with the row's current
+  `status` (`done` included), whichever state it is in.
+- **Account deletion** deletes the rows (which is also what empties the queue of that reader's work) and calls the queue through `onAccountDeleted` in `services/accountDeletion.js`,
+  which cuts off a run of that reader's already on a runner.
+- **Reads need only a well-formed slug**, so a reader can still see the history of a problem whose judge or content has since gone; `POST` answers `404 Problem not found` for an
+  unknown problem and for one with no judge, like `GET /problems/:slug/judge`.
+- **Deploy wiring (issue #70):** `deploy-renovate.yml` now creates the group and user, adds the API's user (also `SupplementaryGroups=` in its drop-in), installs
+  `judge-runner@.service` with its path rewritten to the app folder, and restarts the runners before the API (`ops/DEPLOY.md`, "Judge runner").
+
+### 8.8 The two problems' judge files (step 5)
+
+`content/judges/order-status-updates.json` and `content/judges/restaurant-search.json`, with their calibration (§8.4) in `backend/test/judgeCalibration.test.js`
+and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`; test code, never served). What was decided, because the problem pages
+say what to build but not what to call:
+
+- **Traffic is a teaching number, not the page's.** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000 (the page says 20 thousand): a server is
+  rated 500 requests a second, so the page's figure would need more instances per part than the caps allow while teaching nothing more. The caps are
+  chosen with the wrong designs (below) so that the reference fits with room and the mistakes that are wrong by size still fail at the caps.
+- **order-status-updates** (customer app, courier app): `place_order` (idempotent on `idempotency_key`), `update_status` (one step forward only, a repeat is a no-op),
+  `get_status` (cacheable) and `get_history`; the one outside service is `push`, one notification per change, so a handler that is delivered the same message twice
+  must not send twice. Caps `shards 1, replicas 2`: one shard is enough, and a history `find` with no index (100 reads each) overloads even a database at its caps.
+  The reference splits the customer's service from the courier's (the review would otherwise hint at it). Reads of the status are cheap at this traffic, so a design with
+  no cache at all is also Accepted: the problem is about durability, ordering and notifying once, not about the cache.
+- **restaurant-search** (customer app, restaurant app): `search(query, area)`, `list_restaurant` (replaces everything a restaurant had listed) and `set_open`. A
+  restaurant delivers to one `area`; ranking is whole-dish match first, then the soonest delivery, then the name (the page's "distance" is not modelled). The store is a
+  search engine whose rows are one per thing a customer can type (a whole dish and each word of it), since `find` is equality only. The search cache's TTL is the page's
+  "under a minute": the reference uses 30 s, and 5 minutes is a wrong design. Caps `nodes 3`: a design with no cache sends 3,900 reads a second to an engine that
+  holds 3,000 at its cap. `list_restaurant` and `set_open` have loose latency targets (2 s and 1 s): they write one row per dish and word.
+- **Calibration** keeps these true in CI: the reference is Accepted on Submit with no hint, every scale test passed, a stress score of at least `minHeadroom` and
+  (exact figure, on Run) at least 1.5 x of it, every part within the caps; Run from the public file accepts it and runs no hidden test; the same submission twice
+  gives the same result; the starting design (every file as its template) is a Compile Error; and each wrong design gets exactly its verdict and failed test, the ones
+  marked `atCaps` also with every setting raised to the caps. Every hidden correctness test is failed by some wrong design, or is listed in the design file's
+  `UNGUARDED` with the reason, so a new hidden test without one is a decision.
+- **Not covered:** the browser build (Run in a Web Worker) is the same core and is exercised by the frontend step; here Run is the Node build.
+
 ## 9. Storage
 
 ### 9.1 The files: a third half of the workspace
@@ -784,12 +936,16 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   whatever the tick says. So the judge's record is one write (the result), it can't be faked by a hand tick, and
   unticking never touches it: the progress row and its routes stay exactly as they are today.
 - When a run finishes, the result is written with a plain update of the submission row (no upsert) that matches its
-  `attempt` (§6.1). For an Accepted result the API then **ticks** the problem `solved` as a convenience, only for the
+  `attempt` (§6.1). For an Accepted result the API **ticks** the problem `solved` as a convenience **before** that write
+  (only if the hand-over is still current, checked with one `exists` on the `running` row and its `attempt`), so anything that
+  sees `done` also sees the tick: ticking after the write left a window in which a page or test that polled until `done` read
+  the progress before the tick existed (the flaky "an Accepted with no tick at all creates a solved one"). The judge is
+  deterministic, so a tick made for a run whose write then loses the race is harmless (the re-run is Accepted too). It ticks only for the
   reader's **first** Accepted submission on the problem (none earlier exists) and only if the reader has no tick or an
   `attempted` one, with the guard the progress routes already use (`signedOutAfterWrite` in
   `progressController.js`: write first, then check that the user still exists, and delete the row just written if
   not; a check before the write would leave a window in which an account deletion is missed). If the API dies between
-  the two writes, the tick is simply missing: the Accepted mark doesn't depend on it, and nothing is re-applied later,
+  the two writes, the result is simply missing and the lease re-runs it; if the tick write itself fails, the tick is simply missing: the Accepted mark doesn't depend on it, and nothing is re-applied later,
   and a later Accepted submission doesn't tick, so the judge never re-ticks a problem the reader unticked. "Solved" stays the reader's own word (they can untick it
   or tick a problem without the judge). Account deletion also removes the reader's queued work from the runner.
 - At most 50 per reader per problem: inserting the 51st deletes, in the same request, the oldest row that is not the
@@ -823,9 +979,9 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
    supervisor and worker (§6.1), its systemd template unit and the escape tests. No routes yet.
 2. **Compile, wiring and correctness**, the judge file format and validation, the verdicts, and the `files` half.
 3. **Trace and scale:** profiles, the simulator per function, load, stress and failure tests.
-4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion.
+4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion. *(built; §8.7)*
 5. **The two problems' judges** (`order-status-updates`, `restaurant-search`) with reference and wrong designs, and
-   the calibration test.
+   the calibration test. *(built; §8.8)*
 6. **Frontend** (`claude/basic-frontend`): a file per part, the editor, Run in the browser, Submit, results and history.
 
 ## 12. Later

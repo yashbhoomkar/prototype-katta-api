@@ -22,7 +22,15 @@ const LOAD_ORDER = { store: 0, cache: 1, topic: 2, schedule: 3, service: 4 }
 const SDK_OPS = new Set(['call', 'db_open', 'db', 'tx', 'cache', 'publish', 'external', 'new_id', 'now', 'log'])
 
 // the db operations that change data; the trace tells reads from writes for the scale stage (JUDGE.md 5.4)
-const WRITES = new Set(['insert', 'put', 'update', 'delete'])
+// Why update_if is here: it is a compare-and-set, so it costs a store a write (and holds its fields in memory like update);
+// counted as a read it would make a design that does all its work with update_if look free to the scale stage
+const WRITES = new Set(['insert', 'put', 'update', 'update_if', 'delete'])
+
+// the top-level runs the scale stage profiles (JUDGE.md 5.4): a contract function, a handler and a scheduled function; a file's load is not one
+const PROFILED_KINDS = new Set(['call', 'handler', 'schedule'])
+
+// Why checked: the line comes from the worker as data, and a forged message must not put anything but a file and a line into a hint
+const cleanAt = (at) => (Array.isArray(at) && at.length === 2 && typeof at[0] === 'string' && at[0].length <= 80 && Number.isInteger(at[1]) && at[1] > 0 ? [at[0], at[1]] : null)
 
 const CACHE_OPS = new Set(['get', 'set', 'delete'])
 
@@ -58,6 +66,8 @@ class Engine {
     this.log = []
     this.logBytes = 0
     this.heldBytes = 0 // bytes of data stored on the supervisor side in this scenario (see holds)
+    this.violations = [] // wiring rules broken at run time in this scenario (see recordViolation)
+    this.violationKeys = new Set()
     this.resetStep()
   }
 
@@ -158,7 +168,38 @@ class Engine {
   checkArrow(target, op) {
     if (!this.options.allow) return
     const verdict = this.options.allow(this.caller.part, target, op)
-    if (verdict !== true) throw new SdkError('WiringError', `${this.caller.part} cannot ${op} ${target}: ${verdict || 'no arrow'}`, { target, op })
+    if (verdict === true) return
+    this.recordViolation(this.caller.part, target, op, verdict)
+    throw new SdkError('WiringError', `${this.caller.part} cannot ${op} ${target}: ${verdict || 'no arrow'}`, { target, op })
+  }
+
+  // Why the breach is kept as well as raised: the call raises WiringError into the reader's code, which can catch it and
+  // carry on, and a design that breaks the wiring must not pass because it hid the error. The judge reads this list when the
+  // scenario ends (JUDGE.md 5.2). At most 50, one per (from, to, op), so a loop of bad calls cannot grow it.
+  recordViolation(from, to, op, reason) {
+    const key = `${from}>${to}:${op}`
+    if (this.violationKeys.has(key) || this.violations.length >= 50) return
+    this.violationKeys.add(key)
+    this.violations.push({ from, to, op, reason: typeof reason === 'string' ? reason : 'no arrow' })
+  }
+
+  // The two wiring rules that are not calls but declarations made while a file loads: `@on(topic)` needs an arrow from the
+  // topic to the service, and a schedule needs one from its scheduler to the service it runs. Static checking sees the literal
+  // ones; this covers a name the code builds (JUDGE.md 5.2).
+  checkDeclarations(part, loaded) {
+    const allow = this.options.allow
+    if (!allow || !loaded) return
+    if (part.kind === 'service') {
+      for (const h of loaded.handlers || []) {
+        const verdict = allow(h.topic, part.name, 'on')
+        if (verdict !== true) this.recordViolation(h.topic, part.name, 'on', verdict)
+      }
+    } else if (part.kind === 'schedule') {
+      for (const sc of loaded.schedules || []) {
+        const verdict = allow(part.name, sc.service, 'schedule')
+        if (verdict !== true) this.recordViolation(part.name, sc.service, 'schedule', verdict)
+      }
+    }
   }
 
   // Counts one SDK call for the part that made it, and stops the step when a cap is passed: 10,000 calls a scenario
@@ -180,6 +221,9 @@ class Engine {
   // what it only learns by running (a cache hit, a table's access path) to the event it already started.
   tally(op, target, detail = {}) {
     const ev = { root: this.rootId, part: this.caller.part, fn: this.caller.fn, op, target, ...detail }
+    // Why only store reads and cache fills: JUDGE.md 5.4 learns what a miss costs from the store reads that follow it (and the set that
+    // fills the cache), so the scale stage charges them only on the share of calls that miss; any other work after a miss stays unconditional
+    if (this.caller.miss && (op === 'db_read' || op === 'cache_set')) ev.behind = this.caller.miss
     this.world.record(ev)
     this.countCall(op)
     return ev
@@ -195,8 +239,17 @@ class Engine {
         return this.tally('call', `${x.svc}.${x.fn}`)
       case 'db_open':
         return this.tally('db_open', String(x.store))
-      case 'db':
-        return this.tally(`db_${WRITES.has(x.op) ? 'write' : 'read'}`, `${x.store}.${x.table}`, { dbOp: String(x.op) })
+      case 'db': {
+        const detail = { dbOp: String(x.op) }
+        // Why only for find and find_one: the review hint for a full scan (JUDGE.md 5.6) names the table, the fields searched and the line of the call
+        if (x.op === 'find' || x.op === 'find_one') {
+          const eq = Array.isArray(x.args) ? x.args[0] : null
+          if (eq !== null && typeof eq === 'object' && !Array.isArray(eq)) detail.fields = Object.keys(eq).slice(0, 8)
+          const at = cleanAt(x.at)
+          if (at) detail.at = at
+        }
+        return this.tally(`db_${WRITES.has(x.op) ? 'write' : 'read'}`, `${x.store}.${x.table}`, detail)
+      }
       case 'tx':
         return this.tally('tx', String(x.store), { action: String(x.action) })
       case 'cache':
@@ -217,7 +270,7 @@ class Engine {
     return p
   }
 
-  op_call({ svc, fn, args }) {
+  op_call({ svc, fn, args }, ev) {
     const p = this.part(svc, 'service')
     if (!Array.isArray(args)) throw new Error('args must be a list')
     this.checkArrow(p.name, 'call')
@@ -230,7 +283,9 @@ class Engine {
     // call depth 20 (JUDGE.md 5.3): the depth is the number of running frames
     if (this.frames.length >= this.options.maxCallDepth) throw new SdkError('CallDepthError', `call depth ${this.options.maxCallDepth} exceeded`)
     const copy = this.world.nextCopy(p.name)
-    this.frames.push({ part: p.name, copy, fn, kind: 'call', awaitingReturn: true })
+    // Why the frame inherits the caller's miss: a miss followed by `call("loader", "load")` that reads the store is still a miss costing reads (JUDGE.md 5.4);
+    // Why it keeps the trace event: what the callee returns is told to the event, for the "could be a publish" hint (JUDGE.md 5.6)
+    this.frames.push({ part: p.name, copy, fn, kind: 'call', awaitingReturn: true, miss: this.caller.miss, ev })
     return { run: { kind: 'call', part: p.name, copy, fn, args } }
   }
 
@@ -239,6 +294,8 @@ class Engine {
     const frame = this.caller
     if (this.frames.length < 2 || !frame.awaitingReturn) return this.broken('the harness protocol was broken')
     this.frames.pop()
+    // Why: whether a called function gave anything back (a value, nothing, or an error) is what tells a call nobody waits for from one that is awaited
+    if (frame.ev) frame.ev.ret = msg.limit ? 'stopped' : msg.ok ? (msg.value === undefined || msg.value === null ? 'none' : 'value') : 'error'
     if (msg.limit) {
       this.abort = { kind: 'limit', limit: msg.limit }
       return reply({ e: { cls: '_Abort' } })
@@ -291,6 +348,8 @@ class Engine {
     if (op === 'get') {
       const out = c.get(key)
       ev.hit = out.hit
+      // Why the latest get decides: the store reads after a miss are its cost until the code asks a cache again (a hit ends the window too)
+      this.caller.miss = out.hit ? null : p.name
       return { r: out.value }
     }
     if (op === 'set') {
@@ -342,7 +401,15 @@ class Engine {
   // Runs one top-level function ("run this") and classifies how it ended. kind says what stopped it, if anything:
   // ok, user_error, error, tle, mle, protocol (the others, timeout and crash, are thrown by the host).
   async runTop(run, frame = {}) {
-    this.frames = [{ part: run.part, copy: run.copy, fn: run.fn, kind: frame.kind || run.kind, top: true }]
+    const out = await this.runTopInner(run, frame)
+    // Why recorded here: the trace holds events by root id, and the profile of a function (JUDGE.md 5.4) averages over its successful runs,
+    // so each top-level run must say which function it was and whether it succeeded
+    if (this.world && PROFILED_KINDS.has(run.kind)) this.world.runs.push({ root: this.rootId, kind: run.kind, part: run.part, fn: run.fn, ok: out.kind === 'ok' })
+    return out
+  }
+
+  async runTopInner(run, frame) {
+    this.frames = [{ part: run.part, copy: run.copy, fn: run.fn, kind: frame.kind || run.kind, top: true, miss: null }]
     this.rootId += 1
     this.resetStep()
     let answer
@@ -374,6 +441,7 @@ class Engine {
     const out = await this.runTop({ kind: 'load', part: part.name, part_kind: part.kind, copy })
     if (out.kind === 'ok') this.world.markLoaded(part.name, copy)
     if (out.kind === 'ok' && copy === 0) {
+      this.checkDeclarations(part, out.value)
       try {
         this.world.declare(part, out.value)
       } catch (e) {
@@ -403,6 +471,8 @@ class Engine {
     this.log = []
     this.logBytes = 0
     this.heldBytes = 0 // the budget is per scenario: each one starts from a new world
+    this.violations = []
+    this.violationKeys = new Set()
     this.abort = null
     this.sawMemoryError = false
     await this.host.call('begin_scenario', {})

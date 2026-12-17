@@ -86,7 +86,7 @@ test('GET returns null before anything is saved', async () => {
 })
 
 // Intent: the first canvas save creates the row, and GET shows the canvas beside an untouched answer, with exactly the fields the page needs
-test('first canvas save (version 0) creates the row, returns version 1, and GET shows both halves', async () => {
+test('first canvas save (version 0) creates the row, returns version 1, and GET shows all three halves', async () => {
   const url = await serve()
   const cookie = await signIn(url)
   const res = await saveCanvas(url, cookie, { canvas: canvas(), version: 0 })
@@ -99,8 +99,10 @@ test('first canvas save (version 0) creates the row, returns version 1, and GET 
   assert.ok(!Number.isNaN(Date.parse(saved.canvas.updatedAt)))
 
   const { workspace } = await (await get(url, cookie)).json()
-  assert.deepStrictEqual(Object.keys(workspace), ['answer', 'canvas'])
+  assert.deepStrictEqual(Object.keys(workspace), ['answer', 'canvas', 'files'])
   assert.deepStrictEqual(workspace.canvas, saved.canvas)
+  // the files half is untouched too: no document, version 0, never saved
+  assert.deepStrictEqual(workspace.files, { doc: null, version: 0, updatedAt: null })
   // an untouched answer is "" at version 0 and was never saved
   assert.deepStrictEqual(workspace.answer, { text: '', version: 0, updatedAt: null })
   assert.strictEqual(await Workspace.countDocuments({}), 1)

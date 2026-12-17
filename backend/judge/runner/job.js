@@ -3,13 +3,26 @@
 // (JUDGE.md 5.3, 6.1), judge, and always throw the worker away.
 const C = require('../core/constants')
 const { judgeSubmission } = require('../core/submission')
+const { judgeDesign } = require('../core/judge')
 
-// job: { files, parts, scenarios, contract?, options? } for step 1 (the API's { canvas, files, judge } shape comes in step 4)
+// job, the step 1 shape: { files, parts, scenarios, contract?, options? }: the runtime and its escape tests drive the engine directly with it
 const validJob = (job) => job && typeof job === 'object' && job.files && typeof job.files === 'object' && Array.isArray(job.parts) && Array.isArray(job.scenarios)
+
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+// job, the API's shape (JUDGE.md 6.1, step 4): { mode, canvas, files, judge, lookup }. `lookup` is the components the canvas uses as [id, spec] pairs: a Map does not
+// cross JSON, and the runner has no components file of its own (a read-only file system and no secrets), so the API sends just what this design needs
+const validDesignJob = (job) =>
+  isObject(job) && (job.mode === 'run' || job.mode === 'submit') && isObject(job.canvas) && isObject(job.files) && isObject(job.judge) && Array.isArray(job.lookup)
+
+// Why propsByKey is rebuilt here: it is a Map (so a reader-chosen key like "constructor" cannot hit Object.prototype) and JSON cannot carry one; the rest of a
+// spec is plain data, so the scale stage sees exactly what services/componentStore.js built
+const toLookup = (pairs) => new Map(pairs.map(([id, spec]) => [id, { ...spec, propsByKey: new Map((spec.props || []).map((p) => [p.key, p])) }]))
 
 // signal: an AbortSignal, so a caller that went away frees the slot at once
 const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) => {
-  if (!validJob(job)) return { stage: 'bad_job' }
+  const design = validDesignJob(job)
+  if (!design && !validJob(job)) return { stage: 'bad_job' }
   const host = await pool.acquire()
   // JUDGE.md 5.3: 30 s of wall clock per submission, for what the counts cannot see; started when the worker is ready, so waiting for Pyodide never counts
   const timer = setTimeout(() => host.terminate('timeout'), backstopMs)
@@ -20,7 +33,10 @@ const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) =>
   }
   const started = Date.now()
   try {
-    const result = await judgeSubmission(host, job)
+    // a design job is judged by the same function as the browser's Run (JUDGE.md 5), in the mode the API asked for; the step 1 shape stays for the runtime tests
+    const result = design
+      ? await judgeDesign(host, { judge: job.judge, canvas: job.canvas, files: job.files, mode: job.mode, lookup: toLookup(job.lookup) })
+      : await judgeSubmission(host, job)
     result.ms = Date.now() - started // for us only; never shown to a reader (JUDGE.md 9.2)
     return result
   } finally {
@@ -30,4 +46,4 @@ const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) =>
   }
 }
 
-module.exports = { runJob }
+module.exports = { runJob, toLookup }

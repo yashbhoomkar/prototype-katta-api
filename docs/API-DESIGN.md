@@ -1,7 +1,7 @@
 # API design: articles, the problem workspace, and progress that brings people back
 
 Status: **approved by the owner on 2026-12-15** (answers in section 7). Step 1 of section 5 is being built; the rest
-is not built yet beyond the routes marked "exists".
+is not built yet beyond the routes marked "exists". The submissions of 3.7 are built (judge step 4, `JUDGE.md` 8.7).
 Branch: `claude/local-workspace` (the new backend; work lands there through pull requests). No frontend calls this API
 yet: the frontend will be rebuilt against this contract, and the current site's API calls are not a constraint.
 
@@ -137,6 +137,10 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
 - **`v`** is the format version; a new format is a new number, and the server keeps accepting the old ones.
 - **`nodes`** (at most 200): `id`, `component` (an id from the components file, 3.3.2), `pos`, and optional `label`
   (at most 60 characters) and `parent` (a group id).
+  The judge adds two more, both optional (JUDGE.md 9.1): `file` (a file name such as `order_service.py`, matching
+  `^[a-z][a-z0-9_]{0,40}\.py$`, only on parts that have code: servers, functions, workers, workflows, databases, caches,
+  queues, streams, pub/sub and schedulers) and `app` (which of the problem's clients this is, `^[a-z][a-z0-9_]{0,31}$`,
+  client parts only). They come after `props` in the stored order, and the format stays 1.
 - **`pos`** is a true 3D position `[x, y, z]` in whole grid units, each between -10,000 and 10,000. The client never
   has to derive a height, and whole numbers keep the document small.
 - **`groups`** (at most 50) are boxes such as a region, zone or network: `id`, `kind` (`region`, `zone`, `network`,
@@ -147,6 +151,8 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
   arrow is identified by its `from`→`to` pair, so the pair is unique; two-way traffic is two arrows.
 - **`view`** (optional) is the camera, so the canvas reopens at the same angle on any device: `target` `[x, y, z]`,
   `dist` (above 0, at most 1,000), `yaw` (-360 to 360), `pitch` (-90 to 90). Rounded to 2 decimals.
+  3D or 2D is the reader's own choice, kept in the browser as on tech.katta.cc, and both views show the same `pos`;
+  dragging in 2D changes x and z and keeps y.
 - **Ids** match `^[A-Za-z0-9_-]{1,32}$` and are unique across nodes and groups together, so `parent` and arrows
   are never ambiguous.
 - **The server checks, never grades.** Every write is validated in one pass: the known version, no unknown fields,
@@ -288,7 +294,7 @@ It returns:
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }`, and once the judge exists also `accepted: { <slug>: <time> }` | One call gives every tick on every list. `problems` holds ticks only, as today; the Accepted marks are their own map, read from the submissions in one indexed query (`JUDGE.md` §9.2) |
+| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }`, and with the judge (built) also `accepted: { <slug>: <time> }` | One call gives every tick on every list. `problems` holds ticks only, as today; the Accepted marks are their own map, read from the submissions in one indexed query (`JUDGE.md` §9.2) |
 | `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked; once the judge exists, also `acceptedAt` (or `null`) from the submissions | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
@@ -328,6 +334,31 @@ It returns:
   holding the old version gets `409`); activity dates are joined.
 - One request and one batched write per collection, whatever the size (at most 1 MB).
 
+### 3.7 Submissions (signed in; built in judge step 4)
+
+The routes of `JUDGE.md` 10, with the rules of its 6.1 and 13. All are under `/me`, so they are `no-store` and need the session cookie; `POST` also needs the
+`Origin` check (3.2) and the per-user write limit.
+
+| Route | Body / returns |
+|---|---|
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; `202 { submission: { id, status: "queued" } }` |
+| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, status, verdict, passed, total, hiddenPassed, score, createdAt }] }`, newest first, at most 50 |
+| `GET /me/problems/:slug/submissions/:id` | `{ submission }`: `{ id, status, createdAt }` while `queued` or `running`; when `done` also the verdict, the stored result, `canvas` and `files` |
+
+- **Order of checks** on `POST`: an unknown problem or one with no judge (`404`, before the body is read), the retry (a known `clientId`), the body (`400` names the path;
+  `canvas` and `files` are checked by the same validators as the saves), one pending per reader (`429 submission_pending`), the waiting room
+  (`503 judge_busy`, with `Retry-After`), then the rate limits (`429 too_many_requests`, with `Retry-After`). A refusal never uses up the reader's quota: the minute
+  (10) and day (100) counters, kept in memory like the write limiter's, are increased only after the row is inserted.
+- **`clientId`** is a UUID the page makes for each press of Submit. A request that repeats one returns the same submission (`202`, with its current `status`), so a lost
+  response never judges twice; the same `clientId` for another problem is `409 client_id_reused`. It is unique per reader, not global.
+- **The database is the queue.** A row is `queued`, then `running` (handed to an idle `judge-runner` instance, with a lease and an attempt id), then `done`; the API
+  returns before it is judged and the page polls `GET .../:id` once a second. `JUDGE.md` 6.1 has the lease, the watchdog and Judge Error.
+- **A hidden test is only its title** in what is stored and returned (`JUDGE.md` 7.2), the scale figures are in bands, and the run time is never returned.
+- **Accepted marks the problem solved**, on its own: `accepted` in `GET /me/progress` and `acceptedAt` in the single-problem read come from the submissions, and the first Accepted
+  also ticks `solved` as a convenience (3.4). At most 50 rows per reader per problem; the earliest Accepted is never trimmed.
+- **Body limit** 640 KB, with its own parser (listed in `OWN_PARSER_PATH` in `app.js`).
+- **Account deletion** removes the reader's submissions and cuts off a run of theirs in flight on a runner.
+
 ## 4. Storage (MongoDB, database `techkatta_v2`)
 
 The Dec 13 decision already names `progress`; these are the collections the routes need.
@@ -338,11 +369,12 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` (the Accepted mark lives in `submissions`, `JUDGE.md` §9.2) | unique `(userId, kind, slug)` |
 | `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
+| `submissions` | submission (also the judge queue) | see `JUDGE.md` 9.2; built in step 4 (`JUDGE.md` 8.7 lists where it differs) | see `JUDGE.md` 9.2 |
 
 - The streak is kept on the user row and updated in the same request that records the activity, so
   `GET /me/stats` reads one user row and two small counts, not a year of days.
 - The judge adds a `files` half to `workspaces` and a `submissions` collection (`JUDGE.md` §9).
-- **Account deletion** gets one line each for `progress`, `workspaces` and `activity` in
+- **Account deletion** gets one line each for `progress`, `workspaces`, `activity` and `submissions` in
   `services/accountDeletion.js`.
 
 ## 5. Order of work

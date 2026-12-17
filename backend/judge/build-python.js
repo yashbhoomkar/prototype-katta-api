@@ -8,7 +8,7 @@ const path = require('path')
 const PY_DIR = path.join(__dirname, 'core', 'python')
 const OUT = path.join(__dirname, 'core', 'pysource.js')
 // order matters: each module imports the ones before it
-const MODULES = ['_ksdk', '_kcheck', '_kviews', '_krt']
+const MODULES = ['_ksdk', '_kcheck', '_kinfo', '_kviews', '_krt']
 
 const render = () => {
   const sources = Object.fromEntries(MODULES.map((m) => [m, fs.readFileSync(path.join(PY_DIR, `${m}.py`), 'utf8')]))

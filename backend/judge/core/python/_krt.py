@@ -9,6 +9,7 @@ import gc
 import json
 import _ksdk
 import _kcheck
+import _kinfo
 import _kviews
 
 mon = sys.monitoring
@@ -121,7 +122,10 @@ class _StoreGuard(ast.NodeTransformer):
 
 
 def compile_files(p):
+    # returns { ok, errors, info }: info is the static facts of every file that passed the checks (see _kinfo), read from the
+    # tree the checker already walked, so each file is parsed once and the compile and wiring stages (JUDGE.md 5.1, 5.2) share it
     errors = []
+    info = {}
     for fname, source in p['files'].items():
         stem = fname[:-3] if fname.endswith('.py') else fname
         if stem in RESERVED:
@@ -135,10 +139,18 @@ def compile_files(p):
         except (ValueError, RecursionError, MemoryError) as e:
             errors.append({'file': fname, 'line': 1, 'col': 1, 'message': 'the file cannot be parsed: ' + type(e).__name__})
             continue
-        found = _kcheck.check_tree(tree)
+        try:
+            found = _kcheck.check_tree(tree)
+            facts = None if found else _kinfo.analyse(tree)
+        except RecursionError:
+            # Why caught: the walks are recursive and the recursion limit is low (see init), so a file nested far deeper
+            # than real code is a Compile Error of its own, never a judge failure
+            errors.append({'file': fname, 'line': 1, 'col': 1, 'message': 'the file is nested too deeply to check'})
+            continue
         if found:
             errors.extend({'file': fname, 'line': ln, 'col': col, 'message': msg} for ln, col, msg in found)
             continue
+        info[fname] = facts
         tree = _StoreGuard().visit(tree)
         ast.fix_missing_locations(tree)
         try:
@@ -148,7 +160,7 @@ def compile_files(p):
             continue
         _watch(code)
         _files[fname] = code
-    return {'ok': not errors, 'errors': errors}
+    return {'ok': not errors, 'errors': errors, 'info': info}
 
 
 # ---- scenarios, modules ----
