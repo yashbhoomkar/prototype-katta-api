@@ -70,7 +70,10 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   // Compile Error naming every such part. Coded parts are never judged on their own while others are missing.
   if (cls.described.length) {
     if (mode === 'run') return canvasOnly(visible, cls.described, cls.errors, cls.hints)
-    return { ...canvasOnly(visible, cls.described, cls.errors, cls.hints), verdict: 'Compile Error', stage: 'compile', message: cls.errors[0].message }
+    // Why the message is built from the described errors and not the first error: the first can be another part's missing file, and §5.1 wants every
+    // described part named; `extra` (the language) is an error of the same stage and is kept with the others
+    const named = cls.errors.filter((e) => e.code === 'described_not_coded').map((e) => e.message)
+    return { ...canvasOnly(visible, cls.described, [...cls.errors, ...extra], cls.hints), verdict: 'Compile Error', stage: 'compile', message: named.join('; ') }
   }
 
   // the parts the engine builds a world from: one per file in use (parts running one file are copies of one service), and the problem's outside services

@@ -29,11 +29,47 @@ def _params(args):
     return names
 
 
+# the statements that run only when their condition says so; a declaration inside one may or may not run (JUDGE.md 8.5)
+_BRANCHING = tuple(t for t in (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With, ast.AsyncWith, ast.IfExp, getattr(ast, 'TryStar', None), getattr(ast, 'Match', None)) if t)
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
+
+def _load_time(body):
+    # Why this walk: a def or an import inside a module-level `if`, `try` or `with` runs when the file loads just like one
+    # at the top, so it must be seen; function and class bodies are another scope and are not entered. Statement nodes only,
+    # plus the except handlers and match cases that hold statements, so every binding made while loading is reached once.
+    for stmt in body:
+        yield stmt
+        if isinstance(stmt, _SCOPES):
+            continue
+        for child in ast.iter_child_nodes(stmt):
+            if isinstance(child, ast.stmt):
+                yield from _load_time([child])
+            elif not isinstance(child, ast.expr) and hasattr(child, 'body') and isinstance(child.body, list):
+                yield child
+                yield from _load_time(child.body)
+
+
+def _bound(target, out):
+    # every plain name a target binds: `a`, `a, b = ...`, `*rest`
+    if isinstance(target, ast.Name):
+        out.add(target.id)
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for t in target.elts:
+            _bound(t, out)
+    elif isinstance(target, ast.Starred):
+        _bound(target.value, out)
+
+
 class _Info(ast.NodeVisitor):
     def __init__(self, tree):
         self.tree = tree
-        # Why a set of ids: "is this def at the top of the file" is asked for every def, and a list lookup would make a big file quadratic
+        self.stmts = list(_load_time(tree.body))
+        # Why sets of ids: "does this def run at load" and "is it a direct top-level statement" are asked for every def, and a list lookup would make a big file quadratic
+        self.load = {id(n) for n in self.stmts}
         self.top = {id(n) for n in tree.body}
+        self.branched = 0  # how many module-level branching statements the walk is inside
+        self.maybe = {'caches': 0, 'topics': 0, 'schedules': 0}
         self.names = {}  # local name -> the katta name it stands for (`from katta import call as c`)
         self.modules = set()  # local names of the katta module itself (`import katta as k`)
         self.depth = 0  # how many functions or lambdas deep the walk is: only depth 0 runs when the file loads
@@ -47,21 +83,38 @@ class _Info(ast.NodeVisitor):
 
     def _imports(self):
         rebound = set()
-        for node in self.tree.body:
+        for node in self.stmts:
             if isinstance(node, ast.ImportFrom) and node.module == 'katta' and not node.level:
                 for a in node.names:
                     if a.name in _KATTA_NAMES:
                         self.names[a.asname or a.name] = a.name
+                    else:
+                        rebound.add(a.asname or a.name)
+            elif isinstance(node, ast.ImportFrom):
+                # `from other import call` binds the name to something that is not the SDK's
+                for a in node.names:
+                    rebound.add(a.asname or a.name)
             elif isinstance(node, ast.Import):
                 for a in node.names:
                     if a.name == 'katta':
                         self.modules.add(a.asname or a.name)
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    else:
+                        rebound.add(a.asname or a.name.split('.')[0])
+            elif isinstance(node, _SCOPES):
                 rebound.add(node.name)
             elif isinstance(node, ast.Assign):
                 for t in node.targets:
-                    if isinstance(t, ast.Name):
-                        rebound.add(t.id)
+                    _bound(t, rebound)
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+                _bound(node.target, rebound)
+            elif isinstance(node, (ast.For, ast.AsyncFor)):
+                _bound(node.target, rebound)
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                for item in node.items:
+                    if item.optional_vars is not None:
+                        _bound(item.optional_vars, rebound)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                rebound.add(node.name)
         # Why: a file that defines its own `call` or `db` is not using the SDK's, so it must not be read as if it were
         for n in rebound:
             self.names.pop(n, None)
@@ -76,13 +129,20 @@ class _Info(ast.NodeVisitor):
         return None
 
     def visit_FunctionDef(self, node):
-        if self.depth == 0 and id(node) in self.top:
-            self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args)})
+        if self.depth == 0 and id(node) in self.load:
+            # `branched` marks a def under a module-level if/try/with: it may be one of two alternatives, so only direct ones count towards "defined twice"
+            self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args), 'branched': id(node) not in self.top})
         self.depth += 1
         self.generic_visit(node)
         self.depth -= 1
 
     visit_AsyncFunctionDef = visit_FunctionDef
+
+    def _branch(self, node):
+        # Why counted: only a Cache, Topic or Every that is a direct top-level statement is certain to run once; one under a branch is left to the run-time check
+        self.branched += 1
+        self.generic_visit(node)
+        self.branched -= 1
 
     def visit_Lambda(self, node):
         self.depth += 1
@@ -91,7 +151,7 @@ class _Info(ast.NodeVisitor):
 
     def visit_ClassDef(self, node):
         # Why only module-level classes: a Table subclass is found where the file defines it; its fields are the class's own body
-        if self.depth == 0 and id(node) in self.top:
+        if self.depth == 0 and id(node) in self.load:
             self.classes[node.name] = node
         self.generic_visit(node)
 
@@ -107,12 +167,18 @@ class _Info(ast.NodeVisitor):
         elif self.depth == 0:
             # Why only calls that run at load: a Cache(...) inside a function is not a declaration (JUDGE.md 5.1 counts the
             # lines a file declares when it loads), and the world only applies what the load collected
-            if s == 'Cache':
-                self.caches.append({'line': line})
-            elif s == 'Topic':
-                self.topics.append({'line': line})
-            elif s == 'Every':
-                self.schedules.append(self._every(node, line))
+            # Why direct statements only: `if x: Cache(a) else: Cache(b)` runs one of them, so counting both would refuse a file that is fine
+            # (JUDGE.md 8.5); the branched ones are counted apart, so "has none" is not said of a file that declares one under a branch
+            if s in ('Cache', 'Topic', 'Every'):
+                key = {'Cache': 'caches', 'Topic': 'topics', 'Every': 'schedules'}[s]
+                if self.branched:
+                    self.maybe[key] += 1
+                elif s == 'Cache':
+                    self.caches.append({'line': line})
+                elif s == 'Topic':
+                    self.topics.append({'line': line})
+                else:
+                    self.schedules.append(self._every(node, line))
         self.generic_visit(node)
 
     def _every(self, node, line):
@@ -174,6 +240,10 @@ class _Info(ast.NodeVisitor):
         return isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name) and base.value.id in self.modules and base.attr == 'Table'
 
 
+for _t in _BRANCHING:
+    setattr(_Info, 'visit_' + _t.__name__, _Info._branch)
+
+
 def analyse(tree):
     # returns the facts of one file as plain data (lists and dicts of strings and numbers), ready for json
     info = _Info(tree)
@@ -185,4 +255,5 @@ def analyse(tree):
         'topics': info.topics,
         'schedules': info.schedules,
         'sdk': info.sdk,
+        'branched': info.maybe,
     }

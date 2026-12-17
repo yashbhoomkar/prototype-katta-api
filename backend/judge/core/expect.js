@@ -18,6 +18,13 @@ const TYPE_WORDS = {
 }
 const isTypeWord = (v) => typeof v === 'string' && Object.hasOwn(TYPE_WORDS, v)
 
+// Why a tolerance: a reader who adds prices in floating point gets 0.30000000000000004 where the test wrote 0.3, and that is
+// not a wrong answer. Relative 1e-9, and an absolute 1e-12 so values near zero are compared as well; whole numbers go the same
+// way (an int is just a number that happens to be whole). Anything but a number still has to be equal exactly (JUDGE.md 8.5).
+const REL_TOLERANCE = 1e-9
+const ABS_TOLERANCE = 1e-12
+const sameNumber = (a, b) => a === b || Math.abs(a - b) <= Math.max(REL_TOLERANCE * Math.max(Math.abs(a), Math.abs(b)), ABS_TOLERANCE)
+
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 const show = (v) => {
@@ -48,6 +55,9 @@ const compare = (expected, actual, path = '') => {
       if (bad) return bad
     }
     return null
+  }
+  if (typeof expected === 'number' && typeof actual === 'number' && Number.isFinite(expected) && Number.isFinite(actual)) {
+    return sameNumber(expected, actual) ? null : { at: path, message: `${path || 'the result'}: expected ${show(expected)}, got ${show(actual)}` }
   }
   return deepEqual(expected, actual) ? null : { at: path, message: `${path || 'the result'}: expected ${show(expected)}, got ${show(actual)}` }
 }

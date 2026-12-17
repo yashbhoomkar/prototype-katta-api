@@ -87,13 +87,16 @@ const shapeErrors = (layout, info, judge) => {
         }
         break
       }
+      // Why `branched` is looked at: a Cache(...) under a module-level if/try is not counted as a line of the file (it may be one of two), so a file whose only one is
+      // there must not be told it has none; whether it ends up with one is left to the run-time check (JUDGE.md 8.5)
       case 'cache':
-        if (facts.caches.length !== 1) errors.push({ code: 'cache_shape', file, line: lineOf(facts.caches, 1), col: 1, message: `${file} must have exactly one Cache(...) line (it has ${facts.caches.length})` })
+        if (facts.caches.length > 1 || (facts.caches.length === 0 && !facts.branched.caches)) errors.push({ code: 'cache_shape', file, line: lineOf(facts.caches, 1), col: 1, message: `${file} must have exactly one Cache(...) line (it has ${facts.caches.length})` })
         break
       case 'topic':
-        if (facts.topics.length !== 1) errors.push({ code: 'topic_shape', file, line: lineOf(facts.topics, 1), col: 1, message: `${file} must have exactly one Topic(...) line (it has ${facts.topics.length})` })
+        if (facts.topics.length > 1 || (facts.topics.length === 0 && !facts.branched.topics)) errors.push({ code: 'topic_shape', file, line: lineOf(facts.topics, 1), col: 1, message: `${file} must have exactly one Topic(...) line (it has ${facts.topics.length})` })
         break
       case 'schedule': {
+        if (facts.schedules.length === 0 && facts.branched.schedules) break
         if (facts.schedules.length !== 1) {
           errors.push({ code: 'schedule_shape', file, line: lineOf(facts.schedules, 1), col: 1, message: `${file} must have exactly one Every(...) line (it has ${facts.schedules.length})` })
           break
@@ -144,13 +147,18 @@ const contractErrors = (layout, info, judge) => {
     if (where.length === 0) {
       // Why not when a service file did not compile: the function may well be in it, and "not defined anywhere" would be a second, false error
       if (!incomplete) errors.push({ code: 'contract_missing', message: `${fn.name} is not defined in any service file (the problem needs it: ${signature(fn)})` })
-    } else if (where.length > 1) {
+    } else if (new Set(where.map((w) => w.file)).size > 1 || where.filter((w) => !w.def.branched).length > 1) {
+      // Why direct defs only count within one file: two defs in the two arms of an `if` are alternatives, and only one of them exists at run time;
+      // a def in two different files is always a duplicate
       for (const w of where) errors.push({ code: 'contract_duplicate', file: w.file, line: w.def.line, col: 1, message: `${fn.name} is defined in more than one file (${where.map((x) => x.file).join(', ')}); it must be in exactly one` })
     } else {
       const want = fn.params.map(paramName)
-      const have = where[0].def.params
-      if (want.length !== have.length || want.some((n, i) => n !== have[i])) {
-        errors.push({ code: 'contract_signature', file: where[0].file, line: where[0].def.line, col: 1, message: `${fn.name} must take (${want.join(', ')}) in this order, it takes (${have.join(', ')})` })
+      // every candidate is checked, so a wrong signature in either arm of an `if` is found
+      for (const w of where) {
+        const have = w.def.params
+        if (want.length !== have.length || want.some((n, i) => n !== have[i])) {
+          errors.push({ code: 'contract_signature', file: w.file, line: w.def.line, col: 1, message: `${fn.name} must take (${want.join(', ')}) in this order, it takes (${have.join(', ')})` })
+        }
       }
     }
   }

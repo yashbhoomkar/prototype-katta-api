@@ -88,3 +88,45 @@ test('the file reader follows SDK aliases and ignores names the file defines its
   assert.strictEqual(info['c.py'].caches.length, 0)
   assert.deepStrictEqual(info['a.py'].defs.map((d) => d.name), ['f', 'g'])
 })
+
+// Intent: the validator and the runner must read one step the same way; an expect_query carries its own `expect`, so it is a query, never a plain expect
+test('stepKind picks expect_query whenever it is present, and the validator and the runner agree', async () => {
+  const { stepKind, kindKeysOf } = require('../judge/core/steps')
+  const { validateJudge } = require('../models/Judge')
+  const { judge } = require('./fixtures/ordersDesign')
+  assert.deepStrictEqual(stepKind({ expect: {}, expect_query: 'get_menu', args: ['r1'] }), { kind: 'expect_query', kinds: ['expect', 'expect_query'] })
+  assert.strictEqual(stepKind({ expect_query: 'get_menu', expect: {} }).kind, 'expect_query')
+  assert.strictEqual(stepKind({ call: 'x' }).kind, 'call')
+  assert.strictEqual(stepKind({}).kind, undefined)
+  assert.strictEqual(kindKeysOf('expect_query'), 2)
+  // the order of the keys in the file does not change what runs: the query step must read the stored rows and fail on a wrong expectation
+  const j = judge()
+  j.correctness[0].steps = [{ expect: { restaurant_id: 'nope' }, expect_query: 'get_menu', args: ['r1'] }]
+  assert.deepStrictEqual(validateJudge(j, 'order-status-updates.json').filter((e) => /one step/.test(e)), [])
+  const { ScenarioRunner } = require('../judge/core/scenario')
+  const runner = new ScenarioRunner({}, {})
+  let ran = null
+  runner.handlers.expect_query = async () => { ran = 'expect_query'; return { ok: true } }
+  runner.handlers.expect = async () => { ran = 'expect'; return { ok: true } }
+  const type = stepKind({ expect: {}, expect_query: 'get_menu', args: [] }).kind
+  await runner.handlers[type]({}, {})
+  assert.strictEqual(ran, 'expect_query')
+})
+
+// Intent: a reader's floating-point sum must not be a Wrong Answer for being a few units in the last place off; a real difference still is
+test('compare allows a relative 1e-9 (absolute 1e-12 near zero) on numbers, and nothing else', () => {
+  assert.strictEqual(compare(0.3, 0.1 + 0.2), null)
+  assert.strictEqual(compare({ total: 25 }, { total: 25.000000001 - 1e-9 + 1e-12 }), null)
+  assert.strictEqual(compare([0.3, 12.5], [0.1 + 0.2, 12.5]), null)
+  assert.strictEqual(compare(1e12, 1e12 + 100), null)
+  assert.strictEqual(compare(0, 1e-13), null)
+  assert.ok(compare(0.3, 0.3001))
+  assert.ok(compare(1e12, 1e12 + 10000))
+  assert.ok(compare(0, 1e-9))
+  assert.ok(compare(25, 26))
+  // a number is still not a string or a boolean, and a NaN or an infinity is never close to anything
+  assert.ok(compare(1, true))
+  assert.ok(compare(1, '1'))
+  assert.ok(compare(Infinity, 1e308))
+  assert.strictEqual(compare(Infinity, Infinity), null)
+})

@@ -540,3 +540,90 @@ test('the stages come in the order of JUDGE.md 7.1: a compile error outranks a w
   const wiringAndWrong = await run({ files: { 'order_service.py': S.replace('"total": float(total)', '"total": 0.0') }, canvas: without(['q', 'notif']) })
   assert.equal(wiringAndWrong.verdict, 'Wiring Error')
 })
+
+// ---- review fixes: facts read from module-level branches, declarations under a branch, the Submit message, the language error ----
+
+// Intent: a def under a module-level if/try runs at load like a def at the top, so a contract function defined there is defined (it was a false "contract_missing")
+test('a contract function defined inside a module-level if, try or with is found', async () => {
+  const wrapped = S.replace(/def get_menu\(restaurant_id\):[\s\S]*?\n\n\n/, (m) => `if True:\n${m.trimEnd().split('\n').map((l) => (l ? `    ${l}` : l)).join('\n')}\n\n\n`)
+  assert.notEqual(wrapped, S, 'the test source changed')
+  const r = await run({ files: { 'order_service.py': wrapped } })
+  assert.equal(r.verdict, 'Accepted', JSON.stringify(r.errors))
+  const t = S.replace('def get_menu(restaurant_id):', 'try:\n    pass\nexcept ImportError:\n    pass\n\n\ndef get_menu(restaurant_id):')
+  assert.equal((await run({ files: { 'order_service.py': t } })).verdict, 'Accepted')
+})
+
+// Intent: two defs in the two arms of one if are alternatives, so they are not "defined twice"; a wrong signature in either arm is still found
+test('a function defined in both arms of an if is one definition, and a wrong signature in an arm is found', async () => {
+  const arms = (second) => S.replace('def get_menu(restaurant_id):', `if now:\n    def get_menu(restaurant_id):\n        return None\nelse:\n    def get_menu(${second}):\n        return None\n\n\ndef _unused(restaurant_id):`).replace('from katta import', 'from katta import now,')
+  const ok = await run({ files: { 'order_service.py': arms('restaurant_id') } })
+  assert.deepEqual(ofCode(ok, 'contract_duplicate'), [])
+  const bad = await run({ files: { 'order_service.py': arms('rid') } })
+  assert.equal(ofCode(bad, 'contract_signature').length, 1)
+})
+
+// Intent: an SDK name rebound by any binding form is not the SDK's, so a call through it must not be read as a wiring call (each form below was missed)
+test('SDK names rebound by an annotation, for, with, an except clause or an import of another module are not read as SDK calls', async () => {
+  const { getHost: host } = require('./judgeKit')
+  const { judgeSubmission } = require('../judge/core/submission')
+  const forms = {
+    'an annotated assignment': 'from katta import call\ncall: object = print\ndef f():\n    return call("ghost")\n',
+    'a for target': 'from katta import call\nfor call in []:\n    pass\ndef f():\n    return call("ghost")\n',
+    'a with target': 'from katta import call\nwith open("x") as call:\n    pass\ndef f():\n    return call("ghost")\n',
+    'an import as': 'from katta import call\nimport json as call\ndef f():\n    return call("ghost")\n',
+    'a from-import of something else': 'from katta import call\nfrom json import loads as call\ndef f():\n    return call("ghost")\n',
+    'a tuple assignment': 'from katta import call\ncall, other = 1, 2\ndef f():\n    return call("ghost")\n',
+    'inside an if': 'from katta import call\nif True:\n    call = None\ndef f():\n    return call("ghost")\n',
+  }
+  for (const [what, src] of Object.entries(forms)) {
+    let info
+    await judgeSubmission(await host(), { files: { 'a.py': src }, parts: [], scenarios: [], afterCompile: (c) => { info = c.info; return { stage: 'done' } } })
+    assert.ok(info && info['a.py'], `${what}: the file was read`)
+    assert.deepEqual(info['a.py'].sdk, [], what)
+  }
+})
+
+// Intent: Cache, Topic and Every are counted only where they are certain to run once; a file that runs exactly one of two in an if/else must not be refused as having two
+test('a Cache(...) in both arms of an if is not counted as two, and a file with one only under a branch is not told it has none', async () => {
+  const cache = (body) => `from katta import Cache\n${body}`
+  const both = cache('import katta\nif katta.now():\n    c = Cache(ttl_seconds=300, eviction="lru", max_items=10)\nelse:\n    c = Cache(ttl_seconds=60, eviction="lru", max_items=10)\n')
+  const r = await run({ files: { 'menu_cache.py': both } })
+  assert.deepEqual([...ofCode(r, 'cache_shape')], [])
+  // two direct ones are still two
+  const twice = cache('a = Cache(ttl_seconds=300, eviction="lru", max_items=10)\nb = Cache(ttl_seconds=60, eviction="lru", max_items=10)\n')
+  assert.match(ofCode(await run({ files: { 'menu_cache.py': twice } }), 'cache_shape')[0].message, /exactly one Cache\(\.\.\.\) line \(it has 2\)/)
+  // and none at all is still none
+  assert.match(ofCode(await run({ files: { 'menu_cache.py': cache('x = 1\n') } }), 'cache_shape')[0].message, /it has 0/)
+  // the same for a topic and a schedule
+  const topic = await run({ files: { 'order_events.py': 'from katta import Topic\nimport katta\nif katta.now():\n    t = Topic(mode="queue")\nelse:\n    t = Topic(mode="queue")\n' } })
+  assert.deepEqual(ofCode(topic, 'topic_shape'), [])
+  const sched = await run({ files: { 'expire_unpaid.py': 'from katta import Every\nimport katta\nif katta.now():\n    s = Every(minutes=5, call=("notifier", "expire_unpaid_orders"))\nelse:\n    s = Every(minutes=9, call=("notifier", "expire_unpaid_orders"))\n' } })
+  assert.deepEqual(ofCode(sched, 'schedule_shape'), [])
+})
+
+// Intent: the Submit message must name every described part (JUDGE.md 5.1), not whatever error came first, and the language error must not be dropped
+test('Submit with described parts names every one in the message, whatever other errors come first, and keeps the language error', async () => {
+  const canvas = (c) => {
+    c.nodes.find((n) => n.id === 'mc').label = 'Menu cache'
+    c.nodes.find((n) => n.id === 'notif').label = 'Notifier'
+    // a part with no file at all comes first in the list of errors: a "missing file", which is not "described"
+    c.nodes.find((n) => n.id === 'db').file = undefined
+  }
+  const r = await run({ canvas, files: { 'orders_db.py': null, 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }, notes: { mc: 'caches the menu' } })
+  assert.equal(r.verdict, 'Compile Error')
+  assert.ok(codes(r).includes('missing_file'))
+  assert.equal(r.message, 'Menu cache is described, not coded; Notifier is described, not coded')
+  const wrongLanguage = await judgeDesign(await getHost(), { judge: d.judge(), canvas: (() => { const c = d.canvas(); canvas(c); return c })(), files: { ...d.files({ 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }), language: 'java' }, mode: 'submit', lookup: d.lookup })
+  assert.ok(codes(wrongLanguage).includes('language'), JSON.stringify(codes(wrongLanguage)))
+})
+
+// Intent: end to end, an expect_query written with its `expect` key first still queries the store (it used to run as a plain expect and the query never ran)
+test('an expect_query with its expect key first still runs the query', async () => {
+  const step = (expect) => ({ expect, expect_query: 'get_menu', args: ['r1'] })
+  const good = await run({ judge: (j) => { j.correctness[0].steps.push(step({ restaurant_id: 'r1', items: '$list' })) } })
+  assert.equal(good.verdict, 'Accepted')
+  // `items` exists only in the menu the query reads, not in the order the test's last call returned, so a plain expect would fail the good case
+  const bad = await run({ judge: (j) => { j.correctness[0].steps.push(step({ restaurant_id: 'not-r1' })) } })
+  assert.equal(bad.verdict, 'Wrong Answer')
+  assert.equal(bad.failed.id, 'pay-and-store')
+})

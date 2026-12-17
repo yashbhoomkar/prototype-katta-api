@@ -8,6 +8,7 @@ const { parseDuration } = require('./clock')
 const { clone } = require('./values')
 const { compare, isTypeWord } = require('./expect')
 const { mismatch } = require('./types')
+const { stepKind } = require('./steps')
 
 // "$o1.id" in a step's arguments means the field id of the result remembered as o1 (JUDGE.md 5.3 example)
 const REF = /^\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+|\[\d+\])*)$/
@@ -95,7 +96,8 @@ class ScenarioRunner {
     } else {
       for (let i = 0; i < (scenario.steps || []).length; i++) {
         const step = scenario.steps[i]
-        const type = Object.keys(step).find((k) => this.handlers[k]) || Object.keys(step)[0]
+        // the validator's rule (steps.js), so an `expect_query` is run as one even though it carries an `expect` too
+        const type = stepKind(step).kind || Object.keys(step)[0]
         const handler = this.handlers[type]
         let out
         // Why checked before the next step: a call that ends in a UserError is an answer the test must say it expects

@@ -740,6 +740,16 @@ What was built in step 2 (`backend/judge/core/judge.js`, `backend/models/Judge.j
 - **Parts sharing a file:** a call is allowed if any part running that file has the arrow; a service calling its own
   file needs none.
 - **The data pipeline** has no file (it is a fan-out part but declares no message type), so it is not given a `file`.
+- **Declarations under a branch.** Defs, imports and rebinding of SDK names are read through module-level `if`, `try`,
+  `with` and loops (not into function or class bodies). `Cache(...)`, `Topic(...)` and `Every(...)` are counted only
+  when they are direct top-level statements, so a file that runs exactly one of two in an `if`/`else` is not refused as
+  having two, and a file whose only one is under a branch is not told it has none; whether such a file ends up with
+  exactly one is left to the run-time check. Likewise two defs of a contract function in the arms of one `if` are
+  alternatives, not a duplicate (a def in two files always is).
+- **Numbers in `expect`** match within a relative 1e-9 (absolute 1e-12 near zero), whole numbers included, so a reader's
+  floating-point sum (0.1 + 0.2 for 0.3) is not a Wrong Answer. Everything else is compared exactly.
+- **A step's kind** is one shared rule (`judge/core/steps.js`) for the validator and the runner: a step with
+  `expect_query` is an `expect_query` (it carries its own `expect`), whatever the order of its keys.
 - **Scale tests** are not run yet (step 3): a design that passes correctness is `Accepted`, and `passed` and `total`
   count visible correctness tests only. A runtime Wiring Error in a hidden test collapses to Wrong Answer like any other
   hidden failure (§7.2).

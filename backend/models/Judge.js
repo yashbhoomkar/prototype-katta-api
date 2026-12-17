@@ -4,6 +4,7 @@ const { parseType, namedIn } = require('../judge/core/types')
 const { parseDuration } = require('../judge/core/clock')
 const { isTypeWord } = require('../judge/core/expect')
 const { MOCK_IDS } = require('../judge/core/mocks')
+const { STEP_KINDS, stepKind, kindKeysOf } = require('../judge/core/steps')
 const { MAX_FILE_BYTES, APP_REGEX } = require('./Workspace')
 
 const FORMAT = 1
@@ -253,10 +254,9 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
   steps.forEach((step, i) => {
     const at = `${p}.steps[${i}]`
     if (!isObject(step)) return fail(at, 'must be an object')
-    const kinds = ['call', 'expect', 'deliver', 'advance', 'fault', 'expect_external', 'expect_query'].filter((k) => Object.hasOwn(step, k))
-    // expect_query carries its own `expect`, so that pair is one step
-    const kind = kinds.includes('expect_query') ? 'expect_query' : kinds[0]
-    if (!kind || kinds.length !== (kind === 'expect_query' ? 2 : 1)) return fail(at, `must be exactly one step (${['call', 'expect', 'deliver', 'advance', 'fault', 'expect_external', 'expect_query'].join(', ')})`)
+    // the same rule the runner uses (steps.js); expect_query carries its own `expect`, so that pair is one step
+    const { kind, kinds } = stepKind(step)
+    if (!kind || kinds.length !== kindKeysOf(kind)) return fail(at, `must be exactly one step (${STEP_KINDS.join(', ')})`)
     switch (kind) {
       case 'call': {
         only(step, ['call', 'args', 'as'], at)
