@@ -10,6 +10,7 @@ const { loadProblems } = require('../services/problemStore')
 const { loadJudges } = require('../services/judgeStore')
 const { publicJudge } = require('../models/Judge')
 const { runDesign, raiseToCaps } = require('./calibration/kit')
+const { scaleOf, genericTests } = require('../judge/core/generic')
 
 const contentRoot = path.join(__dirname, '..', '..', 'content')
 const articleStore = loadArticles(path.join(contentRoot, 'articles'))
@@ -21,7 +22,8 @@ const PROBLEMS = [require('./calibration/orderStatus'), require('./calibration/r
 
 // the full judge file of a problem: a fresh copy, so no test can change another's
 const judgeOf = (slug) => structuredClone(judgeStore.bySlug.get(slug).data)
-const stress = (judge) => judge.scale.find((t) => t.kind === 'stress')
+// the scale tests the judge runs: the file's own, or the generic five when it has none (JUDGE.md 8.9)
+const stress = (judge) => scaleOf(judge).find((t) => t.kind === 'stress')
 const failedId = (r) => (r.failed ? r.failed.id : undefined)
 
 // the reference canvas with a wrong design's change applied
@@ -118,5 +120,17 @@ for (const p of PROBLEMS) {
     const caught = new Set(p.WRONG.map((w) => w.expect.test))
     const unguarded = judge.correctness.filter((t) => t.hidden && !caught.has(t.id)).map((t) => t.id)
     assert.deepEqual(unguarded.sort(), Object.keys(p.UNGUARDED).sort(), 'a hidden test that no wrong design fails must be listed in UNGUARDED with its reason')
+  })
+
+  // Intent: the same exactness for the judge's own tests (JUDGE.md 8.9): every kind it derives for this problem is the one some wrong design is stopped by, or
+  // is named in UNGUARDED_GENERIC with the reason, so a problem that gains a marker (a new idempotent function, an at-least-once topic) without a wrong design to match is a decision
+  test(`${p.slug}: every kind of generic test is failed by a wrong design, or says why not`, () => {
+    const judge = judgeOf(p.slug)
+    const derived = genericTests(judge, judge.correctness.filter((t) => !t.hidden))
+    const kindOf = (id) => id.split('-')[1]
+    const caught = new Set(p.WRONG.map((w) => w.expect.test).filter((id) => id && id.startsWith('generic-')).map(kindOf))
+    const kinds = [...new Set(derived.map((t) => kindOf(t.id)))].map((k) => (k === 'flush' ? 'cacheFlush' : k))
+    const unguarded = kinds.filter((k) => !caught.has(k === 'cacheFlush' ? 'flush' : k))
+    assert.deepEqual(unguarded.sort(), Object.keys(p.UNGUARDED_GENERIC).sort(), 'a kind of generic test that no wrong design fails must be listed in UNGUARDED_GENERIC with its reason')
   })
 }

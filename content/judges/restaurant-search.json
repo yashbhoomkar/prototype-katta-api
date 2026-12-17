@@ -57,7 +57,8 @@
       ],
       "returns": "Listing",
       "share": 0.02,
-      "latencyMs": 2000
+      "latencyMs": 2000,
+      "idempotent": true
     },
     {
       "name": "set_open",
@@ -68,7 +69,8 @@
       ],
       "returns": "Listing",
       "share": 0.005,
-      "latencyMs": 1000
+      "latencyMs": 1000,
+      "idempotent": true
     }
   ],
   "traffic": {
@@ -956,210 +958,6 @@
           }
         }
       ]
-    },
-    {
-      "id": "survives-restart",
-      "title": "Listings survive a restart of the services",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r1",
-            "Siam Kitchen",
-            "a1",
-            25,
-            [
-              "pad thai",
-              "green curry"
-            ]
-          ]
-        },
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r2",
-            "Bangkok Bites",
-            "a1",
-            15,
-            [
-              "pad thai"
-            ]
-          ]
-        },
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r3",
-            "Far Thai",
-            "b2",
-            20,
-            [
-              "pad thai"
-            ]
-          ]
-        },
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r4",
-            "Burger Barn",
-            "a1",
-            10,
-            [
-              "burger"
-            ]
-          ]
-        },
-        {
-          "fault": "restart_services"
-        },
-        {
-          "call": "search",
-          "args": [
-            "pad thai",
-            "a1"
-          ]
-        },
-        {
-          "expect": {
-            "results": [
-              {
-                "restaurant_id": "r2",
-                "name": "Bangkok Bites",
-                "eta_minutes": 15
-              },
-              {
-                "restaurant_id": "r1",
-                "name": "Siam Kitchen",
-                "eta_minutes": 25
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "survives-cache-flush",
-      "title": "Listings survive an emptied cache",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r1",
-            "Siam Kitchen",
-            "a1",
-            25,
-            [
-              "pad thai",
-              "green curry"
-            ]
-          ]
-        },
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r2",
-            "Bangkok Bites",
-            "a1",
-            15,
-            [
-              "pad thai"
-            ]
-          ]
-        },
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r3",
-            "Far Thai",
-            "b2",
-            20,
-            [
-              "pad thai"
-            ]
-          ]
-        },
-        {
-          "call": "list_restaurant",
-          "args": [
-            "r4",
-            "Burger Barn",
-            "a1",
-            10,
-            [
-              "burger"
-            ]
-          ]
-        },
-        {
-          "call": "search",
-          "args": [
-            "pad thai",
-            "a1"
-          ]
-        },
-        {
-          "fault": "flush_caches"
-        },
-        {
-          "call": "search",
-          "args": [
-            "pad thai",
-            "a1"
-          ]
-        },
-        {
-          "expect": {
-            "results": [
-              {
-                "restaurant_id": "r2",
-                "name": "Bangkok Bites",
-                "eta_minutes": 15
-              },
-              {
-                "restaurant_id": "r1",
-                "name": "Siam Kitchen",
-                "eta_minutes": 25
-              }
-            ]
-          }
-        }
-      ]
-    }
-  ],
-  "scale": [
-    {
-      "id": "peak",
-      "kind": "load",
-      "scale": 1
-    },
-    {
-      "id": "rush-hour",
-      "kind": "load",
-      "scale": 3,
-      "hidden": true,
-      "title": "A dinner rush is handled"
-    },
-    {
-      "id": "headroom",
-      "kind": "stress",
-      "minHeadroom": 2
-    },
-    {
-      "id": "one-down",
-      "kind": "failure",
-      "remove": "each_part",
-      "scale": 1
-    },
-    {
-      "id": "zone-down",
-      "kind": "failure",
-      "remove": "each_zone",
-      "scale": 1,
-      "hidden": true,
-      "title": "Losing a zone is survived"
     }
   ]
 }

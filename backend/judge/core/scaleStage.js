@@ -6,10 +6,12 @@ const { collect, chooseProfiles, mergeCacheFacts, hitRatios } = require('./profi
 const { buildScale } = require('./scale')
 const { runScaleTests } = require('./scaleTests')
 const { reviewHints } = require('./review')
+const { scaleOf } = require('./generic')
 
 // The scale tests of a judge file. The full file (server) holds them as `scale`; the public one (JUDGE.md 10) holds the visible ones among
 // `tests.visible`, told from the correctness tests by having no steps, and only the titles of the hidden ones, so Run works from either.
-const scaleTestsOf = (judge) => judge.scale || ((judge.tests && judge.tests.visible) || []).filter((t) => !Array.isArray(t.steps))
+// Why `scaleOf` for the full file: a file with no `scale` array gets the generic five (JUDGE.md 8.9); the public file already holds the resolved list
+const scaleTestsOf = (judge) => (judge.tests ? (judge.tests.visible || []).filter((t) => !Array.isArray(t.steps)) : scaleOf(judge))
 
 // The first scenario result that carries what the files declared: every scenario loads the same files, so any one of them says the same
 const declaredOf = (results) => {

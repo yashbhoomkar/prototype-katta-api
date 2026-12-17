@@ -15,8 +15,11 @@ const MAX_RESULT_BYTES = 512 * 1024
 const count = (v) => (Number.isInteger(v) && v >= 0 ? v : 0)
 const text = (v) => (typeof v === 'string' ? v : null)
 
+// the group a test belongs to (JUDGE.md 8.9); anything else is the problem's own
+const group = (t) => (t.group === 'generic' ? 'generic' : 'problem')
+
 // a hidden test shows its title and nothing else (JUDGE.md 7.2): no status detail, line count, log, message, step, input, value or traceback
-const hiddenTest = (t) => ({ id: text(t.id), title: text(t.title), hidden: true, status: text(t.status), ...(t.verdict && { verdict: text(t.verdict) }) })
+const hiddenTest = (t) => ({ id: text(t.id), title: text(t.title), group: group(t), hidden: true, status: text(t.status), ...(t.verdict && { verdict: text(t.verdict) }) })
 
 // a visible test keeps its compact result; the log is capped to the per-run limit of JUDGE.md 4 even if core's cap were ever lifted
 const visibleTest = (t) => {
@@ -29,7 +32,7 @@ const visibleTest = (t) => {
 // a scale test: a hidden one shows its title, its status and, when it failed, the message (which is in bands) and nothing else (JUDGE.md 8.6); a visible one
 // shows its bands. Exact figures (`busy`, `latencyMs`) exist only on Run, and are dropped here in case one ever reached a Submit.
 const scaleTest = (t) => {
-  if (t.hidden === true) return { id: text(t.id), title: text(t.title), kind: text(t.kind), hidden: true, status: text(t.status), ...(t.status === 'failed' && { message: text(t.message) }) }
+  if (t.hidden === true) return { id: text(t.id), title: text(t.title), kind: text(t.kind), group: group(t), hidden: true, status: text(t.status), ...(t.status === 'failed' && { message: text(t.message) }) }
   const out = { ...t }
   if (Array.isArray(out.parts)) out.parts = out.parts.map((p) => { const { busy, ...rest } = p; return rest })
   if (Array.isArray(out.functions)) out.functions = out.functions.map((f) => { const { latencyMs, ...rest } = f; return rest })
@@ -51,7 +54,7 @@ const toStored = (r) => {
   const out = { stage: text(r.stage), message: hiddenFailure ? null : text(r.message) }
   out.results = (Array.isArray(r.results) ? r.results : []).filter(isObject).map((t) => (t.hidden === true ? hiddenTest(t) : visibleTest(t)))
   out.hints = (Array.isArray(r.hints) ? r.hints : []).slice(0, 100)
-  if (hiddenFailure) out.failed = { id: text(r.failed.id), title: text(r.failed.title), hidden: true }
+  if (hiddenFailure) out.failed = { id: text(r.failed.id), title: text(r.failed.title), group: group(r.failed), hidden: true }
   else if (isObject(r.failed)) out.failed = r.failed
   // static errors come from the reader's own files and canvas (never from a hidden test), so they are shown as they are, but only on the verdicts that have them
   if ((r.verdict === 'Compile Error' || r.verdict === 'Wiring Error') && Array.isArray(r.errors) && !hiddenFailure) out.errors = r.errors

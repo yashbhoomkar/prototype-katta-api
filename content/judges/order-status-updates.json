@@ -62,7 +62,8 @@
       ],
       "returns": "Status",
       "share": 0.02,
-      "latencyMs": 500
+      "latencyMs": 500,
+      "idempotent": true
     },
     {
       "name": "update_status",
@@ -73,12 +74,19 @@
       ],
       "returns": "Status",
       "share": 0.04,
-      "latencyMs": 500
+      "latencyMs": 500,
+      "idempotent": true
     }
   ],
   "traffic": {
     "peakRps": 1000
   },
+  "topics": [
+    {
+      "name": "status_events",
+      "atLeastOnce": true
+    }
+  ],
   "externals": [
     {
       "name": "push",
@@ -333,110 +341,6 @@
       ]
     },
     {
-      "id": "retry-places-once",
-      "title": "Retrying an order does not place it twice",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "place_order",
-          "args": [
-            "c1",
-            "r1",
-            "k1"
-          ],
-          "as": "o"
-        },
-        {
-          "call": "place_order",
-          "args": [
-            "c1",
-            "r1",
-            "k1"
-          ]
-        },
-        {
-          "expect": {
-            "order_id": "$o.order_id"
-          }
-        },
-        {
-          "expect_query": "get_history",
-          "args": [
-            "$o.order_id"
-          ],
-          "expect": {
-            "events": [
-              {
-                "status": "placed",
-                "seq": 1
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "repeated-update-counts-once",
-      "title": "A courier app that repeats an update changes nothing",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "place_order",
-          "args": [
-            "c1",
-            "r1",
-            "k1"
-          ],
-          "as": "o"
-        },
-        {
-          "call": "update_status",
-          "args": [
-            "$o.order_id",
-            "preparing"
-          ]
-        },
-        {
-          "call": "update_status",
-          "args": [
-            "$o.order_id",
-            "preparing"
-          ]
-        },
-        {
-          "expect": {
-            "status": "preparing",
-            "seq": 2
-          }
-        },
-        {
-          "deliver": true
-        },
-        {
-          "expect_external": "push.send",
-          "times": 1
-        },
-        {
-          "expect_query": "get_history",
-          "args": [
-            "$o.order_id"
-          ],
-          "expect": {
-            "events": [
-              {
-                "status": "placed",
-                "seq": 1
-              },
-              {
-                "status": "preparing",
-                "seq": 2
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
       "id": "status-is-never-stale",
       "title": "A change shows at once, not after a cache expires",
       "hidden": true,
@@ -474,158 +378,6 @@
             "status": "preparing",
             "seq": 2
           }
-        }
-      ]
-    },
-    {
-      "id": "survives-restart",
-      "title": "An order survives a restart of the services",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "place_order",
-          "args": [
-            "c1",
-            "r1",
-            "k1"
-          ],
-          "as": "o"
-        },
-        {
-          "call": "update_status",
-          "args": [
-            "$o.order_id",
-            "preparing"
-          ]
-        },
-        {
-          "fault": "restart_services"
-        },
-        {
-          "call": "get_status",
-          "args": [
-            "$o.order_id"
-          ]
-        },
-        {
-          "expect": {
-            "status": "preparing",
-            "seq": 2
-          }
-        },
-        {
-          "expect_query": "get_history",
-          "args": [
-            "$o.order_id"
-          ],
-          "expect": {
-            "events": [
-              {
-                "status": "placed",
-                "seq": 1
-              },
-              {
-                "status": "preparing",
-                "seq": 2
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "survives-cache-flush",
-      "title": "An order survives an emptied cache",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "place_order",
-          "args": [
-            "c1",
-            "r1",
-            "k1"
-          ],
-          "as": "o"
-        },
-        {
-          "call": "update_status",
-          "args": [
-            "$o.order_id",
-            "preparing"
-          ]
-        },
-        {
-          "call": "get_status",
-          "args": [
-            "$o.order_id"
-          ]
-        },
-        {
-          "fault": "flush_caches"
-        },
-        {
-          "call": "get_status",
-          "args": [
-            "$o.order_id"
-          ]
-        },
-        {
-          "expect": {
-            "status": "preparing",
-            "seq": 2
-          }
-        },
-        {
-          "expect_query": "get_history",
-          "args": [
-            "$o.order_id"
-          ],
-          "expect": {
-            "events": [
-              {
-                "status": "placed",
-                "seq": 1
-              },
-              {
-                "status": "preparing",
-                "seq": 2
-              }
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "id": "duplicate-delivery-notifies-once",
-      "title": "A message delivered twice notifies the customer once",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "place_order",
-          "args": [
-            "c1",
-            "r1",
-            "k1"
-          ],
-          "as": "o"
-        },
-        {
-          "fault": "duplicate_delivery",
-          "topic": "status_events"
-        },
-        {
-          "call": "update_status",
-          "args": [
-            "$o.order_id",
-            "preparing"
-          ]
-        },
-        {
-          "deliver": true
-        },
-        {
-          "expect_external": "push.send",
-          "times": 1
         }
       ]
     },
@@ -684,39 +436,6 @@
           }
         }
       ]
-    }
-  ],
-  "scale": [
-    {
-      "id": "peak",
-      "kind": "load",
-      "scale": 1
-    },
-    {
-      "id": "rush-hour",
-      "kind": "load",
-      "scale": 3,
-      "hidden": true,
-      "title": "A dinner rush is handled"
-    },
-    {
-      "id": "headroom",
-      "kind": "stress",
-      "minHeadroom": 2
-    },
-    {
-      "id": "one-down",
-      "kind": "failure",
-      "remove": "each_part",
-      "scale": 1
-    },
-    {
-      "id": "zone-down",
-      "kind": "failure",
-      "remove": "each_zone",
-      "scale": 1,
-      "hidden": true,
-      "title": "Losing a zone is survived"
     }
   ]
 }

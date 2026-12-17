@@ -365,7 +365,7 @@ test('a wiring break that only a hidden test reaches gives the combined hidden o
   const code = S.replace('    seen = orders', '    if customer_id == "c9":\n        call("noti" + "fier", "expire_unpaid_orders")\n    seen = orders').replace('from katta import db,', 'from katta import call, db,')
   const r = await run({ files: { 'order_service.py': code } })
   assert.equal(r.verdict, 'Wrong Answer')
-  assert.deepEqual(r.failed, { id: 'survives-restart', title: 'An order survives a restart of the services', hidden: true })
+  assert.deepEqual(r.failed, { id: 'survives-restart', title: 'An order survives a restart of the services', hidden: true, group: 'problem' })
   assert.equal(r.message, null)
   assert.equal(r.errors, undefined, 'no file, line or call is named')
 })
@@ -502,7 +502,7 @@ test('a hidden test that fails in any way gives the same combined outcome: Wrong
     if (name === 'a wrong value') code = S.replace('    return row\n', '    return {**row, "total": 1.0} if row.customer_id == "c9" else row\n')
     const r = await run({ files: { 'order_service.py': code }, options: { linesPerScenario: 3000 } })
     assert.equal(r.verdict, 'Wrong Answer', name)
-    assert.deepEqual(r.failed, { id: 'survives-restart', title: 'An order survives a restart of the services', hidden: true }, name)
+    assert.deepEqual(r.failed, { id: 'survives-restart', title: 'An order survives a restart of the services', hidden: true, group: 'problem' }, name)
     const text = JSON.stringify(r)
     for (const leak of ['secret', 'c9', 'ValueError', 'order_service.py', 'ms']) assert.ok(!text.includes(`"${leak}"`) && !text.includes(leak === 'ms' ? '"ms"' : leak), `${name}: ${leak} leaked`)
     assert.equal(r.message, null, name)
@@ -515,7 +515,7 @@ test('a hidden test that fails in any way gives the same combined outcome: Wrong
 test('the hidden entry of the results carries the id and title only, and passed and total count visible tests only', async () => {
   const r = await run({ files: { 'order_service.py': S.replace('    seen = orders', '    if customer_id == "c9":\n        raise ValueError("x")\n    seen = orders') } })
   const hidden = r.results.filter((x) => x.hidden)
-  assert.deepEqual(hidden, [{ id: 'survives-restart', title: 'An order survives a restart of the services', hidden: true, status: 'failed', verdict: 'Wrong Answer' }])
+  assert.deepEqual(hidden, [{ id: 'survives-restart', title: 'An order survives a restart of the services', hidden: true, group: 'problem', status: 'failed', verdict: 'Wrong Answer' }])
   assert.equal(r.passed, 5)
   assert.equal(r.total, 5)
   assert.equal(r.hiddenPassed, false)
@@ -537,11 +537,11 @@ test('every way a hidden scenario can end gives the combined outcome, and every 
       r: { stage: 'scenarios', scenarios: [{ id: 'v', status: vStatus, steps: [], error: { limit: 'scenario', message: 'm', type: 'T', traceback: [] }, lines: 9, ...extra }, { id: 'h', status: hStatus, steps: [], error: { message: 'secret', type: 'Secret', traceback: [{ file: 'a.py', line: 3 }] }, lines: 77, log: ['secret log'] }], stopped: null },
       mode: 'submit', visible, hidden, layout, hints: []
     })
-  const expected = { verdict: 'Wrong Answer', stage: 'run', message: null, passed: 1, total: 1, hiddenPassed: false, failed: { id: 'h', title: 'Hidden title', hidden: true } }
+  const expected = { verdict: 'Wrong Answer', stage: 'run', message: null, passed: 1, total: 1, hiddenPassed: false, failed: { id: 'h', title: 'Hidden title', hidden: true, group: 'problem' } }
   for (const status of ['wrong_answer', 'runtime_error', 'setup_error', 'tle', 'mle', 'timeout', 'protocol', 'crash', 'harness']) {
     const r = build('completed', status)
     assert.deepEqual({ ...r, results: undefined, hints: undefined }, { ...expected, results: undefined, hints: undefined }, status)
-    assert.deepEqual(r.results.filter((x) => x.hidden), [{ id: 'h', title: 'Hidden title', hidden: true, status: 'failed', verdict: 'Wrong Answer' }], status)
+    assert.deepEqual(r.results.filter((x) => x.hidden), [{ id: 'h', title: 'Hidden title', hidden: true, group: 'problem', status: 'failed', verdict: 'Wrong Answer' }], status)
     assert.ok(!JSON.stringify(r).includes('secret'), status)
   }
   const verdicts = { wrong_answer: 'Wrong Answer', runtime_error: 'Runtime Error', setup_error: 'Runtime Error', tle: 'Time Limit Exceeded', mle: 'Memory Limit Exceeded', timeout: 'Judge Timeout' }

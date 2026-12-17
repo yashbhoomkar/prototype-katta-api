@@ -112,9 +112,9 @@ test('a function that no visible test calls successfully is refused', () => {
 })
 
 // Intent: the public form is what every reader downloads, so hidden tests must be reduced to id and title and the expected values of visible ones kept
-test('the public judge hides everything about a hidden test except its id and title', () => {
+test('the public judge hides everything about a hidden test except its id, title and group', () => {
   const pub = publicJudge(fixtureJudge())
-  assert.deepStrictEqual(pub.tests.hidden.map((t) => Object.keys(t).sort()), pub.tests.hidden.map(() => ['id', 'title']))
+  assert.deepStrictEqual(pub.tests.hidden.map((t) => Object.keys(t).sort()), pub.tests.hidden.map(() => ['group', 'id', 'title']))
   assert.ok(pub.tests.hidden.length >= 1)
   assert.ok(pub.tests.visible.some((t) => Array.isArray(t.steps)), 'visible correctness tests keep their steps')
   // the hidden steps and the scale thresholds stay on the server
@@ -167,7 +167,7 @@ test('GET /problems/:slug/judge serves the public judge with an ETag and 304', a
     assert.match(res.headers.get('cache-control'), /public/)
     const body = await res.json()
     assert.deepStrictEqual(body, { judge: publicJudge(fixtureJudge()) })
-    assert.ok(body.judge.tests.hidden.every((t) => Object.keys(t).sort().join() === 'id,title'))
+    assert.ok(body.judge.tests.hidden.every((t) => Object.keys(t).sort().join() === 'group,id,title'))
     const again = await fetch(`${url}/problems/order-status-updates/judge`, { headers: { 'If-None-Match': etag } })
     assert.strictEqual(again.status, 304)
   } finally { server.close() }
