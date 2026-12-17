@@ -15,7 +15,8 @@ From tech.katta.cc and the owner (2026-12-15):
 - **Free, for as long as the owner wants.** No paid fields, no gating, no previews.
 - **Retention:** people should want to come back tomorrow. Progress, a streak, a daily problem and "continue where
   you left off" carry that.
-- **Not now:** list filters, hints, solutions, submissions, a server-side judge.
+- **Not now:** list filters, hints, solutions. Submissions and the judge (Python in each component, Run and Submit)
+  are specified in `JUDGE.md` (draft, 2026-12-16).
 
 ## 2. Rules for every route
 
@@ -55,6 +56,7 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /problems/:slug` | `{ problem, nav, links }` (3.1.1) | exists; `nav` and `links` new (#49) |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
 | `POST /simulate` | Runs a canvas: load, latency, flow and issues per part (3.3.3) | new |
+| `GET /problems/:slug/judge` | The problem's contract, file templates and visible tests (`JUDGE.md` §10) | planned |
 | `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
 
 - **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list
@@ -69,7 +71,7 @@ From tech.katta.cc and the owner (2026-12-15):
     and its optional `related.problems` as `[{ slug, number, title, difficulty }]` (LeetCode's "Similar questions"),
     in the order the file lists them.
   - All three are worked out once at startup; a slug that doesn't exist stops the start, as other links already do.
-  - The problem list drawer is `GET /problems` plus `GET /me/progress` for the ticks; neither changes.
+  - The problem list drawer is `GET /problems` plus `GET /me/progress` for the ticks (and, once the judge exists, the Accepted marks; `JUDGE.md` §9.2).
 - **`/daily`:** the same pick for everyone on a UTC date, chosen by a fixed rotation over the problems and the
   articles, so it needs no database and caches until midnight UTC. The rotation is a pure function of the date, so a
   test can check it.
@@ -101,7 +103,7 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
 | `GET /me/problems/:slug/workspace` | `{ workspace: { answer: { text, version, updatedAt }, canvas: { doc, version, updatedAt } } }`, or `{ workspace: null }` | One read for the whole page. `canvas.doc` is `null` before anything is drawn, `answer.text` is `""` before anything is typed |
 | `PUT /me/problems/:slug/workspace/canvas` | Body `{ canvas, version }`. Returns `{ canvas: { doc, version, updatedAt } }` with `version + 1`; `doc` is the stored (canonical) copy | Canvas autosave |
 | `PUT /me/problems/:slug/workspace/answer` | Body `{ answer, version }`. Returns `{ answer: { text, version, updatedAt } }` with `version + 1` | Answer autosave |
-| `DELETE /me/problems/:slug/workspace` | `204` | "Start over": clears both halves |
+| `DELETE /me/problems/:slug/workspace` | `204` | "Start over": clears both halves (all three once the judge adds `files`, `JUDGE.md` §9.1) |
 
 - **Why two saves:** dragging a part must not resend up to 50,000 characters of answer, and typing in the answer
   must not cause a version conflict with the canvas. Both halves still live in one row, so the page opens with one read.
@@ -286,14 +288,16 @@ It returns:
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }` | One call gives every tick on every list |
-| `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
+| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }`, and once the judge exists also `accepted: { <slug>: <time> }` | One call gives every tick on every list. `problems` holds ticks only, as today; the Accepted marks are their own map, read from the submissions in one indexed query (`JUDGE.md` §9.2) |
+| `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked; once the judge exists, also `acceptedAt` (or `null`) from the submissions | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
 | `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
 
-- **"Solved" is the reader's own word** (owner, 2026-12-15) until submissions exist: there is no judge on the server, nobody else sees
-  it, and nothing is ranked by it. It never goes back to `attempted` by itself.
+- **"Solved" is the reader's own word** (owner, 2026-12-15): nobody else sees it, and nothing is ranked by it. Once the
+  judge exists, an Accepted submission also ticks it, and the separate "Accepted" mark is read from the submissions
+  (`acceptedAt` in the progress reads, `JUDGE.md` §9.2), so unticking never removes it. It never goes back to
+  `attempted` by itself.
 - The `PUT` routes answer `404` for unknown slugs, so a list can never fill with ticks for content that doesn't exist.
   `DELETE` is idempotent: it answers `204` for any slug, so a tick left on removed content can still be cleared.
 
@@ -317,10 +321,11 @@ It returns:
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/sync` | Body `{ progress, workspaces: { <slug>: { answer, canvas, updatedAt } }, activity: [dates] }` from `localStorage`. Returns `/me/progress` and `/me/stats` after the merge |
+| `POST /me/sync` | Body `{ progress: { <kind>: { <slug>: { status, at } } }, workspaces: { <slug>: { answer: { text, updatedAt }, canvas: { doc, updatedAt } } }, activity: [dates] }`; sent from `localStorage`; each half is merged on its own, the newer copy winning (files are uploaded after the sync with their own `PUT`, `JUDGE.md` §9.1). The frontend that sends this shape ships with the API that reads it; until every open page has reloaded, the API also accepts the old shape (`answer` as text, `canvas` as a document and one `updatedAt`), applying that one time to both halves. A workspace entry is the old shape exactly when it has a top-level `updatedAt` (the new shape keeps `updatedAt` inside each half); an old-shape entry may lack `answer` or `canvas`, and a test covers one with a canvas only. Returns `/me/progress` and `/me/stats` after the merge |
 
-- Merge rules: a tick is kept if either side has it (the higher status wins); a workspace keeps the newer
-  `updatedAt`; activity dates are joined.
+- Merge rules: a tick is kept if either side has it (the higher status wins); each half of a workspace (`answer`, `canvas`) keeps the copy with the newer `updatedAt`, independently,
+  and a half the sync replaces is written as an autosave writes it (its `version` goes up by one, so another tab still
+  holding the old version gets `409`); activity dates are joined.
 - One request and one batched write per collection, whatever the size (at most 1 MB).
 
 ## 4. Storage (MongoDB, database `techkatta_v2`)
@@ -330,12 +335,13 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | Collection | One row per | Fields | Index |
 |---|---|---|---|
 | `users` (exists) | person | adds `timezone`, `streak { current, longest, lastDay }` | `googleSub` unique |
-| `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` | unique `(userId, kind, slug)` |
-| `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, updatedAt` | unique `(userId, problem)` |
+| `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` (the Accepted mark lives in `submissions`, `JUDGE.md` §9.2) | unique `(userId, kind, slug)` |
+| `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
 
 - The streak is kept on the user row and updated in the same request that records the activity, so
   `GET /me/stats` reads one user row and two small counts, not a year of days.
+- The judge adds a `files` half to `workspaces` and a `submissions` collection (`JUDGE.md` §9).
 - **Account deletion** gets one line each for `progress`, `workspaces` and `activity` in
   `services/accountDeletion.js`.
 
@@ -353,8 +359,8 @@ block.
 
 - **Hints and the solution:** `GET /problems/:slug/hints`, `GET /problems/:slug/solution`, separate from the problem
   so the problem response never carries them (`13-PROBLEM-FORMAT.md` §4).
-- **Submissions and a judge:** `POST /me/problems/:slug/submissions` and the history. A judged "solved" makes a
-  leaderboard possible.
+- **Submissions and a judge:** now specified in `JUDGE.md` (files per component in Python, Run in the browser,
+  Submit on the server, load, stress and failure tests). A judged "solved" makes a leaderboard possible.
 - **Filters and search** on the list, bookmarks and lists, notes per problem, milestones (first problem solved,
   7-day streak), reminder emails (only with consent), LLD problems.
 
