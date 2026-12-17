@@ -1,6 +1,7 @@
 'use strict'
 // Why this file exists: JUDGE.md 5.3 says a cache has a real TTL on the virtual clock and real eviction at
 // max_items, so a design that forgets to set a TTL or sizes a cache too small fails the way it would for real.
+const { SdkError } = require('./errors')
 const { keyOf, clone } = require('./values')
 
 const EVICTIONS = ['lru', 'lfu', 'fifo']
@@ -37,11 +38,17 @@ class CacheState {
 
   // set(key, value, ttl): ttl in seconds overrides the file's ttl_seconds; None (null) uses the file's
   set(key, value, ttl) {
+    // Why checked here: the Cache(...) line is validated by the SDK, but a per-call ttl reaches the supervisor as it was
+    // typed. A string would make `now + ttl` a string, a negative one an entry that is dead on arrival, and a bool
+    // (true is 1 to JavaScript) a one-second ttl nobody asked for; each is the reader's mistake, so each is theirs to see.
+    if (ttl !== null && ttl !== undefined && (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl <= 0)) throw new SdkError('ValueError', 'ttl must be a positive number of seconds or None')
     const k = keyOf(key)
     const seconds = ttl === null || ttl === undefined ? this.ttl : ttl
-    const had = this.entries.has(k)
-    if (had && this.eviction !== 'fifo') this.entries.delete(k) // re-inserting moves it to the end; fifo keeps its place
-    this.entries.set(k, { value: clone(value), expires: seconds === null ? null : this.clock.now() + seconds, hits: 0 })
+    const prior = this.entries.get(k)
+    if (prior && this.eviction !== 'fifo') this.entries.delete(k) // re-inserting moves it to the end; fifo keeps its place
+    // Why the old hit count is kept: an overwrite is not a fresh entry, and resetting it to 0 would make the hottest key
+    // of an lfu cache the first victim just because it was refreshed.
+    this.entries.set(k, { value: clone(value), expires: seconds === null ? null : this.clock.now() + seconds, hits: prior ? prior.hits : 0 })
     if (this.maxItems !== null && this.entries.size > this.maxItems) this._evict(k)
   }
 

@@ -21,6 +21,11 @@ const LOAD_ORDER = { store: 0, cache: 1, topic: 2, schedule: 3, service: 4 }
 // the ops Python may ask for; anything else is a broken protocol, never a call into JavaScript
 const SDK_OPS = new Set(['call', 'db_open', 'db', 'tx', 'cache', 'publish', 'external', 'new_id', 'now', 'log'])
 
+// the db operations that change data; the trace tells reads from writes for the scale stage (JUDGE.md 5.4)
+const WRITES = new Set(['insert', 'put', 'update', 'delete'])
+
+const CACHE_OPS = new Set(['get', 'set', 'delete'])
+
 const reply = (obj) => JSON.stringify(obj)
 
 class Engine {
@@ -106,7 +111,10 @@ class Engine {
 
   sdk(op, a) {
     try {
-      return reply(this[`op_${op}`](a))
+      // Why before the op: a call that fails a check (a wiring error, a bad argument, a duplicate key) still cost the
+      // supervisor a message, and a loop of them must hit the SDK cap like any other loop and not run on to the backstop.
+      const ev = this.begin_op(op, a)
+      return reply(this[`op_${op}`](a, ev))
     } catch (e) {
       if (e instanceof SdkError) return reply({ e: { cls: e.cls, msg: e.message, ...e.extra } })
       throw e
@@ -135,10 +143,39 @@ class Engine {
     throw new SdkError('_Abort', 'stopped')
   }
 
-  // counts and the trace (JUDGE.md 5.4: what each function actually did)
+  // counts and the trace (JUDGE.md 5.4: what each function actually did). Returns the trace event, so an op can add
+  // what it only learns by running (a cache hit, a table's access path) to the event it already started.
   tally(op, target, detail = {}) {
-    this.world.record({ root: this.rootId, part: this.caller.part, fn: this.caller.fn, op, target, ...detail })
+    const ev = { root: this.rootId, part: this.caller.part, fn: this.caller.fn, op, target, ...detail }
+    this.world.record(ev)
     this.countCall(op)
+    return ev
+  }
+
+  // Counts and traces one bridge op before it is looked at. Why it names the op from the raw arguments: the checks
+  // that can throw (an unknown part, a wiring error, a bad row) run after this, so nothing here may throw either;
+  // String() keeps a malformed message a plain label, never a TypeError.
+  begin_op(op, a) {
+    const x = a !== null && typeof a === 'object' ? a : {}
+    switch (op) {
+      case 'call':
+        return this.tally('call', `${x.svc}.${x.fn}`)
+      case 'db_open':
+        return this.tally('db_open', String(x.store))
+      case 'db':
+        return this.tally(`db_${WRITES.has(x.op) ? 'write' : 'read'}`, `${x.store}.${x.table}`, { dbOp: String(x.op) })
+      case 'tx':
+        return this.tally('tx', String(x.store), { action: String(x.action) })
+      case 'cache':
+        // an op that is not get, set or delete is counted under one label, so a forged message cannot make endless op names
+        return this.tally(CACHE_OPS.has(x.op) ? `cache_${x.op}` : 'cache_invalid', String(x.name))
+      case 'publish':
+        return this.tally('publish', String(x.topic))
+      case 'external':
+        return this.tally('external', `${x.name}.${x.fn}`)
+      default:
+        return this.tally(op, null) // new_id, now, log
+    }
   }
 
   part(name, kind) {
@@ -151,10 +188,14 @@ class Engine {
     const p = this.part(svc, 'service')
     if (!Array.isArray(args)) throw new Error('args must be a list')
     this.checkArrow(p.name, 'call')
-    if (!this.world.functions.get(p.name).has(fn)) throw new SdkError('AttributeError', `service '${svc}' has no function '${fn}'`)
+    // Why checked: a file can call another service while it is being imported, before that service (or the copy the
+    // round robin picks) has been loaded. It is the reader's ordering mistake, so it reaches them as their own error;
+    // without the check the missing function table was a TypeError, reported as a bug in the judge.
+    const functions = this.world.functions.get(p.name)
+    if (!functions || !this.world.isLoaded(p.name, this.world.peekCopy(p.name))) throw new SdkError('KattaError', `service ${svc} is not loaded yet`)
+    if (!functions.has(fn)) throw new SdkError('AttributeError', `service '${svc}' has no function '${fn}'`)
     // call depth 20 (JUDGE.md 5.3): the depth is the number of running frames
     if (this.frames.length >= this.options.maxCallDepth) throw new SdkError('CallDepthError', `call depth ${this.options.maxCallDepth} exceeded`)
-    this.tally('call', `${svc}.${fn}`)
     const copy = this.world.nextCopy(p.name)
     this.frames.push({ part: p.name, copy, fn, kind: 'call', awaitingReturn: true })
     return { run: { kind: 'call', part: p.name, copy, fn, args } }
@@ -185,7 +226,7 @@ class Engine {
     return { r: { kind: s.kind, family: s.family, tables: Object.fromEntries([...s.tables].map(([n, t]) => [n, t.def])) } }
   }
 
-  op_db({ store, table, op, args }) {
+  op_db({ store, table, op, args }, ev) {
     const p = this.part(store, 'store')
     this.checkArrow(p.name, 'db')
     const s = this.world.stores.get(p.name)
@@ -194,8 +235,7 @@ class Engine {
     const t = s.table(table)
     // the writing frame is told to the store so an undo log only holds the writes of the frame that opened the transaction
     const out = s.as(this.caller, () => t[op](...args))
-    const write = ['insert', 'put', 'update', 'delete'].includes(op)
-    this.tally(`db_${write ? 'write' : 'read'}`, `${store}.${table}`, { dbOp: op, access: out.access })
+    ev.access = out.access // known only after the lookup ran
     return { r: out.value }
   }
 
@@ -211,22 +251,21 @@ class Engine {
     return { r: null }
   }
 
-  op_cache({ name, op, key, value, ttl }) {
+  op_cache({ name, op, key, value, ttl }, ev) {
     const p = this.part(name, 'cache')
     this.checkArrow(p.name, 'cache')
     const c = this.world.caches.get(p.name)
     if (op === 'get') {
       const out = c.get(key)
-      this.tally('cache_get', name, { hit: out.hit })
+      ev.hit = out.hit
       return { r: out.value }
     }
     if (op === 'set') {
       c.set(key, value, ttl)
-      this.tally('cache_set', name, { ttl: ttl ?? null })
+      ev.ttl = ttl ?? null
       return { r: null }
     }
     if (op === 'delete') {
-      this.tally('cache_delete', name)
       return { r: c.delete(key) }
     }
     throw new SdkError('AttributeError', `a cache has get, set and delete, not '${op}'`)
@@ -235,7 +274,6 @@ class Engine {
   op_publish({ topic, msg }) {
     const p = this.part(topic, 'topic')
     this.checkArrow(p.name, 'publish')
-    this.tally('publish', topic)
     this.world.pending.push({ topic: p.name, msg: clone(msg) })
     return { r: null }
   }
@@ -243,17 +281,14 @@ class Engine {
   op_external({ name, fn, args }) {
     const p = this.part(name, 'external')
     this.checkArrow(p.name, 'external')
-    this.tally('external', `${name}.${fn}`)
     return { r: this.world.externals.get(p.name).call(fn, args) }
   }
 
   op_new_id() {
-    this.countCall('new_id')
     return { r: this.world.ids.next() }
   }
 
   op_now() {
-    this.countCall('now')
     return { r: this.world.clock.now() }
   }
 
@@ -302,6 +337,7 @@ class Engine {
   async loadPart(part, copy) {
     this.world.currentLoad = part.name
     const out = await this.runTop({ kind: 'load', part: part.name, part_kind: part.kind, copy })
+    if (out.kind === 'ok') this.world.markLoaded(part.name, copy)
     if (out.kind === 'ok' && copy === 0) {
       try {
         this.world.declare(part, out.value)
@@ -341,6 +377,7 @@ class Engine {
   async restartServices() {
     const services = [...this.parts.values()].filter((p) => p.kind === 'service')
     await this.host.call('unload', { parts: services.map((p) => p.name) })
+    for (const p of services) this.world.markUnloaded(p.name)
     for (const p of services) {
       for (let copy = 0; copy < this.world.copiesOf(p.name); copy++) {
         const out = await this.loadPart(p, copy)

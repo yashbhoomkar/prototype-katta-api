@@ -26,6 +26,7 @@ class World {
     this.pending = [] // published messages waiting for a deliver step: { topic, msg }
     this.duplicate = new Map() // topic -> how many more messages are delivered twice
     this.rr = new Map() // service -> how many calls it has had, for the round-robin over its copies
+    this.loaded = new Set() // `${service}#${copy}` of every service copy whose file has finished loading
     this.counts = { sdkCalls: 0, byPart: {} }
     this.trace = []
     this.traceDropped = 0
@@ -36,6 +37,24 @@ class World {
   // number of copies a service runs as: at least two, so state kept in a Python global is caught (JUDGE.md 5.3)
   copiesOf(service) {
     return Math.max(2, this.parts.get(service).copies || 2)
+  }
+
+  // which copy the next call would go to, without taking its turn (a refused call must not move the round robin)
+  peekCopy(service) {
+    return (this.rr.get(service) || 0) % this.copiesOf(service)
+  }
+
+  // Why tracked: a call made while a file is still being imported can name a service or a copy that has not finished loading
+  markLoaded(service, copy) {
+    this.loaded.add(`${service}#${copy}`)
+  }
+
+  markUnloaded(service) {
+    for (const k of [...this.loaded]) if (k.startsWith(`${service}#`)) this.loaded.delete(k)
+  }
+
+  isLoaded(service, copy) {
+    return this.loaded.has(`${service}#${copy}`)
   }
 
   // round robin: the n-th call of a service goes to copy n mod copies, the same order in every run (JUDGE.md 6)

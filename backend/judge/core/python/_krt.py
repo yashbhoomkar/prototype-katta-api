@@ -274,7 +274,11 @@ def _invoke(run):
     args = list(run.get('args', []))
     sig = run.get('sig')
     if sig:
-        args = [_ksdk._convert(a, t, _kviews.CONTRACT_TYPES) for a, t in zip(args, sig)]
+        # Why the rest is passed on as it came: zip() stops at the shorter list, so an argument beyond the contract's
+        # signature was silently dropped and the function ran with fewer arguments than the test sent. Passing it on
+        # lets the function itself accept it or raise the TypeError its own signature gives.
+        n = len(sig)
+        args = [_ksdk._convert(a, t, _kviews.CONTRACT_TYPES) for a, t in zip(args[:n], sig)] + args[n:]
     return fn(*args)
 
 

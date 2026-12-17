@@ -49,6 +49,23 @@ test('insert checks the declared fields, fills defaults and refuses a taken key 
   assert.match(thrown(() => t.insert(row('o3', 'c3', 'k1'))).message, /unique field Orders.idempotency_key/)
 })
 
+test('None on a unique field is "no value": any number of rows may have it, and find(None) still finds them', () => {
+  // Regression: None was indexed like a value, so a second row without an idempotency key was a DuplicateKeyError
+  const t = sqlStore().table('Orders')
+  t.insert(row('o1', 'c1', null))
+  t.insert(row('o2', 'c1', null))
+  t.insert(row('o3', 'c2', 'k1'))
+  assert.equal(thrown(() => t.insert(row('o4', 'c3', 'k1'))).cls, 'DuplicateKeyError', 'a real value is still unique')
+  assert.deepEqual(t.find({ idempotency_key: null }).value.map((r) => r.id), ['o1', 'o2'], 'a search for None is a scan of rows, not a lookup of an index that has none')
+  assert.equal(t.find({ idempotency_key: null, customer_id: 'c1' }).access, 'index', 'another index can still answer')
+  t.update('o3', { idempotency_key: null })
+  assert.equal(t.find({ idempotency_key: 'k1' }).value.length, 0, 'the old value left the index')
+  t.update('o1', { idempotency_key: 'k1' })
+  assert.equal(thrown(() => t.update('o2', { idempotency_key: 'k1' })).cls, 'DuplicateKeyError')
+  t.delete('o2')
+  assert.deepEqual(t.find({ idempotency_key: null }).value.map((r) => r.id), ['o3'])
+})
+
 test('stored rows are copies: changing what a read returned does not change the store', () => {
   const t = sqlStore().table('Orders')
   const input = row('o1', 'c1', 'k1')
@@ -224,6 +241,35 @@ test('a cache evicts at max_items: lru drops the least recently used, fifo the o
   one.set('b', 2)
   assert.equal(one.get('b').value, 2, 'the entry just written is never the victim')
   assert.equal(one.size(), 1)
+})
+
+test('a ttl passed to set must be a finite positive number or None: anything else is a ValueError for the reader', () => {
+  // Regression: a string, a bool, zero or a negative number used to be stored as it came and made an entry that never
+  // expires or is dead on arrival; the cache must also be unchanged by the refused call.
+  const c = new CacheState('c', { ttl_seconds: 60 }, new Clock())
+  for (const bad of ['5', true, false, 0, -1, NaN, Infinity, {}, [5]]) {
+    const e = thrown(() => c.set('k', 1, bad))
+    assert.ok(e instanceof SdkError, `${JSON.stringify(bad)} is refused`)
+    assert.equal(e.cls, 'ValueError')
+  }
+  assert.equal(c.size(), 0, 'a refused set stores nothing')
+  c.set('k', 1, undefined)
+  c.set('k', 2, null)
+  c.set('k', 3, 0.5)
+  assert.equal(c.get('k').value, 3, 'None, undefined and a positive number are fine')
+})
+
+test('overwriting a key keeps its hit count, so lfu evicts the least used and not the one just refreshed', () => {
+  // Regression: set() reset hits to 0, so refreshing the hottest key made it the next victim
+  const lfu = new CacheState('c', { eviction: 'lfu', max_items: 2 }, new Clock())
+  lfu.set('hot', 1)
+  lfu.set('cold', 2)
+  for (let i = 0; i < 3; i++) lfu.get('hot')
+  lfu.get('cold')
+  lfu.set('hot', 10) // refreshed: it is still the most used
+  lfu.set('new', 3)
+  assert.equal(lfu.get('cold').hit, false, 'cold (1 hit) is the victim')
+  assert.equal(lfu.get('hot').value, 10)
 })
 
 test('flush empties a cache, a cache value is a copy', () => {

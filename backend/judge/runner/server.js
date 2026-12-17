@@ -9,6 +9,11 @@ const { runJob } = require('./job')
 // a request is one frame: a 4-byte big-endian length and then JSON. 4 MB is far above a 200 KB set of files.
 const MAX_FRAME = 4 * 1024 * 1024
 
+// How often a half-closed caller is checked for being gone. Why: once the caller has said "that is my whole request"
+// (a half-close), the socket stays readable-ended whether the caller waits for the answer or has vanished, and only a
+// write tells the two apart; an empty write is a harmless way to ask.
+const GONE_CHECK_MS = 200
+
 const frame = (obj) => {
   const body = Buffer.from(JSON.stringify(obj))
   const head = Buffer.alloc(4)
@@ -19,16 +24,29 @@ const frame = (obj) => {
 // The runner is the judge of whether it is idle, not the API's memory (JUDGE.md 6.1): `busy` is this flag.
 const createRunnerServer = ({ socketPath, pool, backstopMs, log = () => {} }) => {
   let busy = false
-  const server = net.createServer((sock) => {
+  // allowHalfOpen: a caller may send its frame and then shut down its writing side (sock.end()) while it waits for the
+  // answer; without this flag Node closes our side too at that moment and the done frame could never be sent
+  const server = net.createServer({ allowHalfOpen: true }, (sock) => {
     let chunks = []
     let size = 0
     let handled = false
+    let watch = null
     const abort = new AbortController()
     // a caller that disconnects before the answer frees the slot at once (the API restarted, or gave up)
     sock.on('close', () => {
+      clearInterval(watch)
       if (busy && handled) abort.abort()
     })
     sock.on('error', () => {})
+    sock.on('end', () => {
+      // the caller finished writing. A frame that is not whole by now never will be: nothing to wait for, so the socket is dropped.
+      if (!handled) return sock.destroy()
+      // A whole request and a half-close is a normal caller waiting for its answer, so this alone aborts nothing. A
+      // caller that is really gone shows up only as a failed write, so the check is an empty write: it fails, and the
+      // socket closes, only when nobody is there to read the answer.
+      watch = setInterval(() => sock.write(Buffer.alloc(0)), GONE_CHECK_MS)
+      watch.unref()
+    })
     sock.on('data', (chunk) => {
       if (handled) return
       chunks.push(chunk)

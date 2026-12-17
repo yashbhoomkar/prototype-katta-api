@@ -33,11 +33,20 @@ class StoreTable {
     // equality indexes: field -> (value text -> set of key texts); they make find() on that field a lookup instead of a scan
     this.index = new Map(this.indexed.map((f) => [f, new Map()]))
     this.fieldNames = new Set(def.fields.map((f) => f.name))
+    this.uniqueSet = new Set(def.unique || [])
+  }
+
+  // Why None is not a value of a unique field: in SQL a unique column holds any number of NULLs (a nullable email, an
+  // optional idempotency key), so None is "no value" and is neither checked nor indexed. A find(field=None) therefore
+  // cannot use that index either (see find), or it would answer "nothing" for rows that have it.
+  _unindexed(f, value) {
+    return (value === null || value === undefined) && this.uniqueSet.has(f)
   }
 
   // every insert or update of a unique field checks this first, so uniqueness is real and not only declared
   _checkUnique(row, ownKey) {
     for (const f of this.def.unique || []) {
+      if (this._unindexed(f, row[f])) continue
       const hit = this.index.get(f).get(keyOf(row[f]))
       if (hit && [...hit].some((k) => k !== ownKey)) throw new SdkError('DuplicateKeyError', `duplicate value for unique field ${this.def.name}.${f}`)
     }
@@ -45,6 +54,7 @@ class StoreTable {
 
   _indexAdd(k, row) {
     for (const [f, map] of this.index) {
+      if (this._unindexed(f, row[f])) continue
       const vk = keyOf(row[f])
       if (!map.has(vk)) map.set(vk, new Set())
       map.get(vk).add(k)
@@ -53,6 +63,7 @@ class StoreTable {
 
   _indexRemove(k, row) {
     for (const [f, map] of this.index) {
+      if (this._unindexed(f, row[f])) continue // it was never added
       const vk = keyOf(row[f])
       const set = map.get(vk)
       if (set) {
@@ -181,11 +192,13 @@ class StoreTable {
       access = 'key'
     } else {
       // the most selective usable index: a unique field first, then any indexed field
-      const pick = names.find((f) => (this.def.unique || []).includes(f)) || names.find((f) => this.index.has(f))
+      // (a None on a unique field is not in its index, so that field cannot answer for it: the search falls back to another index or a scan)
+      const usable = names.filter((f) => !this._unindexed(f, equals[f]))
+      const pick = usable.find((f) => this.uniqueSet.has(f)) || usable.find((f) => this.index.has(f))
       if (pick) {
         const set = this.index.get(pick).get(keyOf(equals[pick]))
         candidates = set ? [...set].map((k) => this.rows.get(k)) : []
-        access = (this.def.unique || []).includes(pick) ? 'unique' : 'index'
+        access = this.uniqueSet.has(pick) ? 'unique' : 'index'
       } else {
         candidates = [...this.rows.values()]
       }

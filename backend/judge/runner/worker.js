@@ -10,12 +10,16 @@ const { installHarness, PYODIDE_OPTIONS } = require('../core/pyinit')
 const { limitMemoryMax } = require('./wasmLimits')
 
 const post = parentPort.postMessage.bind(parentPort)
-const state = { oom: false }
+// requested: the biggest heap size the program ever asked emscripten for; oom: a request that the wasm maximum refused
+const state = { oom: false, requested: 0 }
 
 // ---- memory: JUDGE.md 6.1 "Memory" ----
 // Why patch WebAssembly.instantiate: this is the only place the module bytes pass through before they are compiled.
 // Why wrap emscripten_resize_heap: it is what the allocator calls when it needs more memory; a `false` answer means the
 // program needed more than the maximum, which is Memory Limit Exceeded even when the Python code catches the MemoryError.
+// Why the wrapper also records the size asked for: emscripten grows the heap about 20% past what was requested (spare
+// room for the next allocation), so HEAPU8.byteLength can read 260 MB for a program that needed 221 MB. Judging the
+// program's own request (JUDGE.md 5.3) keeps a program under the limit from failing on the allocator's headroom.
 const realInstantiate = WebAssembly.instantiate
 WebAssembly.instantiate = function (source, imports) {
   const isBytes = source instanceof ArrayBuffer || ArrayBuffer.isView(source)
@@ -25,6 +29,7 @@ WebAssembly.instantiate = function (source, imports) {
     if (env && typeof env.emscripten_resize_heap === 'function') {
       const resize = env.emscripten_resize_heap
       env.emscripten_resize_heap = (size) => {
+        if (size > state.requested) state.requested = size
         const ok = resize(size)
         if (!ok) state.oom = true
         return ok
@@ -76,8 +81,9 @@ const start = async () => {
   const dispatch = installHarness(py, bridge)
   stripHostGlobals()
   state.oom = false
-  // the memory size is read here, in JavaScript, outside Python's reach: WebAssembly memory never shrinks, so the current size is the high-water mark
-  const memory = () => ({ highWater: py._module.HEAPU8.byteLength, oom: state.oom })
+  // The size is tracked here, in JavaScript, outside Python's reach: WebAssembly memory never shrinks, so the largest request is the high-water mark.
+  // Why the byteLength fallback: a program that never had to grow the heap made no request, and its size is the starting one.
+  const memory = () => ({ highWater: state.requested || py._module.HEAPU8.byteLength, oom: state.oom })
 
   parentPort.on('message', (m) => {
     if (m.t === 'call') {

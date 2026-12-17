@@ -162,6 +162,15 @@ test('memory that grows over several steps is counted at the end of each step', 
   assert.ok(done >= 2 && done < 8, `${done} steps finished before the limit`)
 })
 
+test('a program under the limit passes even when the allocator overgrew the heap past it', async () => {
+  // Regression: emscripten grows the heap about 20% beyond a request, so this 210 MB program (about 235 MB with Python
+  // itself) made the heap 258 MB wide and was judged on that width. Only what the program asked for is judged.
+  const src = 'hog = []\ndef grow(mb):\n    hog.append(bytearray(mb * 1024 * 1024))\n    return len(hog)\n'
+  const r = await runJob(pool, job(src, [{ id: 'a', steps: [{ call: 'grow', args: [190] }, { call: 'grow', args: [20] }] }]))
+  assert.equal(r.scenarios[0].status, 'completed')
+  assert.deepEqual(r.scenarios[0].steps.map((s) => s.ok), [true, true])
+})
+
 test('the 30 s backstop: a long built-in call is cut off by the supervisor, with the scenario named', async () => {
   // sum(range(...)) is one C call: the line count never sees it, so only the wall-clock backstop can stop it. The
   // backstop is configurable here (3 s) so the test is fast; production uses BACKSTOP_MS.
@@ -222,14 +231,17 @@ const ask = (socketPath, body, { raw, end = false } = {}) =>
   new Promise((resolve, reject) => {
     const sock = net.createConnection(socketPath)
     const chunks = []
-    sock.on('connect', () => sock.write(raw || frame(body)))
+    // the half-close (end) goes right after the write: ending before the connect would make the write a write-after-end
+    sock.on('connect', () => {
+      sock.write(raw || frame(body))
+      if (end) sock.end()
+    })
     sock.on('data', (c) => chunks.push(c))
     sock.on('error', reject)
     sock.on('close', () => {
       const buf = Buffer.concat(chunks)
       resolve(buf.length >= 4 ? JSON.parse(buf.subarray(4, 4 + buf.readUInt32BE(0)).toString()) : null)
     })
-    if (end) sock.end()
   })
 
 // a runner on a temp socket with its own pool, closed when the callback ends
@@ -296,6 +308,33 @@ test('a caller that disconnects frees the runner at once', async () => {
     await new Promise((r) => sock.on('connect', r))
     sock.write(frame({ attempt: 1, job: job('def slow():\n    return sum(range(10 ** 11))\n', [{ id: 'a', steps: [{ call: 'slow' }] }]) }))
     for (let i = 0; i < 200 && !runner.isBusy(); i++) await new Promise((r) => setTimeout(r, 25))
+    assert.equal(runner.isBusy(), true)
+    sock.destroy()
+    for (let i = 0; i < 200 && runner.isBusy(); i++) await new Promise((r) => setTimeout(r, 50))
+    assert.equal(runner.isBusy(), false, 'the slot is free long before the 30 s backstop')
+  })
+})
+
+test('a caller that half-closes after its frame (sock.end()) still gets the done frame', async () => {
+  // Regression: the server used to close its side the moment the caller shut down writing, so the answer was lost.
+  await withRunner(async ({ socketPath }) => {
+    const r = await ask(socketPath, { attempt: 'half', job: job('def f():\n    return 5\n', [{ id: 'a', steps: [{ call: 'f' }] }]) }, { end: true })
+    assert.equal(r.status, 'done')
+    assert.equal(r.attempt, 'half')
+    assert.equal(r.result.scenarios[0].steps[0].value, 5)
+  })
+})
+
+test('a caller that half-closes and then goes away still frees the runner', async () => {
+  // Why: allowing half-close must not bring back the leak that the disconnect test above guards against
+  await withRunner(async ({ socketPath, runner }) => {
+    const sock = net.createConnection(socketPath)
+    await new Promise((r) => sock.on('connect', r))
+    sock.write(frame({ attempt: 1, job: job('def slow():\n    return sum(range(10 ** 11))\n', [{ id: 'a', steps: [{ call: 'slow' }] }]) }))
+    sock.end()
+    for (let i = 0; i < 200 && !runner.isBusy(); i++) await new Promise((r) => setTimeout(r, 25))
+    assert.equal(runner.isBusy(), true)
+    await new Promise((r) => setTimeout(r, 300)) // a waiting caller is not mistaken for a gone one
     assert.equal(runner.isBusy(), true)
     sock.destroy()
     for (let i = 0; i < 200 && runner.isBusy(); i++) await new Promise((r) => setTimeout(r, 50))

@@ -130,6 +130,7 @@ _ERRORS = {
     'WiringError': WiringError,
     'AttributeError': AttributeError,
     'KattaError': KattaError,
+    'ValueError': ValueError,  # Why: a bad argument the supervisor refuses (a cache ttl) is the reader's ValueError, as it would be in their own code
 }
 
 

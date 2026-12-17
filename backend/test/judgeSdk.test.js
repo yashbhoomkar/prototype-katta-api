@@ -560,3 +560,93 @@ def one(order):
   assert.deepEqual(r.scenarios[0].steps[0].value, [true, true, true, 'OrderItem', true, true, 2, true, true])
   assert.deepEqual(r.scenarios[0].steps[1].value, [true, false], 'an absent optional stays None')
 })
+
+// --- second review: caps counted at the start of every op, load-time calls, cache ttl and extra arguments ---
+
+// Why: ops that threw before they were tallied (a failing insert) and ops that were never tallied (log, a transaction)
+// let a loop of them run to the line budget or the backstop instead of ending at the SDK cap
+test('every bridge op counts toward the SDK cap and the trace, even one that fails: a failing insert, log and a transaction', async () => {
+  const body = (loop) => `from katta import db, log\ndef spin():\n${loop}\n`
+  const loops = {
+    'failing inserts': '    t = db("orders_db").Orders\n    for i in range(20000):\n        try:\n            t.insert({"id": "x"})\n        except Exception:\n            pass',
+    log: '    for i in range(20000):\n        log("x")',
+    transactions: '    s = db("orders_db")\n    for i in range(6000):\n        with s.transaction():\n            pass'
+  }
+  for (const [what, loop] of Object.entries(loops)) {
+    const sc = await run(body(loop), [{ call: 'spin' }])
+    assert.equal(sc.status, 'tle', what)
+    assert.equal(sc.error.limit, 'sdk_calls', `${what} end at the SDK cap`)
+  }
+  const one = await run(
+    'from katta import db, log\ndef go():\n    try:\n        db("orders_db").Orders.insert({"id": "x"})\n    except Exception:\n        pass\n    log("hi")\n    with db("orders_db").transaction():\n        pass\n',
+    [{ call: 'go' }]
+  )
+  const ops = one.trace.map((e) => e.op)
+  assert.deepEqual(ops, ['db_open', 'db_write', 'log', 'tx', 'tx'], 'the failed insert, the log call and the transaction are all in the trace')
+  assert.equal(one.counts.sdkCalls, 5)
+  assert.equal(one.counts.byPart.svc.db_write, 1)
+})
+
+test('a call at import time to a service that is not loaded yet is the reader\'s error, not a harness bug', async () => {
+  // a.py loads before b.py (names in order), so b is not there when a's top level calls it
+  const r = await judge({
+    files: { 'a.py': 'from katta import call\ncall("b", "f")\ndef g():\n    return 1\n', 'b.py': 'def f():\n    return 2\n' },
+    parts: [{ name: 'a', kind: 'service' }, { name: 'b', kind: 'service' }],
+    scenarios: [{ id: 's', steps: [{ call: 'g' }] }]
+  })
+  assert.equal(r.internalError, null, 'not reported as a bug in the judge')
+  assert.equal(r.scenarios[0].status, 'setup_error')
+  assert.equal(r.scenarios[0].error.type, 'KattaError')
+  assert.match(r.scenarios[0].error.message, /service b is not loaded yet/)
+  // a service calling itself while it loads: its first copy is not loaded either
+  const self = await judge({
+    files: { 'a.py': 'from katta import call\ncall("a", "g")\ndef g():\n    return 1\n' },
+    parts: [{ name: 'a', kind: 'service' }],
+    scenarios: [{ id: 's', steps: [{ call: 'g' }] }]
+  })
+  assert.equal(self.internalError, null)
+  assert.match(self.scenarios[0].error.message, /service a is not loaded yet/)
+})
+
+test('a call at import time that the round robin sends to a copy that has not finished loading is refused too', async () => {
+  // The cache tells the second copy from the first: copy 0 only sets the flag; copy 1, while it loads, calls its own
+  // service twice. The first call goes to copy 0 (loaded), the second to copy 1, which is still importing.
+  const src = 'from katta import call, cache\nc = cache("menu_cache")\nif c.get("loaded"):\n    call("svc", "g")\n    call("svc", "g")\nc.set("loaded", True)\ndef g():\n    return 1\n'
+  const sc = await run(src, [{ call: 'g' }])
+  assert.equal(sc.status, 'setup_error')
+  assert.equal(sc.error.copy, 1)
+  assert.match(sc.error.message, /service svc is not loaded yet/)
+})
+
+test('a ttl that is not a positive number is a ValueError the reader can catch; the cache is untouched', async () => {
+  const sc = await run(
+    `
+from katta import cache
+def bad():
+    c = cache("menu_cache")
+    out = []
+    for ttl in ["5", True, 0, -1]:
+        try:
+            c.set("k", 1, ttl=ttl)
+            out.append("stored")
+        except ValueError as e:
+            out.append(type(e).__name__)
+    return [out, c.get("k")]
+def good():
+    c = cache("menu_cache")
+    c.set("k", 1, ttl=2.5)
+    return c.get("k")
+`,
+    [{ call: 'bad' }, { call: 'good' }]
+  )
+  assert.deepEqual(sc.steps[0].value, [['ValueError', 'ValueError', 'ValueError', 'ValueError'], null])
+  assert.equal(sc.steps[1].value, 1)
+})
+
+test('arguments beyond the contract signature are passed on, not dropped', async () => {
+  const contract = { types: { OrderItem: { item_id: 'str', qty: 'int' } } }
+  const src = 'def f(item, extra):\n    return [type(item).__name__, extra]\n'
+  const r = await judge({ files: { 'svc.py': src }, parts: [{ name: 'svc', kind: 'service' }], contract, scenarios: [{ id: 's', steps: [{ call: 'f', args: [{ item_id: 'a', qty: 1 }, 'more'], sig: ['OrderItem'] }] }] })
+  assert.equal(r.scenarios[0].status, 'completed', JSON.stringify(r.scenarios[0].error))
+  assert.deepEqual(r.scenarios[0].steps[0].value, ['OrderItem', 'more'], 'the second argument reached the function')
+})
