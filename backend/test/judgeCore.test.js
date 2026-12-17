@@ -170,6 +170,94 @@ test('a rollback undoes only the writes of the frame that opened the transaction
   assert.equal(t.get('ob3').value, null, "B's rollback undid B's insert")
 })
 
+test('a rollback skips what another frame has since deleted or changed, and never crashes on a missing row', () => {
+  // Regression: the undo entries were blind. A inserts o1, B (called by A, no transaction of its own) deletes it, A raises:
+  // the undo removed a row that was not there, _indexRemove(k, undefined) threw a TypeError, and the step ended as judge_failed
+  const s = sqlStore()
+  const t = s.table('Orders')
+  const A = { part: 'a' }
+  const B = { part: 'b' }
+  s.begin(A)
+  s.as(A, () => t.insert(row('o1', 'c1', 'k1')))
+  s.as(B, () => t.delete('o1'))
+  s.rollback(A) // must not throw
+  assert.equal(t.get('o1').value, null, "B's delete stands")
+  assert.equal(t.find({ customer_id: 'c1' }).value.length, 0, 'and the indexes agree with the rows')
+
+  // the update variant: A inserts, B updates, A rolls back: B's committed update survives, and so does the row it changed
+  s.begin(A)
+  s.as(A, () => t.insert(row('o2', 'c2', 'k2')))
+  s.as(B, () => t.update('o2', { status: 'paid' }))
+  s.rollback(A)
+  assert.equal(t.get('o2').value.status, 'paid', "B's update survives A's rollback")
+  assert.equal(t.find({ idempotency_key: 'k2' }).value.length, 1, 'the unique index still finds it')
+
+  // A updates a row, B deletes it and inserts the key again: A's inverse must not put the old row back over B's
+  t.insert(row('o3', 'c3', 'k3'))
+  s.begin(A)
+  s.as(A, () => t.update('o3', { status: 'held' }))
+  s.as(B, () => t.delete('o3'))
+  s.as(B, () => t.insert(row('o3', 'c9', 'k9')))
+  s.rollback(A)
+  assert.equal(t.get('o3').value.customer_id, 'c9', "B's new row stands")
+  assert.equal(t.find({ customer_id: 'c3' }).value.length, 0)
+
+  // A deletes a row, B inserts the key again: A's inverse must not overwrite B's row either
+  t.insert(row('o4', 'c4', 'k4'))
+  s.begin(A)
+  s.as(A, () => t.delete('o4'))
+  s.as(B, () => t.insert(row('o4', 'c8', 'k8')))
+  s.rollback(A)
+  assert.equal(t.get('o4').value.customer_id, 'c8')
+
+  // a rollback of one frame's own chain of writes still restores everything, newest first
+  t.insert(row('o5', 'c5', 'k5'))
+  s.begin(A)
+  s.as(A, () => t.update('o5', { status: 'a' }))
+  s.as(A, () => t.update('o5', { status: 'b' }))
+  s.as(A, () => t.delete('o5'))
+  s.rollback(A)
+  assert.equal(t.get('o5').value.status, 'new')
+})
+
+test('a dict is one key whatever order its fields were written in: unique, find and cache keys', () => {
+  // Regression: keyOf was JSON.stringify, so {city, zip} and {zip, city} were two keys: a unique dict field accepted the
+  // duplicate, find() by an index missed the row, and a cache get missed the entry
+  const def = { name: 'Places', key: 'id', indexes: [], unique: ['addr'], fields: [{ name: 'id', type: 'str', hasDefault: false }, { name: 'addr', type: 'dict', hasDefault: false }] }
+  const t = new Store('places_db', 'sql-database', [def]).table('Places')
+  t.insert({ id: 'p1', addr: { city: 'Pune', zip: '411001', geo: { lat: 1, lng: 2 } } })
+  assert.equal(thrown(() => t.insert({ id: 'p2', addr: { zip: '411001', geo: { lng: 2, lat: 1 }, city: 'Pune' } })).cls, 'DuplicateKeyError', 'reordered duplicate is refused')
+  const found = t.find({ addr: { geo: { lng: 2, lat: 1 }, zip: '411001', city: 'Pune' } })
+  assert.equal(found.access, 'unique', 'answered by the index, not a scan')
+  assert.deepEqual(found.value.map((r) => r.id), ['p1'])
+  assert.equal(t.get('p1').value.id, 'p1')
+  // different values are still different keys, and a list keeps its order
+  t.insert({ id: 'p3', addr: { city: 'Pune', zip: '411002' } })
+  assert.equal(t.find({ addr: { zip: '411002', city: 'Pune' } }).value.length, 1)
+  t.insert({ id: 'p4', addr: [1, 2] })
+  t.insert({ id: 'p5', addr: [2, 1] })
+  assert.deepEqual(t.find({ addr: [2, 1] }).value.map((r) => r.id), ['p5'])
+
+  const c = new CacheState('geo', { ttl_seconds: 60, eviction: 'lru', max_items: null }, new Clock(0))
+  c.set({ a: 1, b: { x: 1, y: 2 } }, 'v', null)
+  assert.equal(c.get({ b: { y: 2, x: 1 }, a: 1 }).hit, true, 'a cache key is the same dict in any order')
+  assert.equal(c.get({ a: 1, b: { x: 1, y: 3 } }).hit, false)
+})
+
+test('a store operation given something that is not a dict is a SchemaError, never an internal TypeError', () => {
+  // Regression: update_if("o1", None, ...) reached Object.keys(null), a TypeError the engine reported as a bug in the judge
+  const t = sqlStore().table('Orders')
+  t.insert(row('o1', 'c1', 'k1'))
+  for (const bad of [null, undefined, 'status', 5, ['status']]) {
+    assert.equal(thrown(() => t.update_if('o1', bad, { status: 'paid' })).cls, 'SchemaError', `expect ${JSON.stringify(bad)}`)
+    assert.equal(thrown(() => t.update_if('o1', { status: 'new' }, bad)).cls, 'SchemaError', `fields ${JSON.stringify(bad)}`)
+    assert.equal(thrown(() => t.update('o1', bad)).cls, 'SchemaError', `update ${JSON.stringify(bad)}`)
+    assert.equal(thrown(() => t.find(bad)).cls, 'SchemaError', `find ${JSON.stringify(bad)}`)
+    assert.equal(thrown(() => t.find_one(bad)).cls, 'SchemaError', `find_one ${JSON.stringify(bad)}`)
+  }
+  assert.equal(t.get('o1').value.status, 'new', 'nothing was changed')
+})
+
 test('a step that ended inside a transaction does not leave half of one behind', () => {
   const s = sqlStore()
   s.begin()

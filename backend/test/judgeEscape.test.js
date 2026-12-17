@@ -279,7 +279,7 @@ test('the guard refuses the write itself with a message that says why', async ()
   assert.match(r.message, /cannot change dict|shared by every copy/)
 })
 
-test('what a reader owns stays writable: own classes, own functions, instances, exceptions, subclasses of library classes', async () => {
+test('what a reader owns stays writable: own classes, own functions, instances, exceptions, subclasses of library classes and their instances', async () => {
   const r = await attempt(`
 from collections import Counter
 class A:
@@ -296,7 +296,7 @@ def t():
     g.cache = {}
     g.cache["k"] = 1
     Mine.z = 3
-    c = Counter("ab")
+    c = Mine("ab")
     c.w = 4
     try:
         raise ValueError("v")
@@ -522,4 +522,192 @@ test('hidden test data never reaches the worker: only calls and their arguments 
   const everything = seen.join('\n')
   assert.ok(everything.includes('"f"'), 'the spy saw the traffic')
   assert.equal(everything.includes(SECRET), false, 'the secret never went to Python')
+})
+
+// --- from-imports of submodules: the real submodule must never be handed out ----------------------------------------
+
+test('from json import decoder is refused: CPython\'s fallback to sys.modules never reaches the real submodule', async () => {
+  // Regression: the view has no `decoder`, so `from json import decoder` fell back to sys.modules["json.decoder"] (the view's
+  // __name__ was "json") and gave the reader the real module; decoder.re.enum.sys was then the real sys
+  for (const source of [
+    'from json import decoder\ndef t():\n    return decoder.re.enum.sys.modules\n',
+    'from json import decoder\ndef t():\n    return 1\n',
+    'from json import decoder as d, loads\ndef t():\n    return d.re.enum.sys.modules\n',
+    'from json import scanner\ndef t():\n    return scanner.re.enum.sys.modules\n',
+    'from json import tool\ndef t():\n    return 1\n',
+    'from re import _compiler\ndef t():\n    return 1\n',
+    'from math import nothing_here\ndef t():\n    return 1\n',
+    'import json.decoder\ndef t():\n    return json.decoder.re.enum.sys\n',
+    'import json.decoder as d\ndef t():\n    return d.re.enum.sys\n',
+    'import json.scanner as d\ndef t():\n    return d\n'
+  ]) {
+    const r = await attempt(source)
+    assert.equal(r.how, 'load', source)
+    assert.equal(r.type, 'ImportError', source)
+  }
+  const named = await attempt('from json import decoder\ndef t():\n    return 1\n')
+  assert.match(named.message, /cannot import name 'decoder' from 'json'/)
+})
+
+test('the submodules the list allows still import in every spelling, as views and not as the real modules', async () => {
+  const r = await attempt(`
+from collections import abc
+import collections.abc as c2
+from collections.abc import Mapping
+import collections.abc
+from math import floor, pi
+def t():
+    out = [isinstance({}, abc.Mapping), isinstance({}, c2.Mapping), Mapping is abc.Mapping, collections.abc.Mapping is Mapping, floor(pi)]
+    for mod in (abc, c2):
+        try:
+            mod.sys
+            out.append("leak")
+        except AttributeError:
+            out.append("view")
+        try:
+            mod.x = 1
+            out.append("writable")
+        except (AttributeError, TypeError):
+            out.append("read-only")
+    return out
+`)
+  assert.equal(r.how, 'ok', JSON.stringify(r))
+  assert.deepEqual(r.value, [true, true, true, true, 3, 'view', 'read-only', 'view', 'read-only'])
+})
+
+// --- decorators that return a decorator: the returned one is guarded too -------------------------------------------
+
+test('dataclass(None, eq=True)(library class) and keyword forms are refused, and the library class is unchanged in the next scenario', async () => {
+  // Regression: _guarded only checked args[0]; dataclass(None, eq=True) returned the library's own decorator, which then
+  // rewrote json.JSONDecodeError (__eq__, __hash__ = None) for every copy, restart and later scenario
+  const source = `
+import dataclasses, functools, typing, json
+def put():
+    out = []
+    for attempt in (
+        lambda: dataclasses.dataclass(None, eq=True)(json.JSONDecodeError),
+        lambda: dataclasses.dataclass(eq=True)(json.JSONDecodeError),
+        lambda: dataclasses.dataclass(json.JSONDecodeError, eq=True),
+        lambda: dataclasses.dataclass(frozen=True)(json.JSONDecodeError),
+        lambda: typing.final(f=json.JSONDecodeError),
+        lambda: functools.total_ordering(cls=json.JSONDecodeError),
+    ):
+        try:
+            attempt()
+            out.append("applied")
+        except TypeError:
+            out.append("refused")
+        except ValueError:
+            out.append("refused")
+    return out
+def look():
+    try:
+        hash(json.JSONDecodeError("m", "d", 0))
+        hashable = True
+    except TypeError:
+        hashable = False
+    return [hashable, hasattr(json.JSONDecodeError, "__final__"), hasattr(json.JSONDecodeError, "__dataclass_fields__")]
+`
+  const sc = await judge({
+    files: { 'svc.py': source },
+    parts: [{ name: 'svc', kind: 'service' }],
+    scenarios: [{ id: 'a', steps: [{ call: 'put' }, { call: 'look' }] }, { id: 'b', steps: [{ call: 'look' }, { call: 'look' }] }]
+  })
+  assert.deepEqual(sc.scenarios[0].steps[0].value, ['refused', 'refused', 'refused', 'refused', 'refused', 'refused'])
+  for (const s of [sc.scenarios[0].steps[1], ...sc.scenarios[1].steps]) assert.deepEqual(s.value, [true, false, false], 'the shared class is unchanged')
+})
+
+test('dataclass(eq=True) and dataclass(None, eq=True) still work on a reader\'s own class', async () => {
+  const r = await attempt(`
+import dataclasses
+from dataclasses import dataclass
+@dataclass(eq=True)
+class A:
+    x: int
+@dataclass(None, eq=True)
+class B:
+    x: int
+@dataclass
+class C:
+    x: int
+@dataclass(frozen=True)
+class D:
+    x: int
+def t():
+    try:
+        hash(A(1))
+        a_hash = "hashable"
+    except TypeError:
+        a_hash = "unhashable"
+    return [A(1) == A(1), B(2) == B(2), repr(B(2)), repr(C(3)), a_hash, hash(D(1)) == hash(D(1)), dataclasses.is_dataclass(A)]
+`)
+  assert.equal(r.how, 'ok', JSON.stringify(r))
+  assert.deepEqual(r.value, [true, true, 'B(x=2)', 'C(x=3)', 'unhashable', true, true])
+})
+
+// --- the message bridge: sizes are bytes, and nothing oversized is parsed -----------------------------------------
+
+test('a bridge message is measured in bytes: 3-byte characters over the cap are refused before parsing', async () => {
+  // Regression: .length counts UTF-16 units, so a message of 3-byte characters could be three times the cap
+  const engine = await makeEngine()
+  engine.options.maxBridgeMessageBytes = 1000
+  running(engine)
+  const text = '\u4e16'.repeat(400) // 400 units, 1,200 bytes
+  const body = JSON.stringify({ t: 'sdk', op: 'log', a: { text } })
+  assert.ok(body.length < 1000 && Buffer.byteLength(body) > 1000, 'under the cap in units, over it in bytes')
+  const out = JSON.parse(engine.handle(body))
+  assert.equal(out.e.cls, '_Abort')
+  assert.equal(engine.abort.kind, 'mle')
+})
+
+test('the supervisor\'s data budget counts the bytes of a storing message, not its length', async () => {
+  // Regression: heldBytes grew by body.length (UTF-16 units), so raw 3-byte characters were counted a third
+  const engine = await makeEngine()
+  running(engine)
+  const body = JSON.stringify({ t: 'sdk', op: 'cache', a: { name: 'nothing', op: 'set', key: 'k', value: '\u4e16'.repeat(400) } })
+  engine.handle(body) // refused (there is no such cache), but the message was held while it was checked
+  assert.equal(engine.heldBytes, Buffer.byteLength(body, 'utf8'))
+  assert.ok(engine.heldBytes > body.length * 2)
+})
+
+test('an oversized message is never parsed, also when the step has already been stopped, and the first stop stays', async () => {
+  // Regression: the guard was skipped while an abort was set, so a stopped step's later 1 GB message was parsed
+  const engine = await makeEngine()
+  engine.options.maxBridgeMessageBytes = 1000
+  running(engine)
+  engine.abort = { kind: 'sdk_calls', limit: 'scenario' }
+  const parse = JSON.parse
+  let parsed = 0
+  JSON.parse = (...args) => {
+    parsed++
+    return parse(...args)
+  }
+  try {
+    const out = JSON.parse.call(JSON, engine.handle('x'.repeat(5000)))
+    assert.equal(out.e.cls, '_Abort')
+  } finally {
+    JSON.parse = parse
+  }
+  assert.equal(parsed, 1, 'only the test\'s own parse of the reply')
+  assert.equal(engine.abort.kind, 'sdk_calls', 'what stopped the step first is still what stopped it')
+})
+
+test('the log cap is 64 KB of bytes and never cuts a character in two', async () => {
+  // Regression: the cap counted UTF-16 units, so 3-byte characters let 192 KB of log through
+  const engine = await makeEngine()
+  engine.captureLog = true
+  running(engine)
+  engine.op_log({ text: '\u4e16'.repeat(30000) }) // 90,000 bytes
+  const kept = engine.log.join('')
+  assert.ok(Buffer.byteLength(kept) <= 64 * 1024, `kept ${Buffer.byteLength(kept)} bytes`)
+  assert.ok(Buffer.byteLength(kept) > 64 * 1024 - 3, 'as much as fits')
+  assert.equal(kept, '\u4e16'.repeat(kept.length), 'whole characters only')
+  engine.op_log({ text: '\u4e16' })
+  assert.equal(engine.log.join(''), kept, 'a character that no longer fits is not added')
+  // a pair of surrogates (4 bytes) is kept whole or not at all
+  const emoji = await makeEngine()
+  emoji.captureLog = true
+  emoji.logBytes = 64 * 1024 - 5
+  emoji.op_log({ text: '\u{1F600}\u{1F600}' })
+  assert.equal(emoji.log.join(''), '\u{1F600}')
 })

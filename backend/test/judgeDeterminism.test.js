@@ -288,3 +288,64 @@ test('the line count of a run is the same every time (the budget is a count, not
   assert.equal(a.scenarios[0].lines, b.scenarios[0].lines)
   assert.ok(a.scenarios[0].lines > 2000 && a.scenarios[0].lines < 4000, `lines ${a.scenarios[0].lines}`)
 })
+
+test('a class made inside a function gets the same deterministic hash and repr as one made at import', async () => {
+  // Regression: the patch ran once, when a file loaded, so a class created at run time kept object's address-based hash
+  // and repr: a set of its instances iterated differently from run to run and its repr named a memory address
+  const source = `
+class Top:
+    pass
+def f():
+    class P:
+        pass
+    s = {P() for _ in range(5)}
+    return [str(p) for p in s]
+def g():
+    class Outer:
+        class Inner:
+            pass
+    return [repr(Outer.Inner()), repr(Top())]
+def h():
+    class Own:
+        def __repr__(self):
+            return "mine"
+    class Eq:
+        def __eq__(self, other):
+            return True
+    class Hashed:
+        def __hash__(self):
+            return 7
+    try:
+        hash(Eq())
+        eq = "hashable"
+    except TypeError:
+        eq = "unhashable"
+    return [repr(Own()), eq, hash(Hashed())]
+def k():
+    from dataclasses import dataclass
+    @dataclass
+    class Pt:
+        x: int
+    @dataclass(eq=True)
+    class Eqd:
+        x: int
+    try:
+        hash(Eqd(1))
+        eqd = "hashable"
+    except TypeError:
+        eqd = "unhashable"
+    return [repr(Pt(1)), eqd]
+`
+  const steps = [['f'], ['g'], ['h'], ['k']]
+  const first = await runService(source, steps)
+  assert.ok(first.steps.every((s) => s.ok), JSON.stringify(first.steps))
+  const [f, g, h, k] = first.steps.map((s) => s.value)
+  assert.equal(f.length, 5)
+  for (const text of f) assert.match(text, /^<f\.<locals>\.P object #\d+>$/)
+  assert.deepEqual(g, ['<g.<locals>.Outer.Inner object #' + g[0].match(/#(\d+)/)[1] + '>', '<Top object #' + g[1].match(/#(\d+)/)[1] + '>'])
+  assert.deepEqual(h, ['mine', 'unhashable', 7], 'a class that defines its own repr, __eq__ or __hash__ keeps it')
+  assert.deepEqual(k, ['k.<locals>.Pt(x=1)', 'unhashable'], 'a dataclass made at run time keeps its field repr and its eq-based hash')
+  // the same output in a second run: judge() builds a new engine, and every scenario restarts the numbers
+  const again = await runService(source, steps)
+  assert.deepEqual(again.steps.map((s) => s.value), first.steps.map((s) => s.value))
+})

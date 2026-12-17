@@ -211,6 +211,38 @@ def t():
   assert.deepEqual(step.value, [true, true, true, true, true, true])
 })
 
+test('library classes are the real classes: a result the library builds is an instance, and type() agrees', async () => {
+  // Regression: each library class was a per-copy subclass, so Counter('ab') + Counter('b') (built by the library as the
+  // real Counter) was not an instance of the Counter the reader imported. The real class is given instead, and the
+  // guard (not a subclass) is what keeps a write off it.
+  const step = await run(`
+from collections import Counter, OrderedDict, defaultdict, deque, UserDict, ChainMap
+class Mine(Counter):
+    pass
+def t():
+    c = Counter("ab") + Counter("b")
+    d = OrderedDict(a=1)
+    out = [isinstance(c, Counter), type(c) is Counter, isinstance(Counter("x") - Counter("y"), Counter), isinstance(-Counter("x"), Counter)]
+    out += [isinstance(d.copy(), OrderedDict), isinstance(defaultdict(list).copy(), defaultdict), isinstance(deque([1]).copy(), deque)]
+    out += [isinstance(UserDict(a=1).copy(), UserDict), isinstance(ChainMap({}).new_child(), ChainMap)]
+    out += [issubclass(Mine, Counter), isinstance(Mine("a"), Counter), isinstance(c, Mine)]
+    try:
+        c.note = 1
+        out.append("writable")
+    except TypeError:
+        out.append("refused")
+    try:
+        C = Counter
+        C.store = 1
+        out.append("writable")
+    except TypeError:
+        out.append("refused")
+    return out
+`)
+  assert.equal(step.ok, true, JSON.stringify(step))
+  assert.deepEqual(step.value, [true, true, true, true, true, true, true, true, true, true, true, false, 'refused', 'refused'])
+})
+
 test('an import outside the list is an ImportError that names the line and the allowed modules', async () => {
   for (const mod of ['os', 'sys', 'subprocess', 'socket', 'js', 'pyodide', 'ctypes', 'importlib', 'builtins', 'gc', 'inspect', 'threading', 'asyncio', 'pathlib', 'io', 'time', 'abc', 'types']) {
     const sc = await runService(`import ${mod}\n`, [])

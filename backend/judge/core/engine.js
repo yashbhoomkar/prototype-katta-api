@@ -13,7 +13,7 @@
 const C = require('./constants')
 const { SdkError } = require('./errors')
 const { World } = require('./world')
-const { clone } = require('./values')
+const { clone, utf8Bytes, overBytes, utf8Prefix } = require('./values')
 
 // order in which the files of a scenario are loaded: parts that other files talk to at import time come first
 const LOAD_ORDER = { store: 0, cache: 1, topic: 2, schedule: 3, service: 4 }
@@ -35,6 +35,9 @@ class Engine {
     this.partList = parts
     if (host.attach) host.attach(this)
     this.parts = new Map(parts.map((p) => [p.name, { ...p }]))
+    // Why one sorted list for loadAll and restartServices: a file may talk to another at import time, so the order
+    // (kind, then name) must be the same at the start and after a restart, whatever order the parts were given in
+    this.loadOrder = [...this.parts.values()].filter((p) => p.kind !== 'external').sort((a, b) => LOAD_ORDER[a.kind] - LOAD_ORDER[b.kind] || (a.name < b.name ? -1 : 1))
     this.options = {
       linesPerScenario: C.LINES_PER_SCENARIO,
       linesPerSubmission: C.LINES_PER_SUBMISSION,
@@ -83,9 +86,11 @@ class Engine {
   handle(body) {
     // Why before parsing: an oversized message (a 1 GB string in one insert) must be refused without being parsed and
     // copied again, or the one message could already be what the OOM killer ends the process for. Memory Limit Exceeded,
-    // the same verdict the wasm cap gives, because it is the same kind of fault: the design holds too much.
-    if (typeof body === 'string' && body.length > this.options.maxBridgeMessageBytes && !this.abort) {
-      this.abort = { kind: 'mle' }
+    // the same verdict the wasm cap gives, because it is the same kind of fault: the design holds too much. Measured in
+    // bytes (a text of 3-byte characters is three times its .length), and also after a step has been stopped: a stopped
+    // step still has Python sending, and each oversized message must be refused unparsed, not parsed because an abort is set.
+    if (typeof body === 'string' && overBytes(body, this.options.maxBridgeMessageBytes)) {
+      if (!this.abort) this.abort = { kind: 'mle' } // the first thing that stopped the step stays what stopped it
       return reply({ e: { cls: '_Abort' } })
     }
     let msg
@@ -97,7 +102,8 @@ class Engine {
     if (this.abort) return reply({ e: { cls: '_Abort' } })
     if (!msg || typeof msg !== 'object' || !this.frames.length) return this.broken('the harness protocol was broken')
     try {
-      if (msg.t === 'sdk' && SDK_OPS.has(msg.op)) return this.sdk(msg.op, msg.a || {}, body.length)
+      // the size is only worked out for the ops that keep data (see holds), the others do not use it
+      if (msg.t === 'sdk' && SDK_OPS.has(msg.op)) return this.sdk(msg.op, msg.a || {}, this.holds(msg.op, msg.a || {}) ? utf8Bytes(body) : 0)
       if (msg.t === 'returned') return this.returned(msg)
     } catch (e) {
       // a bug in the harness or a malformed message: reported to the caller as an error and kept for the job result, never thrown into the transport
@@ -126,7 +132,7 @@ class Engine {
   }
 
   sdk(op, a, size = 0) {
-    // Why the length of the message as the measure: it is already serialised, so measuring costs nothing, and it is an
+    // Why the byte length of the message as the measure: it is already serialised, so measuring is one pass, and it is an
     // honest size of what is about to be kept (a row, a cache value, a message). Counted before the op runs, so a
     // failed write (a duplicate key) is counted too: the message was still held while it was checked. It is the bytes
     // written and never goes down on delete or eviction, which keeps the count exact and cheap (JUDGE.md 5.3).
@@ -322,10 +328,11 @@ class Engine {
   op_log({ text }) {
     // log() is shown for visible tests only and at most 64 KB a run (JUDGE.md 4); hidden tests drop it
     if (this.captureLog && typeof text === 'string' && this.logBytes < C.LOG_LIMIT_BYTES) {
+      // Why bytes: the 64 KB cap is on what is shown, and 3-byte characters would otherwise let a log through at three times the cap
       const room = C.LOG_LIMIT_BYTES - this.logBytes
-      const kept = text.length > room ? text.slice(0, room) : text
-      this.log.push(kept)
-      this.logBytes += kept.length
+      const kept = overBytes(text, room) ? utf8Prefix(text, room) : { text, bytes: utf8Bytes(text) }
+      this.log.push(kept.text)
+      this.logBytes += kept.bytes
     }
     return { r: null }
   }
@@ -379,8 +386,7 @@ class Engine {
 
   // Loads every file of a fresh world; returns null when all loaded, else the failing result
   async loadAll() {
-    const order = [...this.parts.values()].filter((p) => p.kind !== 'external').sort((a, b) => LOAD_ORDER[a.kind] - LOAD_ORDER[b.kind] || (a.name < b.name ? -1 : 1))
-    for (const part of order) {
+    for (const part of this.loadOrder) {
       const copies = part.kind === 'service' ? this.world.copiesOf(part.name) : 1
       for (let copy = 0; copy < copies; copy++) {
         const out = await this.loadPart(part, copy)
@@ -404,7 +410,7 @@ class Engine {
 
   // "restart_services": every service module is loaded again, so module globals are gone; stores and caches stay
   async restartServices() {
-    const services = [...this.parts.values()].filter((p) => p.kind === 'service')
+    const services = this.loadOrder.filter((p) => p.kind === 'service')
     await this.host.call('unload', { parts: services.map((p) => p.name) })
     for (const p of services) this.world.markUnloaded(p.name)
     for (const p of services) {

@@ -693,3 +693,86 @@ test('a mutable default of a table field is copied for every row', async () => {
   const sc = await run(src, [{ call: 'f' }])
   assert.deepEqual(sc.steps[0].value, [[], ['x']], JSON.stringify(sc.steps[0].error))
 })
+
+test('a rollback after a called service deleted or changed the same row completes, and that service\'s write stands', async () => {
+  // Regression: A's undo of its insert removed a row B had already deleted, and the harness failed (judge_failed) on
+  // the missing row; and A's undo of an update overwrote B's later committed update. run() asserts internalError is null.
+  const b = 'from katta import db\ndef remove(i):\n    db("orders_db").Orders.delete(i)\ndef pay(i):\n    db("orders_db").Orders.update(i, status="paid")\n'
+  const a = `
+from katta import call, db
+def row(i):
+    return {"id": i, "customer_id": "c1", "idempotency_key": "k" + i, "total": 1}
+def deleted():
+    t = db("orders_db")
+    try:
+        with t.transaction():
+            t.Orders.insert(row("o1"))
+            call("b", "remove", "o1")
+            raise ValueError("boom")
+    except ValueError:
+        pass
+    return [t.Orders.get("o1"), len(t.Orders.find(customer_id="c1"))]
+def updated():
+    t = db("orders_db")
+    try:
+        with t.transaction():
+            t.Orders.insert(row("o2"))
+            call("b", "pay", "o2")
+            raise ValueError("boom")
+    except ValueError:
+        pass
+    return [t.Orders.get("o2").status, len(t.Orders.find(customer_id="c1"))]
+`
+  const sc = await run(a, [{ call: 'deleted' }, { call: 'updated' }], { files: { 'b.py': b }, parts: [{ name: 'b', kind: 'service' }] })
+  assert.deepEqual(values(sc), [[null, 0], ['paid', 1]])
+})
+
+test('update_if with something that is not a dict is a SchemaError on the reader\'s line, not a bug in the judge', async () => {
+  // Regression: update_if("o1", None, status="paid") reached Object.keys(null); run() asserts internalError is null
+  const src = 'from katta import db\ndef go():\n    t = db("orders_db").Orders\n    t.insert({"id": "o1", "customer_id": "c1", "idempotency_key": "k1", "total": 1})\n    t.update_if("o1", None, status="paid")\n'
+  const sc = await run(src, [{ call: 'go' }])
+  assert.equal(sc.steps[0].error.type, 'SchemaError')
+  assert.equal(sc.steps[0].error.traceback[0].file, 'svc.py')
+  assert.equal(sc.steps[0].error.traceback[0].line, 5)
+  assert.equal(sc.status, 'runtime_error')
+})
+
+test('a dict key in a different order is the same unique value, index value and cache key', async () => {
+  // Regression: keys were JSON.stringify, so {city, zip} and {zip, city} were two keys
+  const files = { 'places_db.py': 'from katta import Table, key, index, unique\nclass Places(Table):\n    id: str = key()\n    addr: dict = unique()\n' }
+  const src = `
+from katta import db, cache, DuplicateKeyError
+def go():
+    t = db("places_db").Places
+    t.insert({"id": "p1", "addr": {"city": "Pune", "zip": "411001"}})
+    try:
+        t.insert({"id": "p2", "addr": {"zip": "411001", "city": "Pune"}})
+        dup = "accepted"
+    except DuplicateKeyError:
+        dup = "refused"
+    found = [r.id for r in t.find(addr={"zip": "411001", "city": "Pune"})]
+    c = cache("menu_cache")
+    c.set({"a": 1, "b": 2}, "v")
+    return [dup, found, c.get({"b": 2, "a": 1})]
+`
+  const sc = await run(src, [{ call: 'go' }], { files, parts: [{ name: 'places_db', kind: 'store', store: 'sql-database' }] })
+  assert.deepEqual(values(sc), [['refused', ['p1'], 'v']])
+})
+
+test('restart_services loads the services in the same order as the first load, whatever order the parts were given in', async () => {
+  // Regression: a restart loaded in the order the parts were listed, so b (which calls a while it imports) ran before a
+  // was loaded and the restart failed with a runtime error although the first load had worked
+  const files = {
+    'a.py': 'def f():\n    return 1\n',
+    'b.py': 'from katta import call\nBOOT = call("a", "f")\ndef g():\n    return BOOT\n'
+  }
+  const sc = await judge({
+    files,
+    parts: [{ name: 'b', kind: 'service' }, { name: 'a', kind: 'service' }], // b listed first
+    scenarios: [{ id: 's', steps: [{ call: 'g' }, { fault: 'restart_services' }, { call: 'g' }] }]
+  })
+  assert.equal(sc.internalError, null)
+  const s = sc.scenarios[0]
+  assert.equal(s.status, 'completed', JSON.stringify(s.error || s.steps))
+  assert.deepEqual(s.steps.filter((x) => x.type === 'call').map((x) => x.value), [1, 1])
+})

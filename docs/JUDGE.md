@@ -125,6 +125,9 @@ class Orders(Table):
 
   Any other operation on a store is an `AttributeError` naming the store kind, the same in the browser and on the
   server (the in-memory store classes are shared code, §6).
+- Values are compared by content: a dict field is the same value whatever order its keys were written in, for `unique`,
+  `find` and cache keys alike. An operation given something that is not a dict where it needs one
+  (`update_if("o1", None, ...)`) is a `SchemaError`.
 - `find` on a field without an index works, but it is a **full scan**: correct in the tests, and charged as expensive
   in the scale stage (§7.3).
 
@@ -223,10 +226,17 @@ gives the verdict. Run and Submit use the same code (§6).
 
   At runtime, every allowed module a reader imports is a **read-only view** of the real one: it shows only public
   names, never a module (so `dataclasses.sys` and `random._os` are not there), and refuses attribute writes. Through it:
-  - a class written in Python (`Counter`, `Enum`, `UserDict`) is a **fresh subclass made for each service copy each
-    time its modules load**, so anything stored on it, even through an alias (`C = Counter; C.store = {}`), is not
-    shared between copies and is gone after a restart or in the next scenario. `isinstance` with the real class still
-    works. Classes built into C (`defaultdict`, `deque`, `OrderedDict`) refuse new attributes anyway and pass through;
+  - a library class (`Counter`, `Enum`, `UserDict`, `defaultdict`) is **the real class**, so what the library builds
+    is what the reader imported: `isinstance(Counter("ab") + Counter("b"), Counter)` is true and so is
+    `type(c) is Counter`. What keeps state off it is the runtime guard: the compiler turns every attribute store into
+    `guard(target).name = value`, and the guard refuses (`TypeError`) a write to a library class or function, to a
+    shared singleton, or to an instance of a library class (`C = Counter; C.store = {}`, `type(e).x = 1`,
+    `Counter("ab").note = 1`). A reader's own classes, including its subclasses of library classes, stay writable and are
+    loaded afresh with every copy and restart;
+  - `from m import name` is settled by the import hook itself: `name` must be something the view shows, or one of the
+    allowed submodules (`from collections import abc`, which is the view of `collections.abc`); anything else, such as
+    `from json import decoder`, is an `ImportError`, so the real submodule can never be handed out through Python's
+    fallback to `sys.modules`;
   - public module-level lists, dicts and sets are given as copies, and `decimal`'s shared context (`getcontext`,
     `setcontext`, `localcontext` and the named contexts) is left out; the harness resets that context at every load;
   - anything that evaluates a string the reader supplies as code, or builds a function from parts the reader supplies,
@@ -266,7 +276,7 @@ The LeetCode part. Every part becomes a working in-memory version:
 | Part | In-memory behaviour |
 |---|---|
 | Service | The file loaded as a module, **at least two copies**, called in turn (round robin), so state in Python globals is caught |
-| Store | Real tables with the declared key, indexes and uniqueness; `transaction()` rolls back on an exception |
+| Store | Real tables with the declared key, indexes and uniqueness; `transaction()` rolls back on an exception: it undoes only this transaction's own writes that no other frame has since changed (a row a called service deleted or updated after the write stays as that service left it) |
 | Cache | Real TTL on the virtual clock, real eviction at `max_items` |
 | Topic | Messages wait until the test delivers them (§5.3.1); at-least-once topics may deliver a message twice in hidden tests |
 | External | The problem's mock, scriptable by the test (a declined card, a timeout) |
@@ -322,7 +332,7 @@ back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
 | `expect` | On the last result: a partial match (`{status: "paid"}`), a type (`"$str"`), or an error code (`{error: "payment_failed"}`) |
 | `deliver` | Delivers waiting messages until none are left (handlers can publish more), at most 1,000; a `UserError` from a handler (or from a schedule during `advance`) is recorded in the step's `userErrors` and the step carries on |
 | `advance` | Moves the virtual clock (`"10m"`): TTLs expire, schedules fire (at most 1,000 runs per step; after that the schedules jump past the end of the step and the result carries a harness note, which is not the reader's failure) |
-| `fault` | Scripts the next behaviour of an external mock, makes a topic deliver twice, **flushes every cache**, or **restarts every service** (module globals reset) |
+| `fault` | Scripts the next behaviour of an external mock, makes a topic deliver twice, **flushes every cache**, or **restarts every service** (module globals reset; the services load again in the same order as at the start of the scenario) |
 | `expect_external` | How many times an external function was called, optionally with matching arguments |
 | `expect_query` | Calls a contract read function and compares, for checks like "the history shows every status in order" |
 
@@ -440,8 +450,8 @@ Shown on every result, never changing the verdict:
   at the API commit pinned in its `.api-ref` (the pattern the old frontend used for its judge).
 - **Determinism:** `new_id()`, `now()` (and `datetime`'s clock), `random`, the hash seed (`PYTHONHASHSEED`) and the
   round-robin order are fixed. Memory addresses can differ between the browser and the server, so nothing a reader
-  sees depends on them: `id` is not a builtin (§5.1), classes defined in reader files get, at load, a default hash and
-  `repr` from a counter in creation order when they don't define their own, and the SDK's records hash by value. The
+  sees depends on them: `id` is not a builtin (§5.1), every class a reader's code creates, at load or later inside a
+  function, gets a default hash and `repr` from a counter in creation order when it doesn't define its own, and the SDK's records hash by value. The
   CI determinism test (§8.4) iterates a set of reader objects. So the same submission always
   gets the same verdict in the browser and on the server.
 
@@ -501,7 +511,8 @@ not the interpreter**:
   128 MB for them. The measure is the serialised length of each storing bridge message (a db insert, put, update or
   delete, a cache set, a publish), added up as bytes written and never taken off again on delete or eviction, which keeps
   it exact and cheap; past the budget the scenario is Memory Limit Exceeded. A single bridge message over 16 MB is
-  Memory Limit Exceeded as well, before it is parsed.
+  Memory Limit Exceeded as well, before it is parsed (also when the step has already been stopped). Every size here is
+  in bytes of UTF-8, not in characters.
 - **Extra layers inside the worker**, on top of the supervisor split and the process boundary: before reader code
   loads, the worker removes `process`, `require`, `fetch`, `WebSocket` and other host objects from its JavaScript
   global scope (leaving only the message bridge), and the Python import hook blocks `js`, `pyodide`, `pyodide_js` and
@@ -697,7 +708,7 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
 - The starting design (templates only) fails.
 - Every wrong design fails with exactly its expected verdict and test. Typical ones: orders kept in a Python dict
   (Wrong Answer on `restart_services`), orders kept on an imported class (Compile Error, §5.1), the same through an
-  alias (`C = Counter`; Wrong Answer on `restart_services`), no idempotency key check (hidden retry test), `find` without an index (Doesn't
+  alias (`C = Counter`; a Runtime Error from the guard, §5.1), no idempotency key check (hidden retry test), `find` without an index (Doesn't
   Scale), one database without replicas (Not Fault Tolerant), a missing arrow (Wiring Error).
 - The same submission twice gives the same result, in Node and in the browser build (Run's visible-only results),
   including code that iterates a set of its own objects, makes unseeded `random.Random()` instances and reads

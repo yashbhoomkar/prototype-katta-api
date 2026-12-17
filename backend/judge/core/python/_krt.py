@@ -7,7 +7,6 @@ import types
 import ast
 import gc
 import json
-import weakref
 import _ksdk
 import _kcheck
 import _kviews
@@ -85,13 +84,13 @@ def _set_limit():
 
 
 def begin_submission(p):
-    global _scen_abs, _sub_abs, _lines_per_scenario, _tripped, _n, _ord_counter
+    global _scen_abs, _sub_abs, _lines_per_scenario, _tripped, _n
     _kviews.FIXED_SEED = p['seed']
     _lines_per_scenario = p['linesPerScenario']
     # Why zero: the totals reported to the verdict are per submission, and a host that judges two submissions (the tests,
     # or the browser's worker) must give the same numbers for the same files
     _n = 0
-    _ord_counter = 0
+    _kviews.reset_ordinals()
     _sub_abs = _n + p['linesPerSubmission']
     _scen_abs = 1 << 62
     _tripped = None
@@ -152,61 +151,6 @@ def compile_files(p):
     return {'ok': not errors, 'errors': errors}
 
 
-# ---- determinism of default hash and repr (JUDGE.md 6) ----
-# Why: object.__hash__ and object.__repr__ show a memory address, which differs between runs. A class written in a
-# reader file that does not define its own gets a hash and a repr from a counter, so iterating a set of reader objects
-# gives the same order in the browser and on the server.
-
-_ord_counter = 0
-_ords = {}
-
-
-def _ordinal(obj):
-    global _ord_counter
-    k = id(obj)
-    e = _ords.get(k)
-    if e is not None and e[0]() is obj:
-        return e[1]
-    _ord_counter += 1
-    try:
-        ref = weakref.ref(obj)
-    except TypeError:
-        ref = (lambda o=obj: o)
-    _ords[k] = (ref, _ord_counter)
-    return _ord_counter
-
-
-def _det_hash(self):
-    return (_ordinal(self) * 2654435761) & 0x7FFFFFFFFFFFFFFF
-
-
-def _det_repr(self):
-    return '<' + type(self).__qualname__ + ' object #' + str(_ordinal(self)) + '>'
-
-
-def _patch_classes(namespace, modname):
-    seen = set()
-
-    def patch(cls):
-        if cls in seen or getattr(cls, '__module__', None) != modname or not _kviews._heap_type(cls):
-            return
-        seen.add(cls)
-        try:
-            if cls.__hash__ is object.__hash__:
-                type.__setattr__(cls, '__hash__', _det_hash)
-            if cls.__repr__ is object.__repr__:
-                type.__setattr__(cls, '__repr__', _det_repr)
-        except (TypeError, AttributeError):
-            pass
-        for v in list(cls.__dict__.values()):
-            if isinstance(v, type):
-                patch(v)
-
-    for v in list(namespace.values()):
-        if isinstance(v, type):
-            patch(v)
-
-
 # ---- scenarios, modules ----
 
 def _unload(parts=None):
@@ -216,12 +160,11 @@ def _unload(parts=None):
 
 
 def begin_scenario(p):
-    global _scen_abs, _tripped, _ord_counter
+    global _scen_abs, _tripped
     _unload()
     _kviews.reset_library_caches()
     _ksdk._reset()
-    _ords.clear()
-    _ord_counter = 0  # the numbers in a repr or a hash restart with every scenario, so a set of objects iterates alike every time
+    _kviews.reset_ordinals()  # the numbers in a repr or a hash restart with every scenario, so a set of objects iterates alike every time
     gc.collect()
     _scen_abs = _n + _lines_per_scenario
     _tripped = None
@@ -257,7 +200,6 @@ def _load(run):
         exec(code, d)
     finally:
         _ksdk._state.current = None
-    _patch_classes(d, modname)
     functions = sorted(k for k, v in d.items() if isinstance(v, types.FunctionType) and not k.startswith('_') and v.__module__ == modname)
     return {'functions': functions, 'handlers': load.handlers, 'tables': load.tables, 'caches': load.caches, 'topics': load.topics, 'schedules': load.schedules}
 

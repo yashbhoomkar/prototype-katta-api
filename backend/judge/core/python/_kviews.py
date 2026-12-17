@@ -1,8 +1,8 @@
 # _kviews: what reader code sees of Python (JUDGE.md sections 5.1 and 6).
 # Why this module exists: the real standard-library modules keep working underneath (dataclasses, enum and typing need
 # sys and os), so reader code must never get hold of the real module objects. It imports through a hook that hands out
-# read-only *views*: public names only, no modules, no attribute writes, fresh subclasses of Python-written classes
-# per service copy, copies of shared containers, and a clock, a random generator and ids that are the harness's own.
+# read-only *views*: public names only, no modules, no attribute writes (and a runtime guard on writes to shared
+# classes), copies of shared containers, and a clock, a random generator and ids that are the harness's own.
 import sys
 import types
 import builtins
@@ -14,6 +14,9 @@ import datetime as _dt
 import uuid as _uuid
 import math, json, re, dataclasses, typing, enum, collections, collections.abc, itertools, functools, heapq, bisect, decimal  # noqa: E401,F401  (preloaded so reader imports never touch the file system)
 import _ksdk
+
+# the __name__ of every view starts with this, so no key of sys.modules can ever be built from it (see Ctx.view)
+VIEW_NAME_PREFIX = 'view:'
 
 # the module name of a reader file is this prefix, the copy number and the part name (user.c0.order_service)
 MODULE_PREFIX = 'user.c'
@@ -43,13 +46,6 @@ HIDDEN = {
     'enum': frozenset(['global_enum', 'global_enum_repr', 'global_flag_repr', 'global_str']),
 }
 
-# Classes that must stay the real class: the standard library compares them by identity (dataclasses checks
-# `a_type is KW_ONLY`), or their meaning is the real class (a Protocol, an abstract base class).
-KEEP_REAL = {
-    'dataclasses': frozenset(['KW_ONLY', 'InitVar', 'Field']),
-}
-KEEP_REAL_MODULES = frozenset(['typing', 'uuid', 'decimal', 'datetime'])
-
 _MODULE_SET = types.ModuleType.__setattr__
 _INFO = weakref.WeakKeyDictionary()  # view -> (name, real module or None, ctx); kept here so no attribute of the view leads to the real module
 
@@ -59,15 +55,13 @@ def _heap_type(cls):
 
 
 class Ctx:
-    # Why: one per loaded service copy (JUDGE.md 5.1 "a fresh subclass made for each service copy each time its modules
-    # load"); it owns that copy's views, fresh classes and random generator, and dies with the module.
-    __slots__ = ('part', 'copy', 'views', 'fresh', '_rng', '__weakref__')
+    # Why: one per loaded service copy; it owns that copy's views and random generator, and dies with the module.
+    __slots__ = ('part', 'copy', 'views', '_rng', '__weakref__')
 
     def __init__(self, part, copy):
         self.part = part
         self.copy = copy
         self.views = {}
-        self.fresh = {}
         self._rng = None
 
     def rng(self):
@@ -80,20 +74,28 @@ class Ctx:
     def view(self, name):
         v = self.views.get(name)
         if v is None:
-            v = self.views[name] = _View(name)
+            # Why a name that is not a module path: `from json import decoder` falls back to sys.modules[view.__name__ + '.decoder'],
+            # the REAL submodule, when the view has no such attribute; with this prefix that key can never exist
+            v = self.views[name] = _View(VIEW_NAME_PREFIX + name)
             real = None if name in HARNESS_MODULES else sys.modules[name]
             _INFO[v] = (name, real, self)
         return v
+
+
+def _shown_name(view):
+    # Why: messages name the module as the reader wrote it (json), not the internal __name__ ('view:json')
+    info = _INFO.get(view)
+    return info[0] if info else 'module'
 
 
 class _View(types.ModuleType):
     # Why a module subclass: JUDGE.md 5.1 "a read-only view of the real one: it shows only public names, never a module,
     # and refuses attribute writes". Names are looked up on demand and cached in the view, so a reader pays only for what it imports.
     def __setattr__(self, name, value):
-        raise AttributeError("module '" + self.__name__ + "' is read-only")
+        raise AttributeError("module '" + _shown_name(self) + "' is read-only")
 
     def __delattr__(self, name):
-        raise AttributeError("module '" + self.__name__ + "' is read-only")
+        raise AttributeError("module '" + _shown_name(self) + "' is read-only")
 
     def __getattr__(self, name):
         info = _INFO.get(self)
@@ -150,8 +152,9 @@ def _resolve(qual, real, ctx, name):
 # singleton would change an object that every service copy, every restart and every later scenario shares, so state
 # would survive where a restart must clear it. The compiler turns every attribute store and delete in reader code
 # into `guard(target).name = value`, and guard refuses a target that is a library class or function or a shared
-# singleton. The fresh subclasses made for each copy count as the reader's own.
-_FRESH = weakref.WeakSet()  # the per-copy subclasses of _fresh: writable, because they die with their copy
+# singleton. Why the library classes stay the real ones (no per-copy subclass of them): with the guard in place a
+# subclass would add nothing to safety, and it made `Counter('ab') + Counter('b')` (which builds the real Counter inside
+# the library) fail `isinstance(c, Counter)` and `type(c) is Counter` for the reader.
 _SHARED_IDS = set()  # ids of non-class values that views hand out as they are (re.IGNORECASE, dataclasses.MISSING, ...)
 _IMMUTABLE = (int, float, complex, str, bytes, bool, type(None), tuple, frozenset, range)
 
@@ -159,7 +162,7 @@ _IMMUTABLE = (int, float, complex, str, bytes, bool, type(None), tuple, frozense
 def guard(obj):
     if isinstance(obj, (type, types.FunctionType)):
         # a class or function that a reader file defined has the module name of that file ("user.c0.svc")
-        if obj.__module__.startswith(MODULE_PREFIX) or (isinstance(obj, type) and obj in _FRESH):
+        if obj.__module__.startswith(MODULE_PREFIX):
             return obj
         raise TypeError('cannot change ' + getattr(obj, '__qualname__', 'a library object') + ': it is shared by every copy and survives a restart')
     if id(obj) in _SHARED_IDS:
@@ -167,10 +170,10 @@ def guard(obj):
     # Why an allow-list of types and not only the id list: a library object reached through a class attribute (an enum
     # member such as re.RegexFlag.IGNORECASE, which has a __dict__) never passes through _wrap, so its id is not in
     # _SHARED_IDS, and `m.note = 7` would persist across restart_services and across scenarios. A reader may therefore set
-    # attributes only on instances of classes it owns: its own classes, the per-copy fresh subclasses, the SDK's records
-    # (their writes go into the record, not onto the object) and exceptions (raised anew each time, never held by a class).
+    # attributes only on instances of classes it owns: its own classes (a subclass of a library class included), the SDK's
+    # records (their writes go into the record, not onto the object) and exceptions (raised anew each time, never held by a class).
     t = type(obj)
-    if t.__module__.startswith(MODULE_PREFIX) or t in _FRESH or isinstance(obj, (_ksdk.Record, BaseException)):
+    if t.__module__.startswith(MODULE_PREFIX) or isinstance(obj, (_ksdk.Record, BaseException)):
         return obj
     # Why an object with no __dict__ passes: it has nowhere to keep a new attribute, so the write fails by itself with
     # the AttributeError the SDK objects (slots only, JUDGE.md 5.1) are tested for, and nothing is shared.
@@ -181,7 +184,7 @@ def guard(obj):
 
 def _wrap(ctx, qual, name, value):
     if isinstance(value, type):
-        return _fresh(ctx, qual, name, value)
+        return value  # the real class: guard() refuses writes to it, see above
     if type(value) in (list, dict, set):
         # JUDGE.md 5.1: public module-level lists, dicts and sets are given as copies
         return _copy.copy(value)
@@ -191,34 +194,83 @@ def _wrap(ctx, qual, name, value):
     return value
 
 
-def _should_fresh(qual, name, cls):
-    if qual in KEEP_REAL_MODULES or name in KEEP_REAL.get(qual, ()):
-        return False
-    if not _heap_type(cls):
-        return False  # classes built into C (defaultdict, deque, OrderedDict) refuse new attributes anyway
-    if issubclass(cls, (BaseException, type)):
-        return False  # an exception must stay the real class or `except json.JSONDecodeError` stops matching
-    if getattr(cls, '__abstractmethods__', None):
-        return False  # abstract bases are tested with isinstance against the real registry
-    return True
+# ---- determinism of default hash and repr (JUDGE.md 6) ----
+# Why: object.__hash__ and object.__repr__ show a memory address, which differs between runs. A class written in a
+# reader file that does not define its own gets a hash and a repr from a counter, so iterating a set of reader objects
+# gives the same order in the browser and on the server. It is done when the class is created (see _build_class), so
+# a class made inside a function at run time gets it as well as one made at import.
+
+_ord_counter = 0
+_ords = {}
 
 
-def _fresh(ctx, qual, name, cls):
-    got = ctx.fresh.get(cls)
-    if got is not None:
-        return got
-    new = cls
-    if _should_fresh(qual, name, cls):
-        try:
-            # JUDGE.md 5.1: a class written in Python is a fresh subclass made for each service copy, so anything stored
-            # on it, even through an alias, is not shared between copies and is gone after a restart. isinstance with the real class still works.
-            new = types.new_class(cls.__name__, (cls,), {}, lambda ns: ns.update({'__module__': cls.__module__, '__qualname__': cls.__qualname__}))
-        except Exception:
-            new = cls  # a class that cannot be subclassed (an Enum with members, typing.Generic) passes through
-    if new is not cls:
-        _FRESH.add(new)
-    ctx.fresh[cls] = new
-    return new
+def reset_ordinals():
+    # Why: the numbers in a repr or a hash restart with every scenario and submission, so a set of objects iterates alike every time
+    global _ord_counter
+    _ords.clear()
+    _ord_counter = 0
+
+
+def _ordinal(obj):
+    # Why a counter in first-use order: it is the same in every run, unlike an address, and it is numbered when first needed so
+    # objects that are never hashed or printed cost nothing
+    global _ord_counter
+    k = id(obj)
+    e = _ords.get(k)
+    if e is not None and e[0]() is obj:
+        return e[1]
+    _ord_counter += 1
+    try:
+        ref = weakref.ref(obj)
+    except TypeError:
+        ref = (lambda o=obj: o)
+    _ords[k] = (ref, _ord_counter)
+    return _ord_counter
+
+
+def _det_hash(self):
+    # Why a multiplied counter: consecutive small ints would put objects in a set in creation order; spreading them keeps a set's order like a real hash's, but the same every run
+    return (_ordinal(self) * 2654435761) & 0x7FFFFFFFFFFFFFFF
+
+
+def _det_repr(self):
+    # Why the counter and not the address: an address differs between the browser and the server
+    return '<' + type(self).__qualname__ + ' object #' + str(_ordinal(self)) + '>'
+
+
+def patch_class(cls):
+    # Why only a class of a reader file: a metaclass can hand back any class, and a library class must never be changed.
+    # Why only when the hash or repr is still object's: a class that defines its own, or an __eq__ (which makes its
+    # __hash__ None), keeps what it defined.
+    module = getattr(cls, '__module__', None)
+    if not isinstance(cls, type) or not isinstance(module, str) or not module.startswith(MODULE_PREFIX) or not _heap_type(cls):
+        return
+    try:
+        if cls.__hash__ is object.__hash__:
+            type.__setattr__(cls, '__hash__', _det_hash)
+        if cls.__repr__ is object.__repr__:
+            type.__setattr__(cls, '__repr__', _det_repr)
+    except (TypeError, AttributeError):
+        pass
+
+
+def _unpatch_class(cls):
+    # Why: dataclass() looks in the class's own dict to see whether the reader wrote a __hash__ or __repr__; it must find
+    # none of ours there, or an `eq=True` dataclass would keep an identity hash and no field repr
+    for name, ours in (('__hash__', _det_hash), ('__repr__', _det_repr)):
+        if cls.__dict__.get(name) is ours:
+            type.__delattr__(cls, name)
+
+
+_real_build_class = builtins.__build_class__
+
+
+def _build_class(func, name, *bases, **kwargs):
+    # Why wrapped: the compiler cannot see a `class` statement that runs later, inside a function, so the patch is done by
+    # the one function every class statement of reader code goes through (its builtins are the restricted ones below)
+    cls = _real_build_class(func, name, *bases, **kwargs)
+    patch_class(cls)
+    return cls
 
 
 # ---- datetime: the virtual clock (JUDGE.md 4) ----
@@ -384,7 +436,7 @@ _real_register = _abc.ABCMeta.register
 
 
 def _register(cls, subclass):
-    if not (isinstance(subclass, type) and (subclass.__module__.startswith(MODULE_PREFIX) or subclass in _FRESH)):
+    if not (isinstance(subclass, type) and subclass.__module__.startswith(MODULE_PREFIX)):
         raise TypeError('only a class defined in your own files can be registered')
     return _real_register(cls, subclass)
 
@@ -414,15 +466,43 @@ def _wraps(wrapped):
 
 # ---- decorators that write to the class they are given ----
 # Why: `dataclasses.dataclass(Mapping)` or `typing.final(Mapping)` would set attributes on a shared library class
-# through the library, past the store guard above, so each is given the guard on its first argument.
+# through the library, past the store guard above, so each is given the guard on whatever it is asked to decorate.
+
+def _run_decorator(fn, args, kwargs):
+    # Why the classes lose our hash and repr for the call: dataclass() reads the class's own dict to decide whether the
+    # reader wrote a __hash__ or __repr__ (see _unpatch_class). Why they get them back after, and the result too: with
+    # slots=True the decorator returns a different class that is a copy of the first one's dict.
+    targets = [a for a in args if isinstance(a, type)]
+    for t in targets:
+        _unpatch_class(t)
+    try:
+        result = fn(*args, **kwargs)
+    finally:
+        for t in targets:
+            patch_class(t)
+    if isinstance(result, type):
+        patch_class(result)
+    return result
+
 
 def _guarded(real):
     def apply(*args, **kwargs):
-        if args:
-            guard(args[0])
-            return real(*args, **kwargs)
-        inner = real(**kwargs)  # the `@dataclass(frozen=True)` form: the class comes later
-        return lambda obj: inner(guard(obj))
+        # Why every argument and not only the first: `total_ordering(cls=Mapping)` names the class by keyword
+        for a in args:
+            guard(a)
+        for v in kwargs.values():
+            guard(v)
+        # the class is given now (`@dataclass`, `dataclass(cls)`, `total_ordering(cls=C)`) or comes later (`@dataclass(eq=True)`,
+        # `dataclass(None, eq=True)`): None as the first argument is how dataclass spells "later"
+        now = (bool(args) and args[0] is not None) or any(isinstance(v, (type, types.FunctionType)) for v in kwargs.values())
+        if now:
+            return _run_decorator(real, args, kwargs)
+        inner = real(*args, **kwargs)
+        if not callable(inner):
+            return inner
+        # Why the returned decorator is wrapped whatever it is: it is the library's own, unguarded one, and the reader
+        # can apply it to any class (`dataclass(None, eq=True)(json.JSONDecodeError)` changed a shared class)
+        return lambda obj: _run_decorator(inner, (guard(obj),), {})
     apply.__name__ = getattr(real, '__name__', 'decorator')
     apply.__doc__ = getattr(real, '__doc__', None)
     return apply
@@ -533,6 +613,7 @@ def _print(*args, sep=' ', end='\n', file=None, flush=False):
 
 
 _STATIC_BUILTINS = {k: v for k, v in builtins.__dict__.items() if k not in _BANNED_BUILTINS and not (k.startswith('__') and k != '__build_class__')}
+_STATIC_BUILTINS['__build_class__'] = _build_class
 _STATIC_BUILTINS['type'] = _SafeType
 _STATIC_BUILTINS['print'] = _print
 
@@ -546,6 +627,21 @@ def _make_import(ctx):
             raise ImportError("import of '" + str(name) + "' is not allowed; the allowed modules are " + ', '.join(sorted(IMPORTABLE)))
         view = ctx.view(name)
         if fromlist:
+            # Why every name is settled here: CPython's `from m import x` otherwise falls back to sys.modules for a name the
+            # view refuses, and hands the reader the real submodule (`from json import decoder`, then decoder.re.enum.sys).
+            # An allowed submodule (`from collections import abc`) is given as its view; any other name must be an
+            # attribute the view shows, or the import fails.
+            for entry in fromlist:
+                if not isinstance(entry, str) or entry == '*':
+                    continue
+                sub = name + '.' + entry
+                if sub in IMPORTABLE:
+                    object.__setattr__(view, entry, ctx.view(sub))
+                    continue
+                try:
+                    getattr(view, entry)
+                except AttributeError:
+                    raise ImportError("cannot import name '" + entry + "' from '" + name + "'") from None
             return view
         top, _, rest = name.partition('.')
         if not rest:

@@ -79,14 +79,20 @@ class StoreTable {
     this._indexAdd(k, row)
   }
 
+  // Why a no-op on a missing row: a rollback can replay an inverse for a row another frame has already deleted, and
+  // _indexRemove(k, undefined) would crash the harness (judge_failed) instead of leaving the row deleted
   _remove(k) {
     const old = this.rows.get(k)
+    if (!old) return undefined
     this._indexRemove(k, old)
     this.rows.delete(k)
     return old
   }
 
-  // rolls back inside a transaction: the store keeps a list of inverses and plays them backwards
+  // rolls back inside a transaction: the store keeps a list of inverses and plays them backwards. Why each inverse checks
+  // that the row is still the one its write left: `call` can run another frame between this write and the rollback, and
+  // that frame's committed delete or update must survive ("rollback undoes only this transaction's own writes that no
+  // other frame has since changed", JUDGE.md 5.3)
   _undo(fn) {
     this.store.recordUndo(fn)
   }
@@ -114,7 +120,9 @@ class StoreTable {
     if (this.rows.has(k)) throw new SdkError('DuplicateKeyError', `duplicate key ${JSON.stringify(row[this.def.key])} in ${this.def.name}`)
     this._checkUnique(row, k)
     this._put(k, row)
-    this._undo(() => this._remove(k))
+    this._undo(() => {
+      if (this.rows.get(k) === row) this._remove(k)
+    })
     return { value: clone(row), access: 'write' }
   }
 
@@ -125,6 +133,7 @@ class StoreTable {
     const old = this.rows.has(k) ? this._remove(k) : undefined
     this._put(k, row)
     this._undo(() => {
+      if (this.rows.get(k) !== row) return // another frame has replaced or deleted it since: its write stands
       this._remove(k)
       if (old) this._put(k, old)
     })
@@ -148,6 +157,7 @@ class StoreTable {
     this._remove(k)
     this._put(k, row)
     this._undo(() => {
+      if (this.rows.get(k) !== row) return // another frame has updated or deleted it since: its write stands
       this._remove(k)
       this._put(k, old)
     })
@@ -159,6 +169,7 @@ class StoreTable {
   update_if(key, expect, fields) {
     const row = this.rows.get(keyOf(key))
     this._checkFields(expect)
+    this._checkFields(fields) // Why before the match: a bad `fields` is the reader's mistake whether or not the row matches
     if (!row || !Object.keys(expect).every((f) => deepEqual(row[f], expect[f]))) return { value: false, access: 'key' }
     this.update(key, fields)
     return { value: true, access: 'key' }
@@ -168,11 +179,16 @@ class StoreTable {
     const k = keyOf(key)
     if (!this.rows.has(k)) return { value: false, access: 'key' }
     const old = this._remove(k)
-    this._undo(() => this._put(k, old))
+    this._undo(() => {
+      if (!this.rows.has(k)) this._put(k, old) // another frame has inserted the key again since: that row stands
+    })
     return { value: true, access: 'key' }
   }
 
+  // Why the shape is checked first: `update_if("o1", None, ...)` reaches here as null, and Object.keys(null) is a TypeError
+  // that the engine reports as a bug in the judge (judge_failed) instead of the reader's own SchemaError
   _checkFields(equals) {
+    if (equals === null || typeof equals !== 'object' || Array.isArray(equals)) throw new SdkError('SchemaError', `${this.def.name}: expected a dict of field values`)
     for (const f of Object.keys(equals)) {
       if (!this.fieldNames.has(f)) throw new SdkError('SchemaError', `${this.def.name} has no field ${f}`)
     }
