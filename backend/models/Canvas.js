@@ -1,6 +1,7 @@
 // model: the canvas document format 1 (API-DESIGN 3.3.1) and its validator (plain code, no database, no Mongoose)
 const { isObject } = require('./rules')
-const { MAX_CANVAS_BYTES } = require('./Workspace')
+const { MAX_CANVAS_BYTES, FILE_PATH_REGEX, APP_REGEX } = require('./Workspace')
+const { fileKindOf } = require('../judge/core/parts')
 
 // ids appear in parent and arrow references and in the stored text, so they are short, URL-safe and quote-free
 const ID_REGEX = /^[A-Za-z0-9_-]{1,32}$/
@@ -23,7 +24,8 @@ const PITCH_MAX = 90
 
 // allowed keys per object, so a typo or a field from a newer client is refused instead of silently stored
 const TOP_KEYS = new Set(['v', 'nodes', 'groups', 'edges', 'view'])
-const NODE_KEYS = new Set(['id', 'component', 'pos', 'label', 'parent', 'props'])
+// `file` and `app` are the judge's two fields on a part (JUDGE.md 9.1): which file holds a part's code, and which of the problem's clients a client part is
+const NODE_KEYS = new Set(['id', 'component', 'pos', 'label', 'parent', 'props', 'file', 'app'])
 const GROUP_KEYS = new Set(['id', 'kind', 'label', 'pos', 'size', 'parent'])
 const EDGE_KEYS = new Set(['from', 'to', 'label'])
 const VIEW_KEYS = new Set(['target', 'dist', 'yaw', 'pitch'])
@@ -83,7 +85,7 @@ const checkProps = (input, spec, path) => {
   return { props }
 }
 
-// one node; returns { error } or { node } with the keys in the fixed canonical order
+// one node; returns { error } or { node } with the keys in the fixed canonical order (id, component, pos, label, parent, props, file, app)
 // lookup (component id -> block spec) both says which components exist and holds the settings each one accepts
 const checkNode = (n, i, lookup) => {
   const path = `canvas.nodes[${i}]`
@@ -107,6 +109,19 @@ const checkNode = (n, i, lookup) => {
     if (r.error) return r
     // props is last in the key order, and left out when nothing differs from the defaults
     if (Object.keys(r.props).length > 0) node.props = r.props
+  }
+  // WHY these are strings checked here and not props: props hold numbers and booleans (API-DESIGN 3.3.3); a path or a client id is text
+  // `file` only where a part has a file (the judge's table of file kinds is the one definition, judge/core/parts.js), `app` only on a client:
+  // a field on any other part could never be used and would only mislead the next reader of the canvas
+  if (n.file !== undefined) {
+    if (typeof n.file !== 'string' || !FILE_PATH_REGEX.test(n.file)) return { error: `${path}.file must match ${FILE_PATH_REGEX.source}` }
+    if (!fileKindOf(spec)) return { error: `${path}.file is only for compute, store, cache, topic and scheduler parts` }
+    node.file = n.file
+  }
+  if (n.app !== undefined) {
+    if (typeof n.app !== 'string' || !APP_REGEX.test(n.app)) return { error: `${path}.app must match ${APP_REGEX.source}` }
+    if (spec.block !== 'client') return { error: `${path}.app is only for client parts` }
+    node.app = n.app
   }
   return { node }
 }

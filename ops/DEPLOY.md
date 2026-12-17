@@ -17,7 +17,7 @@ Why this file exists: the deploy is a GitHub Actions workflow, and this explains
 | Service (port 5200) | `prototype-katta-api` |
 
 `api.env` holds `GOOGLE_CLIENT_ID`, `MONGODB_URI`, `SESSION_SECRET`, `FRONTEND_ORIGIN`, `SIGNIN_REQUIRED` (default 0),
-`ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR`, `PROBLEMS_DIR` and `SITE_FILE` (`.../current/articles`, `.../current/problems`, `.../current/site.json`, so a rollback restores all content) and
+`ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR`, `PROBLEMS_DIR`, `JUDGES_DIR` and `SITE_FILE` (`.../current/articles`, `.../current/problems`, `.../current/judges`, `.../current/site.json`, so a rollback restores all content) and
 `RELEASE_NAME` (shown by `/health`). The old `AI_*` and `JUDGE_*` settings are gone; nothing reads them.
 
 **Service entry.** The unit already on the server runs `node backend/src/server.js`, which no longer exists. The deploy
