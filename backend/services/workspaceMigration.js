@@ -30,4 +30,15 @@ const migrateOldWorkspaces = async () => {
   return result.modifiedCount
 }
 
-module.exports = { migrateOldWorkspaces }
+// WHY a second, separate migration and not another stage in the first: the first one's filter (no canvas half) and its pipeline are for rows from
+// before the canvas half existed and must keep meaning exactly that; rows saved since then simply lack the files half (JUDGE.md 9.1)
+// the schema is strict, so the write only works because Workspace.js declares `files`; a first save at version 0 matches only a row that has
+// files.version 0, which is why every row needs the half before traffic is taken
+// idempotent: the filter matches only rows with no files half, so a second run, or a second server starting at the same time, changes nothing;
+// one batched write on the server, never a loop; returns how many rows it changed so the caller logs only a count
+const addFilesHalf = async () => {
+  const result = await Workspace.updateMany({ files: { $exists: false } }, { $set: { files: { doc: null, version: 0, updatedAt: null } } })
+  return result.modifiedCount
+}
+
+module.exports = { migrateOldWorkspaces, addFilesHalf }

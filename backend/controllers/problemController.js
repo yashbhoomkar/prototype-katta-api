@@ -7,7 +7,8 @@ const { sendCached } = require('./cache')
 const SCOPE = 'public'
 
 // the store is immutable after startup, so the controller only filters and serves precomputed entries
-const createProblemController = (store) => {
+// judgeStore holds the judge files (services/judgeStore.js); without one (older tests build apps without it) no problem has a judge
+const createProblemController = (store, judgeStore) => {
   // an unknown difficulty is a client mistake; say so (400) rather than return an empty list that hides the typo
   // topic is free-form: new topics appear with content, so an unmatched one is just an empty list
   const getProblems = (req, res) => {
@@ -31,7 +32,15 @@ const createProblemController = (store) => {
     sendCached(req, res, entry.json, entry.etag, SCOPE)
   }
 
-  return { getProblems, getProblem }
+  // the public part of a problem's judge (JUDGE.md 10): the same for everyone and holding nothing hidden, so it is public and cacheable
+  // WHY the same 404 for an unknown slug and a problem with no judge: to a reader there is nothing here either way, and the body is the one the problem route gives
+  const getJudge = (req, res) => {
+    const entry = judgeStore && judgeStore.bySlug.get(req.params.slug)
+    if (!entry) return res.status(404).json({ error: 'Problem not found' })
+    sendCached(req, res, entry.json, entry.etag, SCOPE)
+  }
+
+  return { getProblems, getProblem, getJudge }
 }
 
 module.exports = { createProblemController }

@@ -137,6 +137,10 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
 - **`v`** is the format version; a new format is a new number, and the server keeps accepting the old ones.
 - **`nodes`** (at most 200): `id`, `component` (an id from the components file, 3.3.2), `pos`, and optional `label`
   (at most 60 characters) and `parent` (a group id).
+  The judge adds two more, both optional (JUDGE.md 9.1): `file` (a file name such as `order_service.py`, matching
+  `^[a-z][a-z0-9_]{0,40}\.py$`, only on parts that have code: servers, functions, workers, workflows, databases, caches,
+  queues, streams, pub/sub and schedulers) and `app` (which of the problem's clients this is, `^[a-z][a-z0-9_]{0,31}$`,
+  client parts only). They come after `props` in the stored order, and the format stays 1.
 - **`pos`** is a true 3D position `[x, y, z]` in whole grid units, each between -10,000 and 10,000. The client never
   has to derive a height, and whole numbers keep the document small.
 - **`groups`** (at most 50) are boxes such as a region, zone or network: `id`, `kind` (`region`, `zone`, `network`,
@@ -147,6 +151,8 @@ Markdown box. The two halves are saved separately (owner, 2026-12-16).
   arrow is identified by its `from`→`to` pair, so the pair is unique; two-way traffic is two arrows.
 - **`view`** (optional) is the camera, so the canvas reopens at the same angle on any device: `target` `[x, y, z]`,
   `dist` (above 0, at most 1,000), `yaw` (-360 to 360), `pitch` (-90 to 90). Rounded to 2 decimals.
+  3D or 2D is the reader's own choice, kept in the browser as on tech.katta.cc, and both views show the same `pos`;
+  dragging in 2D changes x and z and keeps y.
 - **Ids** match `^[A-Za-z0-9_-]{1,32}$` and are unique across nodes and groups together, so `parent` and arrows
   are never ambiguous.
 - **The server checks, never grades.** Every write is validated in one pass: the known version, no unknown fields,

@@ -334,10 +334,11 @@ def pay(k):
         raise UserError("payment_failed")
     return r.payment_id
 `
-  const sc = await run(src, [{ call: 'pay', args: ['k1'] }, { fault: 'external', name: 'payments', fn: 'charge', behaviour: 'decline' }, { call: 'pay', args: ['k2'] }, { fault: 'external', name: 'payments', fn: 'charge', behaviour: 'timeout' }, { call: 'pay', args: ['k3'] }])
+  const sc = await run(src, [{ call: 'pay', args: ['k1'] }, { fault: 'external', name: 'payments', fn: 'charge', behaviour: 'decline' }, { call: 'pay', args: ['k2'] }, { expect: { error: 'payment_failed' } }, { fault: 'external', name: 'payments', fn: 'charge', behaviour: 'timeout' }, { call: 'pay', args: ['k3'] }, { expect: { error: 'payment_timeout' } }])
+  // the two UserErrors are looked at with `expect`, because a test that goes on without looking at one is a wrong answer (JUDGE.md deviation, step 2)
   assert.equal(sc.steps[0].value, 'pay_1')
   assert.equal(sc.steps[2].error.code, 'payment_failed')
-  assert.equal(sc.steps[4].error.code, 'payment_timeout')
+  assert.equal(sc.steps[5].error.code, 'payment_timeout')
   assert.equal(sc.status, 'completed', 'a UserError is an answer the test can expect, not a failure of the scenario')
   assert.equal(sc.externalCalls.payments.length, 3)
 })

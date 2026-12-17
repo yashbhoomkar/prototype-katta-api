@@ -714,6 +714,36 @@ it must get. CI runs the judge on all of them (the old lab's calibration rules, 
   including code that iterates a set of its own objects, makes unseeded `random.Random()` instances and reads
   `datetime.now()`.
 
+### 8.5 Where step 2 differs from the text above
+
+What was built in step 2 (`backend/judge/core/judge.js`, `backend/models/Judge.js`), where it is not word for word what
+§5 and §8 say:
+
+- **The file's shape.** Correctness tests are the top-level array `correctness` (each with an optional `hidden` and its
+  `steps`) and scale tests the top-level array `scale` (§8.3, with an optional `title`; a hidden one shows its `title`,
+  or its `id` when it has none). `GET /problems/:slug/judge` returns them as `tests.visible` (in full) and
+  `tests.hidden` (`{ id, title }` only), as §10 says.
+- **The entry point** is `judgeDesign(host, { judge, canvas, files, mode, lookup, options })`: the engine host and the
+  components lookup (id to `{ role, block }`) are arguments, `canvas` is the parsed canvas and `files` the files document.
+  It accepts the public judge for Run and needs the full one for Submit.
+- **Described, not coded.** Submit returns Compile Error naming every such part (§5.1). Run returns the verdict
+  `Design Checked` with a `described` list instead: the canvas alone is checked, so a reader can sketch before coding.
+- **Hidden tests after a visible failure.** They are not run once a visible test has failed, so `hiddenPassed` is
+  `false` then, and always in Run (Run never runs hidden tests).
+- **A UserError the test does not look at** is a Wrong Answer: a call that ends in a `UserError` must be followed by an
+  `expect` (`{ "error": "<code>" }`) or the next step, or the end of the test, fails it. Otherwise a test could pass
+  without checking what it was meant to check.
+- **External services** on the canvas are not tied to a name: `external(name)` is allowed when the calling part has an
+  arrow to any part with the `sink` role (§5.2).
+- **Client reachability** of a contract function passes through proxy parts and edge caches (a CDN); a call between
+  services passes through proxy parts only.
+- **Parts sharing a file:** a call is allowed if any part running that file has the arrow; a service calling its own
+  file needs none.
+- **The data pipeline** has no file (it is a fan-out part but declares no message type), so it is not given a `file`.
+- **Scale tests** are not run yet (step 3): a design that passes correctness is `Accepted`, and `passed` and `total`
+  count visible correctness tests only. A runtime Wiring Error in a hidden test collapses to Wrong Answer like any other
+  hidden failure (§7.2).
+
 ## 9. Storage
 
 ### 9.1 The files: a third half of the workspace

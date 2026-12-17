@@ -1,0 +1,345 @@
+// model: the problem's judge file format (JUDGE.md 8) and a plain validator (no database, no Mongoose)
+const { isText, isObject, isSlug, textProblem } = require('./rules')
+const { parseType, namedIn } = require('../judge/core/types')
+const { parseDuration } = require('../judge/core/clock')
+const { isTypeWord } = require('../judge/core/expect')
+const { MOCK_IDS } = require('../judge/core/mocks')
+const { MAX_FILE_BYTES, APP_REGEX } = require('./Workspace')
+
+const FORMAT = 1
+// the client id is the pattern a canvas node's `app` must match, so every client of a judge file can be set on a client part; a function or outside-service name follows the file-name pattern, since it becomes a name in Python
+const CLIENT_ID_REGEX = APP_REGEX
+const NAME_REGEX = /^[a-z][a-z0-9_]{0,40}$/
+const IDENT_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/
+const TEST_ID_REGEX = /^[a-z0-9][a-z0-9-]{0,63}$/
+// at most 12 contract functions keep one scale pass well under a second (JUDGE.md 5.5)
+const MAX_FUNCTIONS = 12
+const MAX_STEPS = 200
+const TITLE_MAX = 120
+// shares are floating point (0.70 + 0.10 + 0.20 is not exactly 1), so the sum is compared with a tolerance (JUDGE.md 8.1)
+const SHARE_TOLERANCE = 1e-9
+const TOP_KEYS = ['format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'caps', 'templates', 'correctness', 'scale']
+const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds']
+const CAP_KEYS = ['instances', 'maxInstances', 'replicas', 'shards', 'nodes', 'partitions']
+const TEMPLATE_KINDS = ['service', 'schema', 'cache', 'topic', 'schedule']
+const FAULTS = ['restart_services', 'flush_caches', 'duplicate_delivery', 'external']
+// the keys each scale test may have (JUDGE.md 8.3): a typo in one would silently leave a test without its threshold
+const SCALE_KEYS = {
+  load: ['id', 'title', 'kind', 'scale', 'allowBacklog', 'hidden'],
+  stress: ['id', 'title', 'kind', 'minHeadroom', 'hidden'],
+  failure: ['id', 'title', 'kind', 'remove', 'scale', 'hidden'],
+}
+const REMOVE_MODES = ['each_part', 'each_zone']
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
+const isPositiveInt = (v) => Number.isInteger(v) && v > 0
+
+// the `$name.path` a step may use to refer to a remembered result (scenario.js); only the name is checked here
+const REF = /^\$([A-Za-z_][A-Za-z0-9_]*)/
+
+// Every string inside a value, so references can be checked wherever they sit
+const eachString = (value, visit) => {
+  if (typeof value === 'string') visit(value)
+  else if (Array.isArray(value)) value.forEach((v) => eachString(v, visit))
+  else if (isObject(value)) Object.values(value).forEach((v) => eachString(v, visit))
+}
+
+// does an expectation say "this call fails with a UserError"? The plain-object form {error: ...} of JUDGE.md 5.3.1
+const isErrorExpect = (e) => isObject(e) && Object.hasOwn(e, 'error')
+
+// Checks one judge file and returns every problem, each starting with the file and the path of the field ("x.json: functions[1].share ...").
+// file is the path under the judge folder, like "restaurant-search.json"
+const validateJudge = (obj, file) => {
+  const errors = []
+  const fail = (path, msg) => errors.push(`${file}: ${path} ${msg}`)
+  if (!isObject(obj)) return [`${file}: must be a JSON object`]
+  for (const key of Object.keys(obj)) if (!TOP_KEYS.includes(key)) fail(key, 'is not a known field')
+
+  const name = file.replace(/\.json$/, '')
+  if (!isSlug(obj.slug)) fail('slug', 'must match ^[a-z0-9][a-z0-9-]{0,63}$')
+  else if (obj.slug !== name) fail('slug', `"${obj.slug}" must equal the file name "${name}"`)
+  if (obj.format !== FORMAT) fail('format', `must be ${FORMAT}`)
+  if (!isPositiveInt(obj.version)) fail('version', 'must be a positive integer')
+  // JUDGE.md 8.1: Python is the only language until C++ and Java follow
+  if (obj.language !== 'python') fail('language', 'must be "python"')
+
+  // ---- types ----
+  const types = isObject(obj.types) ? obj.types : (fail('types', 'must be an object of record types'), {})
+  for (const [tname, fields] of Object.entries(types)) {
+    if (!IDENT_REGEX.test(tname) || ['str', 'int', 'number', 'bool', 'dict', 'list'].includes(tname)) fail(`types.${tname}`, 'is not a usable type name (a name that starts with a letter, not a builtin)')
+    if (!isObject(fields) || Object.keys(fields).length === 0) {
+      fail(`types.${tname}`, 'must be an object with at least one field')
+      continue
+    }
+    for (const [fname, text] of Object.entries(fields)) {
+      if (!IDENT_REGEX.test(fname)) fail(`types.${tname}.${fname}`, 'is not a usable field name')
+      typeProblems(text, types, `types.${tname}.${fname}`, fail)
+    }
+  }
+
+  // ---- clients ----
+  const clientIds = new Set()
+  if (!Array.isArray(obj.clients) || obj.clients.length === 0) fail('clients', 'must be a non-empty array of { id, title }')
+  else {
+    obj.clients.forEach((c, i) => {
+      const p = `clients[${i}]`
+      if (!isObject(c) || Object.keys(c).some((k) => k !== 'id' && k !== 'title')) return fail(p, 'must be { id, title }')
+      if (typeof c.id !== 'string' || !CLIENT_ID_REGEX.test(c.id)) fail(`${p}.id`, `must match ${CLIENT_ID_REGEX.source}`)
+      else if (clientIds.has(c.id)) fail(`${p}.id`, `"${c.id}" is used twice`)
+      else clientIds.add(c.id)
+      if (!isText(c.title)) fail(`${p}.title`, 'must be a non-empty string')
+    })
+  }
+
+  // ---- externals ----
+  const externals = new Set()
+  if (!Array.isArray(obj.externals)) fail('externals', 'must be an array (empty when the problem has no outside service)')
+  else {
+    obj.externals.forEach((x, i) => {
+      const p = `externals[${i}]`
+      if (!isObject(x) || Object.keys(x).some((k) => !['name', 'doc', 'mock'].includes(k))) return fail(p, 'must be { name, doc, mock }')
+      if (typeof x.name !== 'string' || !NAME_REGEX.test(x.name)) fail(`${p}.name`, `must match ${NAME_REGEX.source}`)
+      else if (externals.has(x.name)) fail(`${p}.name`, `"${x.name}" is used twice`)
+      else externals.add(x.name)
+      if (!isText(x.doc)) fail(`${p}.doc`, 'must be a non-empty string')
+      // JUDGE.md 8.1: mocks are reviewed code in judge/core/mocks, so a judge file can only name one that exists
+      if (!MOCK_IDS.includes(x.mock)) fail(`${p}.mock`, `must be a mock that exists (${MOCK_IDS.join(', ')})`)
+    })
+  }
+
+  // ---- functions ----
+  const functions = new Map()
+  if (!Array.isArray(obj.functions) || obj.functions.length === 0) fail('functions', 'must be a non-empty array')
+  else {
+    if (obj.functions.length > MAX_FUNCTIONS) fail('functions', `must have at most ${MAX_FUNCTIONS} functions`)
+    let total = 0
+    obj.functions.forEach((f, i) => {
+      const p = `functions[${i}]`
+      if (!isObject(f)) return fail(p, 'must be an object')
+      for (const key of Object.keys(f)) if (!FUNCTION_KEYS.includes(key)) fail(`${p}.${key}`, 'is not a known field')
+      if (typeof f.name !== 'string' || !NAME_REGEX.test(f.name)) fail(`${p}.name`, `must match ${NAME_REGEX.source}`)
+      else if (functions.has(f.name)) fail(`${p}.name`, `"${f.name}" is used twice`)
+      else functions.set(f.name, f)
+      if (!clientIds.has(f.client)) fail(`${p}.client`, `must be one of the clients (${[...clientIds].join(', ')})`)
+      if (!Array.isArray(f.params)) fail(`${p}.params`, 'must be an array of "name: type" texts')
+      else {
+        const seen = new Set()
+        f.params.forEach((text, j) => {
+          const m = typeof text === 'string' ? /^([a-z_][a-z0-9_]*)\s*:\s*(.+)$/.exec(text) : null
+          if (!m) return fail(`${p}.params[${j}]`, 'must be "name: type"')
+          if (seen.has(m[1])) fail(`${p}.params[${j}]`, `repeats the parameter ${m[1]}`)
+          seen.add(m[1])
+          typeProblems(m[2], types, `${p}.params[${j}]`, fail)
+        })
+      }
+      typeProblems(f.returns, types, `${p}.returns`, fail)
+      if (!isNum(f.share) || f.share <= 0 || f.share > 1) fail(`${p}.share`, 'must be a number above 0 and at most 1')
+      else total += f.share
+      if (!isNum(f.latencyMs) || f.latencyMs <= 0) fail(`${p}.latencyMs`, 'must be a positive number')
+      // the three cache numbers only mean something together (JUDGE.md 8.1): the hit ratio is scaled by the other two
+      const cacheKeys = ['hitRatio', 'workingSet', 'ttlFullSeconds'].filter((k) => f[k] !== undefined)
+      if (cacheKeys.length !== 0 && cacheKeys.length !== 3) fail(p, 'must give hitRatio, workingSet and ttlFullSeconds together or none of them')
+      if (f.hitRatio !== undefined && !(isNum(f.hitRatio) && f.hitRatio >= 0 && f.hitRatio <= 1)) fail(`${p}.hitRatio`, 'must be a number from 0 to 1')
+      if (f.workingSet !== undefined && !isPositiveInt(f.workingSet)) fail(`${p}.workingSet`, 'must be a positive integer')
+      if (f.ttlFullSeconds !== undefined && !(isNum(f.ttlFullSeconds) && f.ttlFullSeconds > 0)) fail(`${p}.ttlFullSeconds`, 'must be a positive number')
+    })
+    if (Math.abs(total - 1) > SHARE_TOLERANCE) fail('functions', `shares must add up to 1 (they add up to ${total})`)
+  }
+
+  // ---- traffic ----
+  if (!isObject(obj.traffic) || Object.keys(obj.traffic).some((k) => k !== 'peakRps') || !(isNum(obj.traffic.peakRps) && obj.traffic.peakRps > 0)) fail('traffic', 'must be { peakRps } with a positive number')
+
+  // ---- caps ----
+  if (!isObject(obj.caps)) fail('caps', 'must be an object')
+  else {
+    for (const key of Object.keys(obj.caps)) if (![...CAP_KEYS, 'managed'].includes(key)) fail(`caps.${key}`, 'is not a known field')
+    for (const key of CAP_KEYS) if (!isPositiveInt(obj.caps[key])) fail(`caps.${key}`, 'must be a positive integer')
+    if (obj.caps.managed !== undefined) {
+      if (!isObject(obj.caps.managed)) fail('caps.managed', 'must be an object of block id to requests a second')
+      else for (const [block, rps] of Object.entries(obj.caps.managed)) if (!/^[a-z0-9-]+$/.test(block) || !(isNum(rps) && rps > 0)) fail(`caps.managed.${block}`, 'must be a positive number of requests a second, for a block id')
+    }
+  }
+
+  // ---- templates ----
+  if (!isObject(obj.templates)) fail('templates', 'must be an object of file kind to template text')
+  else {
+    for (const [kind, text] of Object.entries(obj.templates)) {
+      if (!TEMPLATE_KINDS.includes(kind)) fail(`templates.${kind}`, `is not a file kind (${TEMPLATE_KINDS.join(', ')})`)
+      else if (!isText(text)) fail(`templates.${kind}`, 'must be a non-empty string')
+      else if (Buffer.byteLength(text) > MAX_FILE_BYTES) fail(`templates.${kind}`, `must be at most ${MAX_FILE_BYTES} bytes, the size of a file`)
+      else {
+        const bad = textProblem(text)
+        if (bad) fail(`templates.${kind}`, `line ${bad.line} ${bad.why}`)
+      }
+    }
+    // the service template is what "not coded yet" is measured against (JUDGE.md 2)
+    if (!isText(obj.templates.service)) fail('templates.service', 'is required')
+  }
+
+  // ---- tests ----
+  const testIds = new Set()
+  const claimId = (id, p) => {
+    if (typeof id !== 'string' || !TEST_ID_REGEX.test(id)) return fail(`${p}.id`, `must match ${TEST_ID_REGEX.source}`)
+    if (testIds.has(id)) return fail(`${p}.id`, `"${id}" is used twice`)
+    testIds.add(id)
+  }
+  // functions a visible test calls successfully (JUDGE.md 8.1: so every contract function has a profile)
+  const called = new Set()
+  if (!Array.isArray(obj.correctness) || obj.correctness.length === 0) fail('correctness', 'must be a non-empty array of tests')
+  else {
+    obj.correctness.forEach((t, i) => {
+      const p = `correctness[${i}]`
+      if (!isObject(t)) return fail(p, 'must be an object')
+      for (const key of Object.keys(t)) if (!['id', 'title', 'hidden', 'steps'].includes(key)) fail(`${p}.${key}`, 'is not a known field')
+      claimId(t.id, p)
+      if (!isText(t.title) || t.title.length > TITLE_MAX) fail(`${p}.title`, `must be a non-empty string of at most ${TITLE_MAX} characters`)
+      if (t.hidden !== undefined && typeof t.hidden !== 'boolean') fail(`${p}.hidden`, 'must be true or false')
+      validateSteps(t.steps, p, { functions, externals, fail, called, visible: t.hidden !== true })
+    })
+    if (!obj.correctness.some((t) => isObject(t) && t.hidden !== true)) fail('correctness', 'must have at least one visible test')
+    // JUDGE.md 8.1: validation names a function that no visible test calls successfully
+    for (const name of functions.keys()) if (!called.has(name)) fail('correctness', `no visible test calls ${name} successfully (a call that is expected to fail does not count), so it would have no profile`)
+  }
+  if (!Array.isArray(obj.scale)) fail('scale', 'must be an array (empty until the problem has scale tests)')
+  else {
+    obj.scale.forEach((t, i) => {
+      const p = `scale[${i}]`
+      if (!isObject(t)) return fail(p, 'must be an object')
+      claimId(t.id, p)
+      const allowed = SCALE_KEYS[t.kind]
+      if (!allowed) return fail(`${p}.kind`, `must be one of ${Object.keys(SCALE_KEYS).join(', ')}`)
+      for (const key of Object.keys(t)) if (!allowed.includes(key)) fail(`${p}.${key}`, `is not a field of a ${t.kind} test`)
+      if (t.title !== undefined && (!isText(t.title) || t.title.length > TITLE_MAX)) fail(`${p}.title`, `must be a non-empty string of at most ${TITLE_MAX} characters`)
+      if (t.hidden !== undefined && typeof t.hidden !== 'boolean') fail(`${p}.hidden`, 'must be true or false')
+      if (t.kind === 'load' || t.kind === 'failure') {
+        if (!(isNum(t.scale) && t.scale > 0)) fail(`${p}.scale`, 'must be a positive number (1 = the peak)')
+      }
+      if (t.kind === 'load' && t.allowBacklog !== undefined && typeof t.allowBacklog !== 'boolean') fail(`${p}.allowBacklog`, 'must be true or false')
+      if (t.kind === 'stress' && !(isNum(t.minHeadroom) && t.minHeadroom >= 1)) fail(`${p}.minHeadroom`, 'must be a number of at least 1 (times the peak)')
+      if (t.kind === 'failure' && !REMOVE_MODES.includes(t.remove)) fail(`${p}.remove`, `must be one of ${REMOVE_MODES.join(', ')}`)
+    })
+  }
+  return errors
+}
+
+// a type text must parse, and every name in it must be a declared type; `types` is the file's (maybe invalid) record types
+const typeProblems = (text, types, path, fail) => {
+  const parsed = parseType(text)
+  if (parsed.error) return fail(path, parsed.error)
+  for (const n of namedIn(parsed.type)) if (!Object.hasOwn(types, n)) fail(path, `names the type ${n}, which the file does not declare`)
+}
+
+// one test's steps (JUDGE.md 5.3.1): each has exactly the keys its kind takes, calls name contract functions with the right
+// number of arguments, and a `$name` refers to a result an earlier call remembered
+const validateSteps = (steps, p, { functions, externals, fail, called, visible }) => {
+  if (!Array.isArray(steps) || steps.length === 0) return fail(`${p}.steps`, 'must be a non-empty array')
+  if (steps.length > MAX_STEPS) return fail(`${p}.steps`, `must have at most ${MAX_STEPS} steps`)
+  const remembered = new Set()
+  const checkRefs = (value, at) =>
+    eachString(value, (text) => {
+      const m = REF.exec(text)
+      if (m && !isTypeWord(text) && !remembered.has(m[1])) fail(at, `refers to ${text}, but no earlier call was remembered as ${m[1]}`)
+    })
+  const callOk = (name, args, at) => {
+    const fn = typeof name === 'string' ? functions.get(name) : null
+    if (!fn) return fail(at, `calls ${JSON.stringify(name)}, which is not one of the problem's functions`)
+    if (!Array.isArray(args)) return fail(`${at}.args`, 'must be an array')
+    if (Array.isArray(fn.params) && args.length !== fn.params.length) fail(`${at}.args`, `must have ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, as ${name} has`)
+    checkRefs(args, `${at}.args`)
+  }
+  const only = (step, keys, at) => {
+    for (const key of Object.keys(step)) if (!keys.includes(key)) fail(`${at}.${key}`, 'is not a field of this step')
+  }
+  steps.forEach((step, i) => {
+    const at = `${p}.steps[${i}]`
+    if (!isObject(step)) return fail(at, 'must be an object')
+    const kinds = ['call', 'expect', 'deliver', 'advance', 'fault', 'expect_external', 'expect_query'].filter((k) => Object.hasOwn(step, k))
+    // expect_query carries its own `expect`, so that pair is one step
+    const kind = kinds.includes('expect_query') ? 'expect_query' : kinds[0]
+    if (!kind || kinds.length !== (kind === 'expect_query' ? 2 : 1)) return fail(at, `must be exactly one step (${['call', 'expect', 'deliver', 'advance', 'fault', 'expect_external', 'expect_query'].join(', ')})`)
+    switch (kind) {
+      case 'call': {
+        only(step, ['call', 'args', 'as'], at)
+        callOk(step.call, step.args, at)
+        if (step.as !== undefined) {
+          if (typeof step.as !== 'string' || !IDENT_REGEX.test(step.as)) fail(`${at}.as`, 'must be a name')
+          else remembered.add(step.as)
+        }
+        // a call is successful unless the very next step expects an error (JUDGE.md 8.1)
+        const next = steps[i + 1]
+        if (visible && functions.has(step.call) && !(isObject(next) && Object.hasOwn(next, 'expect') && !Object.hasOwn(next, 'expect_query') && isErrorExpect(next.expect))) called.add(step.call)
+        break
+      }
+      case 'expect':
+        only(step, ['expect'], at)
+        checkRefs(step.expect, `${at}.expect`)
+        break
+      case 'deliver':
+        only(step, ['deliver'], at)
+        if (step.deliver !== true) fail(`${at}.deliver`, 'must be true')
+        break
+      case 'advance':
+        only(step, ['advance'], at)
+        try {
+          parseDuration(step.advance)
+        } catch (e) {
+          fail(`${at}.advance`, 'must be a duration such as "10m", "30s", "1500ms", "2h" or "1d"')
+        }
+        break
+      case 'fault':
+        faultProblems(step, at, externals, fail, only)
+        break
+      case 'expect_external': {
+        only(step, ['expect_external', 'times', 'with'], at)
+        const [name, fn, ...rest] = typeof step.expect_external === 'string' ? step.expect_external.split('.') : []
+        if (!externals.has(name) || !fn || rest.length) fail(`${at}.expect_external`, `must be "outside service.function" of one of the problem's outside services (${[...externals].join(', ') || 'none'})`)
+        if (step.times !== undefined && !(Number.isInteger(step.times) && step.times >= 0)) fail(`${at}.times`, 'must be a whole number from 0')
+        if (step.with !== undefined && !Array.isArray(step.with)) fail(`${at}.with`, 'must be an array of arguments (null matches any)')
+        else checkRefs(step.with, `${at}.with`)
+        break
+      }
+      default: {
+        only(step, ['expect_query', 'args', 'expect'], at)
+        callOk(step.expect_query, step.args, at)
+        checkRefs(step.expect, `${at}.expect`)
+        if (visible && functions.has(step.expect_query) && !isErrorExpect(step.expect)) called.add(step.expect_query)
+      }
+    }
+  })
+}
+
+const faultProblems = (step, at, externals, fail, only) => {
+  if (!FAULTS.includes(step.fault)) return fail(`${at}.fault`, `must be one of ${FAULTS.join(', ')}`)
+  if (step.fault === 'duplicate_delivery') {
+    only(step, ['fault', 'topic', 'count'], at)
+    if (typeof step.topic !== 'string' || !NAME_REGEX.test(step.topic)) fail(`${at}.topic`, 'must be the name of a topic file')
+    if (step.count !== undefined && !isPositiveInt(step.count)) fail(`${at}.count`, 'must be a positive integer')
+  } else if (step.fault === 'external') {
+    only(step, ['fault', 'name', 'fn', 'behaviour', 'times'], at)
+    if (!externals.has(step.name)) fail(`${at}.name`, `must be one of the problem's outside services (${[...externals].join(', ') || 'none'})`)
+    if (typeof step.fn !== 'string' || !step.fn) fail(`${at}.fn`, 'must be a function name')
+    if (!(typeof step.behaviour === 'string' || isObject(step.behaviour))) fail(`${at}.behaviour`, 'must be a behaviour name of the mock, or { result } or { error, message }')
+    if (step.times !== undefined && !isPositiveInt(step.times)) fail(`${at}.times`, 'must be a positive integer')
+  } else only(step, ['fault'], at)
+}
+
+// What GET /problems/:slug/judge serves (JUDGE.md 10): everything Run needs for the visible tests, and only { id, title } of the
+// hidden ones. Built once at startup. A hidden scale test without a title shows its id.
+const publicJudge = (j) => {
+  const visibleTests = [...j.correctness.filter((t) => t.hidden !== true), ...j.scale.filter((t) => t.hidden !== true)]
+  const hiddenTests = [...j.correctness.filter((t) => t.hidden === true), ...j.scale.filter((t) => t.hidden === true)].map((t) => ({ id: t.id, title: t.title || t.id }))
+  return {
+    version: j.version,
+    language: j.language,
+    types: j.types,
+    clients: j.clients,
+    functions: j.functions,
+    traffic: j.traffic,
+    caps: j.caps,
+    externals: j.externals,
+    templates: j.templates,
+    tests: { visible: visibleTests, hidden: hiddenTests },
+  }
+}
+
+module.exports = { validateJudge, publicJudge, FORMAT }

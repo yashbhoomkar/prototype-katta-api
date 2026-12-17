@@ -1,10 +1,13 @@
 'use strict'
 // Why this file exists: JUDGE.md 5.3.1 defines a scenario as a list of steps (call, deliver, advance, fault, ...).
-// This is the generic runner for them. It runs the steps and returns what happened as data (return values,
-// exceptions as structured data, SDK call counts per part); whether a result is the right answer is step 2's job.
+// This is the runner for them. It runs the steps and returns what happened as data (return values, exceptions as
+// structured data, SDK call counts per part), and checks the answers: the `expect` steps and the declared type of what a
+// contract function returns (JUDGE.md 5.3). Turning the results into a verdict is judge.js's job.
 const C = require('./constants')
 const { parseDuration } = require('./clock')
 const { clone } = require('./values')
+const { compare, isTypeWord } = require('./expect')
+const { mismatch } = require('./types')
 
 // "$o1.id" in a step's arguments means the field id of the result remembered as o1 (JUDGE.md 5.3 example)
 const REF = /^\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+|\[\d+\])*)$/
@@ -32,6 +35,16 @@ const resolveRefs = (value, vars) => {
   return value
 }
 
+// Like resolveRefs, for what an `expect` is compared with: a type word ("$str") stays as it is, because it is not the name
+// of a remembered result (see expect.js)
+const resolveExpected = (value, vars) => {
+  if (isTypeWord(value)) return value
+  if (typeof value === 'string') return resolveRefs(value, vars)
+  if (Array.isArray(value)) return value.map((v) => resolveExpected(v, vars))
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveExpected(v, vars)]))
+  return value
+}
+
 // the structured form of a failed run, shared by every step type
 const failure = (out) => {
   if (out.kind === 'user_error') return { kind: 'user', code: out.error.code, message: out.error.message }
@@ -46,15 +59,23 @@ const userErrorNote = (out, what) => ({ ...what, code: out.error.code, message: 
 // how a failed run ends the scenario: a UserError is an answer the test can expect; everything else ends it
 const FATAL = { error: 'runtime_error', tle: 'tle', mle: 'mle', protocol: 'protocol' }
 
+// A wrong answer ends the scenario like any other failure (the first one is what the reader needs to see); `error`
+// carries what was expected and what came back (JUDGE.md 7.2 shows these for visible tests only)
+const wrongAnswer = (error) => ({ ok: false, fatal: 'wrong_answer', error: { kind: 'mismatch', ...error } })
+
 class ScenarioRunner {
-  constructor(engine) {
+  // options.types: the problem's record types (judge file `types`), for the declared return type of contract functions
+  constructor(engine, { types = null } = {}) {
     this.engine = engine
-    // step handlers by name; step 2 adds expect, expect_external and expect_query here
+    this.types = types
     this.handlers = {
       call: (s, ctx) => this.stepCall(s, ctx),
       deliver: (s, ctx) => this.stepDeliver(s, ctx),
       advance: (s, ctx) => this.stepAdvance(s, ctx),
-      fault: (s, ctx) => this.stepFault(s, ctx)
+      fault: (s, ctx) => this.stepFault(s, ctx),
+      expect: (s, ctx) => this.stepExpect(s, ctx),
+      expect_external: (s, ctx) => this.stepExpectExternal(s, ctx),
+      expect_query: (s, ctx) => this.stepExpectQuery(s, ctx)
     }
   }
 
@@ -77,7 +98,11 @@ class ScenarioRunner {
         const type = Object.keys(step).find((k) => this.handlers[k]) || Object.keys(step)[0]
         const handler = this.handlers[type]
         let out
-        if (!handler) out = { ok: false, fatal: 'harness', error: { kind: 'harness', message: `unknown step ${JSON.stringify(type)}` } }
+        // Why checked before the next step: a call that ends in a UserError is an answer the test must say it expects
+        // (`expect {error: ...}`); a test that goes on without looking at it is not checking what it thinks it is
+        const unchecked = this.uncheckedError(ctx)
+        if (unchecked && type !== 'expect') out = unchecked
+        else if (!handler) out = { ok: false, fatal: 'harness', error: { kind: 'harness', message: `unknown step ${JSON.stringify(type)}` } }
         else out = await handler(step, ctx)
         const rec = { i, type, ...out }
         delete rec.fatal
@@ -90,6 +115,15 @@ class ScenarioRunner {
         }
       }
     }
+    if (result.status === 'completed') {
+      const unchecked = this.uncheckedError(ctx)
+      if (unchecked) {
+        result.status = unchecked.fatal
+        result.failedStep = result.steps.length - 1
+        result.error = unchecked.error
+      }
+    }
+    result.violations = e.violations
     result.lines = (await e.host.call('lines', {})).result.lines - linesBefore
     result.counts = e.world.counts
     result.trace = e.world.trace
@@ -98,6 +132,13 @@ class ScenarioRunner {
     result.pending = e.world.pending.length
     result.log = e.log
     return result
+  }
+
+  // the last call raised a UserError and nothing has looked at it yet
+  uncheckedError(ctx) {
+    const last = ctx.last
+    if (!last || last.ok || last.checked || last.error.kind !== 'user') return null
+    return wrongAnswer({ message: `the call to ${ctx.lastCall.call} raised UserError("${last.error.code}") and the test did not expect it`, input: ctx.lastCall, got: { error: last.error.code } })
   }
 
   // turns the engine's classification of one run into a step result
@@ -119,10 +160,58 @@ class ScenarioRunner {
     }
     const copy = e.world.nextCopy(part)
     const out = await e.runTop({ kind: 'call', part, copy, fn: step.call, args, top: true, sig: step.sig })
-    const res = this.settle(out)
+    let res = this.settle(out)
+    ctx.lastCall = { call: step.call, args }
+    // Why the declared type is checked here and not in the reader's code: JUDGE.md 5.3, a contract function's return value must
+    // have the problem's fields and kinds, whatever the function's own hints say; a mismatch is Wrong Answer
+    if (res.ok && step.returns && this.types) {
+      const bad = mismatch(res.value, step.returns, this.types)
+      if (bad) res = wrongAnswer({ message: `${step.call} must return ${step.returns}: ${bad}`, input: ctx.lastCall, expected: step.returns, got: res.value })
+    }
     if (res.ok && step.as) ctx.vars[step.as] = clone(res.value)
+    res.input = ctx.lastCall
     ctx.last = res
     return res
+  }
+
+  // expect: compares the last result with a partial match, a type word or {error: code} (JUDGE.md 5.3.1)
+  async stepExpect(step, ctx) {
+    const last = ctx.last
+    if (!last) return { ok: false, fatal: 'harness', error: { kind: 'harness', message: 'expect has no call before it' } }
+    last.checked = true
+    return this.verify(resolveExpected(step.expect, ctx.vars), last, ctx)
+  }
+
+  // Shared by expect and expect_query. A UserError is compared as {error: code, message}, so `{error: "payment_failed"}` is the
+  // same partial match as any other; a call that returned a value is compared as that value.
+  verify(expected, last, ctx) {
+    const got = last.ok ? last.value : { error: last.error.code, message: last.error.message }
+    const bad = compare(expected, got)
+    if (!bad) return { ok: true, value: null }
+    // Why its own wording: a call that ended in a UserError was compared with a result, and "status: missing" would hide why
+    const wantsError = typeof expected === 'object' && expected !== null && Object.hasOwn(expected, 'error')
+    const message = last.ok || wantsError ? bad.message : `${ctx.lastCall.call} raised UserError("${last.error.code}") instead of returning a result`
+    return wrongAnswer({ message, at: bad.at, input: ctx.lastCall, expected, got })
+  }
+
+  // expect_external: how many times an outside service's function was called, optionally with matching arguments (null = any)
+  async stepExpectExternal(step, ctx) {
+    const [name, fn] = String(step.expect_external).split('.')
+    const mock = this.engine.world.externals.get(name)
+    if (!mock) return { ok: false, fatal: 'harness', error: { kind: 'harness', message: `no external called ${name}` } }
+    const times = step.times ?? 1
+    const args = step.with === undefined ? undefined : resolveRefs(step.with, ctx.vars)
+    const count = mock.countCalls(fn, args)
+    if (count === times) return { ok: true, value: null }
+    return wrongAnswer({ message: `${name}.${fn} was called ${count} time${count === 1 ? '' : 's'}, expected ${times}`, input: ctx.lastCall, expected: { external: `${name}.${fn}`, times, ...(args && { with: args }) }, got: { times: count } })
+  }
+
+  // expect_query: calls a contract read function and compares in one step, for checks like "the history shows every status in order"
+  async stepExpectQuery(step, ctx) {
+    const out = await this.stepCall({ call: step.expect_query, args: step.args, sig: step.sig, returns: step.returns }, ctx)
+    if (!out.ok && out.fatal) return out
+    ctx.last.checked = true
+    return this.verify(resolveExpected(step.expect, ctx.vars), ctx.last, ctx)
   }
 
   // deliver: handles waiting messages until none are left, at most 1,000 (JUDGE.md 5.3.1)

@@ -8,6 +8,7 @@ const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
 const { loadComponents } = require('./services/componentStore')
+const { loadJudges } = require('./services/judgeStore')
 const { checkCrossRefs } = require('./services/crossRefs')
 const User = require('./models/User')
 const Session = require('./models/Session')
@@ -15,7 +16,7 @@ const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
 const PendingDeletion = require('./models/PendingDeletion')
 const { retryPendingDeletions } = require('./services/accountDeletion')
-const { migrateOldWorkspaces } = require('./services/workspaceMigration')
+const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
 const { normaliseOrigin, parseTrustProxy } = require('./config')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
@@ -58,6 +59,10 @@ const start = async () => {
   const componentsFile = process.env.COMPONENTS_FILE || path.join(__dirname, '..', 'content', 'components.json')
   const componentStore = loadComponents(componentsFile)
   console.log(`Loaded ${componentStore.lookup.size} components`)
+  // judge files are content too (one per problem, JUDGE.md 8); a bad one stops the start, naming the file and the field; they need the problems to exist
+  const judgesDir = process.env.JUDGES_DIR || path.join(__dirname, '..', 'content', 'judges')
+  const judgeStore = loadJudges(judgesDir, problemStore)
+  console.log(`Loaded ${judgeStore.list.length} judges`)
 
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
@@ -71,6 +76,9 @@ const start = async () => {
   // after the indexes so the collection exists, and a failure stops the start (like the indexes) rather than serving broken rows; only the count is logged
   const migrated = await migrateOldWorkspaces()
   if (migrated) console.log(`Migrated ${migrated} old-format workspaces`)
+  // rows saved before the judge have no files half, and a first files save at version 0 would not match them; after the first migration so a row it just converted gets one too
+  const withFiles = await addFilesHalf()
+  if (withFiles) console.log(`Added the files half to ${withFiles} workspaces`)
 
   // finish any account deletion that a crash or a database error left half done: once now, then hourly, so a failed delete
   // doesn't wait for the next restart; unref so the timer never keeps the process alive; only counts and error names are logged
@@ -101,6 +109,7 @@ const start = async () => {
     problemStore,
     siteStore,
     componentStore,
+    judgeStore,
     verifyToken,
     // public by design; /auth/config hands it to the frontend
     googleClientId: process.env.GOOGLE_CLIENT_ID,

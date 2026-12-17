@@ -1,0 +1,188 @@
+# _kinfo: static facts about one reader file, read from the same `ast` the restricted-Python checker walked
+# (JUDGE.md sections 5.1 and 5.2).
+# Why this module exists: the compile stage (the shape each kind of file needs, the contract) and the static wiring
+# check (every SDK call with a literal name needs an arrow) both need to know what a file defines and which SDK calls it
+# makes. Python already parsed the file once for the checker, so the facts are read from that tree and handed to
+# JavaScript as plain data; nothing is parsed a second time, and JavaScript never has to understand Python syntax.
+import ast
+
+# the SDK calls that need an arrow on the canvas (JUDGE.md 5.2), plus `on` (the arrow runs the other way)
+_ARROW_CALLS = frozenset(['call', 'db', 'cache', 'publish', 'external', 'on'])
+# the declarations a file kind is made of (JUDGE.md 3.2, 3.3)
+_DECLARATIONS = frozenset(['Table', 'Cache', 'Topic', 'Every', 'key', 'index', 'unique'])
+_KATTA_NAMES = _ARROW_CALLS | _DECLARATIONS
+
+
+def _literal_str(node):
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _params(args):
+    # Why every kind of parameter, in source order: the contract compares parameter names in order (JUDGE.md 5.1), and a
+    # `*args` or `**kw` must show as such so it can never be mistaken for a parameter the problem names.
+    names = [a.arg for a in args.posonlyargs + args.args]
+    if args.vararg:
+        names.append('*' + args.vararg.arg)
+    names.extend(a.arg for a in args.kwonlyargs)
+    if args.kwarg:
+        names.append('**' + args.kwarg.arg)
+    return names
+
+
+class _Info(ast.NodeVisitor):
+    def __init__(self, tree):
+        self.tree = tree
+        # Why a set of ids: "is this def at the top of the file" is asked for every def, and a list lookup would make a big file quadratic
+        self.top = {id(n) for n in tree.body}
+        self.names = {}  # local name -> the katta name it stands for (`from katta import call as c`)
+        self.modules = set()  # local names of the katta module itself (`import katta as k`)
+        self.depth = 0  # how many functions or lambdas deep the walk is: only depth 0 runs when the file loads
+        self.defs = []
+        self.sdk = []
+        self.caches = []
+        self.topics = []
+        self.schedules = []
+        self.classes = {}
+        self._imports()
+
+    def _imports(self):
+        rebound = set()
+        for node in self.tree.body:
+            if isinstance(node, ast.ImportFrom) and node.module == 'katta' and not node.level:
+                for a in node.names:
+                    if a.name in _KATTA_NAMES:
+                        self.names[a.asname or a.name] = a.name
+            elif isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == 'katta':
+                        self.modules.add(a.asname or a.name)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                rebound.add(node.name)
+            elif isinstance(node, ast.Assign):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        rebound.add(t.id)
+        # Why: a file that defines its own `call` or `db` is not using the SDK's, so it must not be read as if it were
+        for n in rebound:
+            self.names.pop(n, None)
+            self.modules.discard(n)
+
+    def sym(self, func):
+        # which katta name a call's function is, or None
+        if isinstance(func, ast.Name):
+            return self.names.get(func.id)
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in self.modules and func.attr in _KATTA_NAMES:
+            return func.attr
+        return None
+
+    def visit_FunctionDef(self, node):
+        if self.depth == 0 and id(node) in self.top:
+            self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args)})
+        self.depth += 1
+        self.generic_visit(node)
+        self.depth -= 1
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node):
+        self.depth += 1
+        self.generic_visit(node)
+        self.depth -= 1
+
+    def visit_ClassDef(self, node):
+        # Why only module-level classes: a Table subclass is found where the file defines it; its fields are the class's own body
+        if self.depth == 0 and id(node) in self.top:
+            self.classes[node.name] = node
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        s = self.sym(node.func)
+        line, col = node.lineno, node.col_offset + 1
+        if s in _ARROW_CALLS:
+            name = _literal_str(node.args[0]) if node.args else None
+            entry = {'op': s, 'name': name, 'line': line, 'col': col}
+            if s == 'call':
+                entry['fn'] = _literal_str(node.args[1]) if len(node.args) > 1 else None
+            self.sdk.append(entry)
+        elif self.depth == 0:
+            # Why only calls that run at load: a Cache(...) inside a function is not a declaration (JUDGE.md 5.1 counts the
+            # lines a file declares when it loads), and the world only applies what the load collected
+            if s == 'Cache':
+                self.caches.append({'line': line})
+            elif s == 'Topic':
+                self.topics.append({'line': line})
+            elif s == 'Every':
+                self.schedules.append(self._every(node, line))
+        self.generic_visit(node)
+
+    def _every(self, node, line):
+        # `call=("order_service", "expire")` as two literals, so the compile stage can check both exist; anything else
+        # is left for the runtime to judge (service and fn stay None)
+        out = {'line': line, 'service': None, 'fn': None}
+        for kw in node.keywords:
+            if kw.arg == 'call' and isinstance(kw.value, (ast.Tuple, ast.List)) and len(kw.value.elts) == 2:
+                service, fn = _literal_str(kw.value.elts[0]), _literal_str(kw.value.elts[1])
+                if service is not None and fn is not None:
+                    out['service'], out['fn'] = service, fn
+        return out
+
+    # ---- tables ----
+
+    def tables(self):
+        # A class is a table when it derives from `Table`, directly or through another class of this file. Its key()
+        # count is what the schema shape needs (JUDGE.md 3.2: exactly one per table); inherited fields count, as they do
+        # when the runtime builds the table from the whole class chain.
+        memo = {}
+
+        def is_table(cls, seen):
+            if cls.name in memo:
+                return memo[cls.name]
+            ok = False
+            for b in cls.bases:
+                if self._is_table_base(b):
+                    ok = True
+                elif isinstance(b, ast.Name) and b.id in self.classes and b.id not in seen:
+                    ok = is_table(self.classes[b.id], seen | {cls.name}) or ok
+            memo[cls.name] = ok
+            return ok
+
+        def fields(cls, seen):
+            # field name -> its marker, bases first so a subclass can redeclare one
+            out = {}
+            for b in cls.bases:
+                if isinstance(b, ast.Name) and b.id in self.classes and b.id not in seen:
+                    out.update(fields(self.classes[b.id], seen | {cls.name}))
+            for stmt in cls.body:
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+                    marker = None
+                    if isinstance(stmt.value, ast.Call):
+                        marker = self.sym(stmt.value.func)
+                    out[stmt.target.id] = marker
+            return out
+
+        result = []
+        for name, cls in self.classes.items():
+            if is_table(cls, frozenset()):
+                markers = fields(cls, frozenset()).values()
+                result.append({'name': name, 'line': cls.lineno, 'keys': sum(1 for m in markers if m == 'key')})
+        return result
+
+    def _is_table_base(self, base):
+        # `class Orders(Table)` and `class Orders(katta.Table)`
+        if isinstance(base, ast.Name):
+            return self.names.get(base.id) == 'Table'
+        return isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name) and base.value.id in self.modules and base.attr == 'Table'
+
+
+def analyse(tree):
+    # returns the facts of one file as plain data (lists and dicts of strings and numbers), ready for json
+    info = _Info(tree)
+    info.visit(tree)
+    return {
+        'defs': info.defs,
+        'tables': info.tables(),
+        'caches': info.caches,
+        'topics': info.topics,
+        'schedules': info.schedules,
+        'sdk': info.sdk,
+    }
