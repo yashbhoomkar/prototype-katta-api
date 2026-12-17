@@ -80,6 +80,10 @@ jobs:
     env:
       # how many judge-runner instances run (one judge slot each, at most 2, JUDGE.md 6.1): one setting for the API's api.env and for the units started below
       JUDGE_WORKERS: '1'
+      # Why these two come in as env and not as ${{ }} inside the script: any expression makes the whole script one expression,
+      # and GitHub refuses a workflow whose expression is over its length limit (the script outgrew it on 2026-12-17)
+      DEPLOY_SHA: ${{ github.sha }}
+      DEPLOY_REPO: ${{ github.repository }}
     steps:
       # builds the settings file text from GitHub, so the server never holds hand-edited settings; values stay masked
       - name: Prepare API settings
@@ -126,7 +130,7 @@ jobs:
       - name: Set up and deploy on the VPS
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
-          envs: API_ENV_B64,JUDGE_WORKERS
+          envs: API_ENV_B64,JUDGE_WORKERS,DEPLOY_SHA,DEPLOY_REPO
           host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
           username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
           key: ${{ secrets.VPS_SSH_KEY }}
@@ -136,8 +140,8 @@ jobs:
           script_stop: false # the script sets -eu itself and rolls back on any failure
           script: |
             set -eu
-            SHA='${{ github.sha }}'
-            REPO='https://github.com/${{ github.repository }}.git'
+            SHA="$DEPLOY_SHA"
+            REPO="https://github.com/$DEPLOY_REPO.git"
             BRANCH=claude/local-workspace
             APP=/opt/prototype-renovate
             DATA=/var/lib/prototype-renovate
