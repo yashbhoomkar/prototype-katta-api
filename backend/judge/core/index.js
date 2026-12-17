@@ -13,6 +13,9 @@ module.exports = {
   profiles: require('./profiles'),
   scale: require('./scale'),
   scaleTests: require('./scaleTests'),
+  // the chaos tests over time (JUDGE.md 8.10): the timeline simulator and the verdict of a chaos test
+  timeline: require('./timeline'),
+  chaosTests: require('./chaosTests'),
   review: require('./review'),
   parts: require('./parts'),
   types: require('./types'),

@@ -30,8 +30,10 @@ const h0Maker = (judge) => {
 }
 
 // Builds the scale model of one set of profiles: the cache ratios (shared max_items and TTL, JUDGE.md 5.4) and the model itself, both worked out once
-const modelOf = ({ raws, facts, declared, canvas, layout, lookup, judge }) => {
-  const hitOf = hitRatios(raws, judge.functions || [], declared.caches || {}, facts)
+// cold: an optional Map cache name -> factor that scales the hit ratio that cache earns (a chaos test that killed a cache node, JUDGE.md 8.10), else every cache as it is
+const modelOf = ({ raws, facts, declared, canvas, layout, lookup, judge, cold }) => {
+  const base = hitRatios(raws, judge.functions || [], declared.caches || {}, facts)
+  const hitOf = cold && cold.size ? (fn, cache) => base(fn, cache) * (cold.has(cache) ? cold.get(cache) : 1) : base
   return buildScale({ canvas, layout, lookup, judge, raws, hitOf, declared })
 }
 
@@ -56,7 +58,15 @@ const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, 
   const common = { declared, canvas, layout, lookup, judge }
   const model = modelOf({ ...common, raws, facts })
 
-  const outcome = tests.length ? runScaleTests(model, tests, { mode, judge }) : { failure: null, tests: [], score: null }
+  // Why built on demand and kept: a chaos test that kills a cache node needs the design with a lower hit ratio, which changes the profiles' miss costs, so it is a
+  // second model; only a design that has such a test and such a cache ever pays for it, and each distinct set of factors is built once
+  const cold = new Map()
+  const coldModel = (factors) => {
+    const key = [...factors].map(([k, v]) => `${k}:${v}`).sort().join(';')
+    if (!cold.has(key)) cold.set(key, modelOf({ ...common, raws, facts, cold: factors }))
+    return cold.get(key)
+  }
+  const outcome = tests.length ? runScaleTests(model, tests, { mode, judge, coldModel }) : { failure: null, tests: [], score: null, series: {} }
 
   // The hints. The simulator's own warnings come from one pass at the peak on the visible profiles: the model above when it holds nothing else, else a
   // second model of the visible scenarios alone. The pass is read straight away, because the next one overwrites its arrays.
@@ -71,7 +81,7 @@ const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, 
   return {
     failure: outcome.failure,
     // Why `estimate`: Run profiles only the visible scenarios, so its exact numbers are labelled an estimate (JUDGE.md 5.4); Submit shows bands
-    scale: { estimate: mode === 'run', bands: mode !== 'run', tests: outcome.tests, score: outcome.score },
+    scale: { estimate: mode === 'run', bands: mode !== 'run', tests: outcome.tests, score: outcome.score, series: outcome.series },
     hints
   }
 }

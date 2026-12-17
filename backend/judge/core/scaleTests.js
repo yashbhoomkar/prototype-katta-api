@@ -5,6 +5,7 @@
 const C = require('./constants')
 const { HOT_AT, OVERLOADED_AT } = require('./simModel')
 const { SINK } = require('./scale')
+const { runChaos } = require('./chaosTests')
 
 // how busy a part is, in the bands a Submit shows (JUDGE.md 5.5)
 const busyBand = (u) => (u >= OVERLOADED_AT ? 'over 100 %' : u >= HOT_AT ? '70-100 %' : 'under 70 %')
@@ -213,12 +214,15 @@ const runFailure = (model, test, ctx) => {
 // hidden in each; the first test that fails ends the stage and the ones after it are skipped (a hidden test is not run once something before it failed,
 // as in the correctness stage). Returns { failure, tests, score }:
 //   failure: null, or { verdict, message, failed: { id, title, hidden }, parts }; tests: one result per test (a hidden one shows only its status and title)
-//   mode: 'run' shows exact numbers (an estimate), 'submit' shows bands
-const runScaleTests = (model, tests, { mode, judge }) => {
+//   mode: 'run' shows exact numbers (an estimate), 'submit' shows bands; coldModel(Map stem -> factor): the same design with those caches' hit ratios scaled,
+//   for the chaos tests (JUDGE.md 8.10), memoised by the caller
+// Why chaos is last: it is the same verdict as a failure test (Not Fault Tolerant) but asks more (a timeline), so the cheaper snapshot of a lost part is told first
+const runScaleTests = (model, tests, { mode, judge, coldModel }) => {
   const exact = mode === 'run'
-  const ctx = { exact, judge }
+  const ctx = { exact, judge, coldModel }
   const titleOf = (t) => t.title || t.id
-  const order = [...tests.filter((t) => t.kind !== 'failure'), ...tests.filter((t) => t.kind === 'failure')]
+  const order = [...tests.filter((t) => t.kind !== 'failure' && t.kind !== 'chaos'), ...tests.filter((t) => t.kind === 'failure'), ...tests.filter((t) => t.kind === 'chaos')]
+  const series = {}
   const results = []
   let failure = null
   let score = null
@@ -228,8 +232,10 @@ const runScaleTests = (model, tests, { mode, judge }) => {
       results.push({ ...base, status: 'skipped' })
       continue
     }
-    const r = t.kind === 'load' ? runLoad(model, t, ctx) : t.kind === 'stress' ? runStress(model, t, ctx) : runFailure(model, t, ctx)
+    const r = t.kind === 'load' ? runLoad(model, t, ctx) : t.kind === 'stress' ? runStress(model, t, ctx) : t.kind === 'chaos' ? runChaos(model, t, ctx) : runFailure(model, t, ctx)
     const visibleDetail = t.hidden === true ? {} : r.detail
+    // the seconds a chaos test ran, for the page's metrics panel: only a visible test has any (JUDGE.md 7.2)
+    if (r.series && t.hidden !== true) series[t.id] = r.series
     if (r.ok) {
       results.push({ ...base, status: 'passed', ...visibleDetail })
       if (t.kind === 'stress' && !score) {
@@ -237,13 +243,13 @@ const runScaleTests = (model, tests, { mode, judge }) => {
       }
     } else {
       const p = r.problem
-      // Doesn't Scale is load and stress, Not Fault Tolerant is failure (JUDGE.md 7.1)
-      const verdict = t.kind === 'failure' ? 'Not Fault Tolerant' : "Doesn't Scale"
+      // Doesn't Scale is load and stress, Not Fault Tolerant is failure and chaos (JUDGE.md 7.1)
+      const verdict = t.kind === 'failure' || t.kind === 'chaos' ? 'Not Fault Tolerant' : "Doesn't Scale"
       results.push({ ...base, status: 'failed', message: p.text, ...visibleDetail })
       failure = { verdict, message: p.text, failed: { id: t.id, title: titleOf(t), hidden: t.hidden === true, group: t.group || 'problem' }, parts: p.parts || [] }
     }
   }
-  return { failure, tests: results, score }
+  return { failure, tests: results, score, series }
 }
 
 module.exports = { runScaleTests, busyBand, bandOf }

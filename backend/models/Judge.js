@@ -6,8 +6,8 @@ const { isTypeWord } = require('../judge/core/expect')
 const { MOCK_IDS } = require('../judge/core/mocks')
 const { STEP_KINDS, stepKind, kindKeysOf } = require('../judge/core/steps')
 const { MAX_FILE_BYTES, APP_REGEX } = require('./Workspace')
-const { STRESS_MAX } = require('../judge/core/constants')
-const { genericTests, scaleOf, KINDS: GENERIC_KINDS, SCALE_DEFAULTS, PROBLEM } = require('../judge/core/generic')
+const { STRESS_MAX, CHAOS_SECONDS, CHAOS_MAX_EVENTS } = require('../judge/core/constants')
+const { genericTests, scaleOf, KINDS: GENERIC_KINDS, SCALE_DEFAULTS, PROBLEM, CHAOS_AT } = require('../judge/core/generic')
 
 const FORMAT = 1
 // the client id is the pattern a canvas node's `app` must match, so every client of a judge file can be set on a client part; a function or outside-service name follows the file-name pattern, since it becomes a name in Python
@@ -33,12 +33,21 @@ const SCALE_KEYS = {
   load: ['id', 'title', 'kind', 'scale', 'allowBacklog', 'hidden'],
   stress: ['id', 'title', 'kind', 'minHeadroom', 'hidden'],
   failure: ['id', 'title', 'kind', 'remove', 'scale', 'hidden'],
+  chaos: ['id', 'title', 'kind', 'traffic', 'events', 'pass', 'hidden'],
 }
+// chaos tests (JUDGE.md 8.10): the kinds of event, the traffic shapes with the fields each takes, the pass criteria, and the figures `generic.chaos` may tune
+const CHAOS_EVENT_KINDS = ['kill', 'slow', 'timeout', 'split']
+const CHAOS_EVENT_KEYS = ['at', 'until', 'kind', 'target', 'factor']
+const CHAOS_SHAPES = { flat: ['shape', 'scale'], ramp: ['shape', 'from', 'to'], spike: ['shape', 'scale', 'at', 'for', 'by'] }
+const CHAOS_PASS_KEYS = ['maxErrorRate', 'recoverWithinS', 'drainWithinS']
+const GENERIC_CHAOS = { partDies: ['maxErrorRate', 'recoverWithinS'], slowStore: ['factor', 'forS', 'drainWithinS'] }
 const REMOVE_MODES = ['each_part', 'each_zone']
 // Why these limits: a stress test searches the range between the peak and STRESS_MAX x the peak (JUDGE.md 5.5), so a load, failure or headroom beyond it could
 // never be told apart from "holds at least 100 x"; and every scale test is a pass over the whole design, so their number is bounded as the functions' is
 const MAX_TRAFFIC_MULTIPLE = STRESS_MAX
 const MAX_SCALE_TESTS = 12
+// a slow event multiplies a part's latency and busy figure; beyond this it is no longer a slowdown but an outage (use kill)
+const MAX_SLOW_FACTOR = 100
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0
@@ -188,7 +197,37 @@ const checkGeneric = (obj, fail) => {
         // headroom is a multiple of the peak at least 1, the others are traffic multiples above 0 (the same bounds as a hand-written test, JUDGE.md 8.3)
         else if (!(isNum(figure) && figure <= MAX_TRAFFIC_MULTIPLE && figure >= (name === 'headroom' ? 1 : Number.MIN_VALUE))) fail(`generic.scale.${name}`, `must be false or a number ${name === 'headroom' ? 'from 1' : 'above 0'} to ${MAX_TRAFFIC_MULTIPLE}`)
       }
-    } else fail(`generic.${key}`, `is not a known field (${[...GENERIC_KINDS, 'scale'].join(', ')})`)
+    } else if (key === 'chaos') {
+      // false leaves both generic chaos tests out; { partDies, slowStore } each false or an object of figures (JUDGE.md 8.10)
+      if (value === false) continue
+      if (!isObject(value)) {
+        fail('generic.chaos', 'must be false or an object')
+        continue
+      }
+      for (const [name, figures] of Object.entries(value)) {
+        if (!Object.hasOwn(GENERIC_CHAOS, name)) fail(`generic.chaos.${name}`, `is not a known field (${Object.keys(GENERIC_CHAOS).join(', ')})`)
+        else if (figures === false) continue
+        else if (!isObject(figures)) fail(`generic.chaos.${name}`, 'must be false or an object of figures')
+        else checkChaosFigures(name, figures, fail)
+      }
+    } else fail(`generic.${key}`, `is not a known field (${[...GENERIC_KINDS, 'scale', 'chaos'].join(', ')})`)
+  }
+}
+
+// the figures of one generic chaos test: each a number in the range a hand-written test's field has, and the whole must still fit the 60 simulated seconds
+const checkChaosFigures = (name, figures, fail) => {
+  const where = `generic.chaos.${name}`
+  for (const [k, v] of Object.entries(figures)) {
+    if (!GENERIC_CHAOS[name].includes(k)) fail(`${where}.${k}`, `is not a known field (${GENERIC_CHAOS[name].join(', ')})`)
+    else if (k === 'maxErrorRate' && !(isNum(v) && v >= 0 && v <= 1)) fail(`${where}.${k}`, 'must be a share from 0 to 1 (0.01 is 1 %)')
+    else if (k === 'factor' && !(isNum(v) && v > 1 && v <= MAX_SLOW_FACTOR)) fail(`${where}.${k}`, `must be a number above 1 to ${MAX_SLOW_FACTOR}`)
+    else if (k !== 'maxErrorRate' && k !== 'factor' && !(Number.isInteger(v) && v >= (k === 'recoverWithinS' ? 0 : 1) && v <= CHAOS_SECONDS)) fail(`${where}.${k}`, `must be a whole number of seconds up to ${CHAOS_SECONDS}`)
+  }
+  // the generic events start at CHAOS_AT; the slow one lasts forS and its queues must drain by the end of the run
+  if (name === 'slowStore') {
+    const forS = figures.forS === undefined ? 20 : figures.forS
+    const drain = figures.drainWithinS === undefined ? 20 : figures.drainWithinS
+    if (Number.isInteger(forS) && Number.isInteger(drain) && CHAOS_AT + forS + drain > CHAOS_SECONDS) fail(where, `forS and drainWithinS must end within the ${CHAOS_SECONDS} simulated seconds (they start at second ${CHAOS_AT})`)
   }
 }
 
@@ -246,6 +285,55 @@ const checkCorrectness = (obj, { functions, externals, claimId, fail }) => {
   }
 }
 
+// One chaos test (JUDGE.md 8.10): its events, its traffic shape and its pass criteria. Why every field is checked here: a typo in an event would leave a test that
+// injects nothing and so passes every design, and a deadline past the 60 simulated seconds could never be told apart from "never".
+const checkChaos = (t, p, obj, fail) => {
+  const externals = new Set(Array.isArray(obj.externals) ? obj.externals.filter(isObject).map((x) => x.name) : [])
+  if (!Array.isArray(t.events) || !t.events.length || t.events.length > CHAOS_MAX_EVENTS) fail(`${p}.events`, `must be a list of 1 to ${CHAOS_MAX_EVENTS} events`)
+  else {
+    t.events.forEach((e, j) => {
+      const q = `${p}.events[${j}]`
+      if (!isObject(e)) return fail(q, 'must be an object')
+      for (const key of Object.keys(e)) if (!CHAOS_EVENT_KEYS.includes(key)) fail(`${q}.${key}`, 'is not a field of an event')
+      if (!CHAOS_EVENT_KINDS.includes(e.kind)) fail(`${q}.kind`, `must be one of ${CHAOS_EVENT_KINDS.join(', ')}`)
+      if (e.at !== undefined && !(Number.isInteger(e.at) && e.at >= 0 && e.at < CHAOS_SECONDS)) fail(`${q}.at`, `must be a whole second from 0 to ${CHAOS_SECONDS - 1}`)
+      const at = Number.isInteger(e.at) ? e.at : 0
+      if (e.until !== undefined && !(Number.isInteger(e.until) && e.until > at && e.until <= CHAOS_SECONDS)) fail(`${q}.until`, `must be a whole second after "at", up to ${CHAOS_SECONDS}`)
+      if (e.kind !== 'split' && !isText(e.target)) fail(`${q}.target`, 'must say what the event hits (a part, a role or block, "each_part", a zone, "busiest_<role>" or an outside service)')
+      else if (e.target !== undefined && !isText(e.target)) fail(`${q}.target`, 'must be text')
+      if (e.kind === 'timeout' && isText(e.target) && !externals.has(e.target)) fail(`${q}.target`, `must be one of the problem's outside services (${[...externals].join(', ') || 'none'})`)
+      if (e.kind === 'slow' && !(isNum(e.factor) && e.factor > 1 && e.factor <= MAX_SLOW_FACTOR)) fail(`${q}.factor`, `must be a number above 1 to ${MAX_SLOW_FACTOR} (how many times slower)`)
+      if (e.kind !== 'slow' && e.factor !== undefined) fail(`${q}.factor`, 'is only for a slow event')
+    })
+  }
+  if (t.traffic !== undefined) {
+    const shape = isObject(t.traffic) ? t.traffic.shape : undefined
+    if (!Object.hasOwn(CHAOS_SHAPES, shape)) fail(`${p}.traffic.shape`, `must be one of ${Object.keys(CHAOS_SHAPES).join(', ')}`)
+    else {
+      for (const [k, v] of Object.entries(t.traffic)) {
+        if (!CHAOS_SHAPES[shape].includes(k)) fail(`${p}.traffic.${k}`, `is not a field of a ${shape} shape`)
+        else if (k !== 'shape' && !(isNum(v) && v > 0 && v <= MAX_TRAFFIC_MULTIPLE)) fail(`${p}.traffic.${k}`, `must be a positive number of at most ${MAX_TRAFFIC_MULTIPLE}`)
+      }
+      if (shape === 'ramp' && !(isNum(t.traffic.from) && isNum(t.traffic.to))) fail(`${p}.traffic`, 'a ramp needs "from" and "to" (times the peak)')
+      if (shape === 'spike' && !isNum(t.traffic.at)) fail(`${p}.traffic.at`, 'a spike needs "at" (the second it starts)')
+    }
+  }
+  const pass = t.pass
+  if (!isObject(pass)) return fail(`${p}.pass`, 'must be an object with maxErrorRate and recoverWithinS, or drainWithinS')
+  for (const key of Object.keys(pass)) if (!CHAOS_PASS_KEYS.includes(key)) fail(`${p}.pass.${key}`, `is not a pass criterion (${CHAOS_PASS_KEYS.join(', ')})`)
+  if (pass.maxErrorRate === undefined && pass.drainWithinS === undefined) fail(`${p}.pass`, 'must ask for something: maxErrorRate, drainWithinS or both')
+  if (pass.maxErrorRate !== undefined && !(isNum(pass.maxErrorRate) && pass.maxErrorRate >= 0 && pass.maxErrorRate <= 1)) fail(`${p}.pass.maxErrorRate`, 'must be a share from 0 to 1 (0.01 is 1 %)')
+  if (pass.recoverWithinS !== undefined && (pass.maxErrorRate === undefined || !(Number.isInteger(pass.recoverWithinS) && pass.recoverWithinS >= 0 && pass.recoverWithinS <= CHAOS_SECONDS))) fail(`${p}.pass.recoverWithinS`, `must be a whole number of seconds up to ${CHAOS_SECONDS}, and goes with maxErrorRate`)
+  if (pass.drainWithinS !== undefined) {
+    if (!(Number.isInteger(pass.drainWithinS) && pass.drainWithinS >= 1)) fail(`${p}.pass.drainWithinS`, 'must be a whole number of seconds from 1')
+    else if (Array.isArray(t.events)) {
+      // measured from the end of the last event: it has to be checkable inside the run
+      const end = Math.max(...t.events.filter(isObject).map((e) => (Number.isInteger(e.until) ? e.until : Number.isInteger(e.at) ? e.at : 0)))
+      if (end + pass.drainWithinS > CHAOS_SECONDS) fail(`${p}.pass.drainWithinS`, `ends at second ${end + pass.drainWithinS}, after the ${CHAOS_SECONDS} simulated seconds`)
+    }
+  }
+}
+
 // the scale tests
 const checkScale = (obj, { claimId, fail }) => {
   // Why optional: a file with no `scale` gets the generic five (JUDGE.md 8.9); a present array, even an empty one, is the problem's own choice
@@ -268,6 +356,7 @@ const checkScale = (obj, { claimId, fail }) => {
       if (t.kind === 'load' && t.allowBacklog !== undefined && typeof t.allowBacklog !== 'boolean') fail(`${p}.allowBacklog`, 'must be true or false')
       if (t.kind === 'stress' && !(isNum(t.minHeadroom) && t.minHeadroom >= 1 && t.minHeadroom <= MAX_TRAFFIC_MULTIPLE)) fail(`${p}.minHeadroom`, `must be a number from 1 to ${MAX_TRAFFIC_MULTIPLE} (times the peak)`)
       if (t.kind === 'failure' && !REMOVE_MODES.includes(t.remove)) fail(`${p}.remove`, `must be one of ${REMOVE_MODES.join(', ')}`)
+      if (t.kind === 'chaos') checkChaos(t, p, obj, fail)
     })
   }
 }
