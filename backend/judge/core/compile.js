@@ -258,7 +258,14 @@ const clientErrors = (layout, info, judge) => {
   const owners = new Map()
   for (const [stem, nodes] of layout.byStem) {
     if (nodes[0].kind !== 'service' || !info[nodes[0].file]) continue
-    for (const d of info[nodes[0].file].defs) owners.set(d.name, owners.has(d.name) ? null : { stem, file: nodes[0].file, line: d.line })
+    // Why the owner is keyed by file: one name defined several times in one file (the branches of a module-level if/try) still has
+    // one place it runs, so wiring_client / wiring_reach must run for it; only defs in different files make the owner unknown (null)
+    const file = nodes[0].file
+    for (const d of info[file].defs) {
+      const seen = owners.get(d.name)
+      if (seen === undefined) owners.set(d.name, { stem, file, line: d.line })
+      else if (seen !== null && seen.file !== file) owners.set(d.name, null)
+    }
   }
   for (const fn of judge.functions || []) {
     const owner = owners.get(fn.name)

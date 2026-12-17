@@ -61,6 +61,102 @@ def _bound(target, out):
         _bound(target.value, out)
 
 
+def _param_names(args):
+    # every name a parameter list binds, `*args`, `**kwargs` and keyword-only ones included (unlike _params, no star prefix)
+    names = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
+    if args.vararg:
+        names.add(args.vararg.arg)
+    if args.kwarg:
+        names.add(args.kwarg.arg)
+    return names
+
+
+class _Binder(ast.NodeVisitor):
+    # Why this walk: the names a function binds shadow the module's (an SDK name included) everywhere in that function, so a
+    # call through one is not an SDK call. It stops at a nested def, class, lambda or comprehension: those are scopes of their own,
+    # and only their own name (or, for a walrus, the name it makes here) is bound in this one.
+    def __init__(self):
+        self.bound = set()
+        self.globals = set()
+        self.nonlocals = set()
+
+    def visit_Name(self, node):
+        # a Store or Del target of any form: assignment, for, with-as, augmented/annotated assignment, walrus, tuple and star targets
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.bound.add(node.id)
+
+    def _def(self, node):
+        self.bound.add(node.name)
+        # decorators and defaults run in this scope (a walrus there binds here); the body does not
+        for d in node.decorator_list:
+            self.visit(d)
+        if not isinstance(node, ast.ClassDef):
+            for d in node.args.defaults + [k for k in node.args.kw_defaults if k is not None]:
+                self.visit(d)
+
+    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _def
+
+    def visit_Lambda(self, node):
+        for d in node.args.defaults + [k for k in node.args.kw_defaults if k is not None]:
+            self.visit(d)
+
+    def _comp(self, node):
+        # the targets live in the comprehension's own scope; only an assignment expression inside binds a name of this one
+        self.visit(node.generators[0].iter)
+        for g in node.generators:
+            for c in g.ifs:
+                self.visit(c)
+            if g is not node.generators[0]:
+                self.visit(g.iter)
+        for part in (getattr(node, 'elt', None), getattr(node, 'key', None), getattr(node, 'value', None)):
+            if part is not None:
+                self.visit(part)
+
+    visit_ListComp = visit_SetComp = visit_GeneratorExp = visit_DictComp = _comp
+
+    def visit_Import(self, node):
+        for a in node.names:
+            self.bound.add(a.asname or a.name.split('.')[0])
+
+    def visit_ImportFrom(self, node):
+        for a in node.names:
+            if a.name != '*':
+                self.bound.add(a.asname or a.name)
+
+    def visit_ExceptHandler(self, node):
+        if node.name:
+            self.bound.add(node.name)
+        self.generic_visit(node)
+
+    def visit_Global(self, node):
+        self.globals.update(node.names)
+
+    def visit_Nonlocal(self, node):
+        self.nonlocals.update(node.names)
+
+    def visit_MatchAs(self, node):
+        if node.name:
+            self.bound.add(node.name)
+        self.generic_visit(node)
+
+    visit_MatchStar = visit_MatchAs
+
+    def visit_MatchMapping(self, node):
+        if node.rest:
+            self.bound.add(node.rest)
+        self.generic_visit(node)
+
+
+def _function_scope(node):
+    # (names bound here, names declared global): a `global x` makes x the module's again, and a `nonlocal x` leaves it to the
+    # enclosing function, so neither shadows anything on its own
+    b = _Binder()
+    for stmt in node.body:
+        b.visit(stmt)
+    bound = (b.bound | _param_names(node.args)) - b.globals - b.nonlocals
+    return bound, frozenset(b.globals)
+
+
 class _Info(ast.NodeVisitor):
     def __init__(self, tree):
         self.tree = tree
@@ -73,6 +169,7 @@ class _Info(ast.NodeVisitor):
         self.names = {}  # local name -> the katta name it stands for (`from katta import call as c`)
         self.modules = set()  # local names of the katta module itself (`import katta as k`)
         self.depth = 0  # how many functions or lambdas deep the walk is: only depth 0 runs when the file loads
+        self.scopes = []  # (bound names, global names) of each function, lambda or comprehension the walk is inside, innermost last
         self.defs = []
         self.sdk = []
         self.caches = []
@@ -120,12 +217,23 @@ class _Info(ast.NodeVisitor):
             self.names.pop(n, None)
             self.modules.discard(n)
 
+    def shadowed(self, name):
+        # Why the enclosing scopes are asked: a parameter or local called `db` is not the SDK's `db`, so `db("lookup")` inside
+        # that function is no SDK call and must not be read as one (it would be a false wiring error). A `global` declaration
+        # ends the search, as the name is then the module's.
+        for bound, declared_global in reversed(self.scopes):
+            if name in declared_global:
+                return False
+            if name in bound:
+                return True
+        return False
+
     def sym(self, func):
         # which katta name a call's function is, or None
         if isinstance(func, ast.Name):
-            return self.names.get(func.id)
+            return None if self.shadowed(func.id) else self.names.get(func.id)
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in self.modules and func.attr in _KATTA_NAMES:
-            return func.attr
+            return None if self.shadowed(func.value.id) else func.attr
         return None
 
     def visit_FunctionDef(self, node):
@@ -133,7 +241,16 @@ class _Info(ast.NodeVisitor):
             # `branched` marks a def under a module-level if/try/with: it may be one of two alternatives, so only direct ones count towards "defined twice"
             self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args), 'branched': id(node) not in self.top})
         self.depth += 1
-        self.generic_visit(node)
+        # Why the arguments (defaults, annotations) are visited before the scope is pushed: they run where the def does, not inside it
+        self.visit(node.args)
+        self.scopes.append(_function_scope(node))
+        for stmt in node.body:
+            self.visit(stmt)
+        self.scopes.pop()
+        for d in node.decorator_list:
+            self.visit(d)
+        if node.returns is not None:
+            self.visit(node.returns)
         self.depth -= 1
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -146,8 +263,30 @@ class _Info(ast.NodeVisitor):
 
     def visit_Lambda(self, node):
         self.depth += 1
-        self.generic_visit(node)
+        self.visit(node.args)
+        self.scopes.append((_param_names(node.args), frozenset()))
+        self.visit(node.body)
+        self.scopes.pop()
         self.depth -= 1
+
+    def _comp(self, node):
+        # Why a scope of its own: `[db(k) for db in dbs]` calls the loop variable, not the SDK. The first iterable is evaluated outside it.
+        first = node.generators[0]
+        self.visit(first.iter)
+        bound = {n.id for g in node.generators for n in ast.walk(g.target) if isinstance(n, ast.Name)}
+        self.scopes.append((bound, frozenset()))
+        for part in (getattr(node, 'elt', None), getattr(node, 'key', None), getattr(node, 'value', None)):
+            if part is not None:
+                self.visit(part)
+        for g in node.generators:
+            self.visit(g.target)
+            if g is not first:
+                self.visit(g.iter)
+            for c in g.ifs:
+                self.visit(c)
+        self.scopes.pop()
+
+    visit_ListComp = visit_SetComp = visit_GeneratorExp = visit_DictComp = _comp
 
     def visit_ClassDef(self, node):
         # Why only module-level classes: a Table subclass is found where the file defines it; its fields are the class's own body

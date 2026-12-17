@@ -19,11 +19,13 @@ const TYPE_WORDS = {
 const isTypeWord = (v) => typeof v === 'string' && Object.hasOwn(TYPE_WORDS, v)
 
 // Why a tolerance: a reader who adds prices in floating point gets 0.30000000000000004 where the test wrote 0.3, and that is
-// not a wrong answer. Relative 1e-9, and an absolute 1e-12 so values near zero are compared as well; whole numbers go the same
-// way (an int is just a number that happens to be whole). Anything but a number still has to be equal exactly (JUDGE.md 8.5).
+// not a wrong answer. Relative 1e-9, and an absolute 1e-12 so values near zero are compared as well; two whole numbers are
+// compared exactly (below). Anything but a number still has to be equal exactly (JUDGE.md 8.5).
 const REL_TOLERANCE = 1e-9
 const ABS_TOLERANCE = 1e-12
-const sameNumber = (a, b) => a === b || Math.abs(a - b) <= Math.max(REL_TOLERANCE * Math.max(Math.abs(a), Math.abs(b)), ABS_TOLERANCE)
+// Why whole numbers are exact: at 1.7e9 (a timestamp) the relative tolerance is above 1, so 1700000000 and 1700000001 would
+// pass; two integers have no rounding error to forgive, so only a number with a fractional part gets the tolerance.
+const sameNumber = (a, b) => a === b || (!(Number.isInteger(a) && Number.isInteger(b)) && Math.abs(a - b) <= Math.max(REL_TOLERANCE * Math.max(Math.abs(a), Math.abs(b)), ABS_TOLERANCE))
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 

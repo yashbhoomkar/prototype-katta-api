@@ -93,6 +93,18 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   // Compile, then wiring: both need what Python read from the files, which first exists once they are compiled (each file is
   // parsed once, and the facts are shared by every check below). They end the job before any test runs.
   const afterCompile = (compile) => {
+    // Why problems in files no part uses are only hints: JUDGE.md 5.1 says an unused file is a hint, not an error, so a leftover
+    // draft that does not parse (or a stray json.py) must not stop a design that does not use it. They are read with the others
+    // (one compile, nothing run twice), taken out of the errors here, and told to the reader on the file's own hint. `compile` is
+    // changed in place because the job ends on `!compile.ok` after this hook, which must now see only the used files' errors.
+    const blocking = []
+    for (const e of compile.errors) {
+      const hint = e.file !== undefined && !cls.used.has(e.file) ? cls.hints.find((h) => h.file === e.file) : null
+      if (!hint) blocking.push(e)
+      else if (!hint.problem) Object.assign(hint, { problem: e.message, line: e.line, col: e.col, message: `${e.file} is not used by any part, and it has a problem (${e.message}, line ${e.line})` })
+    }
+    compile.errors = blocking
+    compile.ok = blocking.length === 0
     const compileErrors = [...cls.errors, ...extra, ...compile.errors.map((e) => ({ code: 'compile', ...e })), ...shapeErrors(layout, compile.info, judge)]
     if (compileErrors.length) return { stage: 'static', verdict: 'Compile Error', errors: compileErrors }
     const wiring = wiringErrors(layout, compile.info, judge, allow, sources, externals)

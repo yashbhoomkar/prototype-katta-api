@@ -746,8 +746,10 @@ What was built in step 2 (`backend/judge/core/judge.js`, `backend/models/Judge.j
   having two, and a file whose only one is under a branch is not told it has none; whether such a file ends up with
   exactly one is left to the run-time check. Likewise two defs of a contract function in the arms of one `if` are
   alternatives, not a duplicate (a def in two files always is).
-- **Numbers in `expect`** match within a relative 1e-9 (absolute 1e-12 near zero), whole numbers included, so a reader's
-  floating-point sum (0.1 + 0.2 for 0.3) is not a Wrong Answer. Everything else is compared exactly.
+- **Numbers in `expect`** match within a relative 1e-9 (absolute 1e-12 near zero) when either has a fractional part, so a reader's
+  floating-point sum (0.1 + 0.2 for 0.3) is not a Wrong Answer. Two whole numbers are compared exactly (a timestamp one
+  second off is wrong), and so is everything else. A call that ended in a UserError is Wrong Answer unless the test's
+  `expect` has an `error` key, whatever else it says (`$dict`, `$any`, `{}`).
 - **A step's kind** is one shared rule (`judge/core/steps.js`) for the validator and the runner: a step with
   `expect_query` is an `expect_query` (it carries its own `expect`), whatever the order of its keys.
 - **Scale tests** are not run yet (step 3): a design that passes correctness is `Accepted`, and `passed` and `total`

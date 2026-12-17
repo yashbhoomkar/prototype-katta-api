@@ -33,6 +33,9 @@ test('compare matches partially, exactly for lists, and by type word', () => {
   assert.ok(compare([1, 2], [1, 2, 3]))
   assert.ok(compare([1, 2], [2, 1]))
   assert.strictEqual(compare(25, 25.0), null)
+  // two whole numbers are exact (a timestamp one second off is a wrong answer); a fractional part gets the tolerance
+  assert.ok(compare(1700000000, 1700000001))
+  assert.strictEqual(compare(0.3, 0.1 + 0.2), null)
   assert.strictEqual(compare({ id: '$str', n: '$int', f: '$number', b: '$bool', l: '$list', d: '$dict', z: '$null', x: '$any' }, { id: 'x', n: 1, f: 1.5, b: false, l: [], d: {}, z: null, x: 5 }), null)
   assert.ok(compare('$int', 1.5))
   assert.ok(compare('$str', 5))
@@ -89,6 +92,37 @@ test('the file reader follows SDK aliases and ignores names the file defines its
   assert.deepStrictEqual(info['a.py'].defs.map((d) => d.name), ['f', 'g'])
 })
 
+// Intent: a name bound inside a function (a parameter of any kind, an assignment, a loop or with target, a nested def or class, an import,
+// a comprehension variable) is that function's own, so a call through it is not an SDK call; a `global` declaration gives the name back to the module
+test('names bound inside a function shadow the SDK names there, and `global` gives them back', async () => {
+  const head = 'from katta import db, call, cache\n'
+  const forms = {
+    'a parameter': 'def f(db, key):\n    return db("lookup")\n',
+    'a *args parameter': 'def f(*db):\n    return db("lookup")\n',
+    'a **kwargs parameter': 'def f(**db):\n    return db("lookup")\n',
+    'a keyword-only parameter': 'def f(*, db=None):\n    return db("lookup")\n',
+    'a lambda parameter': 'f = lambda db: db("lookup")\n',
+    'an assignment': 'def f(x):\n    db = x\n    return db("lookup")\n',
+    'a tuple assignment': 'def f(x):\n    a, db = x\n    return db("lookup")\n',
+    'a for target': 'def f(xs):\n    for db in xs:\n        db("lookup")\n',
+    'a with target': 'def f(x):\n    with x as db:\n        return db("lookup")\n',
+    'a nested def': 'def f():\n    def db(n):\n        return n\n    return db("lookup")\n',
+    'a nested class': 'def f():\n    class db:\n        pass\n    return db("lookup")\n',
+    'an import': 'def f():\n    from json import loads as db\n    return db("lookup")\n',
+    'a comprehension variable': 'def f(xs):\n    return [db("lookup") for db in xs]\n',
+    'an assignment further down': 'def f(x):\n    y = db("lookup")\n    db = x\n    return y\n',
+    'an enclosing function\'s name seen by a nested one': 'def f(db):\n    def g():\n        return db("lookup")\n    return g\n',
+  }
+  const files = { 'sdk.py': head + 'def helper(key):\n    return db("lookup")\n' }
+  for (const [i, src] of Object.values(forms).entries()) files[`f${i}.py`] = head + src
+  // `global db` makes the name the module's again, and a different function's own `db` does not leak into its neighbour
+  files['g.py'] = head + 'def f(x):\n    global db\n    return db("lookup")\n\ndef h(db):\n    return 1\n\ndef k():\n    return db("kept")\n'
+  const info = await factsOf(files)
+  assert.deepStrictEqual(info['sdk.py'].sdk.map((s) => [s.op, s.name]), [['db', 'lookup']], 'the unshadowed control is still read')
+  for (const [i, what] of Object.keys(forms).entries()) assert.deepStrictEqual(info[`f${i}.py`].sdk, [], what)
+  assert.deepStrictEqual(info['g.py'].sdk.map((s) => s.name), ['lookup', 'kept'])
+})
+
 // Intent: the validator and the runner must read one step the same way; an expect_query carries its own `expect`, so it is a query, never a plain expect
 test('stepKind picks expect_query whenever it is present, and the validator and the runner agree', async () => {
   const { stepKind, kindKeysOf } = require('../judge/core/steps')
@@ -118,10 +152,12 @@ test('compare allows a relative 1e-9 (absolute 1e-12 near zero) on numbers, and 
   assert.strictEqual(compare(0.3, 0.1 + 0.2), null)
   assert.strictEqual(compare({ total: 25 }, { total: 25.000000001 - 1e-9 + 1e-12 }), null)
   assert.strictEqual(compare([0.3, 12.5], [0.1 + 0.2, 12.5]), null)
-  assert.strictEqual(compare(1e12, 1e12 + 100), null)
+  // a large number with a fractional part keeps the relative tolerance; two whole numbers do not (1e12 vs 1e12 + 100 is a real difference)
+  assert.strictEqual(compare(1e12, 1e12 + 100.5), null)
+  assert.ok(compare(1e12, 1e12 + 100))
   assert.strictEqual(compare(0, 1e-13), null)
   assert.ok(compare(0.3, 0.3001))
-  assert.ok(compare(1e12, 1e12 + 10000))
+  assert.ok(compare(1e12, 1e12 + 10000.5))
   assert.ok(compare(0, 1e-9))
   assert.ok(compare(25, 26))
   // a number is still not a string or a boolean, and a NaN or an infinity is never close to anything

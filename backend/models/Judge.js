@@ -236,10 +236,14 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
   if (!Array.isArray(steps) || steps.length === 0) return fail(`${p}.steps`, 'must be a non-empty array')
   if (steps.length > MAX_STEPS) return fail(`${p}.steps`, `must have at most ${MAX_STEPS} steps`)
   const remembered = new Set()
+  // Why a second set: the runner remembers a result only when the call succeeded, so a name given to a call that is expected to
+  // fail never holds anything; it is kept apart only to say that in the message, not "no earlier call" (which is also false)
+  const failing = new Set()
   const checkRefs = (value, at) =>
     eachString(value, (text) => {
       const m = REF.exec(text)
-      if (m && !isTypeWord(text) && !remembered.has(m[1])) fail(at, `refers to ${text}, but no earlier call was remembered as ${m[1]}`)
+      if (!m || isTypeWord(text) || remembered.has(m[1])) return
+      fail(at, failing.has(m[1]) ? `refers to ${text}, but the call remembered as ${m[1]} is expected to fail, so it returns nothing to remember` : `refers to ${text}, but no earlier call was remembered as ${m[1]}`)
     })
   const callOk = (name, args, at) => {
     const fn = typeof name === 'string' ? functions.get(name) : null
@@ -261,13 +265,15 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
       case 'call': {
         only(step, ['call', 'args', 'as'], at)
         callOk(step.call, step.args, at)
-        if (step.as !== undefined) {
-          if (typeof step.as !== 'string' || !IDENT_REGEX.test(step.as)) fail(`${at}.as`, 'must be a name')
-          else remembered.add(step.as)
-        }
         // a call is successful unless the very next step expects an error (JUDGE.md 8.1)
         const next = steps[i + 1]
-        if (visible && functions.has(step.call) && !(isObject(next) && Object.hasOwn(next, 'expect') && !Object.hasOwn(next, 'expect_query') && isErrorExpect(next.expect))) called.add(step.call)
+        const expectsError = isObject(next) && Object.hasOwn(next, 'expect') && !Object.hasOwn(next, 'expect_query') && isErrorExpect(next.expect)
+        if (step.as !== undefined) {
+          if (typeof step.as !== 'string' || !IDENT_REGEX.test(step.as)) fail(`${at}.as`, 'must be a name')
+          else if (expectsError) failing.add(step.as)
+          else remembered.add(step.as)
+        }
+        if (visible && functions.has(step.call) && !expectsError) called.add(step.call)
         break
       }
       case 'expect':

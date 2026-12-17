@@ -188,10 +188,15 @@ class ScenarioRunner {
   // same partial match as any other; a call that returned a value is compared as that value.
   verify(expected, last, ctx) {
     const got = last.ok ? last.value : { error: last.error.code, message: last.error.message }
+    const wantsError = typeof expected === 'object' && expected !== null && Object.hasOwn(expected, 'error')
+    // Why a failed call is never compared unless the test asked for an error: the {error, message} stand-in is a dict, so "$dict",
+    // "$any", {} or a partial match would pass a call that failed, and a reader who raises on every input would get a pass
+    if (!last.ok && !wantsError) {
+      return wrongAnswer({ message: `${ctx.lastCall.call} raised UserError("${last.error.code}") instead of returning a result`, input: ctx.lastCall, expected, got })
+    }
     const bad = compare(expected, got)
     if (!bad) return { ok: true, value: null }
     // Why its own wording: a call that ended in a UserError was compared with a result, and "status: missing" would hide why
-    const wantsError = typeof expected === 'object' && expected !== null && Object.hasOwn(expected, 'error')
     const message = last.ok || wantsError ? bad.message : `${ctx.lastCall.call} raised UserError("${last.error.code}") instead of returning a result`
     return wrongAnswer({ message, at: bad.at, input: ctx.lastCall, expected, got })
   }

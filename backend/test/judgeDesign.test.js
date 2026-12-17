@@ -67,6 +67,20 @@ test('an unused file is a hint, not an error', async () => {
   assert.deepEqual(r.hints.map((h) => [h.code, h.file]), [['unused_file', 'old_idea.py']])
 })
 
+// Intent: JUDGE.md 5.1 says an unused file is a hint, so a leftover draft that does not parse, or a file with a reserved name, must not be a Compile Error;
+// the problem is told on that file's hint. The same problems in a file a part uses are still Compile Errors.
+test('a problem in a file no part uses is a hint, not a Compile Error', async () => {
+  const r = await run({ files: { 'old_idea.py': 'def broken(:\n', 'json.py': 'x = 1\n' } })
+  assert.equal(r.verdict, 'Accepted', JSON.stringify(r.errors))
+  assert.deepEqual(r.hints.map((h) => [h.code, h.file]), [['unused_file', 'json.py'], ['unused_file', 'old_idea.py']])
+  assert.match(r.hints[0].message, /json\.py is not used by any part, and it has a problem \(.*reserved/)
+  assert.match(r.hints[1].message, /old_idea\.py is not used by any part, and it has a problem/)
+  assert.equal(r.hints[1].line, 1)
+  // the same broken text in a file a part does use still stops the run
+  const used = await run({ files: { 'order_service.py': 'def broken(:\n' } })
+  assert.equal(used.verdict, 'Compile Error')
+})
+
 // ---- 5.1 compile ----
 
 test('a syntax error is a Compile Error with the file, line, column and Python message', async () => {
@@ -148,7 +162,8 @@ test('a missing contract function is not also reported when a service file does 
 })
 
 test('a file named like the harness or a standard-library module is a Compile Error', async () => {
-  const r = await run({ files: { 'json.py': 'x = 1\n' } })
+  // Why a part is moved onto json.py: the name is only an error for a file a part uses; an unused json.py is a hint (see the unused-file test)
+  const r = await run({ canvas: (c) => { c.nodes.find((n) => n.id === 'mc').file = 'json.py' }, files: { 'json.py': d.SOURCES['menu_cache.py'], 'menu_cache.py': null } })
   assert.equal(r.verdict, 'Compile Error')
   assert.match(r.errors[0].message, /reserved/)
 })
@@ -394,6 +409,20 @@ test('a call that raises a UserError the test did not expect is Wrong Answer, an
   assert.match(r.results[0].message, /did not expect it/)
 })
 
+// Intent: a call that failed with a UserError must not satisfy a loose expectation ("$dict", "$any", {} or a partial match), because the
+// {error, message} stand-in is itself a dict and a reader who raises on every input would otherwise pass; only {error: ...} accepts it
+test('a failed call does not pass a result expectation that only a dict, anything or an empty match would accept', async () => {
+  const code = { 'order_service.py': S.replace('    seen = orders', '    raise UserError("closed")\n    seen = orders') }
+  for (const expected of ['$dict', '$any', {}, { message: '$str' }]) {
+    const r = await run({ files: code, judge: (j) => { j.correctness[0].steps[1] = { expect: expected } } })
+    assert.equal(r.verdict, 'Wrong Answer', `expect ${JSON.stringify(expected)}`)
+    assert.match(r.results[0].message, /place_order raised UserError\("closed"\) instead of returning a result/)
+  }
+  // the test that asks for the error still gets it
+  const ok = await run({ files: code, judge: (j) => { j.correctness[0].steps = [j.correctness[0].steps[0], { expect: { error: 'closed' } }] } })
+  assert.notEqual(ok.results[0].message && /instead of returning/.test(ok.results[0].message), true)
+})
+
 test('an uncaught exception is a Runtime Error with the traceback of the reader\'s own frames only', async () => {
   const r = await run({ files: { 'order_service.py': S.replace('def get_order(order_id):', 'def helper(x):\n    return 1 / x\n\n\ndef get_order(order_id):\n    helper(0)') } })
   assert.equal(r.verdict, 'Runtime Error')
@@ -560,6 +589,15 @@ test('a function defined in both arms of an if is one definition, and a wrong si
   assert.deepEqual(ofCode(ok, 'contract_duplicate'), [])
   const bad = await run({ files: { 'order_service.py': arms('rid') } })
   assert.equal(ofCode(bad, 'contract_signature').length, 1)
+})
+
+// Intent: a contract function defined in both arms of an if is still owned by that one file, so the wiring checks run for it (the owner used to become unknown and a client that cannot reach it was let through)
+test('wiring_client and wiring_reach still run for a contract function defined in both arms of an if', async () => {
+  const arms = { 'order_service.py': S.replace('def get_menu(restaurant_id):', 'if now:\n    def get_menu(restaurant_id):\n        return None\nelse:\n    def get_menu(restaurant_id):\n        return None\n\n\ndef _unused(restaurant_id):').replace('from katta import', 'from katta import now,') }
+  let r = await run({ files: arms, canvas: (c) => { c.nodes.find((n) => n.id === 'app').app = undefined } })
+  assert.ok(ofCode(r, 'wiring_client').some((e) => e.message.startsWith('get_menu ')), JSON.stringify(r.errors))
+  r = await run({ files: arms, canvas: without(['app', 'lb']) })
+  assert.ok(ofCode(r, 'wiring_reach').some((e) => e.message.startsWith('get_menu ')), JSON.stringify(r.errors))
 })
 
 // Intent: an SDK name rebound by any binding form is not the SDK's, so a call through it must not be read as a wiring call (each form below was missed)

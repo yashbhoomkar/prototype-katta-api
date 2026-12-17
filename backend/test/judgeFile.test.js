@@ -76,6 +76,22 @@ test('a bad judge file is refused, and each error starts with the file and names
   assert.deepStrictEqual(validateJudge([], FILE), [`${FILE}: must be a JSON object`])
 })
 
+// Intent: the runner remembers a result only when the call succeeded, so `$name` of a call that the next step expects to fail would be an unknown
+// reference at run time; it is refused at load with a message that says why (a name given again by a call that succeeded is still fine)
+test('a result of a call that is expected to fail cannot be used with $name', () => {
+  // the fixture's first call is remembered as o1 and later steps use $o1; turning its next step into an error expectation makes those uses unknown
+  const failing = (j) => { j.correctness[0].steps.splice(1, 0, { expect: { error: 'payment_failed' } }) }
+  const errors = errorsOf(failing)
+  assert.ok(errors.some((e) => /\.args refers to \$o1\.id, but the call remembered as o1 is expected to fail/.test(e)), JSON.stringify(errors))
+  assert.ok(errors.some((e) => /\.expect refers to \$o1\.id, but the call remembered as o1 is expected to fail/.test(e)), JSON.stringify(errors))
+  // an earlier successful call with the same name keeps the name usable (the runner keeps the earlier value)
+  const again = errorsOf((j) => {
+    failing(j)
+    j.correctness[0].steps.unshift({ ...j.correctness[0].steps[0], as: 'o1' })
+  })
+  assert.ok(!again.some((e) => /expected to fail/.test(e)), JSON.stringify(again))
+})
+
 // Intent: a contract function no visible test calls successfully is a function the reader can never see working, which JUDGE.md 8.1 forbids
 test('a function that no visible test calls successfully is refused', () => {
   const errors = errorsOf((j) => {
