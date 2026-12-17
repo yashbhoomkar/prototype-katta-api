@@ -63,6 +63,12 @@ test('a bad judge file is refused, and each error starts with the file and names
     'a reference to a result that was never remembered': [(j) => { j.correctness[0].steps.push({ expect: { id: '$ghost.id' } }) }, /\.expect refers to \$ghost\.id/],
     'the wrong number of arguments': [(j) => { j.correctness[0].steps[0].args = [] }, /: correctness\[0\]\.steps\[0\]\.args must have 4 arguments/],
     'a scale test of a kind that does not exist': [(j) => { j.scale[0].kind = 'bogus' }, /: scale\[0\]\.kind must be one of load, stress, failure/],
+    // step 3: the numbers a scale test may ask for, so that none is beyond what the stress search can tell apart (JUDGE.md 5.5, 8.3.1)
+    'a load test above 100 x the peak': [(j) => { j.scale[0].scale = 101 }, /: scale\[0\]\.scale must be a positive number of at most 100/],
+    'a failure test with no traffic': [(j) => { j.scale.find((t) => t.kind === 'failure').scale = 0 }, /\.scale must be a positive number of at most 100/],
+    'a headroom above 100 x': [(j) => { j.scale.find((t) => t.kind === 'stress').minHeadroom = 101 }, /\.minHeadroom must be a number from 1 to 100/],
+    'more than 12 scale tests': [(j) => { for (let i = 0; i < 12; i++) j.scale.push({ id: `extra-${i}`, kind: 'load', scale: 1 }) }, /: scale has \d+ tests, at most 12 are allowed/],
+    'maxInstances below instances': [(j) => { j.caps.maxInstances = j.caps.instances - 1 }, /: caps\.maxInstances must be at least caps\.instances/],
     'two tests with one id': [(j) => { j.correctness[1].id = j.correctness[0].id }, /: correctness\[1\]\.id .* is used twice/],
   }
   for (const [what, [edit, pattern]] of Object.entries(cases)) {

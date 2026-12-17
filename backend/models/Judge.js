@@ -6,6 +6,7 @@ const { isTypeWord } = require('../judge/core/expect')
 const { MOCK_IDS } = require('../judge/core/mocks')
 const { STEP_KINDS, stepKind, kindKeysOf } = require('../judge/core/steps')
 const { MAX_FILE_BYTES, APP_REGEX } = require('./Workspace')
+const { STRESS_MAX } = require('../judge/core/constants')
 
 const FORMAT = 1
 // the client id is the pattern a canvas node's `app` must match, so every client of a judge file can be set on a client part; a function or outside-service name follows the file-name pattern, since it becomes a name in Python
@@ -31,6 +32,10 @@ const SCALE_KEYS = {
   failure: ['id', 'title', 'kind', 'remove', 'scale', 'hidden'],
 }
 const REMOVE_MODES = ['each_part', 'each_zone']
+// Why these limits: a stress test searches the range between the peak and STRESS_MAX x the peak (JUDGE.md 5.5), so a load, failure or headroom beyond it could
+// never be told apart from "holds at least 100 x"; and every scale test is a pass over the whole design, so their number is bounded as the functions' is
+const MAX_TRAFFIC_MULTIPLE = STRESS_MAX
+const MAX_SCALE_TESTS = 12
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0
@@ -155,6 +160,8 @@ const validateJudge = (obj, file) => {
   else {
     for (const key of Object.keys(obj.caps)) if (![...CAP_KEYS, 'managed'].includes(key)) fail(`caps.${key}`, 'is not a known field')
     for (const key of CAP_KEYS) if (!isPositiveInt(obj.caps[key])) fail(`caps.${key}`, 'must be a positive integer')
+    // Why: a server may be set up to start with `instances` and grow to `maxInstances`, so a ceiling below the start would clamp the same server twice differently
+    if (isPositiveInt(obj.caps.instances) && isPositiveInt(obj.caps.maxInstances) && obj.caps.maxInstances < obj.caps.instances) fail('caps.maxInstances', 'must be at least caps.instances')
     if (obj.caps.managed !== undefined) {
       if (!isObject(obj.caps.managed)) fail('caps.managed', 'must be an object of block id to requests a second')
       else for (const [block, rps] of Object.entries(obj.caps.managed)) if (!/^[a-z0-9-]+$/.test(block) || !(isNum(rps) && rps > 0)) fail(`caps.managed.${block}`, 'must be a positive number of requests a second, for a block id')
@@ -203,6 +210,7 @@ const validateJudge = (obj, file) => {
   }
   if (!Array.isArray(obj.scale)) fail('scale', 'must be an array (empty until the problem has scale tests)')
   else {
+    if (obj.scale.length > MAX_SCALE_TESTS) fail('scale', `has ${obj.scale.length} tests, at most ${MAX_SCALE_TESTS} are allowed`)
     obj.scale.forEach((t, i) => {
       const p = `scale[${i}]`
       if (!isObject(t)) return fail(p, 'must be an object')
@@ -213,10 +221,10 @@ const validateJudge = (obj, file) => {
       if (t.title !== undefined && (!isText(t.title) || t.title.length > TITLE_MAX)) fail(`${p}.title`, `must be a non-empty string of at most ${TITLE_MAX} characters`)
       if (t.hidden !== undefined && typeof t.hidden !== 'boolean') fail(`${p}.hidden`, 'must be true or false')
       if (t.kind === 'load' || t.kind === 'failure') {
-        if (!(isNum(t.scale) && t.scale > 0)) fail(`${p}.scale`, 'must be a positive number (1 = the peak)')
+        if (!(isNum(t.scale) && t.scale > 0 && t.scale <= MAX_TRAFFIC_MULTIPLE)) fail(`${p}.scale`, `must be a positive number of at most ${MAX_TRAFFIC_MULTIPLE} (1 = the peak)`)
       }
       if (t.kind === 'load' && t.allowBacklog !== undefined && typeof t.allowBacklog !== 'boolean') fail(`${p}.allowBacklog`, 'must be true or false')
-      if (t.kind === 'stress' && !(isNum(t.minHeadroom) && t.minHeadroom >= 1)) fail(`${p}.minHeadroom`, 'must be a number of at least 1 (times the peak)')
+      if (t.kind === 'stress' && !(isNum(t.minHeadroom) && t.minHeadroom >= 1 && t.minHeadroom <= MAX_TRAFFIC_MULTIPLE)) fail(`${p}.minHeadroom`, `must be a number from 1 to ${MAX_TRAFFIC_MULTIPLE} (times the peak)`)
       if (t.kind === 'failure' && !REMOVE_MODES.includes(t.remove)) fail(`${p}.remove`, `must be one of ${REMOVE_MODES.join(', ')}`)
     })
   }

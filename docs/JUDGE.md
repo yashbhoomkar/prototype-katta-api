@@ -752,9 +752,57 @@ What was built in step 2 (`backend/judge/core/judge.js`, `backend/models/Judge.j
   `expect` has an `error` key, whatever else it says (`$dict`, `$any`, `{}`).
 - **A step's kind** is one shared rule (`judge/core/steps.js`) for the validator and the runner: a step with
   `expect_query` is an `expect_query` (it carries its own `expect`), whatever the order of its keys.
-- **Scale tests** are not run yet (step 3): a design that passes correctness is `Accepted`, and `passed` and `total`
-  count visible correctness tests only. A runtime Wiring Error in a hidden test collapses to Wrong Answer like any other
-  hidden failure (§7.2).
+- **Scale tests** are run since step 3 (§8.6): a design that passes correctness is `Accepted` only when its scale tests pass too.
+  `passed` and `total` still count visible correctness tests only. A runtime Wiring Error in a hidden test collapses to
+  Wrong Answer like any other hidden failure (§7.2).
+
+### 8.6 Where step 3 differs from the text above
+
+What was built in step 3 (`backend/judge/core/{simModel,profiles,scale,scaleTests,review,scaleStage}.js`, the trace in
+`engine.js`), where it is not word for word what §5.4 to §5.6 and §8.3 say:
+
+- **One shared model.** The simulator's capacity, busy figure, queueing factor, status and single-point-of-failure rules moved from
+  `services/simulator.js` into `judge/core/simModel.js`, which both call, so the frontend copy of `core/` is self-contained and the two
+  cannot drift. The simulator's numbers did not change.
+- **The entry point** needs the full components lookup (`role`, `block`, `model`, `defaults`, `propsByKey`), not only `{ role, block }`
+  (§8.5). `GET /components` does not carry the capacity model yet; the browser's Run (step 6) needs it. The result of a design that
+  passed correctness has `scale: { estimate, bands, tests, score }` (`estimate` true on Run, `bands` true on Submit), `stage: "scale"` and
+  `parts` (the part ids to highlight) on a scale failure, and its hints appended to `hints`.
+- **`update_if`** counts as a write in the trace (it was a read), because it changes the row.
+- **Calls to the part's own file** add no request or invocation: they are one process (§5.2).
+- **What a miss costs** is the store reads, and the cache fill (`set`), that follow a missed `get` in the same call (also in a nested
+  `call`); they are charged on the share of gets that miss. A function whose tests never missed is charged no miss cost, and no
+  other function's is borrowed for it.
+- **Edge caches** (CDN) on a request path pass requests through: their `hitRatio` setting is not credited, like every cache's (§5.4).
+- **Outside services.** Latency is a fixed `EXTERNAL_CALL_MS` (100 ms) a call, whatever block the reader drew and its `latencyMs`
+  setting; their load goes evenly to the sink parts the calling part can reach.
+- **Managed ceilings.** `caps.managed` is a ceiling (the smaller of the two) for a block that has a capacity (a function's
+  concurrency, a key-value store) and the capacity itself for a block that has none. An API gateway's `rateLimit` is its capacity
+  (over it is overloaded), not dropped requests.
+- **Queues and streams.** A queue's messages are shared evenly by the handler functions listening (no weighting by spare capacity);
+  an event stream's partitions limit its consumers as in the simulator. A handler's rate is the rate of the publishes that feed it.
+- **Failure.** A lost unit is the setting minus one (`replicas`, `instances`, `nodes`; `maxInstances` too when autoscale is on); a part
+  with one unit is removed whole. Clients, schedulers, outside services, proxies and edge caches are never removed (they have no
+  unit setting). `each_zone` uses the groups of kind `zone`; with none drawn, the whole design except clients, schedulers and outside
+  services is one zone. A handler left with no part is a backlog, which failure tests never allow.
+- **`allowBacklog`** lets a load test accept work behind a queue that lags: a part is not overloaded for that test when its synchronous
+  load alone fits, and function latency is then worked out without the handlers' load on the parts they share.
+- **The caps** clamp `instances`, `maxInstances` (only for autoscaled servers), `replicas`, `shards`, `nodes` and `partitions`, one
+  hint (`clamped`) each. Validation also requires scale tests to ask for at most 100 x the peak (a stress search cannot see beyond
+  it), at most 12 scale tests, and `caps.maxInstances >= caps.instances`.
+- **Verdict order and what a failure ends.** Load and stress tests run before failure tests, visible before hidden in each kind; the
+  first one that fails is the verdict and the tests after it are `skipped`. A hidden scale test shows its title, status and message
+  (in bands), nothing else. The score is the first stress test's, and `atLeastMax` is true when it held 100 x.
+- **Stress.** The search is geometric (traffic is multiplicative): the peak, 100 x, then halving the ratio until within 0.5 %, at most
+  `STRESS_RUNS` (24) passes, the last always the test's own `minHeadroom`, so the verdict never depends on where the search stopped.
+  Because of the 0.5 % tolerance a Run may show 4.98 where the exact figure is 5.
+- **Review hints** are read from the visible scenarios' traces only, and only on results that reached the scale stage. A handler or
+  schedule no visible test triggered reads "never ran in the tests, so its load is not counted" on Run and "never ran in the visible
+  tests (if no hidden test runs it either, its load is not counted)" on Submit, because Submit's profile also holds the hidden ones.
+  The simulator's own warnings (`HOT`, `SINGLE_POINT_OF_FAILURE`) come from one pass at the peak on the visible profiles. A split
+  candidate is a service file serving two clients whose traffic shares are at least 5 x apart.
+- **The trace** gained what the review and the scale model need: the profiled runs (`world.runs`), what the files declared
+  (`world.declared()`), `ret` on a call, `fields` and `at` (file, line) on a `find`, and `behind` on the reads and fills after a missed `get`.
 
 ## 9. Storage
 

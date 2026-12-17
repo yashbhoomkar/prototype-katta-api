@@ -30,6 +30,7 @@ class World {
     this.counts = { sdkCalls: 0, byPart: {} }
     this.trace = []
     this.traceDropped = 0
+    this.runs = [] // every profiled top-level run: { root, kind, part, fn, ok } (JUDGE.md 5.4)
     // mocks are made here, not loaded from Python: they are reviewed JavaScript (JUDGE.md 8.1)
     for (const p of parts.values()) if (p.kind === 'external') this.externals.set(p.name, createMock(p.mock || p.name, p.name))
   }
@@ -113,6 +114,17 @@ class World {
   record(event) {
     if (this.trace.length >= TRACE_LIMIT) this.traceDropped += 1
     else this.trace.push(event)
+  }
+
+  // What the files declared, as plain data, for the scale stage: which functions are handlers of which topic, which schedules fire how often, and each
+  // cache's own settings (JUDGE.md 5.4, 5.5). Taken from a loaded world because only the loaded files know it (a name may be built by code).
+  declared() {
+    return {
+      handlers: [...this.handlers].flatMap(([topic, list]) => list.map((h) => ({ topic, service: h.service, fn: h.fn }))),
+      schedules: this.schedules.map((s) => ({ part: s.part, service: s.service, fn: s.fn, every: s.every })),
+      caches: Object.fromEntries([...this.caches].map(([name, c]) => [name, { ttl: c.ttl, maxItems: c.maxItems }])),
+      topics: Object.fromEntries([...this.topics].map(([name, t]) => [name, t.mode]))
+    }
   }
 
   flushCaches() {

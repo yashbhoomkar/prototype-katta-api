@@ -4,45 +4,19 @@
 // teaching assumption that lives in content/components.json (never a provider's limit or price)
 // simulate(doc, lookup) -> { nodes, edges, clients, issues }; doc is a canvas that passed validateCanvas, lookup is the components lookup
 
-// the thresholds of the contract: 70 % busy is "hot" (latency is already visibly rising), 100 % is "overloaded" (requests time out)
-const HOT_AT = 0.7
-const OVERLOADED_AT = 1
-// latency grows by 1 / (1 - utilisation), the textbook queueing curve, capped so a part at 99.9 % does not show 1000x; at the cap it is
-// already "hot", and from 100 % the latency is null because the requests would time out
-const MAX_QUEUEING_FACTOR = 10
-// autoscale keeps a server at most 60 % busy, the usual scaling target, which leaves room for a spike while new instances start
-const AUTOSCALE_TARGET = 0.6
+// the capacity, busy, autoscale, status and queueing rules are shared with the judge's scale stage (JUDGE.md 5.5), so both use one model
+const { EPSILON, SPECIAL_LATENCY, capacityOf: capacityOfPart, utilisationOf, queueingFactor, statusOf, singlePointOfFailure } = require('../judge/core/simModel')
+
 // more than 10 secrets lookups a second means the app asks on every request instead of once at startup
 const SECRETS_RPS_LIMIT = 10
 // one broken design could otherwise flood the page with issues; errors sort first, so the cap only ever drops the least important
 const MAX_ISSUES = 100
-// float noise guard: 3000 / (0.6 * 500) can come out as 10.000000000000002, and ceil would then add a whole phantom instance
-const EPSILON = 1e-9
 
-// the blocks whose settings scale the capacity in a way no declarative field expresses; keyed by block id on purpose, because the
-// behaviour belongs to the block, not to the cloud service that fills it, and the file validator checks each block declares these settings
-// function: Little's law, requests in flight / time each takes, so capacity = concurrency / latency (not per instance: there are none)
-// external-service: the third party's own rate limit is its capacity, 0 meaning none (so it is never the bottleneck)
-// data-pipeline: it is rated by the events per second it can move, a setting, not a per-unit figure; its role is fanout, so it hands every
-// event to every target and the request's latency stops there (a pipeline works after the request is answered)
-const SPECIAL_CAPACITY = {
-  function: (p, m) => ({ read: (p.maxConcurrency * 1000) / m.latencyMs.read, write: (p.maxConcurrency * 1000) / m.latencyMs.write }),
-  'external-service': (p) => (p.rateLimit > 0 ? { read: p.rateLimit, write: p.rateLimit } : null),
-  'data-pipeline': (p) => ({ read: p.throughput, write: p.throughput }),
-}
-// a third party's response time is whatever the reader says it is, so it is a setting instead of a fixed model number
-const SPECIAL_LATENCY = {
-  'external-service': (p) => ({ read: p.latencyMs, write: p.latencyMs }),
-}
-// the only block that can autoscale: the setting that turns it on and the one that caps it
-const AUTOSCALE = { server: { flag: 'autoscale', max: 'maxInstances' } }
 // where each source's traffic starts; both are the contract's: a client sends rps split by readRatio, a scheduler only writes
 const EMIT = {
   client: (p) => [p.rps * p.readRatio, p.rps * (1 - p.readRatio)],
   scheduler: (p) => [0, p.jobsPerMinute / 60],
 }
-// a wide-column cluster needs a quorum of 3 to survive losing a node, so fewer is a single point of failure whatever else is set
-const MIN_NODES = { 'wide-column-database': 3 }
 // roles whose latency adds up the latency of what they call; the others stop (a queue or stream answers at once, a store's change
 // arrows are asynchronous, a sink is the end of the line)
 const CALLS_ONWARD = new Set(['source', 'proxy', 'edge-cache', 'cache', 'compute'])
@@ -285,45 +259,8 @@ const simulate = (doc, lookup) => {
   const caps = new Array(n)
   const factor = new Array(n) // queueing factor, or null when overloaded
 
-  // capacity of one part for the load it receives: per-unit model x units (x replicas for reads), special blocks aside
-  // sR and sW are the part of r and w that came from an event stream
-  const capacityOf = (i, r, w, sR, sW) => {
-    const mod = spec[i].model
-    const p = props[i]
-    const special = SPECIAL_CAPACITY[spec[i].block]
-    const base = special ? special(p, mod) : mod.capacity
-    if (!base) return { read: null, write: null, instances: null, streamFactor: 1 }
-    const partitions = streamPartitions[i]
-    let units = null
-    if (mod.units) {
-      units = p[mod.units]
-      const auto = AUTOSCALE[spec[i].block]
-      if (auto && p[auto.flag]) {
-        // the same busy figure as utilisation (reads and writes summed), so the instances chosen really leave it at 60 % or less; the load
-        // that comes from a stream cannot use more instances than the stream has partitions, so for it extra instances do not help:
-        // instances needed = enough that other / n + stream / min(n, partitions) <= target, and a stream that alone is over the
-        // target needs the maximum (no number helps it, adding partitions does)
-        const stream = partitions > 0 ? sR / base.read + sW / base.write : 0
-        const other = r / base.read + w / base.write - stream
-        let need = Math.ceil((other + stream) / AUTOSCALE_TARGET - EPSILON)
-        if (partitions > 0 && need > partitions) {
-          const room = AUTOSCALE_TARGET - stream / partitions
-          need = room > 0 ? Math.max(partitions, Math.ceil(other / room - EPSILON)) : Infinity
-        }
-        units = Math.max(units, Math.min(p[auto.max], need))
-      }
-    }
-    const mult = units === null ? 1 : units
-    // replicas serve reads only (writes still go to the primary); a setting can turn that off, and without one they always serve reads
-    let readMult = mult
-    if (mod.readReplicas && (!mod.readFromReplicas || p[mod.readFromReplicas])) readMult *= 1 + p[mod.readReplicas]
-    // WHY a factor, not a lower instance count: a stream hands each partition to one consumer instance, so only that stream's share of the
-    // load is limited to min(instances, partitions) instances; whatever else the part receives (a direct call, a queue) can use them all.
-    // Stream traffic therefore counts 1 / usable-fraction times in the busy figure, which is the same as the stream share over the
-    // usable instances plus the other share over all of them; 1 when nothing limits it
-    const streamFactor = partitions > 0 && units > partitions ? units / partitions : 1
-    return { read: base.read * readMult, write: base.write * mult, instances: units, streamFactor }
-  }
+  // the shared model's capacity for this part (see judge/core/simModel.js), with this canvas's stream partitions
+  const capacityOf = (i, r, w, sR, sW) => capacityOfPart(spec[i], props[i], streamPartitions[i], r, w, sR, sW)
 
   // one pass over the parts in topological order; inject is false for the passes that only measure and true for the final one (see below)
   const loadPass = (inject) => {
@@ -362,16 +299,10 @@ const simulate = (doc, lookup) => {
 
       const cap = capacityOf(i, aR, aW, streamR[i], streamW[i])
       caps[i] = cap
-      // WHY a sum, not the larger of the two: reads and writes compete for the same instances, so each takes its share of the part's time
-      // (reads / read capacity + writes / write capacity); a part doing 80 % of its read limit and 80 % of its write limit is not 80 % busy
-      // but at its limit; a direction with no finite capacity (managed, or a source) adds nothing, so a part with none is 0
-      // the stream share is counted again by the factor (see capacityOf), so a consumer with spare instances is still limited on stream traffic
-      const extra = cap.streamFactor - 1
-      let u = 0
-      if (cap.read !== null) u += (aR + streamR[i] * extra) / cap.read
-      if (cap.write !== null) u += (aW + streamW[i] * extra) / cap.write
+      // the busy figure, and the queueing factor (null when overloaded), are the shared model's (reads and writes summed, see simModel.js)
+      const u = utilisationOf(cap, aR, aW, streamR[i], streamW[i])
       util[i] = u
-      factor[i] = u < OVERLOADED_AT ? Math.min(1 / (1 - u), MAX_QUEUEING_FACTOR) : null
+      factor[i] = queueingFactor(u)
 
       // forward along the arrows that remain
       const passesSync = (spec[i].block === 'client' || synchronous[i]) && role(i) !== 'queue' && role(i) !== 'fanout' && role(i) !== 'store'
@@ -488,7 +419,7 @@ const simulate = (doc, lookup) => {
     const u = util[i]
     const r = inR[i]
     const w = inW[i]
-    const status = u >= OVERLOADED_AT ? 'overloaded' : u >= HOT_AT ? 'hot' : 'ok'
+    const status = statusOf(u)
     if (admR[i] + admW[i] < r + w - EPSILON) {
       const limit = props[i].rateLimit
       raise('warning', 'RATE_LIMITED', i, `${nameOf(i)} drops ${fmt(r + w - limit)} of ${fmt(r + w)} requests per second because they are over its limit of ${fmt(limit)}. Raise the limit, or spread callers across more gateways.`)
@@ -564,18 +495,9 @@ const simulate = (doc, lookup) => {
       raise('warning', 'UNREACHABLE', i, `Nothing sends traffic to ${nameOf(i)}. Draw an arrow into it from a part that receives requests, or delete it.`)
     }
     if (reached[i]) {
-      // WHY the instance count the run used (caps) and not the setting: an autoscaled server that stayed at 1 (light load, or a max of 1) is
-      // as much a single point of failure as a fixed one, while a server whose autoscale grew it past 1 for this load is not; the other two
-      // branches (replicas, nodes) read settings that nothing scales, so they are unaffected
-      if (r === 'compute' && mod.units === 'instances' && caps[i].instances === 1) {
-        const advice = p.autoscale ? `Autoscale kept it at 1 instance, so set its instances (the least autoscale runs) to at least 2${p[AUTOSCALE[spec[i].block].max] < 2 ? ' and raise its max instances' : ''}.`
-          : `Run at least 2 instances${spec[i].propsByKey.has('autoscale') ? ' (or turn on autoscale)' : ''}.`
-        raise('warning', 'SINGLE_POINT_OF_FAILURE', i, `${nameOf(i)} runs as a single instance, so one crash stops everything that depends on it. ${advice}`)
-      } else if (r === 'store' && mod.readReplicas && p[mod.readReplicas] === 0) {
-        raise('warning', 'SINGLE_POINT_OF_FAILURE', i, `${nameOf(i)} has no replica, so if it fails the data is unavailable until it is rebuilt. Add at least one replica.`)
-      } else if (MIN_NODES[spec[i].block] && p.nodes < MIN_NODES[spec[i].block]) {
-        raise('warning', 'SINGLE_POINT_OF_FAILURE', i, `${nameOf(i)} has ${p.nodes} node${p.nodes === 1 ? '' : 's'}, and it needs at least ${MIN_NODES[spec[i].block]} to keep working when one fails. Raise its nodes.`)
-      }
+      // the one place the single-point-of-failure rules live is the shared model (judge/core/simModel.js), so the judge's hint says the same words
+      const spof = singlePointOfFailure(spec[i], p, caps[i].instances, nameOf(i))
+      if (spof) raise('warning', 'SINGLE_POINT_OF_FAILURE', i, spof)
     }
     if (r === 'queue' || r === 'fanout') {
       if (all[i].length === 0) {

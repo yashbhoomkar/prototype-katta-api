@@ -130,6 +130,8 @@ class ScenarioRunner {
     result.counts = e.world.counts
     result.trace = e.world.trace
     result.traceDropped = e.world.traceDropped
+    result.runs = e.world.runs
+    result.declared = e.world.declared()
     result.externalCalls = Object.fromEntries([...e.world.externals].map(([n, m]) => [n, m.calls]))
     result.pending = e.world.pending.length
     result.log = e.log
