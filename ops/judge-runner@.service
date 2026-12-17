@@ -1,0 +1,78 @@
+# Why this file exists: JUDGE.md 6.1. The judge runs the reader's code, which is untrusted, so the boundary is the
+# operating system and not the interpreter: each instance (judge-runner@1, judge-runner@2) is its own process, as its
+# own user, with no secrets, no network and a read-only file system, and judges one submission at a time. Install it
+# as /etc/systemd/system/judge-runner@.service (see ops/DEPLOY.md, "Judge runner") and enable judge-runner@1.
+[Unit]
+Description=Judge runner instance %i (runs reader code in a sandbox)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/prototype-katta/backend/judge/runner/main.js %i
+Restart=on-failure
+RestartSec=2
+
+# A user of its own that owns nothing and reads no secret: the API's settings (api.env, session.secret) are mode 0600
+# for another user, and this unit has no EnvironmentFile, so DATABASE_URL-style values are not in its environment.
+# The group is shared with the API's user so the API can reach the socket (mode 0660); create both with
+#   useradd --system --no-create-home --shell /usr/sbin/nologin --gid judge-socket judge-runner
+# after `groupadd --system judge-socket` and `usermod -aG judge-socket <the API's user>`.
+User=judge-runner
+Group=judge-socket
+UMask=0007
+
+# One directory per instance, and the one place the instance can write: /run/judge-runner/%i/sock. Stopping one
+# instance removes only its own directory (RuntimeDirectory=judge-runner/%i), never another instance's socket. 0750 so
+# only the shared group can look inside.
+RuntimeDirectory=judge-runner/%i
+RuntimeDirectoryMode=0750
+
+# No network at all. PrivateNetwork gives the instance an empty network namespace (a path socket still works across
+# it: it only separates the network and abstract sockets), IPAddressDeny is the second lock if that is ever removed,
+# and only AF_UNIX sockets may be created so even the empty namespace offers nothing to open.
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+
+# A read-only file system with a private /tmp and no home directories: reader code that reached Node could read only
+# what the runner's user may read, and write nowhere but its own runtime directory.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+
+# A process can never gain privileges, and holds none to begin with.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# Only the calls a normal program needs: @system-service, minus mounting, privileged and raw I/O calls. A syscall
+# outside the list ends the process, so a route to the kernel that the file system and network locks miss is closed.
+# MemoryDenyWriteExecute is deliberately not set: V8 and WebAssembly (Pyodide) need writable-and-executable memory.
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @privileged @raw-io
+SystemCallArchitectures=native
+
+# Per instance, so runaway memory or a crash ends only that reader's own submission. 1 GB is the last resort; the
+# 256 MB WebAssembly limit and the JavaScript heap cap of the worker catch memory first (JUDGE.md 5.3, 6.1). CPUQuota
+# keeps one instance from starving the API on a single-CPU VPS; TasksMax stops a fork bomb from using the host's PIDs.
+MemoryMax=1G
+MemorySwapMax=0
+CPUQuota=100%
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

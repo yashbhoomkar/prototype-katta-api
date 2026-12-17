@@ -58,3 +58,26 @@ In production the API logs one warning (`nginx must send X-Forwarded-For`) the f
 - Variables (all optional): `VPS_HOST`, `VPS_USER`, `VPS_FINGERPRINT`, `GOOGLE_CLIENT_ID`, `FRONTEND_ORIGIN`,
   `ACCOUNTS_DB`, `SIGNIN_REQUIRED`. Delete leftover `AI_*` and `JUDGE_WORKERS` variables; they are ignored.
 - If a variable `SIGNIN_REQUIRED` is already set to 1, the API will require sign-in; set it to 0 for open articles.
+
+## Judge runner (the sandbox for reader code; not yet wired into the deploy)
+
+Why this section exists: `docs/JUDGE.md` section 6.1 runs the reader's code in separate processes, `judge-runner@1` (and
+`@2`), so the boundary is the operating system and not the interpreter. `ops/judge-runner@.service` is the systemd
+template unit for them, with every directive of that section: its own user, no secrets (no `EnvironmentFile`), no network
+(`PrivateNetwork=yes`, `IPAddressDeny=any`), a read-only file system, a system-call filter, and per-instance `MemoryMax=`
+and `CPUQuota=`. Each instance listens on `/run/judge-runner/<n>/sock` (mode 0660, group shared with the API's user).
+
+One-time set-up on the server (the deploy workflow does not do this yet; it comes with the API wiring of step 4):
+
+```
+groupadd --system judge-socket
+useradd --system --no-create-home --shell /usr/sbin/nologin --gid judge-socket judge-runner
+usermod -aG judge-socket <the API's user>
+cp /opt/prototype-katta/ops/judge-runner@.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now judge-runner@1
+```
+
+Check the unit with `systemd-analyze security judge-runner@1` (the exposure should read SAFE; the one mark against it,
+`UMask=`, is the group-writable socket the API needs). `backend/test/judgeRunner.test.js` checks that every directive of
+6.1 is still in the file. Python's allowed modules run inside Pyodide, which `npm ci --omit=dev` installs into
+`backend/node_modules/pyodide` (pinned to an exact version; the runner loads it from there and never from the network).

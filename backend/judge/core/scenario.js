@@ -1,0 +1,224 @@
+'use strict'
+// Why this file exists: JUDGE.md 5.3.1 defines a scenario as a list of steps (call, deliver, advance, fault, ...).
+// This is the generic runner for them. It runs the steps and returns what happened as data (return values,
+// exceptions as structured data, SDK call counts per part); whether a result is the right answer is step 2's job.
+const C = require('./constants')
+const { parseDuration } = require('./clock')
+const { clone } = require('./values')
+
+// "$o1.id" in a step's arguments means the field id of the result remembered as o1 (JUDGE.md 5.3 example)
+const REF = /^\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+|\[\d+\])*)$/
+
+const lookup = (vars, text) => {
+  const m = REF.exec(text)
+  if (!m) return { found: false }
+  if (!Object.prototype.hasOwnProperty.call(vars, m[1])) throw new Error(`step refers to ${text} but nothing was remembered as ${m[1]}`)
+  let v = vars[m[1]]
+  for (const part of m[2].match(/\.[A-Za-z0-9_]+|\[\d+\]/g) || []) {
+    const key = part[0] === '.' ? part.slice(1) : Number(part.slice(1, -1))
+    v = v === null || v === undefined ? undefined : v[key]
+  }
+  return { found: true, value: v === undefined ? null : v }
+}
+
+// replaces every "$name.path" string inside a value by what was remembered under that name
+const resolveRefs = (value, vars) => {
+  if (typeof value === 'string') {
+    const hit = lookup(vars, value)
+    return hit.found ? clone(hit.value) : value
+  }
+  if (Array.isArray(value)) return value.map((v) => resolveRefs(v, vars))
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveRefs(v, vars)]))
+  return value
+}
+
+// the structured form of a failed run, shared by every step type
+const failure = (out) => {
+  if (out.kind === 'user_error') return { kind: 'user', code: out.error.code, message: out.error.message }
+  if (out.kind === 'error') return { kind: 'exception', ...out.error }
+  return { kind: out.kind, limit: out.limit, message: out.message }
+}
+
+// Why a note of a background UserError: a handler or a schedule has no caller to hand a UserError to, so it is an
+// expected failure of that run and not the end of the step; it is recorded and the step goes on
+const userErrorNote = (out, what) => ({ ...what, code: out.error.code, message: out.error.message })
+
+// how a failed run ends the scenario: a UserError is an answer the test can expect; everything else ends it
+const FATAL = { error: 'runtime_error', tle: 'tle', mle: 'mle', protocol: 'protocol' }
+
+class ScenarioRunner {
+  constructor(engine) {
+    this.engine = engine
+    // step handlers by name; step 2 adds expect, expect_external and expect_query here
+    this.handlers = {
+      call: (s, ctx) => this.stepCall(s, ctx),
+      deliver: (s, ctx) => this.stepDeliver(s, ctx),
+      advance: (s, ctx) => this.stepAdvance(s, ctx),
+      fault: (s, ctx) => this.stepFault(s, ctx)
+    }
+  }
+
+  // Runs one scenario in a fresh world. The result carries everything step 2 and 3 need and nothing else.
+  async run(scenario) {
+    const e = this.engine
+    await e.freshWorld(!scenario.hidden)
+    const linesBefore = (await e.host.call('lines', {})).result.lines
+    const result = { id: scenario.id, hidden: !!scenario.hidden, status: 'completed', steps: [], vars: {} }
+    const ctx = { vars: result.vars, last: null, result }
+    const failed = await e.loadAll()
+    if (failed) {
+      result.status = FATAL[failed.out.kind] || 'setup_error'
+      if (failed.out.kind === 'error' || failed.out.kind === 'user_error') result.status = 'setup_error'
+      result.failedStep = null
+      result.error = { ...failure(failed.out), part: failed.part, copy: failed.copy, during: 'load' }
+    } else {
+      for (let i = 0; i < (scenario.steps || []).length; i++) {
+        const step = scenario.steps[i]
+        const type = Object.keys(step).find((k) => this.handlers[k]) || Object.keys(step)[0]
+        const handler = this.handlers[type]
+        let out
+        if (!handler) out = { ok: false, fatal: 'harness', error: { kind: 'harness', message: `unknown step ${JSON.stringify(type)}` } }
+        else out = await handler(step, ctx)
+        const rec = { i, type, ...out }
+        delete rec.fatal
+        result.steps.push(rec)
+        if (out.fatal) {
+          result.status = out.fatal
+          result.failedStep = i
+          result.error = out.error
+          break
+        }
+      }
+    }
+    result.lines = (await e.host.call('lines', {})).result.lines - linesBefore
+    result.counts = e.world.counts
+    result.trace = e.world.trace
+    result.traceDropped = e.world.traceDropped
+    result.externalCalls = Object.fromEntries([...e.world.externals].map(([n, m]) => [n, m.calls]))
+    result.pending = e.world.pending.length
+    result.log = e.log
+    return result
+  }
+
+  // turns the engine's classification of one run into a step result
+  settle(out) {
+    if (out.kind === 'ok') return { ok: true, value: out.value }
+    const fatal = FATAL[out.kind]
+    return { ok: false, fatal, error: failure(out) }
+  }
+
+  // call: a contract function as a given client; the function is found by name in the services (JUDGE.md 3.1)
+  async stepCall(step, ctx) {
+    const e = this.engine
+    const args = resolveRefs(step.args || [], ctx.vars)
+    let part = step.part
+    if (!part) {
+      const owners = e.world.servicesDefining(step.call)
+      if (owners.length !== 1) return { ok: false, fatal: 'harness', error: { kind: 'harness', message: owners.length ? `${step.call} is defined in ${owners.length} files` : `no service defines ${step.call}` } }
+      part = owners[0]
+    }
+    const copy = e.world.nextCopy(part)
+    const out = await e.runTop({ kind: 'call', part, copy, fn: step.call, args, top: true, sig: step.sig })
+    const res = this.settle(out)
+    if (res.ok && step.as) ctx.vars[step.as] = clone(res.value)
+    ctx.last = res
+    return res
+  }
+
+  // deliver: handles waiting messages until none are left, at most 1,000 (JUDGE.md 5.3.1)
+  async stepDeliver() {
+    const e = this.engine
+    const w = e.world
+    let delivered = 0
+    const userErrors = []
+    while (w.pending.length) {
+      if (delivered >= C.MAX_DELIVERIES) return { ok: false, fatal: 'runtime_error', error: { kind: 'exception', type: 'DeliverLimit', message: `deliver stopped after ${C.MAX_DELIVERIES} messages; a handler may be publishing without end`, traceback: [] } }
+      const m = w.pending.shift()
+      delivered += 1
+      const consumers = w.consumersOf(m.topic)
+      const topic = w.topics.get(m.topic)
+      // a queue gives each message to one consumer; pubsub and streams give it to every consumer (JUDGE.md 3.3)
+      let targets = consumers
+      if (topic.mode === 'queue' && consumers.length) {
+        targets = [consumers[topic.nextConsumer % consumers.length]]
+        topic.nextConsumer += 1
+      }
+      // a topic that was told to deliver twice (at-least-once, JUDGE.md 5.3 "fault")
+      const dup = w.duplicate.get(m.topic) || 0
+      if (dup > 0) w.duplicate.set(m.topic, dup - 1)
+      for (const t of targets) {
+        for (let time = 0; time < (dup > 0 ? 2 : 1); time++) {
+          const out = await e.runTop({ kind: 'handler', part: t.service, copy: w.nextCopy(t.service), fn: t.fn, args: [clone(m.msg)] })
+          // a UserError from a handler is recorded and the rest of the messages are still delivered
+          if (out.kind === 'user_error') userErrors.push(userErrorNote(out, { topic: m.topic, part: t.service, fn: t.fn }))
+          else if (out.kind !== 'ok') return this.settle(out)
+        }
+      }
+    }
+    return { ok: true, value: userErrors.length ? { delivered, userErrors } : { delivered } }
+  }
+
+  // advance: moves the virtual clock; schedules that fall inside the step fire, in time order, with the clock at their time
+  async stepAdvance(step, ctx) {
+    const e = this.engine
+    const w = e.world
+    const target = w.clock.now() + parseDuration(step.advance)
+    let fires = 0
+    let capped = false
+    const userErrors = []
+    for (;;) {
+      let due = null
+      for (const s of w.schedules) if (s.next <= target && (!due || s.next < due.next)) due = s
+      if (!due) break
+      if (fires >= C.MAX_SCHEDULE_FIRES) {
+        // Why a cap and not an error: a 1-second schedule advanced by a year is the test's doing, not the reader's, so
+        // it must not be a Runtime Error; firing stops, every schedule jumps past the target, and a harness note says so
+        for (const s of w.schedules) if (s.next <= target) s.next += (Math.floor((target - s.next) / s.every) + 1) * s.every
+        capped = true
+        ctx.result.notes = ctx.result.notes || []
+        ctx.result.notes.push({ kind: 'schedule_cap', message: `advance stopped after ${C.MAX_SCHEDULE_FIRES} schedule runs; the schedules were moved past the end of the step` })
+        break
+      }
+      fires += 1
+      w.clock.t = due.next
+      due.next += due.every
+      const out = await e.runTop({ kind: 'schedule', part: due.service, copy: w.nextCopy(due.service), fn: due.fn, args: [] })
+      // a UserError from a schedule is recorded; the other schedules still fire and the clock still reaches the target
+      if (out.kind === 'user_error') userErrors.push(userErrorNote(out, { schedule: due.part, part: due.service, fn: due.fn, at: due.next - due.every }))
+      else if (out.kind !== 'ok') return this.settle(out)
+    }
+    w.clock.t = target
+    const value = { fires }
+    if (capped) value.capped = true
+    if (userErrors.length) value.userErrors = userErrors
+    return { ok: true, value }
+  }
+
+  // fault: restart_services, flush_caches, duplicate_delivery, external (scripted behaviour)
+  async stepFault(step) {
+    const e = this.engine
+    const w = e.world
+    switch (step.fault) {
+      case 'restart_services': {
+        const out = await e.restartServices()
+        return out.kind === 'ok' ? { ok: true, value: null } : this.settle(out)
+      }
+      case 'flush_caches':
+        w.flushCaches()
+        return { ok: true, value: null }
+      case 'duplicate_delivery':
+        w.duplicate.set(step.topic, step.count ?? Infinity)
+        return { ok: true, value: null }
+      case 'external': {
+        const mock = w.externals.get(step.name)
+        if (!mock) return { ok: false, fatal: 'harness', error: { kind: 'harness', message: `no external called ${step.name}` } }
+        mock.script(step.fn, step.behaviour, step.times ?? 1)
+        return { ok: true, value: null }
+      }
+      default:
+        return { ok: false, fatal: 'harness', error: { kind: 'harness', message: `unknown fault ${JSON.stringify(step.fault)}` } }
+    }
+  }
+}
+
+module.exports = { ScenarioRunner, resolveRefs }
