@@ -4,6 +4,7 @@
 # live outside Python, where reader code cannot touch them (JUDGE.md 6.1). Harness code, never loaded as a reader module.
 import copy
 import json
+import sys
 import weakref
 import dataclasses
 import annotationlib
@@ -218,10 +219,26 @@ def _restore(floats, value):
     return value
 
 
+def _reader_line():
+    # Why the nearest reader frame: the review hint for a full scan names the file and line of the find() call (JUDGE.md 5.6); the harness's own
+    # frames are skipped, and the answer is plain data for the engine to check (it never trusts it)
+    f = sys._getframe(1)
+    while f is not None:
+        name = f.f_code.co_filename
+        if name.startswith('user/'):
+            return [name[5:], f.f_lineno]
+        f = f.f_back
+    return None
+
+
 def _table_do(table, op, *args):
     # Why a function and not a method: a method called _do would be an underscore attribute a reader could call
     store, _kind, name, floats, _ops = _STATE[table]
-    return _restore(floats, _send('db', {'store': store, 'table': name, 'op': op, 'args': list(args)}))
+    msg = {'store': store, 'table': name, 'op': op, 'args': list(args)}
+    # Why only find and find_one: they are the operations whose cost depends on an index, so they are the ones a hint can be about
+    if op == 'find' or op == 'find_one':
+        msg['at'] = _reader_line()
+    return _restore(floats, _send('db', msg))
 
 
 class _TableBase:

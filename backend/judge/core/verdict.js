@@ -91,7 +91,8 @@ const runtimeWiringError = (layout, v, res) => {
 
 // The result of a judge run, in the order of JUDGE.md 7.1. Returns { verdict, stage, message, passed, total, hiddenPassed, results, hints, errors? }.
 //   r: what judgeSubmission returned; visible/hidden: the tests in the order they ran; mode: 'run' | 'submit'
-const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {} }) => {
+//   scaleStage: () => { failure, scale, hints } (scaleStage.js), called only when every test passed; left out, a design that passes them is Accepted
+const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, scaleStage = null }) => {
   const limits = { linesPerScenario: options.linesPerScenario || C.LINES_PER_SCENARIO, maxSdkCalls: options.maxSdkCalls || C.MAX_SDK_CALLS }
   const total = visible.length
   // everything a result that stopped before any test ran has in common
@@ -156,10 +157,15 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {} }) 
     return out(entry.verdict, { message: entry.message, failed: { id: test.id, title: test.title, hidden: false } })
   }
 
-  // 4. every test passed. Step 3 inserts the scale stages here, between the tests and Accepted: Doesn't Scale (load and
-  // stress) and then Not Fault Tolerant (failure), each only when everything before it passed (JUDGE.md 7.1).
+  // 4. every test passed: the scale stages (JUDGE.md 7.1). Doesn't Scale (load and stress) comes before Not Fault Tolerant (failure), and
+  // the scale stage orders its own tests that way, so its first failure is the verdict; Accepted when none failed.
   const hiddenPassed = mode === 'submit' && hid.every((x) => x.res && x.res.status === 'completed')
-  return out('Accepted', { hiddenPassed })
+  if (!scaleStage) return out('Accepted', { hiddenPassed })
+  const s = scaleStage()
+  // the review hints come after the ones found before any test ran, and never change the verdict (JUDGE.md 5.6)
+  const shown = { hiddenPassed, hints: [...hints, ...s.hints], scale: s.scale }
+  if (s.failure) return out(s.failure.verdict, { ...shown, stage: 'scale', message: s.failure.message, failed: s.failure.failed, parts: s.failure.parts })
+  return out('Accepted', shown)
 }
 
 module.exports = { buildResult, VERDICT_OF_STATUS }

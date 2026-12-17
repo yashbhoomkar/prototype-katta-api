@@ -10,25 +10,31 @@ const judge = require('./order-status-updates.json')
 // one node helper so a test reads as the design it describes
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
+// The design is sized for the fixture judge file (peakRps 400): two zones, each with a server of the order service and one of the notifier, a database
+// with a replica and a cache with two nodes outside the zones, so every part on a request path survives losing one unit or one zone (JUDGE.md 5.5)
 const canvas = () => ({
   v: 1,
   nodes: [
     node('app', 'client', { app: 'customer_app' }),
     node('lb', 'load-balancer'),
-    node('api1', 'server', { file: 'order_service.py' }),
-    node('api2', 'server', { file: 'order_service.py' }),
-    node('db', 'sql-database', { file: 'orders_db.py' }),
-    node('mc', 'cache', { file: 'menu_cache.py' }),
+    node('api1', 'server', { file: 'order_service.py', parent: 'za' }),
+    node('api2', 'server', { file: 'order_service.py', parent: 'zb' }),
+    node('db', 'sql-database', { file: 'orders_db.py', props: { replicas: 1 } }),
+    node('mc', 'cache', { file: 'menu_cache.py', props: { nodes: 2 } }),
     node('q', 'queue', { file: 'order_events.py' }),
-    node('notif', 'server', { file: 'notifier.py' }),
+    node('notif', 'server', { file: 'notifier.py', parent: 'za' }),
+    node('notif2', 'server', { file: 'notifier.py', parent: 'zb' }),
     node('sch', 'scheduler', { file: 'expire_unpaid.py' }),
     node('pay', 'external-service', { label: 'Payments' }),
     node('push', 'external-service', { label: 'Push' }),
   ],
-  groups: [],
+  groups: [
+    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
+    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
+  ],
   edges: [
     ['app', 'lb'], ['lb', 'api1'], ['lb', 'api2'], ['api1', 'db'], ['api2', 'db'], ['api1', 'mc'], ['api2', 'mc'], ['api1', 'q'], ['api2', 'q'],
-    ['api1', 'pay'], ['api2', 'pay'], ['q', 'notif'], ['notif', 'push'], ['notif', 'db'], ['sch', 'notif'],
+    ['api1', 'pay'], ['api2', 'pay'], ['q', 'notif'], ['q', 'notif2'], ['notif', 'push'], ['notif2', 'push'], ['notif', 'db'], ['notif2', 'db'], ['sch', 'notif'], ['sch', 'notif2'],
   ].map(([from, to]) => ({ from, to })),
 })
 
@@ -80,7 +86,7 @@ class Orders(Table):
     customer_id: str = index()
     idempotency_key: str = unique()
     restaurant_id: str
-    status: str
+    status: str = index()
     total: float
 `,
   'menu_cache.py': `from katta import Cache

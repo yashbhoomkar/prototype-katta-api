@@ -61,7 +61,24 @@ const CLOCK_START = 1767225600
 // How many events one scenario keeps for the trace (step 3 reads it). A cap so a loop cannot fill the supervisor's memory.
 const TRACE_LIMIT = 50000
 
+// The scale stage (JUDGE.md 5.5, 7.3). A full scan costs as much as this many indexed reads: a teaching number, so a find() on a field with no index
+// is cheap in a test with ten rows and plainly expensive at the traffic of a real problem.
+const SCAN_COST = 100
+// The stress test searches between the peak and this many times the peak (JUDGE.md 5.5), in at most STRESS_RUNS simulator passes in all.
+const STRESS_MAX = 100
+const STRESS_RUNS = 24
+// The headroom scores a Submit may show (JUDGE.md 5.5): the largest of these that the design holds. Fixed numbers, so a score carries almost no information about hidden inputs.
+const HEADROOM_BANDS = Object.freeze([1, 1.5, 2, 3, 5, 10, 20, 50, 100])
+// How long a call to one of the problem's outside services takes in the scale stage, whatever part the reader drew for it: the problem owns
+// that number (JUDGE.md 8.1: externals are the problem's mocks), and a reader must not be able to make a payment provider fast by drawing it as a different block.
+const EXTERNAL_CALL_MS = 100
+
 module.exports = Object.freeze({
+  SCAN_COST,
+  STRESS_MAX,
+  STRESS_RUNS,
+  HEADROOM_BANDS,
+  EXTERNAL_CALL_MS,
   LINES_PER_SCENARIO,
   LINES_PER_SUBMISSION,
   MAX_SDK_CALLS,

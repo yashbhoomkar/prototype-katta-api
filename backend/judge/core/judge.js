@@ -7,6 +7,7 @@ const { judgeSubmission } = require('./submission')
 const { buildLayout, makeAllow, ENGINE_KIND, topicMode } = require('./parts')
 const { classifyParts, shapeErrors, wiringErrors } = require('./compile')
 const { buildResult } = require('./verdict')
+const { runScaleStage } = require('./scaleStage')
 
 // "name: type" -> "type" (JUDGE.md 8.1)
 const typeOfParam = (p) => p.slice(p.indexOf(':') + 1).trim()
@@ -45,9 +46,10 @@ const canvasOnly = (visible, described, errors, hints) => ({
 //   judge:   the problem's judge (JUDGE.md 8); mode 'submit' needs the full file with the hidden tests, 'run' works from the public one
 //   canvas:  the canvas document, format 1 (API-DESIGN 3.3.1), already validated
 //   files:   the files document { language, files: { path: text }, notes: { nodeId: text } } (JUDGE.md 9.1)
-//   lookup:  Map component id -> { role, block }, which says what each part is (the components file, built as services/componentStore.js does)
+//   lookup:  Map component id -> the component (role, block, model, defaults, propsByKey), as services/componentStore.js builds it: the scale stage needs
+//            the simulator's capacity model and defaults too (JUDGE.md 8.6)
 //   options: engine limits, for tests
-// Returns { verdict, stage, message, passed, total, hiddenPassed, results, hints, errors?, failed?, described? }:
+// Returns { verdict, stage, message, passed, total, hiddenPassed, results, hints, errors?, failed?, described?, scale?, parts? }:
 //   passed and total count the visible tests only, and hiddenPassed is whether every hidden test passed (false when they did not
 //   run: in Run, or after a visible test failed), so nothing here depends on how many hidden tests there are (JUDGE.md 7.2).
 const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options = {} }) => {
@@ -121,7 +123,10 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
     afterCompile,
     skipHiddenAfterFailure: true
   })
-  return buildResult({ r, mode, visible, hidden, layout, hints: cls.hints, options })
+  // The scale stages run only when every test passed, so buildResult calls this at the last step and not before (JUDGE.md 7.1); the profiles come from
+  // the traces of the scenarios that just ran, so nothing runs twice
+  const scaleStage = () => runScaleStage({ results: r.scenarios, visible, hidden, judge, mode, canvas, layout, lookup })
+  return buildResult({ r, mode, visible, hidden, layout, hints: cls.hints, options, scaleStage })
 }
 
 module.exports = { judgeDesign, correctnessOf }

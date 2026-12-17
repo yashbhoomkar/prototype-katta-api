@@ -1,0 +1,249 @@
+'use strict'
+// Why this file exists: JUDGE.md 5.5 and 8.3 say what the three scale tests (load, stress, failure) ask of the scale model, in which order they decide a verdict,
+// and how much of the answer a Submit may show (fixed bands, because the profiles include the hidden scenarios). The model (scale.js) only answers passes; this
+// is where a pass becomes "Doesn't Scale" or "Not Fault Tolerant" with a message that names the function, the part and the number. Pure functions, no Node-only APIs.
+const C = require('./constants')
+const { HOT_AT, OVERLOADED_AT } = require('./simModel')
+const { SINK } = require('./scale')
+
+// how busy a part is, in the bands a Submit shows (JUDGE.md 5.5)
+const busyBand = (u) => (u >= OVERLOADED_AT ? 'over 100 %' : u >= HOT_AT ? '70-100 %' : 'under 70 %')
+const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d
+// the traffic of a test in words: the peak, or a multiple of it
+const when = (scale) => (scale === 1 ? 'the peak' : `${round(scale, 2)} x the peak`)
+// the largest of the fixed headroom bands that a measured headroom reaches (JUDGE.md 5.5); 0 when it does not reach the first
+// Why a 0.5 % allowance: the search stops within half a percent of the true limit, so a design that holds exactly 2 x must not be told 1.5 x
+const HEADROOM_BANDS_DESC = [...C.HEADROOM_BANDS].sort((a, b) => b - a)
+const bandOf = (m) => HEADROOM_BANDS_DESC.find((b) => b <= m * 1.005) || 0
+
+// A part's name for a message, and what the wrong target is called when a path is missing
+const targetWord = (model, stem) => (stem === SINK ? 'an outside service' : stem)
+
+// What is wrong with a design at one pass, or null (JUDGE.md 5.5 "load checks": no part overloaded, every function within its latency target, no queue backlog
+// unless the test allows it, and every function has a path). One problem, the most basic first: a missing path, then a backlog nobody consumes, then an overloaded
+// part (the busiest), then a function over its latency target. exact: a Run shows the numbers (an estimate), a Submit only the bands.
+//   returns { kind, fn, part?, text, ... } where text is the message without the "at the peak" part, and `at` says where in the design it is
+const problemOf = (model, view, { allowBacklog, scale, exact, judge }) => {
+  const variant = view.variant
+  const say = when(scale)
+  // a contract function whose profile reaches a part that cannot be reached, or whose clients cannot reach it: no path
+  for (const K of model.classes) {
+    const V = variant.visits[K.index]
+    if (K.kind === 'call' && V.noPath.length) {
+      const m = V.noPath[0]
+      const from = m.entry ? 'its client' : model.nameOf(m.from)
+      return { kind: 'no_path', fn: K.name, text: `${K.name} has no path from ${from} to ${targetWord(model, m.stem)}`, parts: m.entry ? [] : [model.ids[m.from]] }
+    }
+  }
+  if (!allowBacklog) {
+    for (const K of model.classes) {
+      if (K.kind !== 'handler' || !(K.a + K.b * view.mult > 0)) continue
+      const m = variant.visits[K.index].noPath.find((x) => x.entry)
+      if (m) return { kind: 'backlog', fn: K.name, text: `messages for ${K.name} are not consumed: no part is left to run it, so they pile up` }
+    }
+  }
+  const over = model.overloaded(view, allowBacklog)
+  if (over.length) {
+    let worst = over[0]
+    for (const i of over) if (view.util[i] > view.util[worst]) worst = i
+    const fn = model.blame(view, worst)
+    const busy = exact ? `${Math.round(view.util[worst] * 100)} % busy` : `${busyBand(view.util[worst])} busy`
+    return { kind: 'overload', fn, part: model.ids[worst], node: worst, side: model.sideOf(view, worst), text: `${fn ? `${fn}: ` : ''}${model.nameOf(worst)} is ${busy} at ${say}`, parts: [model.ids[worst]] }
+  }
+  if (view.latencyMs) {
+    for (const f of judge.functions) {
+      const ms = view.latencyMs.get(f.name)
+      if (ms === null || ms === undefined || ms > f.latencyMs) {
+        // Why a Submit says only "over": the figure depends on the hidden inputs the profile includes (JUDGE.md 5.5)
+        const text = exact && ms !== null && ms !== undefined ? `${f.name} takes about ${round(ms, 1)} ms at ${say}, over its target of ${f.latencyMs} ms` : `${f.name} is over its latency target of ${f.latencyMs} ms at ${say}`
+        return { kind: 'latency', fn: f.name, text }
+      }
+    }
+  }
+  return null
+}
+
+// the details of a pass a visible test may show: every part that carries load with how busy it is, and every function's latency against its target.
+// A Run shows the numbers (labelled an estimate by the caller); a Submit shows the bands only (JUDGE.md 5.5).
+const detailOf = (model, view, judge, exact) => {
+  const parts = []
+  for (let i = 0; i < model.n; i++) {
+    if (!view.variant.alive[i] || !(view.inR[i] + view.inW[i] > 0)) continue
+    const entry = { part: model.ids[i], name: model.nameOf(i), band: busyBand(view.util[i]) }
+    if (exact) entry.busy = round(view.util[i], 3)
+    parts.push(entry)
+  }
+  const functions = []
+  if (view.latencyMs) {
+    for (const f of judge.functions) {
+      const ms = view.latencyMs.get(f.name)
+      const entry = { name: f.name, targetMs: f.latencyMs, within: ms !== null && ms !== undefined && ms <= f.latencyMs }
+      if (exact && ms !== null && ms !== undefined) entry.latencyMs = round(ms, 1)
+      functions.push(entry)
+    }
+  }
+  return { parts, functions }
+}
+
+// ---- load ----
+const runLoad = (model, test, ctx) => {
+  const view = model.pass(model.base, test.scale, { latency: true, allowBacklog: test.allowBacklog === true })
+  const p = problemOf(model, view, { allowBacklog: test.allowBacklog === true, scale: test.scale, exact: ctx.exact, judge: ctx.judge })
+  const detail = test.hidden ? {} : detailOf(model, view, ctx.judge, ctx.exact)
+  return { ok: !p, problem: p, detail: { scale: test.scale, ...detail } }
+}
+
+// ---- stress ----
+// Binary search between the peak and STRESS_MAX x the peak in at most STRESS_RUNS passes (JUDGE.md 5.5): the first pass is the peak itself, the second the top of
+// the range (a design that holds it is "at least 100 x"), the rest halve the range in ratio (traffic is multiplicative, so the middle is the geometric one), and the
+// last is the test's own minHeadroom, so the verdict is decided by one exact pass and never by where the search happened to stop.
+const runStress = (model, test, ctx) => {
+  let runs = 0
+  let breaking = null
+  const ok = (m) => {
+    runs += 1
+    const view = model.pass(model.base, m)
+    const over = model.overloaded(view, false)
+    // the part that breaks first at this multiplier, kept for the message (read now: the next pass overwrites the arrays)
+    if (over.length) {
+      let worst = over[0]
+      for (const i of over) if (view.util[i] > view.util[worst]) worst = i
+      breaking = { node: worst, side: model.sideOf(view, worst), fn: model.blame(view, worst), util: view.util[worst], at: m }
+    }
+    return over.length === 0
+  }
+  const noPath = model.classes.find((K) => K.kind === 'call' && model.base.visits[K.index].noPath.length)
+  if (noPath) {
+    // no path at all: the load test's wording, because nothing can be measured
+    const view = model.pass(model.base, 1, { latency: true })
+    const p = problemOf(model, view, { allowBacklog: false, scale: 1, exact: ctx.exact, judge: ctx.judge })
+    return { ok: false, problem: p, detail: { headroom: 0 }, m: 0 }
+  }
+  let m
+  let atLeastMax = false
+  if (!ok(1)) {
+    m = 0
+  } else if (ok(C.STRESS_MAX)) {
+    m = C.STRESS_MAX
+    atLeastMax = true
+    breaking = null
+  } else {
+    let lo = 1
+    let hi = C.STRESS_MAX
+    // one run is kept for the minHeadroom check below
+    while (runs < C.STRESS_RUNS - 1 && hi / lo > 1.005) {
+      const mid = Math.sqrt(lo * hi)
+      if (ok(mid)) lo = mid
+      else hi = mid
+    }
+    m = lo
+  }
+  // The verdict is one exact pass at the test's own headroom when the search could not settle it (the search stops within half a percent of the limit)
+  const need = test.minHeadroom
+  let passes
+  if (m === 0) passes = false
+  else if (atLeastMax || m >= need) passes = true
+  else {
+    const saved = breaking
+    passes = runs < C.STRESS_RUNS ? ok(need) : false
+    if (passes) {
+      m = Math.max(m, need)
+      breaking = saved
+    }
+  }
+  // what breaks first: the part that was over at the smallest multiplier that failed (the last failing pass the search made)
+  const first = breaking
+  const band = bandOf(m)
+  const exactM = round(m, 2)
+  const peak = ctx.judge.traffic.peakRps
+  const detail = {
+    headroom: ctx.exact ? exactM : band,
+    maxRps: Math.round((ctx.exact ? m : band) * peak),
+    atLeastMax,
+    firstToBreak: first ? { part: model.ids[first.node], name: model.nameOf(first.node), side: first.side } : null,
+  }
+  if (passes) return { ok: true, detail, m, band, first }
+  const fmtRps = (v) => Math.round(v).toLocaleString('en-US')
+  const holds = ctx.exact ? `${exactM} x the peak (${fmtRps(m * peak)} requests a second)` : band > 0 ? `${band} x the peak (${fmtRps(band * peak)} requests a second)` : 'less than the peak'
+  const brk = first ? `; first to break: ${model.nameOf(first.node)}${first.side ? ` (${first.side})` : ''}${first.fn ? `, for ${first.fn}` : ''}` : ''
+  const busy = first ? (ctx.exact ? `${Math.round(first.util * 100)} % busy` : 'over 100 % busy') : ''
+  const text = m < 1
+    ? `${first && first.fn ? `${first.fn}: ` : ''}${first ? model.nameOf(first.node) : 'a part'} is ${busy} at the peak`
+    : `the design holds ${holds}, the test needs ${need} x${brk}`
+  return { ok: false, problem: { kind: 'stress', fn: first ? first.fn : null, part: first ? model.ids[first.node] : null, text, parts: first ? [model.ids[first.node]] : [] }, detail, m, band, first }
+}
+
+// ---- failure ----
+// The variants a failure test runs (JUDGE.md 5.5): each_part loses one unit of every part on a request path that has units (or the whole part when it has one),
+// each_zone loses every part of a zone. `what` says it in the message.
+const failureVariants = (model, test) => {
+  const list = []
+  const baseView = model.pass(model.base, test.scale)
+  const path = new Set(model.onPath(model.base))
+  if (test.remove === 'each_zone') {
+    for (const z of model.zones()) {
+      if (!z.parts.some((i) => path.has(i))) continue
+      list.push({ make: () => model.makeVariant(z.parts), what: `${z.name} is down`, parts: z.parts.map((i) => model.ids[i]) })
+    }
+    return list
+  }
+  for (const i of model.onPath(model.base)) {
+    const loss = model.lossOf(i, baseView)
+    if (!loss) continue
+    const name = model.nameOf(i)
+    if (loss.whole) list.push({ make: () => model.makeVariant([i]), what: `${name} is removed (it has no second unit)`, parts: [model.ids[i]] })
+    // a lost unit changes no route, so it reuses the design's visits and only changes the part's settings
+    else list.push({ make: () => ({ ...model.base, patch: new Map([[i, loss.patch]]) }), what: `one ${loss.word} of ${name} is lost`, parts: [model.ids[i]] })
+  }
+  return list
+}
+
+const runFailure = (model, test, ctx) => {
+  const variants = failureVariants(model, test)
+  for (const v of variants) {
+    const variant = v.make()
+    const view = model.pass(variant, test.scale, { latency: true })
+    const p = problemOf(model, view, { allowBacklog: false, scale: test.scale, exact: ctx.exact, judge: ctx.judge })
+    if (p) return { ok: false, problem: { ...p, text: `${p.text} when ${v.what}`, parts: [...new Set([...(p.parts || []), ...v.parts])] }, detail: { scale: test.scale, runs: variants.length } }
+  }
+  return { ok: true, detail: { scale: test.scale, runs: variants.length } }
+}
+
+// Runs the scale tests in the order of JUDGE.md 7.1: the load and stress tests first (Doesn't Scale), then the failure tests (Not Fault Tolerant), visible before
+// hidden in each; the first test that fails ends the stage and the ones after it are skipped (a hidden test is not run once something before it failed,
+// as in the correctness stage). Returns { failure, tests, score }:
+//   failure: null, or { verdict, message, failed: { id, title, hidden }, parts }; tests: one result per test (a hidden one shows only its status and title)
+//   mode: 'run' shows exact numbers (an estimate), 'submit' shows bands
+const runScaleTests = (model, tests, { mode, judge }) => {
+  const exact = mode === 'run'
+  const ctx = { exact, judge }
+  const titleOf = (t) => t.title || t.id
+  const order = [...tests.filter((t) => t.kind !== 'failure'), ...tests.filter((t) => t.kind === 'failure')]
+  const results = []
+  let failure = null
+  let score = null
+  for (const t of order) {
+    const base = { id: t.id, title: titleOf(t), kind: t.kind, hidden: t.hidden === true }
+    if (failure) {
+      results.push({ ...base, status: 'skipped' })
+      continue
+    }
+    const r = t.kind === 'load' ? runLoad(model, t, ctx) : t.kind === 'stress' ? runStress(model, t, ctx) : runFailure(model, t, ctx)
+    const visibleDetail = t.hidden === true ? {} : r.detail
+    if (r.ok) {
+      results.push({ ...base, status: 'passed', ...visibleDetail })
+      if (t.kind === 'stress' && !score) {
+        score = { headroom: exact ? round(r.m, 2) : r.band, maxRps: r.detail.maxRps, atLeastMax: r.detail.atLeastMax, firstToBreak: r.detail.firstToBreak }
+      }
+    } else {
+      const p = r.problem
+      // Doesn't Scale is load and stress, Not Fault Tolerant is failure (JUDGE.md 7.1)
+      const verdict = t.kind === 'failure' ? 'Not Fault Tolerant' : "Doesn't Scale"
+      results.push({ ...base, status: 'failed', message: p.text, ...visibleDetail })
+      failure = { verdict, message: p.text, failed: { id: t.id, title: titleOf(t), hidden: t.hidden === true }, parts: p.parts || [] }
+    }
+  }
+  return { failure, tests: results, score }
+}
+
+module.exports = { runScaleTests, busyBand, bandOf }

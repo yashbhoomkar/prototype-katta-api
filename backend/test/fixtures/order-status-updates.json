@@ -15,7 +15,7 @@
     { "name": "place_order", "client": "customer_app", "params": ["customer_id: str", "restaurant_id: str", "items: list[OrderItem]", "idempotency_key: str"], "returns": "Order", "share": 0.1, "latencyMs": 500 },
     { "name": "get_order", "client": "customer_app", "params": ["order_id: str"], "returns": "Order", "share": 0.2, "latencyMs": 200, "hitRatio": 0.5, "workingSet": 200000, "ttlFullSeconds": 30 }
   ],
-  "traffic": { "peakRps": 20000 },
+  "traffic": { "peakRps": 400 },
   "externals": [
     { "name": "payments", "doc": "charge(customer_id, amount, idempotency_key) -> {ok, payment_id}; declines when scripted", "mock": "payments" },
     { "name": "push", "doc": "send(order_id) -> {ok}", "mock": "push" }
@@ -64,7 +64,8 @@
       "steps": [
         { "call": "place_order", "args": ["c1", "r1", [{ "item_id": "b", "price": 12.5, "qty": 1 }], "k2"] },
         { "deliver": true },
-        { "expect_external": "push.send", "times": 1 }
+        { "expect_external": "push.send", "times": 1 },
+        { "advance": "5m" }
       ]
     },
     {

@@ -11,12 +11,15 @@ const d = require('./fixtures/ordersDesign')
 const S = d.SOURCES['order_service.py']
 const N = d.SOURCES['notifier.py']
 
-// Runs the reference design with one change: `files` replaces or (null) removes files, `canvas` edits the canvas, `judge` edits the judge file
-const run = async ({ files, canvas, judge, mode = 'submit', options, notes } = {}) => {
+// Runs the reference design with one change: `files` replaces or (null) removes files, `canvas` edits the canvas, `judge` edits the judge file.
+// Why the scale tests are off unless `scaled` is asked for: most of these tests change the canvas to prove one compile or wiring rule, and a design
+// with an arrow missing would otherwise also fail on scale (step 3, judgeScale.test.js), which is not what they are about
+const run = async ({ files, canvas, judge, mode = 'submit', options, notes, scaled = false } = {}) => {
   const host = await getHost()
   const c = d.canvas()
   if (canvas) canvas(c)
   const j = d.judge()
+  if (!scaled) j.scale = []
   if (judge) judge(j)
   const doc = d.files(files)
   if (notes) doc.notes = notes
@@ -34,8 +37,8 @@ const ofCode = (r, code) => (r.errors || []).filter((e) => e.code === code)
 
 // ---- the reference design ----
 
-test('the reference design is Accepted on Submit, with every hidden test passed', async () => {
-  const r = await run()
+test('the reference design is Accepted on Submit, with every hidden test passed, scale tests included', async () => {
+  const r = await run({ scaled: true })
   assert.equal(r.verdict, 'Accepted')
   assert.equal(r.passed, 5)
   assert.equal(r.total, 5)
@@ -44,7 +47,7 @@ test('the reference design is Accepted on Submit, with every hidden test passed'
 })
 
 test('Run judges the visible tests only: the same verdict for the same design, no hidden test, hiddenPassed false', async () => {
-  const r = await run({ mode: 'run' })
+  const r = await run({ mode: 'run', scaled: true })
   assert.equal(r.verdict, 'Accepted')
   assert.equal(r.total, 5)
   assert.equal(r.hiddenPassed, false)
@@ -194,17 +197,18 @@ test('described, not coded: Submit names every part, and Run does no code stage 
   const canvas = (c) => {
     c.nodes.find((n) => n.id === 'mc').file = undefined
     c.nodes.find((n) => n.id === 'notif').label = 'Notifier'
+    c.nodes.find((n) => n.id === 'notif2').label = 'Second notifier'
     c.nodes.find((n) => n.id === 'mc').label = 'Menu cache'
   }
   const opts = { files: { 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }, canvas, notes: { mc: 'caches the menu', q: 'a note on a part that is coded changes nothing' } }
   const submit = await run(opts)
   assert.equal(submit.verdict, 'Compile Error')
-  assert.deepEqual(ofCode(submit, 'described_not_coded').map((e) => e.message), ['Menu cache is described, not coded', 'Notifier is described, not coded'])
+  assert.deepEqual(ofCode(submit, 'described_not_coded').map((e) => e.message), ['Menu cache is described, not coded', 'Notifier is described, not coded', 'Second notifier is described, not coded'])
   assert.equal(submit.results.length, 0, 'coded parts are not judged on their own')
   const rn = await run({ ...opts, mode: 'run' })
   assert.equal(rn.verdict, 'Design Checked')
   assert.equal(rn.message, 'Design checked, logic not judged')
-  assert.deepEqual(rn.described.map((x) => x.part), ['mc', 'notif'])
+  assert.deepEqual(rn.described.map((x) => x.part), ['mc', 'notif', 'notif2'])
   assert.deepEqual(rn.results, [])
 })
 
@@ -294,11 +298,11 @@ test('a name that is not a file of the right kind is a Wiring Error: a cache use
 })
 
 test('@on needs an arrow from the topic to the service, and a schedule one from its scheduler', async () => {
-  let r = await run({ canvas: without(['q', 'notif']) })
+  let r = await run({ canvas: without(['q', 'notif'], ['q', 'notif2']) })
   assert.equal(r.verdict, 'Wiring Error')
   assert.equal(ofCode(r, 'wiring_arrow')[0].call, '@on("order_events")')
   assert.equal(ofCode(r, 'wiring_arrow')[0].arrow, 'order_events.py -> notifier.py')
-  r = await run({ canvas: without(['sch', 'notif']) })
+  r = await run({ canvas: without(['sch', 'notif'], ['sch', 'notif2']) })
   assert.equal(ofCode(r, 'wiring_arrow')[0].file, 'expire_unpaid.py')
   assert.equal(ofCode(r, 'wiring_arrow')[0].call, 'Every(call=("notifier", "expire_unpaid_orders"))')
 })
@@ -566,7 +570,7 @@ test('a scenario cut off by the whole-submission budget names no test, hidden or
 test('the stages come in the order of JUDGE.md 7.1: a compile error outranks a wiring error, which outranks a wrong answer', async () => {
   const both = await run({ files: { 'orders_db.py': 'from katta import Table\n' }, canvas: without(['api1', 'db'], ['api2', 'db']) })
   assert.equal(both.verdict, 'Compile Error')
-  const wiringAndWrong = await run({ files: { 'order_service.py': S.replace('"total": float(total)', '"total": 0.0') }, canvas: without(['q', 'notif']) })
+  const wiringAndWrong = await run({ files: { 'order_service.py': S.replace('"total": float(total)', '"total": 0.0') }, canvas: without(['q', 'notif'], ['q', 'notif2']) })
   assert.equal(wiringAndWrong.verdict, 'Wiring Error')
 })
 
@@ -644,13 +648,14 @@ test('Submit with described parts names every one in the message, whatever other
   const canvas = (c) => {
     c.nodes.find((n) => n.id === 'mc').label = 'Menu cache'
     c.nodes.find((n) => n.id === 'notif').label = 'Notifier'
+    c.nodes.find((n) => n.id === 'notif2').label = 'Notifier 2'
     // a part with no file at all comes first in the list of errors: a "missing file", which is not "described"
     c.nodes.find((n) => n.id === 'db').file = undefined
   }
   const r = await run({ canvas, files: { 'orders_db.py': null, 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }, notes: { mc: 'caches the menu' } })
   assert.equal(r.verdict, 'Compile Error')
   assert.ok(codes(r).includes('missing_file'))
-  assert.equal(r.message, 'Menu cache is described, not coded; Notifier is described, not coded')
+  assert.equal(r.message, 'Menu cache is described, not coded; Notifier is described, not coded; Notifier 2 is described, not coded')
   const wrongLanguage = await judgeDesign(await getHost(), { judge: d.judge(), canvas: (() => { const c = d.canvas(); canvas(c); return c })(), files: { ...d.files({ 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }), language: 'java' }, mode: 'submit', lookup: d.lookup })
   assert.ok(codes(wrongLanguage).includes('language'), JSON.stringify(codes(wrongLanguage)))
 })
