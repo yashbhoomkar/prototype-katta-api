@@ -837,8 +837,34 @@ What was built in step 4 (`backend/models/Submission.js`, `backend/services/{jud
   which cuts off a run of that reader's already on a runner.
 - **Reads need only a well-formed slug**, so a reader can still see the history of a problem whose judge or content has since gone; `POST` answers `404 Problem not found` for an
   unknown problem and for one with no judge, like `GET /problems/:slug/judge`.
-- **Not done in step 4:** installing `judge-runner@.service` and the API's group membership in the deploy workflow (`ops/DEPLOY.md` says how); `content/judges/` is still empty, so
-  no problem can be submitted on the real site until step 5 adds the two judges.
+- **Deploy wiring (issue #70):** `deploy-renovate.yml` now creates the group and user, adds the API's user (also `SupplementaryGroups=` in its drop-in), installs
+  `judge-runner@.service` with its path rewritten to the app folder, and restarts the runners before the API (`ops/DEPLOY.md`, "Judge runner").
+
+### 8.8 The two problems' judge files (step 5)
+
+`content/judges/order-status-updates.json` and `content/judges/restaurant-search.json`, with their calibration (§8.4) in `backend/test/judgeCalibration.test.js`
+and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`; test code, never served). What was decided, because the problem pages
+say what to build but not what to call:
+
+- **Traffic is a teaching number, not the page's.** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000 (the page says 20 thousand): a server is
+  rated 500 requests a second, so the page's figure would need more instances per part than the caps allow while teaching nothing more. The caps are
+  chosen with the wrong designs (below) so that the reference fits with room and the mistakes that are wrong by size still fail at the caps.
+- **order-status-updates** (customer app, courier app): `place_order` (idempotent on `idempotency_key`), `update_status` (one step forward only, a repeat is a no-op),
+  `get_status` (cacheable) and `get_history`; the one outside service is `push`, one notification per change, so a handler that is delivered the same message twice
+  must not send twice. Caps `shards 1, replicas 2`: one shard is enough, and a history `find` with no index (100 reads each) overloads even a database at its caps.
+  The reference splits the customer's service from the courier's (the review would otherwise hint at it). Reads of the status are cheap at this traffic, so a design with
+  no cache at all is also Accepted: the problem is about durability, ordering and notifying once, not about the cache.
+- **restaurant-search** (customer app, restaurant app): `search(query, area)`, `list_restaurant` (replaces everything a restaurant had listed) and `set_open`. A
+  restaurant delivers to one `area`; ranking is whole-dish match first, then the soonest delivery, then the name (the page's "distance" is not modelled). The store is a
+  search engine whose rows are one per thing a customer can type (a whole dish and each word of it), since `find` is equality only. The search cache's TTL is the page's
+  "under a minute": the reference uses 30 s, and 5 minutes is a wrong design. Caps `nodes 3`: a design with no cache sends 3,900 reads a second to an engine that
+  holds 3,000 at its cap. `list_restaurant` and `set_open` have loose latency targets (2 s and 1 s): they write one row per dish and word.
+- **Calibration** keeps these true in CI: the reference is Accepted on Submit with no hint, every scale test passed, a stress score of at least `minHeadroom` and
+  (exact figure, on Run) at least 1.5 x of it, every part within the caps; Run from the public file accepts it and runs no hidden test; the same submission twice
+  gives the same result; the starting design (every file as its template) is a Compile Error; and each wrong design gets exactly its verdict and failed test, the ones
+  marked `atCaps` also with every setting raised to the caps. Every hidden correctness test is failed by some wrong design, or is listed in the design file's
+  `UNGUARDED` with the reason, so a new hidden test without one is a decision.
+- **Not covered:** the browser build (Run in a Web Worker) is the same core and is exercised by the frontend step; here Run is the Node build.
 
 ## 9. Storage
 
@@ -910,12 +936,16 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   whatever the tick says. So the judge's record is one write (the result), it can't be faked by a hand tick, and
   unticking never touches it: the progress row and its routes stay exactly as they are today.
 - When a run finishes, the result is written with a plain update of the submission row (no upsert) that matches its
-  `attempt` (§6.1). For an Accepted result the API then **ticks** the problem `solved` as a convenience, only for the
+  `attempt` (§6.1). For an Accepted result the API **ticks** the problem `solved` as a convenience **before** that write
+  (only if the hand-over is still current, checked with one `exists` on the `running` row and its `attempt`), so anything that
+  sees `done` also sees the tick: ticking after the write left a window in which a page or test that polled until `done` read
+  the progress before the tick existed (the flaky "an Accepted with no tick at all creates a solved one"). The judge is
+  deterministic, so a tick made for a run whose write then loses the race is harmless (the re-run is Accepted too). It ticks only for the
   reader's **first** Accepted submission on the problem (none earlier exists) and only if the reader has no tick or an
   `attempted` one, with the guard the progress routes already use (`signedOutAfterWrite` in
   `progressController.js`: write first, then check that the user still exists, and delete the row just written if
   not; a check before the write would leave a window in which an account deletion is missed). If the API dies between
-  the two writes, the tick is simply missing: the Accepted mark doesn't depend on it, and nothing is re-applied later,
+  the two writes, the result is simply missing and the lease re-runs it; if the tick write itself fails, the tick is simply missing: the Accepted mark doesn't depend on it, and nothing is re-applied later,
   and a later Accepted submission doesn't tick, so the judge never re-ticks a problem the reader unticked. "Solved" stays the reader's own word (they can untick it
   or tick a problem without the judge). Account deletion also removes the reader's queued work from the runner.
 - At most 50 per reader per problem: inserting the 51st deletes, in the same request, the oldest row that is not the
@@ -951,7 +981,7 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
 3. **Trace and scale:** profiles, the simulator per function, load, stress and failure tests.
 4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion. *(built; §8.7)*
 5. **The two problems' judges** (`order-status-updates`, `restaurant-search`) with reference and wrong designs, and
-   the calibration test.
+   the calibration test. *(built; §8.8)*
 6. **Frontend** (`claude/basic-frontend`): a file per part, the editor, Run in the browser, Submit, results and history.
 
 ## 12. Later

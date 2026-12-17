@@ -60,7 +60,7 @@ In production the API logs one warning (`nginx must send X-Forwarded-For`) the f
   `ACCOUNTS_DB`, `SIGNIN_REQUIRED`, `JUDGE_WORKERS`. Delete leftover `AI_*` variables; they are ignored.
 - If a variable `SIGNIN_REQUIRED` is already set to 1, the API will require sign-in; set it to 0 for open articles.
 
-## Judge runner (the sandbox for reader code; the API now talks to it, the deploy does not install it yet)
+## Judge runner (the sandbox for reader code; the renovate deploy installs and restarts it)
 
 Why this section exists: `docs/JUDGE.md` section 6.1 runs the reader's code in separate processes, `judge-runner@1` (and
 `@2`), so the boundary is the operating system and not the interpreter. `ops/judge-runner@.service` is the systemd
@@ -73,13 +73,30 @@ instances it uses, and `JUDGE_SOCKET_DIR` (default `/run/judge-runner`) where sy
 `n` is `<dir>/<n>/sock`. With no runner running a Submit is not lost: the API tries each submission twice, and then the
 reader sees Judge Error ("please submit again"). Enable as many instances as `JUDGE_WORKERS` says.
 
-One-time set-up on the server (the deploy workflow does not do this yet):
+The renovate deploy (`.github/workflows/deploy-renovate.yml`) does all of this on every run, and every step is idempotent
+(it skips what already exists), so Submit works on the renovate server with no hand work:
+
+1. creates the group `judge-socket` and the user `judge-runner` (system, no home, no shell) when missing;
+2. adds the API's user (`techkatta`) to `judge-socket`, and writes `SupplementaryGroups=judge-socket` into the API's
+   systemd drop-in, which is what takes effect at the next restart of the API (so the first deploy works too);
+3. installs `ops/judge-runner@.service` as `/etc/systemd/system/judge-runner@.service` with the code path rewritten from
+   `/opt/prototype-katta/` to the app folder (`/opt/prototype-renovate/`), only when the file differs, then
+   `daemon-reload`;
+4. enables and restarts `judge-runner@1` (up to `JUDGE_WORKERS`, set once in the workflow and written to `api.env`) after
+   every checkout, so the runner always runs the same commit as the API, and waits up to 30 s for its socket; it also
+   proves the API's user can write to the socket. A runner that does not come up fails the deploy and rolls it back
+   (the previous code is checked out and the runners are restarted on it).
+
+The deploy runs as the SSH user with `sudo -n`; that user's sudo rights must allow `groupadd`, `useradd`, `usermod`,
+`install`, `cmp`, `systemctl` for these units and `journalctl`. The runner reads the code under the app folder as its own
+user, so that folder and `node_modules` must stay world-readable (the default). To set up by hand (another server), the
+same steps are:
 
 ```
 groupadd --system judge-socket
 useradd --system --no-create-home --shell /usr/sbin/nologin --gid judge-socket judge-runner
-usermod -aG judge-socket <the API's user>
-cp /opt/prototype-katta/ops/judge-runner@.service /etc/systemd/system/
+usermod -aG judge-socket <the API's user>      # plus SupplementaryGroups=judge-socket in its unit, for the next restart
+sed 's#/opt/prototype-katta/#<the app folder>/#g' ops/judge-runner@.service > /etc/systemd/system/judge-runner@.service
 systemctl daemon-reload && systemctl enable --now judge-runner@1
 ```
 

@@ -119,8 +119,15 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
         schedule(failedRetryMs)
         return
       }
-      const won = await finish(row, stored, entry.data.version)
-      if (won && stored.verdict === 'Accepted') await tickSolvedIfFirst({ userId: row.userId, problem: row.problem, submissionId: row._id, at: new Date(now()) })
+      // WHY the tick comes before the result is written (JUDGE.md 8.7): the page polls the submission and, once it reads `done` and Accepted, reads the progress; ticking
+      // after the write left a window in which it saw Accepted and no tick (and a test that failed one run in four). The tick is the one write that can run first
+      // without harm: it is only a convenience, it is made only for a hand-over that is still current (the exists check, so a stale answer ticks nothing), and the
+      // judge is deterministic, so a hand-over that is lost after the tick is judged again to the same verdict. If the API dies between the two writes the tick is
+      // there and the row is run again, which ends the same way.
+      if (stored.verdict === 'Accepted' && (await Submission.exists({ _id: row._id, status: 'running', attempt: row.attempt }))) {
+        await tickSolvedIfFirst({ userId: row.userId, problem: row.problem, submissionId: row._id, at: new Date(now()) })
+      }
+      await finish(row, stored, entry.data.version)
     } catch (err) {
       // a database error while writing: the row stays `running`, and the watchdog puts it back when its lease runs out; only the error's name is logged
       log(`Writing a judge result failed: ${err && err.name}`)

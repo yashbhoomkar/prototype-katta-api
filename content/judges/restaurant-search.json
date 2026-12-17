@@ -1,0 +1,1165 @@
+{
+  "format": 1,
+  "slug": "restaurant-search",
+  "version": 1,
+  "language": "python",
+  "types": {
+    "Restaurant": {
+      "restaurant_id": "str",
+      "name": "str",
+      "eta_minutes": "int"
+    },
+    "SearchResults": {
+      "query": "str",
+      "area": "str",
+      "results": "list[Restaurant]"
+    },
+    "Listing": {
+      "restaurant_id": "str",
+      "dishes": "int",
+      "is_open": "bool"
+    }
+  },
+  "clients": [
+    {
+      "id": "customer_app",
+      "title": "Customer app"
+    },
+    {
+      "id": "restaurant_app",
+      "title": "Restaurant app"
+    }
+  ],
+  "functions": [
+    {
+      "name": "search",
+      "client": "customer_app",
+      "params": [
+        "query: str",
+        "area: str"
+      ],
+      "returns": "SearchResults",
+      "share": 0.975,
+      "latencyMs": 300,
+      "hitRatio": 0.9,
+      "workingSet": 100000,
+      "ttlFullSeconds": 30
+    },
+    {
+      "name": "list_restaurant",
+      "client": "restaurant_app",
+      "params": [
+        "restaurant_id: str",
+        "name: str",
+        "area: str",
+        "eta_minutes: int",
+        "dishes: list[str]"
+      ],
+      "returns": "Listing",
+      "share": 0.02,
+      "latencyMs": 2000
+    },
+    {
+      "name": "set_open",
+      "client": "restaurant_app",
+      "params": [
+        "restaurant_id: str",
+        "is_open: bool"
+      ],
+      "returns": "Listing",
+      "share": 0.005,
+      "latencyMs": 1000
+    }
+  ],
+  "traffic": {
+    "peakRps": 4000
+  },
+  "externals": [],
+  "caps": {
+    "instances": 40,
+    "maxInstances": 40,
+    "replicas": 2,
+    "shards": 2,
+    "nodes": 3,
+    "partitions": 16,
+    "managed": {
+      "function": 3000,
+      "key-value-store": 40000
+    }
+  },
+  "templates": {
+    "service": "from katta import call, db, cache, publish, external, on, new_id, now, UserError\n\n# the functions of this service go here\n",
+    "schema": "from katta import Table, key, index, unique\n\n# declare a table: a class that extends Table, with one key() field\n",
+    "cache": "from katta import Cache\n\ncache = Cache(ttl_seconds=300, eviction=\"lru\", max_items=100_000)\n",
+    "topic": "from katta import Topic\n\ntopic = Topic(delivery=\"at_least_once\")\n",
+    "schedule": "from katta import Every\n\nschedule = Every(minutes=5, call=(\"service\", \"function\"))\n"
+  },
+  "correctness": [
+    {
+      "id": "fastest-first",
+      "title": "A dish is found, fastest delivery first",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "only-where-it-delivers",
+      "title": "Only restaurants that deliver to the customer's area are shown",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "b2"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r3",
+                "name": "Far Thai",
+                "eta_minutes": 20
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "curry",
+            "c3"
+          ]
+        },
+        {
+          "expect": {
+            "results": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "closed-restaurants-are-hidden",
+      "title": "A closed restaurant is not shown",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "set_open",
+          "args": [
+            "r2",
+            false
+          ]
+        },
+        {
+          "expect": {
+            "restaurant_id": "r2",
+            "is_open": false
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-word-finds-a-dish",
+      "title": "A word of a dish finds it",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "curry",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "exact-dish-first",
+      "title": "An exact dish name ranks above a word of another dish",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r5",
+            "Thai Express",
+            "a1",
+            30,
+            [
+              "thai"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r5",
+                "name": "Thai Express",
+                "eta_minutes": 30
+              },
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unknown-restaurant",
+      "title": "Closing a restaurant that does not exist is refused",
+      "steps": [
+        {
+          "call": "set_open",
+          "args": [
+            "nowhere",
+            false
+          ]
+        },
+        {
+          "expect": {
+            "error": "unknown_restaurant"
+          }
+        }
+      ]
+    },
+    {
+      "id": "menu-change-searchable-in-a-minute",
+      "title": "A menu change is searchable within a minute",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "advance": "61s"
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "curry",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reopened-shows-again",
+      "title": "A restaurant that reopens is shown again",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "set_open",
+          "args": [
+            "r2",
+            false
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        },
+        {
+          "call": "set_open",
+          "args": [
+            "r2",
+            true
+          ]
+        },
+        {
+          "advance": "61s"
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "area-is-part-of-the-search",
+      "title": "The same words in two areas give two answers",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "b2"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r3",
+                "name": "Far Thai",
+                "eta_minutes": 20
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "spaces-and-capitals",
+      "title": "Capitals and extra spaces do not change the search",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "  PAD   Thai ",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "survives-restart",
+      "title": "Listings survive a restart of the services",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "fault": "restart_services"
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "survives-cache-flush",
+      "title": "Listings survive an emptied cache",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r4",
+            "Burger Barn",
+            "a1",
+            10,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "fault": "flush_caches"
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "scale": [
+    {
+      "id": "peak",
+      "kind": "load",
+      "scale": 1
+    },
+    {
+      "id": "rush-hour",
+      "kind": "load",
+      "scale": 3,
+      "hidden": true,
+      "title": "A dinner rush is handled"
+    },
+    {
+      "id": "headroom",
+      "kind": "stress",
+      "minHeadroom": 2
+    },
+    {
+      "id": "one-down",
+      "kind": "failure",
+      "remove": "each_part",
+      "scale": 1
+    },
+    {
+      "id": "zone-down",
+      "kind": "failure",
+      "remove": "each_zone",
+      "scale": 1,
+      "hidden": true,
+      "title": "Losing a zone is survived"
+    }
+  ]
+}

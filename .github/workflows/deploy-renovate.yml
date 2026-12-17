@@ -14,6 +14,11 @@ name: Deploy renovate API
 # Nothing here touches a production or prototype path, service or Nginx site. The Nginx configuration is checked
 # (nginx -t) before every reload; if the check fails, this site is put back as it was and Nginx is not reloaded.
 #
+# The judge runner (docs/JUDGE.md 6.1, ops/DEPLOY.md "Judge runner"): Submit hands the reader's code to separate sandboxed
+# processes, judge-runner@1.., which this file also installs and restarts from the same checkout (so API and runner always run
+# one version), after creating the judge-socket group the API's user shares with them. Without a running runner every Submit
+# would end as Judge Error, so a runner that does not come up fails the deploy (and rolls it back) like the API does.
+#
 # Secrets (repository level, Settings -> Secrets and variables -> Actions; there is no GitHub environment):
 #   VPS_SSH_KEY (secret, required)     the deploy key
 #   MONGODB_URI (secret, required)     accounts; the app exits at startup without it
@@ -28,7 +33,7 @@ on:
   # deploy whenever the backend, the content, the certificate or this file changes on the branch
   push:
     branches: [claude/local-workspace]
-    paths: ['backend/**', 'content/**', 'ops/renovate-api-origin.pem', '.github/workflows/deploy-renovate.yml']
+    paths: ['backend/**', 'content/**', 'ops/renovate-api-origin.pem', 'ops/judge-runner@.service', '.github/workflows/deploy-renovate.yml']
   # lets the owner redeploy by hand (for example after changing a secret)
   workflow_dispatch:
 
@@ -72,6 +77,9 @@ jobs:
     if: github.ref == 'refs/heads/claude/local-workspace'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # how many judge-runner instances run (one judge slot each, at most 2, JUDGE.md 6.1): one setting for the API's api.env and for the units started below
+      JUDGE_WORKERS: '1'
     steps:
       # builds the settings file text from GitHub, so the server never holds hand-edited settings; values stay masked
       - name: Prepare API settings
@@ -89,7 +97,7 @@ jobs:
           PORT: '5300'
           # nginx runs on this host and is the one proxy to believe for the client IP
           TRUST_PROXY: loopback
-          NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY
+          NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY JUDGE_WORKERS
         run: |
           set -eu
           # stop before touching the server when the key is missing
@@ -118,7 +126,7 @@ jobs:
       - name: Set up and deploy on the VPS
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
-          envs: API_ENV_B64
+          envs: API_ENV_B64,JUDGE_WORKERS
           host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
           username: ${{ vars.VPS_USER || secrets.VPS_USER || 'yash' }}
           key: ${{ secrets.VPS_SSH_KEY }}
@@ -142,6 +150,11 @@ jobs:
             SITE=/etc/nginx/sites-available/renovate-api
             LINK=/etc/nginx/sites-enabled/renovate-api
             DROPIN=/etc/systemd/system/$SVC.service.d/prototype.conf
+            # the judge runner: a systemd template unit (one instance per judge slot), its own user, and the group it shares with the API's user
+            RUNNER_UNIT=/etc/systemd/system/judge-runner@.service
+            RUNNER_GROUP=judge-socket
+            RUNNER_USER=judge-runner
+            WORKERS=${JUDGE_WORKERS:-1}
 
             # runs a command as the service user, so files in the app and data folders keep one owner
             app() { sudo -u techkatta "$@"; }
@@ -153,7 +166,17 @@ jobs:
                 if curl --fail --silent --show-error "http://127.0.0.1:$PORT/health" >/tmp/renovate-health.json 2>/dev/null && grep -q "\"release\":\"$1\"" /tmp/renovate-health.json; then cat /tmp/renovate-health.json; echo; return 0; fi
                 sleep 1; done; return 1; }
             # writes the systemd drop-in that points the service at the entry file and the settings file
-            write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; } | sudo -n tee "$DROPIN" >/dev/null; }
+            # SupplementaryGroups is what lets the API reach the runners' sockets (mode 0660, group judge-socket): unlike `usermod -aG`, it applies to the very next
+            # restart of the service, so the first deploy works too
+            write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; echo "SupplementaryGroups=$RUNNER_GROUP"; } | sudo -n tee "$DROPIN" >/dev/null; }
+            # restarts the judge-runner instances and waits (up to 30 s each) for their sockets; the runner is the one place the reader's code runs, so it must be on the
+            # version just checked out, and the API's user must really be able to connect (proved with a write test as that user)
+            restart_runners() { for n in $(seq 1 "$WORKERS"); do
+                sudo -n systemctl restart "judge-runner@$n"
+                ok=0; for attempt in $(seq 1 30); do if sudo -n test -S "/run/judge-runner/$n/sock"; then ok=1; break; fi; sleep 1; done
+                [ "$ok" = 1 ] || { echo "judge-runner@$n did not open its socket"; sudo -n journalctl -u "judge-runner@$n" -n 40 --no-pager; return 1; }
+                app test -w "/run/judge-runner/$n/sock" || { echo "the API user cannot write to /run/judge-runner/$n/sock (is it in the group $RUNNER_GROUP?)"; return 1; }
+              done; }
 
             # Never touch production or the prototype: refuse if any renovate path equals one of theirs.
             for p in "$APP" "$DATA" "$ETC" "$SVC" "$SITE"; do case "$p" in *tech-katta*|*tech-api*|*prototype-katta*) echo "refusing: $p is a production or prototype name"; exit 1;; esac; done
@@ -193,6 +216,11 @@ jobs:
               sudo -n openssl req -x509 -days 30 -key "$TLS/origin.key" -in "$TLS/origin.csr" -out "$TLS/origin.pem" 2>/dev/null
               echo 'made a self-signed stand-in certificate'
             fi
+            # the runner's group and user, made once: the group is shared with the API's user (the socket is mode 0660), the user owns nothing and has no shell
+            getent group "$RUNNER_GROUP" >/dev/null || sudo -n groupadd --system "$RUNNER_GROUP"
+            id "$RUNNER_USER" >/dev/null 2>&1 || sudo -n useradd --system --no-create-home --shell /usr/sbin/nologin --gid "$RUNNER_GROUP" "$RUNNER_USER"
+            # the API's user joins the group (idempotent; the drop-in's SupplementaryGroups is what takes effect at the restart, this keeps the machine's records true)
+            id -nG techkatta | tr ' ' '\n' | grep -qx "$RUNNER_GROUP" || sudo -n usermod -aG "$RUNNER_GROUP" techkatta
             # base unit for a brand-new service; an existing unit is left alone and the drop-in below overrides its ExecStart
             if [ ! -f "/etc/systemd/system/$SVC.service" ]; then
               printf '%s\n' '[Unit]' 'Description=Tech Katta renovate API' 'After=network-online.target' 'Wants=network-online.target' '' \
@@ -231,6 +259,8 @@ jobs:
               sudo -n journalctl -u "$SVC" -n 80 --no-pager
               app git -C "$APP" reset --hard "$PREV_SHA"
               app bash -c "cd $APP/backend && npm ci --omit=dev"
+              # the runners go back to the previous code too (best effort: the API answers without them, its Submits then end as Judge Error)
+              restart_runners || echo 'The judge runners did not come back on the previous code.'
               if [ -n "$PREV_REL" ]; then point "$PREV_REL"; fi
               # the previous version may have a different entry file, content path and settings, so its saved settings and drop-in come back with its code
               if sudo -n test -e "$ETC/api.env.prev"; then sudo -n mv -f "$ETC/api.env.prev" "$ETC/api.env"; fi
@@ -255,6 +285,14 @@ jobs:
             app git -C "$APP" reset --hard "$SHA"
             app bash -c "cd $APP/backend && npm ci --omit=dev --silent"
 
+            # The runner unit is installed from the checkout, with its code path pointed at this app (the committed unit names the prototype's folder), only when it
+            # differs, then enabled (a failed first deploy must not leave it disabled for good). It is restarted below, just before the API.
+            RU=$(umask 077; mktemp); T="$RU"
+            sed "s#/opt/prototype-katta/#$APP/#g" "$APP/ops/judge-runner@.service" > "$RU"
+            if ! sudo -n cmp -s "$RU" "$RUNNER_UNIT"; then sudo -n install -m 644 "$RU" "$RUNNER_UNIT"; sudo -n systemctl daemon-reload; echo 'installed judge-runner@.service'; fi
+            rm -f "$RU"; T=''
+            for n in $(seq 1 "$WORKERS"); do sudo -n systemctl enable "judge-runner@$n" >/dev/null 2>&1; done
+
             # a new release folder with a copy of content/, named by time and commit, kept 5 deep for rollback
             NAME="$(date -u +%Y%m%dT%H%M%SZ)-$(printf %.7s "$SHA")"
             REL="$BASE/releases/$NAME"
@@ -275,6 +313,8 @@ jobs:
             printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "PROBLEMS_DIR=\"$BASE/current/problems\"" "SITE_FILE=\"$BASE/current/site.json\"" "COMPONENTS_FILE=\"$BASE/current/components.json\"" "JUDGES_DIR=\"$BASE/current/judges\"" "RELEASE_NAME=\"$NAME\"" >> "$T"
             sudo -n sh -c "umask 077; if [ -e '$ETC/api.env' ]; then cp -a '$ETC/api.env' '$ETC/api.env.prev'; fi; cat '$T' > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
             rm -f "$T"
+            # the runners start on the new code before the API does, so the first Submit after the restart finds them
+            restart_runners || exit 1
             # service entry: keep the old drop-in for rollback, then point systemd at backend/server.js
             sudo -n mkdir -p "/etc/systemd/system/$SVC.service.d"
             if sudo -n test -e "$DROPIN"; then sudo -n cp -a "$DROPIN" "$DROPIN.prev"; fi
