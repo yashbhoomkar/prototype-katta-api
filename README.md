@@ -18,7 +18,7 @@ The site is free for now: there is no free/paid logic. Articles are JSON files i
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
 | `content/articles/<type>/<slug>.json` | The articles |
 | `content/problems/<slug>.json` | The problems |
-| `content/judges/<slug>.json` | The judge file of a problem (tests, contract, templates; validated at startup, `docs/JUDGE.md` 8) |
+| `content/judges/<slug>.json` | The judge file of a problem (tests, contract, templates; validated at startup, `docs/JUDGE.md` 8). `backend/test/judgeCalibration.test.js` judges each against a reference design and wrong designs in `backend/test/calibration/` |
 | `content/site.json` | Site name, tagline, nav and example disclaimer (validated at startup) |
 | `content/components.json` | The canvas sidebar: categories, providers and components (validated at startup) |
 
