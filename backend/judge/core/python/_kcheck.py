@@ -1,0 +1,231 @@
+# _kcheck: the restricted-Python checker (JUDGE.md section 5.1).
+# Why this module exists: reader code must not reach the interpreter's internals (sys, frames, other modules' state),
+# because that would let it switch off the line count, keep state where a restart does not clear it, or talk to the
+# harness. The rules are checked on the `ast`, before any reader code loads, and each one is a Compile Error that
+# names the file and the line. The operating system is the real boundary (JUDGE.md 6.1); this keeps honest code honest
+# and every escape route we learn of becomes a rule and a CI test.
+import ast
+import string
+import _string
+
+# JUDGE.md 5.1: the only dunder names that may be read
+_READ_OK = frozenset(['__name__', '__doc__'])
+# ... and the only ones that may be called, and only on a zero-argument super()
+_SUPER_OK = frozenset(['__init__', '__post_init__', '__eq__', '__ne__', '__lt__', '__le__', '__gt__', '__ge__', '__hash__', '__repr__', '__str__'])
+# JUDGE.md 5.1: frame, code and traceback attributes by pattern, not by list, so a new spelling of the same attribute is caught too
+_BAD_PREFIXES = ('gi_', 'cr_', 'ag_', 'tb_', 'f_', 'co_')
+_BAD_SUFFIXES = ('_code', '_frame')
+# Why: Literal["a"] and Annotated[int, "doc"] take strings that are data, not code
+_STRING_OK_IN = frozenset(['Literal', 'Annotated'])
+
+
+def _is_zero_arg_super(node):
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'super' and not node.args and not node.keywords
+
+
+def _attr_problem(attr, ctx, value):
+    # Returns why an attribute name is not allowed, or None. Shared by attribute access, class patterns and the fields of
+    # a literal format string, so every route to an attribute follows one rule.
+    if attr.startswith('__'):
+        if isinstance(ctx, ast.Load) and attr in _READ_OK:
+            return None
+        if isinstance(ctx, ast.Load) and attr in _SUPER_OK and _is_zero_arg_super(value):
+            return None
+        return "the attribute '" + attr + "' is not allowed (names that start with __ lead to the interpreter's internals)"
+    if attr.startswith(_BAD_PREFIXES) or attr.endswith(_BAD_SUFFIXES):
+        return "the attribute '" + attr + "' is not allowed (frame, code and traceback attributes are out)"
+    return None
+
+
+class _Checker(ast.NodeVisitor):
+    def __init__(self):
+        self.errors = []
+        self.imported = set()
+
+    def error(self, node, message):
+        self.errors.append((getattr(node, 'lineno', 1), getattr(node, 'col_offset', 0) + 1, message))
+
+    def run(self, tree):
+        # Names bound by an import anywhere in the file: JUDGE.md 5.1 forbids assigning to an attribute of one of them
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    self.imported.add(a.asname or a.name.split('.')[0])
+            elif isinstance(node, ast.ImportFrom):
+                for a in node.names:
+                    self.imported.add(a.asname or a.name)
+        self.visit(tree)
+        return self.errors
+
+    # ---- names ----
+
+    def _name_ok(self, name, node, ctx=None):
+        if name.startswith('__'):
+            if isinstance(ctx, ast.Load) and name in _READ_OK:
+                return
+            self.error(node, "the name '" + name + "' is not allowed (names that start with __ lead to the interpreter's internals)")
+
+    def visit_Name(self, node):
+        self._name_ok(node.id, node, node.ctx)
+
+    def visit_arg(self, node):
+        self._name_ok(node.arg, node)
+        self._annotation(node.annotation)
+        self.generic_visit(node)
+
+    def visit_keyword(self, node):
+        if node.arg is not None:
+            self._name_ok(node.arg, node)
+        self.generic_visit(node)
+
+    def visit_ClassDef(self, node):
+        self._name_ok(node.name, node)
+        self.generic_visit(node)
+
+    def visit_FunctionDef(self, node):
+        # A class may still define __init__, __eq__ and the like (JUDGE.md 5.1): only names that start with __ and do not end with it are out
+        if node.name.startswith('__') and not node.name.endswith('__'):
+            self.error(node, "the name '" + node.name + "' is not allowed")
+        self._annotation(node.returns)
+        self.generic_visit(node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Global(self, node):
+        for n in node.names:
+            self._name_ok(n, node)
+
+    visit_Nonlocal = visit_Global
+
+    def visit_ExceptHandler(self, node):
+        if node.name:
+            self._name_ok(node.name, node)
+        self.generic_visit(node)
+
+    def visit_MatchAs(self, node):
+        if node.name:
+            self._name_ok(node.name, node)
+        self.generic_visit(node)
+
+    def visit_MatchStar(self, node):
+        if node.name:
+            self._name_ok(node.name, node)
+        self.generic_visit(node)
+
+    def visit_MatchMapping(self, node):
+        if node.rest:
+            self._name_ok(node.rest, node)
+        self.generic_visit(node)
+
+    def visit_MatchClass(self, node):
+        # `case Order(f_x=1)` looks an attribute up by name, so it follows the attribute rules
+        for attr in node.kwd_attrs:
+            problem = _attr_problem(attr, ast.Load(), None)
+            if problem:
+                self.error(node, problem)
+        self.generic_visit(node)
+
+    # ---- imports ----
+
+    def visit_Import(self, node):
+        for a in node.names:
+            if any(part.startswith('__') for part in a.name.split('.')):
+                self.error(node, "the module '" + a.name + "' is not allowed")
+            if a.asname:
+                self._name_ok(a.asname, node)
+
+    def visit_ImportFrom(self, node):
+        if node.level:
+            self.error(node, "relative imports are not allowed")
+        elif node.module and any(part.startswith('__') for part in node.module.split('.')):
+            # `from __future__ import ...` is out by this rule (JUDGE.md 5.1)
+            self.error(node, "the module '" + node.module + "' is not allowed")
+        for a in node.names:
+            self._name_ok(a.name, node)
+            if a.asname:
+                self._name_ok(a.asname, node)
+
+    # ---- attributes ----
+
+    def visit_Attribute(self, node):
+        problem = _attr_problem(node.attr, node.ctx, node.value)
+        if problem:
+            self.error(node, problem)
+        if node.attr in ('format', 'format_map'):
+            self._format_target(node)
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self._imported_target(node)
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node):
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self._imported_target(node)
+        self.generic_visit(node)
+
+    def _imported_target(self, node):
+        # JUDGE.md 5.1: no assignment to an attribute of an imported name (math.orders = {}, Counter.store = {}) or del of one
+        base = node
+        through_attribute = False
+        while isinstance(base, (ast.Attribute, ast.Subscript)):
+            if isinstance(base, ast.Attribute):
+                through_attribute = True
+            base = base.value
+        if through_attribute and isinstance(base, ast.Name) and base.id in self.imported:
+            self.error(node, "cannot assign to or delete an attribute of the imported name '" + base.id + "'")
+
+    # ---- str.format ----
+
+    def _format_target(self, node):
+        # JUDGE.md 5.1: .format and .format_map only on a string literal, whose replacement fields follow the attribute rules
+        if not (isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            self.error(node, "." + node.attr + " is only allowed on a string literal")
+            return
+        self._format_fields(node.value.value, node)
+
+    def _format_fields(self, text, node, depth=0):
+        try:
+            parsed = list(string.Formatter().parse(text))
+        except ValueError as e:
+            self.error(node, "bad format string: " + str(e))
+            return
+        for _literal, field, spec, _conv in parsed:
+            if field is None:
+                continue
+            try:
+                _first, rest = _string.formatter_field_name_split(field)
+                for is_attr, name in rest:
+                    if is_attr:
+                        problem = _attr_problem(name, ast.Load(), None)
+                        if problem:
+                            self.error(node, problem + " in the format field '{" + field + "}'")
+            except ValueError as e:
+                self.error(node, "bad format field: " + str(e))
+            # a nested replacement field in the format spec is a field too: "{0:{1.__class__}}"
+            if spec and depth < 3:
+                self._format_fields(spec, node, depth + 1)
+
+    # ---- annotations ----
+
+    def visit_AnnAssign(self, node):
+        self._annotation(node.annotation)
+        self.generic_visit(node)
+
+    def _annotation(self, node, in_literal=False):
+        # JUDGE.md 5.1: no string annotations, since a library may evaluate them as code later
+        if node is None:
+            return
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and not in_literal:
+            self.error(node, "string annotations are not allowed (write the type itself, not a string)")
+            return
+        if isinstance(node, ast.Subscript):
+            head = node.value.id if isinstance(node.value, ast.Name) else node.value.attr if isinstance(node.value, ast.Attribute) else None
+            self._annotation(node.value, in_literal)
+            self._annotation(node.slice, in_literal or head in _STRING_OK_IN)
+            return
+        for child in ast.iter_child_nodes(node):
+            self._annotation(child, in_literal)
+
+
+def check_tree(tree):
+    # returns [(line, col, message), ...] sorted by position, so the first error shown is the first in the file
+    return sorted(_Checker().run(tree))

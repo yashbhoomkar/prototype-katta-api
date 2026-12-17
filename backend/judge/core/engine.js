@@ -1,0 +1,352 @@
+'use strict'
+// Why this file exists: JUDGE.md 6.1 splits the judge into the reader's Python (the worker) and everything that
+// decides (the supervisor: the world, the call stack, the counts, the verdict-relevant checks). This is the
+// supervisor's side. It is plain JavaScript with no Node-only APIs, because in the browser the same code runs in the
+// same Web Worker as Pyodide (JUDGE.md 6.2) and on the server it runs in the main thread of the judge-runner.
+//
+// The protocol with Python is the "result or run-this" one of JUDGE.md 6.1: every message Python sends is answered
+// with a result, an error, or "run function f of part X with these arguments". Python runs it and sends back
+// "returned", and only then does the engine answer the original call. So the engine holds the stack of running
+// parts itself: a message carries no caller (any caller field is ignored), and every wiring check, count and
+// trace line uses the engine's stack. handle() is synchronous on purpose: on the server the worker is blocked in
+// Atomics.wait while it runs.
+const C = require('./constants')
+const { SdkError } = require('./errors')
+const { World } = require('./world')
+const { clone } = require('./values')
+
+// order in which the files of a scenario are loaded: parts that other files talk to at import time come first
+const LOAD_ORDER = { store: 0, cache: 1, topic: 2, schedule: 3, service: 4 }
+
+// the ops Python may ask for; anything else is a broken protocol, never a call into JavaScript
+const SDK_OPS = new Set(['call', 'db_open', 'db', 'tx', 'cache', 'publish', 'external', 'new_id', 'now', 'log'])
+
+const reply = (obj) => JSON.stringify(obj)
+
+class Engine {
+  // host: { call(method, payload) -> Promise<{ result, mem }> } (the Python side); parts: [{ name, kind, ... }]
+  constructor({ host, parts, options = {} }) {
+    this.host = host
+    this.partList = parts
+    if (host.attach) host.attach(this)
+    this.parts = new Map(parts.map((p) => [p.name, { ...p }]))
+    this.options = {
+      linesPerScenario: C.LINES_PER_SCENARIO,
+      linesPerSubmission: C.LINES_PER_SUBMISSION,
+      maxSdkCalls: C.MAX_SDK_CALLS,
+      maxSdkCallsPerSubmission: C.MAX_SDK_CALLS_PER_SUBMISSION,
+      maxCallDepth: C.MAX_CALL_DEPTH,
+      // wiring check: (callerPart, targetPart, op) -> true, or a text saying why the call is not allowed (step 2 passes the canvas rules)
+      allow: null,
+      ...options
+    }
+    this.frames = [] // the call stack the engine itself keeps: [{ part, copy, fn, kind, awaitingReturn }]
+    this.world = null
+    this.rootId = 0
+    this.totalSdkCalls = 0 // across scenarios, for the per-submission cap
+    this.captureLog = false
+    this.log = []
+    this.logBytes = 0
+    this.resetStep()
+  }
+
+  // per-step flags: what stopped the step (a limit, a broken protocol) outranks whatever Python raised on its way out
+  resetStep() {
+    this.abort = null // { kind: 'sdk_calls' | 'protocol' | 'limit', ... }
+    this.sawMemoryError = false
+    this.internalError = this.internalError || null
+  }
+
+  // the first compile of a submission: restricted-Python checks and compilation happen once, in Python
+  async begin(files, contract = {}) {
+    await this.host.call('begin_submission', {
+      seed: C.FIXED_SEED,
+      linesPerScenario: this.options.linesPerScenario,
+      linesPerSubmission: this.options.linesPerSubmission,
+      types: contract.types || {},
+      parts: this.partList.filter((p) => p.kind !== 'external').map((p) => ({ name: p.name, kind: p.kind }))
+    })
+    const { result } = await this.host.call('compile', { files })
+    return result
+  }
+
+  // ---- messages from Python (synchronous) ----
+
+  handle(body) {
+    let msg
+    try {
+      msg = JSON.parse(body)
+    } catch (e) {
+      return this.broken('the harness protocol was broken')
+    }
+    if (this.abort) return reply({ e: { cls: '_Abort' } })
+    if (!msg || typeof msg !== 'object' || !this.frames.length) return this.broken('the harness protocol was broken')
+    try {
+      if (msg.t === 'sdk' && SDK_OPS.has(msg.op)) return this.sdk(msg.op, msg.a || {})
+      if (msg.t === 'returned') return this.returned(msg)
+    } catch (e) {
+      // a bug in the harness or a malformed message: reported to the caller as an error and kept for the job result, never thrown into the transport
+      this.internalError = this.internalError || String((e && e.stack) || e)
+      return reply({ e: { cls: 'KattaError', msg: `internal harness error: ${e && e.message}` } })
+    }
+    return this.broken('the harness protocol was broken')
+  }
+
+  // "the harness protocol was broken" (JUDGE.md 6.1): a message out of order ends the scenario as a Runtime Error
+  broken(why) {
+    this.abort = { kind: 'protocol', message: why }
+    return reply({ e: { cls: '_Abort' } })
+  }
+
+  // The stack's top is the caller. This is the whole point of the supervisor-held stack: the part that is
+  // recorded is the one the supervisor started, never one the worker names.
+  get caller() {
+    return this.frames[this.frames.length - 1]
+  }
+
+  sdk(op, a) {
+    try {
+      return reply(this[`op_${op}`](a))
+    } catch (e) {
+      if (e instanceof SdkError) return reply({ e: { cls: e.cls, msg: e.message, ...e.extra } })
+      throw e
+    }
+  }
+
+  // wiring: JUDGE.md 5.2 is checked here for calls found at run time (step 2 supplies the canvas rules through options.allow)
+  checkArrow(target, op) {
+    if (!this.options.allow) return
+    const verdict = this.options.allow(this.caller.part, target, op)
+    if (verdict !== true) throw new SdkError('WiringError', `${this.caller.part} cannot ${op} ${target}: ${verdict || 'no arrow'}`, { target, op })
+  }
+
+  // Counts one SDK call for the part that made it, and stops the step when a cap is passed: 10,000 calls a scenario
+  // (JUDGE.md 5.3) and a cap for the whole submission (see MAX_SDK_CALLS_PER_SUBMISSION)
+  countCall(op) {
+    const w = this.world
+    w.count(this.caller.part, op)
+    this.totalSdkCalls += 1
+    if (w.counts.sdkCalls > this.options.maxSdkCalls) this.stop('sdk_calls', 'scenario')
+    else if (this.totalSdkCalls > this.options.maxSdkCallsPerSubmission) this.stop('sdk_calls', 'submission')
+  }
+
+  stop(kind, limit) {
+    this.abort = { kind, limit }
+    throw new SdkError('_Abort', 'stopped')
+  }
+
+  // counts and the trace (JUDGE.md 5.4: what each function actually did)
+  tally(op, target, detail = {}) {
+    this.world.record({ root: this.rootId, part: this.caller.part, fn: this.caller.fn, op, target, ...detail })
+    this.countCall(op)
+  }
+
+  part(name, kind) {
+    const p = this.parts.get(String(name))
+    if (!p || p.kind !== kind) throw new SdkError('AttributeError', `there is no ${kind} called '${name}'`)
+    return p
+  }
+
+  op_call({ svc, fn, args }) {
+    const p = this.part(svc, 'service')
+    if (!Array.isArray(args)) throw new Error('args must be a list')
+    this.checkArrow(p.name, 'call')
+    if (!this.world.functions.get(p.name).has(fn)) throw new SdkError('AttributeError', `service '${svc}' has no function '${fn}'`)
+    // call depth 20 (JUDGE.md 5.3): the depth is the number of running frames
+    if (this.frames.length >= this.options.maxCallDepth) throw new SdkError('CallDepthError', `call depth ${this.options.maxCallDepth} exceeded`)
+    this.tally('call', `${svc}.${fn}`)
+    const copy = this.world.nextCopy(p.name)
+    this.frames.push({ part: p.name, copy, fn, kind: 'call', awaitingReturn: true })
+    return { run: { kind: 'call', part: p.name, copy, fn, args } }
+  }
+
+  // Python finished a function the engine told it to run; the engine now answers the call that asked for it
+  returned(msg) {
+    const frame = this.caller
+    if (this.frames.length < 2 || !frame.awaitingReturn) return this.broken('the harness protocol was broken')
+    this.frames.pop()
+    if (msg.limit) {
+      this.abort = { kind: 'limit', limit: msg.limit }
+      return reply({ e: { cls: '_Abort' } })
+    }
+    if (msg.ok) return reply({ r: msg.value === undefined ? null : msg.value })
+    const err = msg.error || {}
+    if (err.type === 'MemoryError') this.sawMemoryError = true
+    if (err.kind === 'user') return reply({ e: { cls: 'UserError', msg: err.message, code: err.code } })
+    // any other exception reaches the caller as a RemoteError that keeps the callee's type, message and frames
+    return reply({ e: { cls: 'RemoteError', msg: err.message, type: err.type, traceback: err.traceback || [] } })
+  }
+
+  op_db_open({ store }) {
+    const p = this.part(store, 'store')
+    this.checkArrow(p.name, 'db')
+    const s = this.world.stores.get(p.name)
+    // what Python needs to build its table proxies: the family decides which methods exist there too
+    return { r: { kind: s.kind, family: s.family, tables: Object.fromEntries([...s.tables].map(([n, t]) => [n, t.def])) } }
+  }
+
+  op_db({ store, table, op, args }) {
+    const p = this.part(store, 'store')
+    this.checkArrow(p.name, 'db')
+    const s = this.world.stores.get(p.name)
+    if (!Array.isArray(args)) throw new Error('args must be a list')
+    s.checkOp(op)
+    const t = s.table(table)
+    const out = t[op](...args)
+    const write = ['insert', 'put', 'update', 'delete'].includes(op)
+    this.tally(`db_${write ? 'write' : 'read'}`, `${store}.${table}`, { dbOp: op, access: out.access })
+    return { r: out.value }
+  }
+
+  op_tx({ store, action }) {
+    const p = this.part(store, 'store')
+    this.checkArrow(p.name, 'db')
+    const s = this.world.stores.get(p.name)
+    if (action === 'begin') s.begin()
+    else if (action === 'commit') s.commit()
+    else if (action === 'rollback') s.rollback()
+    else throw new Error('bad transaction action')
+    return { r: null }
+  }
+
+  op_cache({ name, op, key, value, ttl }) {
+    const p = this.part(name, 'cache')
+    this.checkArrow(p.name, 'cache')
+    const c = this.world.caches.get(p.name)
+    if (op === 'get') {
+      const out = c.get(key)
+      this.tally('cache_get', name, { hit: out.hit })
+      return { r: out.value }
+    }
+    if (op === 'set') {
+      c.set(key, value, ttl)
+      this.tally('cache_set', name, { ttl: ttl ?? null })
+      return { r: null }
+    }
+    if (op === 'delete') {
+      this.tally('cache_delete', name)
+      return { r: c.delete(key) }
+    }
+    throw new SdkError('AttributeError', `a cache has get, set and delete, not '${op}'`)
+  }
+
+  op_publish({ topic, msg }) {
+    const p = this.part(topic, 'topic')
+    this.checkArrow(p.name, 'publish')
+    this.tally('publish', topic)
+    this.world.pending.push({ topic: p.name, msg: clone(msg) })
+    return { r: null }
+  }
+
+  op_external({ name, fn, args }) {
+    const p = this.part(name, 'external')
+    this.checkArrow(p.name, 'external')
+    this.tally('external', `${name}.${fn}`)
+    return { r: this.world.externals.get(p.name).call(fn, args) }
+  }
+
+  op_new_id() {
+    this.countCall('new_id')
+    return { r: this.world.ids.next() }
+  }
+
+  op_now() {
+    this.countCall('now')
+    return { r: this.world.clock.now() }
+  }
+
+  op_log({ text }) {
+    // log() is shown for visible tests only and at most 64 KB a run (JUDGE.md 4); hidden tests drop it
+    if (this.captureLog && typeof text === 'string' && this.logBytes < C.LOG_LIMIT_BYTES) {
+      const room = C.LOG_LIMIT_BYTES - this.logBytes
+      const kept = text.length > room ? text.slice(0, room) : text
+      this.log.push(kept)
+      this.logBytes += kept.length
+    }
+    return { r: null }
+  }
+
+  // ---- running Python (asynchronous: on the server the worker answers by message) ----
+
+  // Runs one top-level function ("run this") and classifies how it ended. kind says what stopped it, if anything:
+  // ok, user_error, error, tle, mle, protocol (the others, timeout and crash, are thrown by the host).
+  async runTop(run, frame = {}) {
+    this.frames = [{ part: run.part, copy: run.copy, fn: run.fn, kind: frame.kind || run.kind, top: true }]
+    this.rootId += 1
+    this.resetStep()
+    let answer
+    try {
+      answer = await this.host.call('run', { run })
+    } finally {
+      this.frames = []
+      if (this.world) this.world.abortOpenTransactions()
+    }
+    const res = answer.result
+    const mem = answer.mem || null
+    // memory first: the worker's JavaScript measured it, whatever the Python code did or caught (JUDGE.md 6.1)
+    const memoryOver = mem && (mem.oom || mem.highWater > C.MEMORY_LIMIT_BYTES)
+    if (res.harnessError) throw new Error(`harness failure: ${res.harnessError}`)
+    if (memoryOver || this.sawMemoryError || (res.error && res.error.type === 'MemoryError')) return { kind: 'mle', mem, lines: res.lines }
+    if (this.abort && this.abort.kind === 'protocol') return { kind: 'protocol', message: this.abort.message, lines: res.lines }
+    if (this.abort && this.abort.kind === 'sdk_calls') return { kind: 'tle', limit: this.abort.limit === 'submission' ? 'submission' : 'sdk_calls', lines: res.lines }
+    if (res.limit) return { kind: 'tle', limit: res.limit, lines: res.lines }
+    if (this.abort && this.abort.kind === 'limit') return { kind: 'tle', limit: this.abort.limit, lines: res.lines }
+    if (res.ok) return { kind: 'ok', value: res.value, lines: res.lines, mem }
+    if (res.error && res.error.kind === 'user') return { kind: 'user_error', error: res.error, lines: res.lines, mem }
+    return { kind: 'error', error: res.error, lines: res.lines, mem }
+  }
+
+  // Loads one copy of a part's file. Stores, caches, topics and schedules are loaded once; a service once per copy.
+  async loadPart(part, copy) {
+    this.world.currentLoad = part.name
+    const out = await this.runTop({ kind: 'load', part: part.name, part_kind: part.kind, copy })
+    if (out.kind === 'ok' && copy === 0) {
+      try {
+        this.world.declare(part, out.value)
+      } catch (e) {
+        if (!(e instanceof SdkError)) throw e
+        return { kind: 'error', error: { kind: 'exception', type: e.cls, message: e.message, traceback: [] } }
+      }
+    }
+    return out
+  }
+
+  // Loads every file of a fresh world; returns null when all loaded, else the failing result
+  async loadAll() {
+    const order = [...this.parts.values()].filter((p) => p.kind !== 'external').sort((a, b) => LOAD_ORDER[a.kind] - LOAD_ORDER[b.kind] || (a.name < b.name ? -1 : 1))
+    for (const part of order) {
+      const copies = part.kind === 'service' ? this.world.copiesOf(part.name) : 1
+      for (let copy = 0; copy < copies; copy++) {
+        const out = await this.loadPart(part, copy)
+        if (out.kind !== 'ok') return { part: part.name, copy, out }
+      }
+    }
+    return null
+  }
+
+  // a fresh world for a scenario (JUDGE.md 5.3); Python drops every reader module and resets ids, counters and random
+  async freshWorld(capture) {
+    this.world = new World(this.parts)
+    this.captureLog = capture
+    this.log = []
+    this.logBytes = 0
+    this.abort = null
+    this.sawMemoryError = false
+    await this.host.call('begin_scenario', {})
+  }
+
+  // "restart_services": every service module is loaded again, so module globals are gone; stores and caches stay
+  async restartServices() {
+    const services = [...this.parts.values()].filter((p) => p.kind === 'service')
+    await this.host.call('unload', { parts: services.map((p) => p.name) })
+    for (const p of services) {
+      for (let copy = 0; copy < this.world.copiesOf(p.name); copy++) {
+        const out = await this.loadPart(p, copy)
+        if (out.kind !== 'ok') return out
+      }
+    }
+    return { kind: 'ok' }
+  }
+}
+
+module.exports = { Engine }

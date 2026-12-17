@@ -1,0 +1,105 @@
+'use strict'
+// Why this file exists: JUDGE.md 5.3 says every scenario starts from "a fresh world": empty stores, caches and
+// topics, the clock at its start, the id seed reset. One object that owns all of it, built anew per scenario, makes
+// that rule impossible to forget: there is nothing to reset, only a new World.
+const { Clock } = require('./clock')
+const { IdGenerator } = require('./ids')
+const { Store } = require('./stores')
+const { CacheState } = require('./caches')
+const { SdkError } = require('./errors')
+const { createMock } = require('./mocks')
+const { FIXED_SEED, TRACE_LIMIT } = require('./constants')
+
+class World {
+  // parts: Map name -> { name, kind: service|store|cache|topic|schedule|external, store?, mode?, copies?, mock? }
+  constructor(parts) {
+    this.parts = parts
+    this.clock = new Clock()
+    this.ids = new IdGenerator(FIXED_SEED)
+    this.stores = new Map()
+    this.caches = new Map()
+    this.topics = new Map() // name -> { delivery, ordered_by, mode, nextConsumer }
+    this.externals = new Map()
+    this.schedules = [] // { part, service, fn, every, next }
+    this.handlers = new Map() // topic -> [{ service, fn }]
+    this.functions = new Map() // service -> Set of the public function names its file defines
+    this.pending = [] // published messages waiting for a deliver step: { topic, msg }
+    this.duplicate = new Map() // topic -> how many more messages are delivered twice
+    this.rr = new Map() // service -> how many calls it has had, for the round-robin over its copies
+    this.counts = { sdkCalls: 0, byPart: {} }
+    this.trace = []
+    this.traceDropped = 0
+    // mocks are made here, not loaded from Python: they are reviewed JavaScript (JUDGE.md 8.1)
+    for (const p of parts.values()) if (p.kind === 'external') this.externals.set(p.name, createMock(p.mock || p.name, p.name))
+  }
+
+  // number of copies a service runs as: at least two, so state kept in a Python global is caught (JUDGE.md 5.3)
+  copiesOf(service) {
+    return Math.max(2, this.parts.get(service).copies || 2)
+  }
+
+  // round robin: the n-th call of a service goes to copy n mod copies, the same order in every run (JUDGE.md 6)
+  nextCopy(service) {
+    const n = this.rr.get(service) || 0
+    this.rr.set(service, n + 1)
+    return n % this.copiesOf(service)
+  }
+
+  // Applies what a loaded file declared (tables, a Cache line, ...). Only the first copy of a service declares,
+  // because every copy of one file declares the same thing.
+  declare(part, loaded) {
+    if (part.kind === 'store') {
+      this.stores.set(part.name, new Store(part.name, part.store, loaded.tables))
+    } else if (part.kind === 'cache') {
+      if (loaded.caches.length !== 1) throw new SdkError('SchemaError', `${part.name}.py must have exactly one Cache(...) line (it has ${loaded.caches.length})`)
+      this.caches.set(part.name, new CacheState(part.name, loaded.caches[0], this.clock))
+    } else if (part.kind === 'topic') {
+      if (loaded.topics.length !== 1) throw new SdkError('SchemaError', `${part.name}.py must have exactly one Topic(...) line (it has ${loaded.topics.length})`)
+      this.topics.set(part.name, { ...loaded.topics[0], mode: part.mode || 'queue', nextConsumer: 0 })
+    } else if (part.kind === 'schedule') {
+      if (loaded.schedules.length !== 1) throw new SdkError('SchemaError', `${part.name}.py must have exactly one Every(...) line (it has ${loaded.schedules.length})`)
+      const s = loaded.schedules[0]
+      this.schedules.push({ part: part.name, service: s.service, fn: s.fn, every: s.every_seconds, next: this.clock.now() + s.every_seconds })
+    } else if (part.kind === 'service') {
+      this.functions.set(part.name, new Set(loaded.functions))
+      for (const h of loaded.handlers) {
+        const list = this.handlers.get(h.topic) || []
+        if (!list.some((x) => x.service === part.name && x.fn === h.fn)) list.push({ service: part.name, fn: h.fn })
+        this.handlers.set(h.topic, list)
+      }
+    }
+  }
+
+  // the services that define a function, in name order; a contract function must have exactly one (checked in step 2)
+  servicesDefining(fn) {
+    return [...this.functions].filter(([, fns]) => fns.has(fn)).map(([name]) => name).sort()
+  }
+
+  // consumers of a topic, in name order so the order never depends on the order files were loaded
+  consumersOf(topic) {
+    return [...(this.handlers.get(topic) || [])].sort((a, b) => (a.service < b.service ? -1 : a.service > b.service ? 1 : a.fn < b.fn ? -1 : 1))
+  }
+
+  count(part, op) {
+    this.counts.sdkCalls += 1
+    const by = this.counts.byPart[part] || (this.counts.byPart[part] = {})
+    by[op] = (by[op] || 0) + 1
+  }
+
+  // what each function did, per call (JUDGE.md 5.4): step 3 builds the profiles from this list
+  record(event) {
+    if (this.trace.length >= TRACE_LIMIT) this.traceDropped += 1
+    else this.trace.push(event)
+  }
+
+  flushCaches() {
+    for (const c of this.caches.values()) c.flush()
+  }
+
+  // a step that ended inside a transaction (a crash, a limit) must not leave half of one for the next step
+  abortOpenTransactions() {
+    for (const s of this.stores.values()) s.abortOpen()
+  }
+}
+
+module.exports = { World }

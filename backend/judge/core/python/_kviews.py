@@ -1,0 +1,506 @@
+# _kviews: what reader code sees of Python (JUDGE.md sections 5.1 and 6).
+# Why this module exists: the real standard-library modules keep working underneath (dataclasses, enum and typing need
+# sys and os), so reader code must never get hold of the real module objects. It imports through a hook that hands out
+# read-only *views*: public names only, no modules, no attribute writes, fresh subclasses of Python-written classes
+# per service copy, copies of shared containers, and a clock, a random generator and ids that are the harness's own.
+import sys
+import types
+import builtins
+import copy as _copy
+import weakref
+import hashlib
+import random as _random
+import datetime as _dt
+import uuid as _uuid
+import math, json, re, dataclasses, typing, enum, collections, collections.abc, itertools, functools, heapq, bisect, decimal  # noqa: E401,F401  (preloaded so reader imports never touch the file system)
+import _ksdk
+
+# the module name of a reader file is this prefix, the copy number and the part name (user.c0.order_service)
+MODULE_PREFIX = 'user.c'
+
+# the one fixed seed (JUDGE.md 6); _krt sets it when a submission begins
+FIXED_SEED = 'katta-fixed-seed-1'
+
+# JUDGE.md 4: the allowed imports. Everything else raises an ImportError naming the line.
+ALLOWED = frozenset(['math', 'json', 're', 'datetime', 'dataclasses', 'typing', 'enum', 'collections', 'itertools', 'functools', 'heapq', 'bisect', 'decimal', 'uuid', 'random'])
+SUBMODULES = frozenset(['collections.abc'])
+HARNESS_MODULES = frozenset(['katta', 'contract'])
+IMPORTABLE = ALLOWED | SUBMODULES | HARNESS_MODULES
+
+# Why these are left out (JUDGE.md 5.1): each one evaluates a string the reader supplies as code, builds a function from
+# parts the reader supplies, or is shared state that outlives a restart.
+HIDDEN = {
+    # call get_type_hints underneath, and evaluate string annotations as code
+    'typing': frozenset(['get_type_hints', 'ForwardRef', 'evaluate_forward_ref', 'get_overloads', 'clear_overloads']),
+    # singledispatch reads string annotations through get_type_hints; the two constants let update_wrapper copy any attribute by name
+    'functools': frozenset(['singledispatch', 'singledispatchmethod', 'WRAPPER_ASSIGNMENTS', 'WRAPPER_UPDATES']),
+    # the decimal context is shared state; the harness resets it at every load
+    'decimal': frozenset(['getcontext', 'setcontext', 'localcontext', 'DefaultContext', 'BasicContext', 'ExtendedContext']),
+    # the real clock and the real operating system
+    'random': frozenset(['getstate', 'setstate']),
+    'uuid': frozenset(['main']),
+    # these write the members of an enum into the globals of the module the enum was defined in
+    'enum': frozenset(['global_enum', 'global_enum_repr', 'global_flag_repr', 'global_str']),
+}
+
+# Classes that must stay the real class: the standard library compares them by identity (dataclasses checks
+# `a_type is KW_ONLY`), or their meaning is the real class (a Protocol, an abstract base class).
+KEEP_REAL = {
+    'dataclasses': frozenset(['KW_ONLY', 'InitVar', 'Field']),
+}
+KEEP_REAL_MODULES = frozenset(['typing', 'uuid', 'decimal', 'datetime'])
+
+_MODULE_SET = types.ModuleType.__setattr__
+_INFO = weakref.WeakKeyDictionary()  # view -> (name, real module or None, ctx); kept here so no attribute of the view leads to the real module
+
+
+def _heap_type(cls):
+    return bool(cls.__flags__ & (1 << 9))  # Py_TPFLAGS_HEAPTYPE: a class written in Python
+
+
+class Ctx:
+    # Why: one per loaded service copy (JUDGE.md 5.1 "a fresh subclass made for each service copy each time its modules
+    # load"); it owns that copy's views, fresh classes and random generator, and dies with the module.
+    __slots__ = ('part', 'copy', 'views', 'fresh', '_rng', '__weakref__')
+
+    def __init__(self, part, copy):
+        self.part = part
+        self.copy = copy
+        self.views = {}
+        self.fresh = {}
+        self._rng = None
+
+    def rng(self):
+        # JUDGE.md 4: the functions a reader calls on the random module belong to a generator made for each service copy,
+        # seeded from the fixed seed, the part and the copy's index, so two copies do not draw the same numbers
+        if self._rng is None:
+            self._rng = Random(FIXED_SEED + ':' + self.part + ':' + str(self.copy))
+        return self._rng
+
+    def view(self, name):
+        v = self.views.get(name)
+        if v is None:
+            v = self.views[name] = _View(name)
+            real = None if name in HARNESS_MODULES else sys.modules[name]
+            _INFO[v] = (name, real, self)
+        return v
+
+
+class _View(types.ModuleType):
+    # Why a module subclass: JUDGE.md 5.1 "a read-only view of the real one: it shows only public names, never a module,
+    # and refuses attribute writes". Names are looked up on demand and cached in the view, so a reader pays only for what it imports.
+    def __setattr__(self, name, value):
+        raise AttributeError("module '" + self.__name__ + "' is read-only")
+
+    def __delattr__(self, name):
+        raise AttributeError("module '" + self.__name__ + "' is read-only")
+
+    def __getattr__(self, name):
+        info = _INFO.get(self)
+        if info is None:
+            raise AttributeError(name)
+        qual, real, ctx = info
+        if name == '__all__':
+            return _public_names(qual, real)
+        if name.startswith('_'):
+            raise AttributeError("module '" + qual + "' has no attribute '" + name + "'")
+        value = _resolve(qual, real, ctx, name)
+        object.__setattr__(self, name, value)
+        return value
+
+    def __dir__(self):
+        info = _INFO.get(self)
+        return _public_names(info[0], info[1]) if info else []
+
+
+def _special_names(qual):
+    return SPECIAL.get(qual, {})
+
+
+def _public_names(qual, real):
+    special = _special_names(qual)
+    names = set(special)
+    if real is not None:
+        hidden = HIDDEN.get(qual, ())
+        for n in dir(real):
+            if n.startswith('_') or n in hidden or n in special:
+                continue
+            if isinstance(getattr(real, n, None), types.ModuleType):
+                continue
+            names.add(n)
+    return sorted(names)
+
+
+def _resolve(qual, real, ctx, name):
+    special = SPECIAL.get(qual)
+    if special is not None and name in special:
+        return special[name](ctx)
+    if real is None or name in HIDDEN.get(qual, ()):
+        raise AttributeError("module '" + qual + "' has no attribute '" + name + "'")
+    value = getattr(real, name)  # AttributeError passes through
+    if isinstance(value, types.ModuleType):
+        # JUDGE.md 5.1: a view never shows a module (dataclasses.sys, random._os)
+        raise AttributeError("module '" + qual + "' has no attribute '" + name + "'")
+    return _wrap(ctx, qual, name, value)
+
+
+# ---- writes to shared objects (JUDGE.md 5.1: "writing to an imported class") ----
+# Why: the compile rule only sees `Counter.store = {}` written with the imported name itself. The same write through an
+# alias (`C = Counter; C.store = {}`), through `type(e)` of a caught library exception, or on a library function or
+# singleton would change an object that every service copy, every restart and every later scenario shares, so state
+# would survive where a restart must clear it. The compiler turns every attribute store and delete in reader code
+# into `guard(target).name = value`, and guard refuses a target that is a library class or function or a shared
+# singleton. The fresh subclasses made for each copy count as the reader's own.
+_FRESH = weakref.WeakSet()  # the per-copy subclasses of _fresh: writable, because they die with their copy
+_SHARED_IDS = set()  # ids of non-class values that views hand out as they are (re.IGNORECASE, dataclasses.MISSING, ...)
+_IMMUTABLE = (int, float, complex, str, bytes, bool, type(None), tuple, frozenset, range)
+
+
+def guard(obj):
+    if isinstance(obj, (type, types.FunctionType)):
+        # a class or function that a reader file defined has the module name of that file ("user.c0.svc")
+        if obj.__module__.startswith(MODULE_PREFIX) or (isinstance(obj, type) and obj in _FRESH):
+            return obj
+        raise TypeError('cannot change ' + getattr(obj, '__qualname__', 'a library object') + ': it is shared by every copy and survives a restart')
+    if id(obj) in _SHARED_IDS:
+        raise TypeError('cannot change a shared library object')
+    return obj
+
+
+def _wrap(ctx, qual, name, value):
+    if isinstance(value, type):
+        return _fresh(ctx, qual, name, value)
+    if type(value) in (list, dict, set):
+        # JUDGE.md 5.1: public module-level lists, dicts and sets are given as copies
+        return _copy.copy(value)
+    # exact types: re.IGNORECASE is an int by inheritance but has a __dict__ that every copy would share
+    if type(value) not in _IMMUTABLE and not isinstance(value, (types.FunctionType, types.BuiltinFunctionType)):
+        _SHARED_IDS.add(id(value))
+    return value
+
+
+def _should_fresh(qual, name, cls):
+    if qual in KEEP_REAL_MODULES or name in KEEP_REAL.get(qual, ()):
+        return False
+    if not _heap_type(cls):
+        return False  # classes built into C (defaultdict, deque, OrderedDict) refuse new attributes anyway
+    if issubclass(cls, (BaseException, type)):
+        return False  # an exception must stay the real class or `except json.JSONDecodeError` stops matching
+    if getattr(cls, '__abstractmethods__', None):
+        return False  # abstract bases are tested with isinstance against the real registry
+    return True
+
+
+def _fresh(ctx, qual, name, cls):
+    got = ctx.fresh.get(cls)
+    if got is not None:
+        return got
+    new = cls
+    if _should_fresh(qual, name, cls):
+        try:
+            # JUDGE.md 5.1: a class written in Python is a fresh subclass made for each service copy, so anything stored
+            # on it, even through an alias, is not shared between copies and is gone after a restart. isinstance with the real class still works.
+            new = types.new_class(cls.__name__, (cls,), {}, lambda ns: ns.update({'__module__': cls.__module__, '__qualname__': cls.__qualname__}))
+        except Exception:
+            new = cls  # a class that cannot be subclassed (an Enum with members, typing.Generic) passes through
+    if new is not cls:
+        _FRESH.add(new)
+    ctx.fresh[cls] = new
+    return new
+
+
+# ---- datetime: the virtual clock (JUDGE.md 4) ----
+
+_EPOCH = _dt.datetime(1970, 1, 1)
+_UTC = _dt.timezone.utc
+
+
+def _clock_datetime(t=None):
+    # Why UTC arithmetic: the browser and the server may have different local time zones, so nothing here reads one
+    if t is None:
+        t = _ksdk.now()
+    return _EPOCH + _dt.timedelta(seconds=t)
+
+
+class date(_dt.date):
+    __slots__ = ()
+
+    @classmethod
+    def today(cls):
+        b = _clock_datetime()
+        return cls(b.year, b.month, b.day)
+
+    @classmethod
+    def fromtimestamp(cls, t):
+        b = _clock_datetime(t)
+        return cls(b.year, b.month, b.day)
+
+
+class datetime(_dt.datetime, date):
+    __slots__ = ()
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.fromtimestamp(_ksdk.now(), tz)
+
+    @classmethod
+    def utcnow(cls):
+        return cls.fromtimestamp(_ksdk.now())
+
+    @classmethod
+    def today(cls):
+        return cls.fromtimestamp(_ksdk.now())
+
+    @classmethod
+    def fromtimestamp(cls, t, tz=None):
+        b = _clock_datetime(t)
+        r = cls(b.year, b.month, b.day, b.hour, b.minute, b.second, b.microsecond)
+        if tz is None:
+            return r
+        return r.replace(tzinfo=_UTC).astimezone(tz)
+
+    @classmethod
+    def utcfromtimestamp(cls, t):
+        return cls.fromtimestamp(t)
+
+
+# ---- random: seeded (JUDGE.md 4) ----
+
+class Random(_random.Random):
+    # Why seed is replaced: Random.__init__ calls self.seed(x), so every Random() made without a seed, and random.seed()
+    # with no argument, use the fixed seed and never the operating system's randomness.
+    def seed(self, a=None, version=2):
+        if a is None:
+            a = FIXED_SEED
+        _random.Random.seed(self, a, version)
+
+    def getstate(self):
+        raise AttributeError("getstate is not available")
+
+    def setstate(self, state):
+        raise AttributeError("setstate is not available")
+
+
+class SystemRandom(Random):
+    # Why it raises: it reads the operating system's real randomness (JUDGE.md 4)
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("SystemRandom reads real randomness and is not available")
+
+
+_RANDOM_FUNCTIONS = ('random', 'uniform', 'triangular', 'randint', 'choice', 'randrange', 'sample', 'shuffle', 'choices', 'normalvariate', 'lognormvariate', 'expovariate', 'vonmisesvariate', 'gammavariate', 'gauss', 'betavariate', 'paretovariate', 'weibullvariate', 'getrandbits', 'randbytes', 'binomialvariate')
+
+
+def _random_special():
+    table = {n: (lambda ctx, n=n: getattr(ctx.rng(), n)) for n in _RANDOM_FUNCTIONS if hasattr(_random.Random, n)}
+    table['seed'] = lambda ctx: ctx.rng().seed
+    table['Random'] = lambda ctx: Random
+    table['SystemRandom'] = lambda ctx: SystemRandom
+    return table
+
+
+# ---- uuid: ids come from new_id (JUDGE.md 4) ----
+
+def _make_uuid(version):
+    h = hashlib.sha256(_ksdk.new_id().encode()).digest()[:16]
+    return _uuid.UUID(bytes=h, version=version)
+
+
+# ---- forward references: no string a reader supplies is ever evaluated as code ----
+# Why: typing.get_args(typing.List["code"]) hands a reader the ForwardRef that typing built from its string, and
+# ForwardRef.evaluate() runs that string with the real builtins (found in the step 1 audit of the allowed modules).
+# Hiding names cannot close this (the object comes out of an allowed function), so the evaluating methods themselves
+# are replaced. The allowed modules never evaluate forward references (get_type_hints is hidden), so nothing else needs them.
+def _no_forward_eval(self, *args, **kwargs):
+    raise TypeError('evaluating a string annotation is not available')
+
+
+import annotationlib as _annotationlib  # noqa: E402
+
+for _name in ('evaluate', '_evaluate'):
+    if hasattr(_annotationlib.ForwardRef, _name):
+        setattr(_annotationlib.ForwardRef, _name, _no_forward_eval)
+
+
+# ---- abstract base classes: register() ----
+# Why: Mapping.register(int) would make isinstance(1, Mapping) true for every copy, after every restart and in every
+# later scenario, because the abstract bases stay the real classes (isinstance has to work against the real registry).
+# Only a class the reader's own file defined may be registered; the library registered its own classes at import.
+import abc as _abc  # noqa: E402
+
+_real_register = _abc.ABCMeta.register
+
+
+def _register(cls, subclass):
+    if not (isinstance(subclass, type) and (subclass.__module__.startswith(MODULE_PREFIX) or subclass in _FRESH)):
+        raise TypeError('only a class defined in your own files can be registered')
+    return _real_register(cls, subclass)
+
+
+_abc.ABCMeta.register = _register
+
+
+# ---- caches inside the library ----
+# Why: typing and re keep global caches keyed by what the reader passes in, and a key that compares equal but is a
+# different object would bring back an earlier copy's value; they are emptied whenever a world or a service starts anew.
+def reset_library_caches():
+    for clear in list(getattr(typing, '_cleanups', ())):
+        clear()
+    re.purge()
+
+
+# ---- functools: update_wrapper may not copy attributes by name ----
+
+def _update_wrapper(wrapper, wrapped):
+    return functools.update_wrapper(guard(wrapper), wrapped)
+
+
+def _wraps(wrapped):
+    # not functools.wraps(wrapped): its decorator would write to any callable it is given, a library class included
+    return lambda wrapper: _update_wrapper(wrapper, wrapped)
+
+
+# ---- decorators that write to the class they are given ----
+# Why: `dataclasses.dataclass(Mapping)` or `typing.final(Mapping)` would set attributes on a shared library class
+# through the library, past the store guard above, so each is given the guard on its first argument.
+
+def _guarded(real):
+    def apply(*args, **kwargs):
+        if args:
+            guard(args[0])
+            return real(*args, **kwargs)
+        inner = real(**kwargs)  # the `@dataclass(frozen=True)` form: the class comes later
+        return lambda obj: inner(guard(obj))
+    apply.__name__ = getattr(real, '__name__', 'decorator')
+    apply.__doc__ = getattr(real, '__doc__', None)
+    return apply
+
+
+_GUARDED_DECORATORS = {
+    'dataclasses': ('dataclass',),
+    'functools': ('total_ordering',),
+    'typing': ('final', 'runtime_checkable', 'no_type_check'),
+    'enum': ('unique',),
+}
+
+
+def _guarded_specials():
+    out = {}
+    for qual, names in _GUARDED_DECORATORS.items():
+        mod = sys.modules[qual]
+        out[qual] = {n: (lambda ctx, f=_guarded(getattr(mod, n)): f) for n in names}
+    return out
+
+
+# ---- the harness's own modules ----
+
+def _katta_special():
+    names = ('call', 'db', 'cache', 'publish', 'on', 'external', 'new_id', 'now', 'log', 'UserError', 'Every', 'Cache', 'Topic', 'Table', 'key', 'index', 'unique', 'Record', 'RemoteError', 'DuplicateKeyError', 'ExternalError', 'ExternalTimeout')
+    return {n: (lambda ctx, n=n: getattr(_ksdk, n)) for n in names}
+
+
+CONTRACT_TYPES = {}  # name -> record class, filled by _krt when a submission begins
+
+
+SPECIAL = {
+    'datetime': {
+        'datetime': lambda ctx: datetime, 'date': lambda ctx: date,
+        'time': lambda ctx: _dt.time, 'timedelta': lambda ctx: _dt.timedelta, 'timezone': lambda ctx: _dt.timezone,
+        'tzinfo': lambda ctx: _dt.tzinfo, 'MINYEAR': lambda ctx: _dt.MINYEAR, 'MAXYEAR': lambda ctx: _dt.MAXYEAR, 'UTC': lambda ctx: _dt.UTC,
+    },
+    'random': _random_special(),
+    'uuid': {'uuid1': lambda ctx: (lambda *a, **k: _make_uuid(1)), 'uuid4': lambda ctx: (lambda: _make_uuid(4)), 'getnode': lambda ctx: (lambda: 0x6b6174746100)},
+    'functools': {'update_wrapper': lambda ctx: _update_wrapper, 'wraps': lambda ctx: _wraps},
+    'katta': _katta_special(),
+}
+for _qual, _names in _guarded_specials().items():
+    SPECIAL.setdefault(_qual, {}).update(_names)
+
+
+class _ContractTable:
+    # Why a lookup object, not a dict: the record types of the problem change with each submission; the view asks at
+    # the moment of import
+    def __contains__(self, name):
+        return name in CONTRACT_TYPES
+
+    def __getitem__(self, name):
+        cls = CONTRACT_TYPES[name]
+        return lambda ctx: cls
+
+    def __iter__(self):
+        return iter(CONTRACT_TYPES)
+
+    def get(self, name, default=None):
+        return self[name] if name in CONTRACT_TYPES else default
+
+
+SPECIAL['contract'] = _ContractTable()
+
+
+# ---- builtins ----
+
+# JUDGE.md 5.1: these builtins do not exist for reader code. __import__ is replaced by the hook below, not removed.
+_BANNED_BUILTINS = frozenset(['getattr', 'setattr', 'delattr', 'vars', 'globals', 'locals', 'eval', 'exec', 'compile', '__import__', 'open', 'input', 'breakpoint', 'help', 'id', 'exit', 'quit', 'copyright', 'credits', 'license'])
+
+_FORBIDDEN_TYPES = (types.FunctionType, types.CodeType, types.FrameType, types.GeneratorType, types.CoroutineType, types.AsyncGeneratorType, types.MethodType, types.TracebackType, types.CellType)
+
+
+class _TypeMeta(type):
+    # isinstance(x, type) and issubclass(C, type) must keep working although `type` is replaced
+    def __instancecheck__(cls, inst):
+        return isinstance(inst, type)
+
+    def __subclasscheck__(cls, sub):
+        return issubclass(sub, type)
+
+
+class _SafeType(metaclass=_TypeMeta):
+    # Why: JUDGE.md 5.1 "type takes one argument and refuses to return the type of a function, code object, frame,
+    # generator, coroutine or method, so no function can be rebuilt from parts". The three-argument form (which builds
+    # classes, and so metaclasses) is out too.
+    def __new__(cls, *args):
+        if len(args) != 1:
+            raise TypeError("type() takes exactly one argument here")
+        t = type(args[0])
+        if t in _FORBIDDEN_TYPES:
+            raise TypeError("type() of a " + t.__name__ + " is not available")
+        return t
+
+
+def _print(*args, sep=' ', end='\n', file=None, flush=False):
+    # Why print goes to log: there is no stdout for reader code; what it prints is shown in visible tests like log()
+    _ksdk.log((sep or ' ').join(str(a) for a in args))
+
+
+_STATIC_BUILTINS = {k: v for k, v in builtins.__dict__.items() if k not in _BANNED_BUILTINS and not (k.startswith('__') and k != '__build_class__')}
+_STATIC_BUILTINS['type'] = _SafeType
+_STATIC_BUILTINS['print'] = _print
+
+
+def _make_import(ctx):
+    def hook(name, globals=None, locals=None, fromlist=(), level=0):
+        # JUDGE.md 5.1 and 6.1: the import hook. Only the allowed modules, only as views, never relative.
+        if level != 0:
+            raise ImportError("relative imports are not allowed")
+        if not isinstance(name, str) or name not in IMPORTABLE:
+            raise ImportError("import of '" + str(name) + "' is not allowed; the allowed modules are " + ', '.join(sorted(IMPORTABLE)))
+        view = ctx.view(name)
+        if fromlist:
+            return view
+        top, _, rest = name.partition('.')
+        if not rest:
+            return view
+        topview = ctx.view(top)
+        object.__setattr__(topview, rest, view)  # `import collections.abc` makes collections.abc reachable, and only then
+        return topview
+    return hook
+
+
+def restricted_builtins(ctx):
+    b = dict(_STATIC_BUILTINS)
+    b['__import__'] = _make_import(ctx)
+    return b
+
+
+def reset_decimal_context():
+    # JUDGE.md 5.1: the harness resets the shared decimal context at every load
+    decimal.setcontext(decimal.Context())
