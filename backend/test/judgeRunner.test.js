@@ -13,7 +13,8 @@ const C = require('../judge/core/constants')
 const { WorkerPool } = require('../judge/runner/pool')
 const { WorkerHost } = require('../judge/runner/workerHost')
 const { runJob } = require('../judge/runner/job')
-const { createRunnerServer, frame, MAX_FRAME } = require('../judge/runner/server')
+const { createRunnerServer } = require('../judge/runner/server')
+const { frame, MAX_FRAME } = require('../judge/runner/frame')
 const { render, OUT } = require('../judge/build-python')
 
 const PARTS = [{ name: 'svc', kind: 'service' }]

@@ -12,4 +12,24 @@ const frame = (obj) => {
   return Buffer.concat([head, body])
 }
 
-module.exports = { frame, MAX_FRAME }
+// Why one reader for both sides: the length-prefix checks (too big, not whole yet) are the part that must agree. push(chunk) returns
+// { tooLarge: true } once the bytes or the declared length pass `max`, null while the frame is not whole, else { body } (a Buffer).
+const createFrameReader = (max) => {
+  const chunks = []
+  let size = 0
+  return {
+    push(chunk) {
+      chunks.push(chunk)
+      size += chunk.length
+      if (size > max + 4) return { tooLarge: true }
+      const buf = Buffer.concat(chunks)
+      if (buf.length < 4) return null
+      const len = buf.readUInt32BE(0)
+      if (len > max) return { tooLarge: true }
+      if (buf.length < 4 + len) return null
+      return { body: buf.subarray(4, 4 + len) }
+    }
+  }
+}
+
+module.exports = { frame, createFrameReader, MAX_FRAME }

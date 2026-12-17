@@ -5,7 +5,7 @@
 const fs = require('node:fs')
 const net = require('node:net')
 const { runJob } = require('./job')
-const { frame, MAX_FRAME } = require('./frame')
+const { frame, createFrameReader, MAX_FRAME } = require('./frame')
 
 // How often a half-closed caller is checked for being gone. Why: once the caller has said "that is my whole request"
 // (a half-close), the socket stays readable-ended whether the caller waits for the answer or has vanished, and only a
@@ -18,8 +18,7 @@ const createRunnerServer = ({ socketPath, pool, backstopMs, log = () => {} }) =>
   // allowHalfOpen: a caller may send its frame and then shut down its writing side (sock.end()) while it waits for the
   // answer; without this flag Node closes our side too at that moment and the done frame could never be sent
   const server = net.createServer({ allowHalfOpen: true }, (sock) => {
-    let chunks = []
-    let size = 0
+    const reader = createFrameReader(MAX_FRAME)
     let handled = false
     let watch = null
     const abort = new AbortController()
@@ -40,25 +39,11 @@ const createRunnerServer = ({ socketPath, pool, backstopMs, log = () => {} }) =>
     })
     sock.on('data', (chunk) => {
       if (handled) return
-      chunks.push(chunk)
-      size += chunk.length
-      if (size > MAX_FRAME + 4) {
-        handled = true
-        sock.end(frame({ status: 'error', error: 'request_too_large' }))
-        return
-      }
-      const buf = Buffer.concat(chunks)
-      if (buf.length < 4) return
-      const len = buf.readUInt32BE(0)
-      if (len > MAX_FRAME) {
-        handled = true
-        sock.end(frame({ status: 'error', error: 'request_too_large' }))
-        return
-      }
-      if (buf.length < 4 + len) return
+      const got = reader.push(chunk)
+      if (!got) return
       handled = true
-      chunks = []
-      handle(sock, buf.subarray(4, 4 + len), abort.signal)
+      if (got.tooLarge) sock.end(frame({ status: 'error', error: 'request_too_large' }))
+      else handle(sock, got.body, abort.signal)
     })
   })
 
@@ -108,4 +93,4 @@ const createRunnerServer = ({ socketPath, pool, backstopMs, log = () => {} }) =>
   }
 }
 
-module.exports = { createRunnerServer, frame, MAX_FRAME }
+module.exports = { createRunnerServer }

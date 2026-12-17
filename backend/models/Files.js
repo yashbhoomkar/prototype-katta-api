@@ -5,6 +5,9 @@ const { MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL_BYTES, MAX_NOTE_BYTES, MAX_NO
 
 const TOP_KEYS = new Set(['language', 'files', 'notes'])
 
+// Why clipped: a path or id in an error message is the reader's own text, so a very long one must not make the message itself huge
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}...` : text)
+
 // Checks a whole files document in one pass over its files and notes, and builds the canonical copy that is stored.
 // Input: { language: "python", files: { "<path>": "<text>" }, notes: { "<node id>": "<text>" } } (notes optional).
 // Returns { error } (always starting with the path of the problem, so the page can show it) or { doc, text }; the caller sends the
@@ -29,7 +32,7 @@ const validateFiles = (input) => {
   let total = 0
   for (const path of paths) {
     const at = `files.files["${path}"]`
-    if (!FILE_PATH_REGEX.test(path)) return { error: `files.files has the path "${path.length > 60 ? `${path.slice(0, 60)}...` : path}", which must match ${FILE_PATH_REGEX.source}` }
+    if (!FILE_PATH_REGEX.test(path)) return { error: `files.files has the path "${clip(path, 60)}", which must match ${FILE_PATH_REGEX.source}` }
     const text = input.files[path]
     if (typeof text !== 'string') return { error: `${at} must be a string` }
     // UTF-8 bytes, checked after parsing: the limits are on what is stored, not on what JSON escaping made of it
@@ -47,8 +50,9 @@ const validateFiles = (input) => {
   const kept = []
   let notesTotal = 0
   for (const id of noteIds) {
-    const at = `files.notes["${id.length > 40 ? `${id.slice(0, 40)}...` : id}"]`
-    if (!ID_REGEX.test(id)) return { error: `files.notes has the id "${id.length > 40 ? `${id.slice(0, 40)}...` : id}", which must match ${ID_REGEX.source}` }
+    const shown = clip(id, 40)
+    const at = `files.notes["${shown}"]`
+    if (!ID_REGEX.test(id)) return { error: `files.notes has the id "${shown}", which must match ${ID_REGEX.source}` }
     const text = notes[id]
     if (typeof text !== 'string') return { error: `${at} must be a string` }
     const bytes = Buffer.byteLength(text)

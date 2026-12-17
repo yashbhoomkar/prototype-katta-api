@@ -324,4 +324,4 @@ class Store {
   }
 }
 
-module.exports = { Store, familyOf, FAMILY_OPS }
+module.exports = { Store, familyOf }

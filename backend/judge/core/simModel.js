@@ -124,16 +124,11 @@ const statusOf = (u) => (u >= OVERLOADED_AT ? 'overloaded' : u >= HOT_AT ? 'hot'
 module.exports = {
   HOT_AT,
   OVERLOADED_AT,
-  MAX_QUEUEING_FACTOR,
-  AUTOSCALE_TARGET,
   EPSILON,
-  SPECIAL_CAPACITY,
   SPECIAL_LATENCY,
-  AUTOSCALE,
   capacityOf,
   utilisationOf,
   queueingFactor,
   statusOf,
-  MIN_NODES,
   singlePointOfFailure,
 }

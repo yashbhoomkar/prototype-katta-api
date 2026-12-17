@@ -5,9 +5,10 @@ const Submission = require('../models/Submission')
 const { toStored, judgeErrorStored } = require('./submissionResult')
 const { tickSolvedIfFirst } = require('./accepted')
 const { callRunner } = require('./runnerClient')
+const { BACKSTOP_MS } = require('../judge/core/constants')
 
 // JUDGE.md 6.1: the lease is twice the 30 s backstop, so a healthy run never expires, and a runner that is gone is noticed within a lease plus one watchdog tick
-const LEASE_MS = 60 * 1000
+const LEASE_MS = 2 * BACKSTOP_MS
 // the watchdog runs this often (and once at startup, which covers deploys)
 const WATCHDOG_MS = 15 * 1000
 // JUDGE.md 6.1: the second counted failure ends a submission as Judge Error; the third startup put-back does
@@ -19,6 +20,11 @@ const BUSY_RETRY_MS = 3000
 const FAILED_RETRY_MS = 2000
 
 const randomId = () => crypto.randomBytes(12).toString('hex')
+
+// the fields a hand-over sets and every put-back or end clears, so a stale answer can never match the row again
+const HAND_OVER = { attempt: '', leaseUntil: '', handedBy: '' }
+// the result text of a Judge Error does not depend on the total, so it is built once
+const JUDGE_ERROR_RESULT = judgeErrorStored(0).result
 
 // instances: the runner sockets, one per judge slot; judgeStore: the loaded judge files (the full file with the hidden tests is `data`);
 // lookup: the components lookup of services/componentStore.js; runner, now, processId, log and the delays are injectable so tests need no socket, no clock and no waiting
@@ -48,9 +54,16 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
       status: 'done', verdict: stored.verdict, finishedAt: new Date(now()), passed: stored.passed, total: stored.total, hiddenPassed: stored.hiddenPassed,
       result: stored.result, ...(stored.ms !== null && { ms: stored.ms }), ...(stored.score && { score: stored.score }), ...(judgeVersion !== undefined && { judgeVersion }),
     }
-    const res = await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: set, $unset: { pending: '', attempt: '', leaseUntil: '', handedBy: '' } })
+    const res = await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: set, $unset: { pending: '', ...HAND_OVER } })
     return res.modifiedCount === 1
   }
+
+  // The update that ends a row as Judge Error without a runner result; `counter` is the count it adds one to (attempts for a failure, restarts for a startup put-back).
+  const judgeErrorUpdate = (row, counter) => ({
+    $set: { status: 'done', verdict: 'Judge Error', finishedAt: new Date(now()), passed: 0, total: visibleTotal(row.problem), hiddenPassed: false, result: JUDGE_ERROR_RESULT },
+    $inc: { [counter]: 1 },
+    $unset: { pending: '', ...HAND_OVER },
+  })
 
   // Judge Error: the runner failed twice, or the problem has no judge any more (JUDGE.md 6.1). Guarded by the attempt like every other end of a row.
   const finishJudgeError = (row) => finish(row, judgeErrorStored(visibleTotal(row.problem)))
@@ -60,18 +73,14 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   // Two conditional writes in a fixed order instead of read-then-write: both name the attempt, so a racing result or a second failure report changes nothing twice.
   const fail = async (row, { expiredBefore } = {}) => {
     const match = { _id: row._id, status: 'running', attempt: row.attempt, ...(expiredBefore && { leaseUntil: { $lt: expiredBefore } }) }
-    const requeued = await Submission.updateOne({ ...match, attempts: { $lt: MAX_ATTEMPTS - 1 } }, { $set: { status: 'queued' }, $inc: { attempts: 1 }, $unset: { attempt: '', leaseUntil: '', handedBy: '' } })
+    const requeued = await Submission.updateOne({ ...match, attempts: { $lt: MAX_ATTEMPTS - 1 } }, { $set: { status: 'queued' }, $inc: { attempts: 1 }, $unset: HAND_OVER })
     if (requeued.modifiedCount === 1) return 'requeued'
-    const ended = await Submission.updateOne({ ...match, attempts: { $gte: MAX_ATTEMPTS - 1 } }, {
-      $set: { status: 'done', verdict: 'Judge Error', finishedAt: new Date(now()), passed: 0, total: visibleTotal(row.problem), hiddenPassed: false, result: judgeErrorStored(0).result },
-      $inc: { attempts: 1 },
-      $unset: { pending: '', attempt: '', leaseUntil: '', handedBy: '' },
-    })
+    const ended = await Submission.updateOne({ ...match, attempts: { $gte: MAX_ATTEMPTS - 1 } }, judgeErrorUpdate(row, 'attempts'))
     return ended.modifiedCount === 1 ? 'judge_error' : 'ignored'
   }
 
   // a busy runner is not a failure of the submission: the row goes back to the queue with no attempt counted (JUDGE.md 6.1)
-  const requeueUncounted = (row) => Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: { status: 'queued' }, $unset: { attempt: '', leaseUntil: '', handedBy: '' } })
+  const requeueUncounted = (row) => Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: { status: 'queued' }, $unset: HAND_OVER })
 
   // The next queued row, oldest first, handed over in one atomic step: it becomes `running` with a new attempt id and a lease. Atomic so two instances (or two
   // kicks) can never take the same row, and the attempt id is what ties the runner's answer to this hand-over.
@@ -80,6 +89,15 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     { $set: { status: 'running', attempt: randomId(), leaseUntil: new Date(now() + leaseMs), handedBy: processId } },
     { sort: { createdAt: 1 }, returnDocument: 'after', lean: true },
   )
+
+  // The job the runner gets: the row's canvas and files, the judge file, and only the components this canvas uses, so the frame stays small and the runner needs no
+  // components file (judge/runner/job.js). propsByKey is a Map that JSON cannot carry; the runner rebuilds it.
+  const buildJob = (row, entry) => {
+    const canvas = JSON.parse(row.canvas)
+    const ids = [...new Set((canvas.nodes || []).map((n) => n.component))]
+    const specs = ids.filter((id) => lookup.has(id)).map((id) => { const { propsByKey, ...spec } = lookup.get(id); return [id, spec] })
+    return { mode: 'submit', canvas, files: JSON.parse(row.files), judge: entry.data, lookup: specs }
+  }
 
   // Runs one claimed row on one runner instance and writes whatever comes back; never throws (a failure here is a failed attempt, not a crash of the API)
   const runOn = async (slot, row) => {
@@ -91,11 +109,7 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     }
     let response = null
     try {
-      const canvas = JSON.parse(row.canvas)
-      const files = JSON.parse(row.files)
-      // only the components this canvas uses, so the frame stays small and the runner needs no components file (judge/runner/job.js)
-      const ids = [...new Set((canvas.nodes || []).map((n) => n.component))]
-      const job = { mode: 'submit', canvas, files, judge: entry.data, lookup: ids.filter((id) => lookup.has(id)).map((id) => { const { propsByKey, ...spec } = lookup.get(id); return [id, spec] }) }
+      const job = buildJob(row, entry)
       inflight.set(row.attempt, { userId: String(row.userId), abort: null })
       response = await runner(slot.path, { attempt: row.attempt, job }, { timeoutMs: leaseMs, register: (abort) => { const f = inflight.get(row.attempt); if (f) f.abort = abort } })
     } catch (err) {
@@ -194,15 +208,11 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   // crashes the API while it is written cannot make a restart loop. Batched: one write for the rows that go back, then the (rare) ones that end.
   const recover = async () => {
     const earlier = { status: 'running', handedBy: { $ne: processId } }
-    const back = await Submission.updateMany({ ...earlier, restarts: { $lt: MAX_RESTARTS - 1 } }, { $set: { status: 'queued' }, $inc: { restarts: 1 }, $unset: { attempt: '', leaseUntil: '', handedBy: '' } })
+    const back = await Submission.updateMany({ ...earlier, restarts: { $lt: MAX_RESTARTS - 1 } }, { $set: { status: 'queued' }, $inc: { restarts: 1 }, $unset: HAND_OVER })
     // what is left of the earlier rows has restarted twice already; it is a handful at most (one per instance), so one write each is fine
     const spent = await Submission.find({ ...earlier, restarts: { $gte: MAX_RESTARTS - 1 } }, { problem: 1, attempt: 1 }).lean()
     for (const row of spent) {
-      await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, {
-        $set: { status: 'done', verdict: 'Judge Error', finishedAt: new Date(now()), passed: 0, total: visibleTotal(row.problem), hiddenPassed: false, result: judgeErrorStored(0).result },
-        $inc: { restarts: 1 },
-        $unset: { pending: '', attempt: '', leaseUntil: '', handedBy: '' },
-      })
+      await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, judgeErrorUpdate(row, 'restarts'))
     }
     return back.modifiedCount + spent.length
   }
@@ -232,4 +242,4 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   return { kick, start, stop, sweep, recover, cancelUser, processId, instances }
 }
 
-module.exports = { createJudgeQueue, LEASE_MS, MAX_ATTEMPTS, MAX_RESTARTS }
+module.exports = { createJudgeQueue }

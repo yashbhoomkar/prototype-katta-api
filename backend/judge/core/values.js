@@ -6,6 +6,9 @@
 // original is the whole point (changing an object after storing it must not change the stored row).
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
 
+// a JSON object: not null and not a list (typeof alone calls both an object)
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
+
 // Equality by content, so find(total=25) matches 25 and 25.0 alike and lists compare element by element.
 const deepEqual = (a, b) => {
   if (a === b) return true
@@ -89,4 +92,4 @@ const utf8Prefix = (s, max) => {
   return { text: s.slice(0, i), bytes }
 }
 
-module.exports = { clone, deepEqual, keyOf, utf8Bytes, overBytes, utf8Prefix }
+module.exports = { clone, isObject, deepEqual, keyOf, utf8Bytes, overBytes, utf8Prefix }

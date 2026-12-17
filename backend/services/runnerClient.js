@@ -1,6 +1,6 @@
 // service: the API's side of the judge-runner's Unix socket (JUDGE.md 6.1). The only code that talks to a runner instance.
 const net = require('node:net')
-const { frame } = require('../judge/runner/frame')
+const { frame, createFrameReader } = require('../judge/runner/frame')
 
 // the answer holds the whole redacted-to-be result of one run (visible tests' logs included, 64 KB each), so it may be large, but it is bounded:
 // a runner that went wrong must not be able to make the API buffer without end
@@ -14,8 +14,7 @@ const MAX_ANSWER = 16 * 1024 * 1024
 const callRunner = (socketPath, request, { timeoutMs, register = () => {} }) => new Promise((resolve, reject) => {
   // allowHalfOpen: the request is sent and the writing side shut (end), but the answer still has to be read on the same socket
   const sock = net.createConnection({ path: socketPath, allowHalfOpen: true })
-  const chunks = []
-  let size = 0
+  const reader = createFrameReader(MAX_ANSWER)
   let settled = false
   const done = (fn, value) => {
     if (settled) return
@@ -31,16 +30,11 @@ const callRunner = (socketPath, request, { timeoutMs, register = () => {} }) => 
   sock.on('error', (err) => done(reject, err))
   // an answer is whole when its length prefix is satisfied; the runner closes right after it, but the prefix is what makes a cut-off answer detectable
   sock.on('data', (chunk) => {
-    chunks.push(chunk)
-    size += chunk.length
-    if (size > MAX_ANSWER + 4) return done(reject, new Error('runner_answer_too_large'))
-    const buf = Buffer.concat(chunks)
-    if (buf.length < 4) return
-    const len = buf.readUInt32BE(0)
-    if (len > MAX_ANSWER) return done(reject, new Error('runner_answer_too_large'))
-    if (buf.length < 4 + len) return
+    const got = reader.push(chunk)
+    if (!got) return
+    if (got.tooLarge) return done(reject, new Error('runner_answer_too_large'))
     try {
-      done(resolve, JSON.parse(buf.subarray(4, 4 + len).toString('utf8')))
+      done(resolve, JSON.parse(got.body.toString('utf8')))
     } catch (err) {
       done(reject, new Error('runner_bad_answer'))
     }

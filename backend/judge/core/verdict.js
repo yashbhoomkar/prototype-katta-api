@@ -168,4 +168,4 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, sc
   return out('Accepted', shown)
 }
 
-module.exports = { buildResult, VERDICT_OF_STATUS }
+module.exports = { buildResult }

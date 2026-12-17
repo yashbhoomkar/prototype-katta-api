@@ -4,8 +4,6 @@
 const { SdkError } = require('./errors')
 const { keyOf, clone } = require('./values')
 
-const EVICTIONS = ['lru', 'lfu', 'fifo']
-
 class CacheState {
   // settings: { ttl_seconds, eviction, max_items } from the reader's Cache(...) line; clock: the virtual clock
   constructor(name, settings, clock) {
@@ -89,4 +87,4 @@ class CacheState {
   }
 }
 
-module.exports = { CacheState, EVICTIONS }
+module.exports = { CacheState }

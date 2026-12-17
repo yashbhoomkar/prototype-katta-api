@@ -15,8 +15,7 @@ class WorkerPool {
   }
 
   spawn() {
-    const host = new WorkerHost(this.hostOptions)
-    return host
+    return new WorkerHost(this.hostOptions)
   }
 
   // starts the spare early (at runner start), so the first reader does not wait either
