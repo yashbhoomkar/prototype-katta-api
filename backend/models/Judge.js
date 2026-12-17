@@ -7,6 +7,7 @@ const { MOCK_IDS } = require('../judge/core/mocks')
 const { STEP_KINDS, stepKind, kindKeysOf } = require('../judge/core/steps')
 const { MAX_FILE_BYTES, APP_REGEX } = require('./Workspace')
 const { STRESS_MAX } = require('../judge/core/constants')
+const { genericTests, scaleOf, KINDS: GENERIC_KINDS, SCALE_DEFAULTS, PROBLEM } = require('../judge/core/generic')
 
 const FORMAT = 1
 // the client id is the pattern a canvas node's `app` must match, so every client of a judge file can be set on a client part; a function or outside-service name follows the file-name pattern, since it becomes a name in Python
@@ -18,10 +19,12 @@ const TEST_ID_REGEX = /^[a-z0-9][a-z0-9-]{0,63}$/
 const MAX_FUNCTIONS = 12
 const MAX_STEPS = 200
 const TITLE_MAX = 120
+// Why a reserved prefix: the judge derives its own tests with ids that start with it (JUDGE.md 8.9), so a hand-written test must not take one
+const GENERIC_ID_PREFIX = 'generic-'
 // shares are floating point (0.70 + 0.10 + 0.20 is not exactly 1), so the sum is compared with a tolerance (JUDGE.md 8.1)
 const SHARE_TOLERANCE = 1e-9
-const TOP_KEYS = ['format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'caps', 'templates', 'correctness', 'scale']
-const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds']
+const TOP_KEYS = ['format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'topics', 'generic', 'caps', 'templates', 'correctness', 'scale']
+const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds', 'idempotent']
 const CAP_KEYS = ['instances', 'maxInstances', 'replicas', 'shards', 'nodes', 'partitions']
 const TEMPLATE_KINDS = ['service', 'schema', 'cache', 'topic', 'schedule']
 const FAULTS = ['restart_services', 'flush_caches', 'duplicate_delivery', 'external']
@@ -136,6 +139,7 @@ const checkFunctions = (obj, { types, clientIds, fail }) => {
       if (!isNum(f.share) || f.share <= 0 || f.share > 1) fail(`${p}.share`, 'must be a number above 0 and at most 1')
       else total += f.share
       if (!isNum(f.latencyMs) || f.latencyMs <= 0) fail(`${p}.latencyMs`, 'must be a positive number')
+      if (f.idempotent !== undefined && typeof f.idempotent !== 'boolean') fail(`${p}.idempotent`, 'must be true or false')
       // the three cache numbers only mean something together (JUDGE.md 8.1): the hit ratio is scaled by the other two
       const cacheKeys = ['hitRatio', 'workingSet', 'ttlFullSeconds'].filter((k) => f[k] !== undefined)
       if (cacheKeys.length !== 0 && cacheKeys.length !== 3) fail(p, 'must give hitRatio, workingSet and ttlFullSeconds together or none of them')
@@ -146,6 +150,46 @@ const checkFunctions = (obj, { types, clientIds, fail }) => {
     if (Math.abs(total - 1) > SHARE_TOLERANCE) fail('functions', `shares must add up to 1 (they add up to ${total})`)
   }
   return functions
+}
+
+// The topics the judge file says something about (JUDGE.md 8.9): today only whether they deliver at least once, which switches on the generic duplicate-delivery test.
+// Why a topic is named here and not found in the files: the judge file is what the problem promises, and a topic the reader's design may call differently must still be
+// named the same by every reader's files (it is the file name of the topic part, as the `duplicate_delivery` fault names it).
+const checkTopics = (obj, fail) => {
+  if (obj.topics === undefined) return
+  if (!Array.isArray(obj.topics)) return fail('topics', 'must be an array of { name, atLeastOnce }')
+  const seen = new Set()
+  obj.topics.forEach((t, i) => {
+    const p = `topics[${i}]`
+    if (!isObject(t) || Object.keys(t).some((k) => k !== 'name' && k !== 'atLeastOnce')) return fail(p, 'must be { name, atLeastOnce }')
+    if (typeof t.name !== 'string' || !NAME_REGEX.test(t.name)) fail(`${p}.name`, `must match ${NAME_REGEX.source}`)
+    else if (seen.has(t.name)) fail(`${p}.name`, `"${t.name}" is used twice`)
+    else seen.add(t.name)
+    if (t.atLeastOnce !== undefined && typeof t.atLeastOnce !== 'boolean') fail(`${p}.atLeastOnce`, 'must be true or false')
+  })
+}
+
+// The `generic` block (JUDGE.md 8.9): switches for the four derived correctness tests, and the figures of the five default scale tests. Every key is optional.
+const checkGeneric = (obj, fail) => {
+  if (obj.generic === undefined) return
+  if (!isObject(obj.generic)) return fail('generic', 'must be an object')
+  for (const [key, value] of Object.entries(obj.generic)) {
+    if (GENERIC_KINDS.includes(key)) {
+      if (typeof value !== 'boolean') fail(`generic.${key}`, 'must be true or false')
+    } else if (key === 'scale') {
+      if (value === false) continue
+      if (!isObject(value)) {
+        fail('generic.scale', 'must be false or an object of figures')
+        continue
+      }
+      for (const [name, figure] of Object.entries(value)) {
+        if (!Object.hasOwn(SCALE_DEFAULTS, name)) fail(`generic.scale.${name}`, `is not a known field (${Object.keys(SCALE_DEFAULTS).join(', ')})`)
+        else if (figure === false) continue
+        // headroom is a multiple of the peak at least 1, the others are traffic multiples above 0 (the same bounds as a hand-written test, JUDGE.md 8.3)
+        else if (!(isNum(figure) && figure <= MAX_TRAFFIC_MULTIPLE && figure >= (name === 'headroom' ? 1 : Number.MIN_VALUE))) fail(`generic.scale.${name}`, `must be false or a number ${name === 'headroom' ? 'from 1' : 'above 0'} to ${MAX_TRAFFIC_MULTIPLE}`)
+      }
+    } else fail(`generic.${key}`, `is not a known field (${[...GENERIC_KINDS, 'scale'].join(', ')})`)
+  }
 }
 
 // the caps on instances, shards and the like
@@ -204,7 +248,9 @@ const checkCorrectness = (obj, { functions, externals, claimId, fail }) => {
 
 // the scale tests
 const checkScale = (obj, { claimId, fail }) => {
-  if (!Array.isArray(obj.scale)) fail('scale', 'must be an array (empty until the problem has scale tests)')
+  // Why optional: a file with no `scale` gets the generic five (JUDGE.md 8.9); a present array, even an empty one, is the problem's own choice
+  if (obj.scale === undefined) return
+  if (!Array.isArray(obj.scale)) fail('scale', 'must be an array (leave it out for the generic scale tests)')
   else {
     if (obj.scale.length > MAX_SCALE_TESTS) fail('scale', `has ${obj.scale.length} tests, at most ${MAX_SCALE_TESTS} are allowed`)
     obj.scale.forEach((t, i) => {
@@ -248,12 +294,15 @@ const validateJudge = (obj, file) => {
   const functions = checkFunctions(obj, { types, clientIds, fail })
 
   if (!isObject(obj.traffic) || Object.keys(obj.traffic).some((k) => k !== 'peakRps') || !(isNum(obj.traffic.peakRps) && obj.traffic.peakRps > 0)) fail('traffic', 'must be { peakRps } with a positive number')
+  checkTopics(obj, fail)
+  checkGeneric(obj, fail)
   checkCaps(obj, fail)
   checkTemplates(obj, fail)
 
   const testIds = new Set()
   const claimId = (id, p) => {
     if (typeof id !== 'string' || !TEST_ID_REGEX.test(id)) return fail(`${p}.id`, `must match ${TEST_ID_REGEX.source}`)
+    if (id.startsWith(GENERIC_ID_PREFIX)) return fail(`${p}.id`, `must not start with "${GENERIC_ID_PREFIX}", which the judge's own tests use`)
     if (testIds.has(id)) return fail(`${p}.id`, `"${id}" is used twice`)
     testIds.add(id)
   }
@@ -370,9 +419,14 @@ const faultProblems = (step, at, externals, fail, only) => {
 
 // What GET /problems/:slug/judge serves (JUDGE.md 10): everything Run needs for the visible tests, and only { id, title } of the
 // hidden ones. Built once at startup. A hidden scale test without a title shows its id.
+// Every test carries its `group` ('generic' for the ones the judge derives, JUDGE.md 8.9), so the page can show the two apart; a hidden one is still only { id, title, group }.
 const publicJudge = (j) => {
-  const visibleTests = [...j.correctness.filter((t) => t.hidden !== true), ...j.scale.filter((t) => t.hidden !== true)]
-  const hiddenTests = [...j.correctness.filter((t) => t.hidden === true), ...j.scale.filter((t) => t.hidden === true)].map((t) => ({ id: t.id, title: t.title || t.id }))
+  const scale = scaleOf(j)
+  const visibleCorrectness = j.correctness.filter((t) => t.hidden !== true)
+  const groupOf = (t) => t.group || PROBLEM
+  const visibleTests = [...visibleCorrectness, ...scale.filter((t) => t.hidden !== true)].map((t) => ({ ...t, group: groupOf(t) }))
+  // the generic correctness tests are hidden and derived from the visible scenarios, so the public file lists them without their steps
+  const hiddenTests = [...j.correctness.filter((t) => t.hidden === true), ...genericTests(j, visibleCorrectness), ...scale.filter((t) => t.hidden === true)].map((t) => ({ id: t.id, title: t.title || t.id, group: groupOf(t) }))
   return {
     version: j.version,
     language: j.language,

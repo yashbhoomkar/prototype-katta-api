@@ -8,6 +8,7 @@ const { buildLayout, makeAllow, ENGINE_KIND, topicMode } = require('./parts')
 const { classifyParts, shapeErrors, wiringErrors } = require('./compile')
 const { buildResult } = require('./verdict')
 const { runScaleStage } = require('./scaleStage')
+const { genericTests } = require('./generic')
 
 // "name: type" -> "type" (JUDGE.md 8.1)
 const typeOfParam = (p) => p.slice(p.indexOf(':') + 1).trim()
@@ -59,7 +60,8 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   const visible = tests.filter((t) => t.hidden !== true)
   // Why hidden tests come last: the memory mark never shrinks, so visible tests must run in the same order and from the same
   // state in Run and Submit; only hidden ones, which come after, can be pushed over by what earlier ones left (JUDGE.md 5.3)
-  const hidden = mode === 'submit' ? tests.filter((t) => t.hidden === true) : []
+  // Why the generic tests come after the problem's own hidden ones: the problem's tests name its own rules, so a design that breaks one of them hears about it first (JUDGE.md 8.9)
+  const hidden = mode === 'submit' ? [...tests.filter((t) => t.hidden === true), ...genericTests(judge, visible)] : []
   const doc = files || {}
   const sources = doc.files || {}
   const externals = new Set((judge.externals || []).map((e) => e.name))

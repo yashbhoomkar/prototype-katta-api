@@ -221,8 +221,13 @@ const WRONG = [
 // hidden tests no wrong design above is stopped by, each with the reason (the calibration test checks this list is exact)
 const UNGUARDED = {
   'reopened-shows-again': 'a guard for a design that forgets the open flag when the restaurant reopens; the same flag is already tripped by closed-restaurants-shown',
-  'survives-restart': 'only a design whose state lives in the service itself loses a listing at a restart, and two copies already fail it on the first search (see listings-in-a-python-dict)',
-  'survives-cache-flush': 'only a design that keeps listings in the cache loses them when it is emptied, which a design with this contract (search in a cache of answers) cannot do without a store',
 }
 
-module.exports = { UNGUARDED, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }
+// the kinds of generic test (JUDGE.md 8.9) no wrong design above is stopped by, each with the reason; same exactness check as UNGUARDED
+const UNGUARDED_GENERIC = {
+  restart: 'only a design whose state lives in the service itself loses a listing at a restart, and two copies already fail it on the first search (see listings-in-a-python-dict)',
+  cacheFlush: 'only a design that keeps listings in the cache loses them when it is emptied, which a design with this contract (search in a cache of answers) cannot do without a store',
+  retry: 'list_restaurant replaces everything and set_open sets a flag, so a repeat cannot be told from the first call by any sensible design; the test keeps the rule on the page',
+}
+
+module.exports = { UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }

@@ -223,7 +223,7 @@ const runScaleTests = (model, tests, { mode, judge }) => {
   let failure = null
   let score = null
   for (const t of order) {
-    const base = { id: t.id, title: titleOf(t), kind: t.kind, hidden: t.hidden === true }
+    const base = { id: t.id, title: titleOf(t), kind: t.kind, hidden: t.hidden === true, group: t.group || 'problem' }
     if (failure) {
       results.push({ ...base, status: 'skipped' })
       continue
@@ -240,7 +240,7 @@ const runScaleTests = (model, tests, { mode, judge }) => {
       // Doesn't Scale is load and stress, Not Fault Tolerant is failure (JUDGE.md 7.1)
       const verdict = t.kind === 'failure' ? 'Not Fault Tolerant' : "Doesn't Scale"
       results.push({ ...base, status: 'failed', message: p.text, ...visibleDetail })
-      failure = { verdict, message: p.text, failed: { id: t.id, title: titleOf(t), hidden: t.hidden === true }, parts: p.parts || [] }
+      failure = { verdict, message: p.text, failed: { id: t.id, title: titleOf(t), hidden: t.hidden === true, group: t.group || 'problem' }, parts: p.parts || [] }
     }
   }
   return { failure, tests: results, score }

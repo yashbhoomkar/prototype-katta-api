@@ -249,7 +249,7 @@ const WRONG = [
     id: 'no-idempotency-check',
     why: 'a retried place_order is not recognised, so it places a second order (or fails on the unique key)',
     files: { 'customer_service.py': swap(CUSTOMER, '    seen = orders.Orders.find_one(idempotency_key=idempotency_key)\n    if seen:\n        return _status(seen)\n', '') },
-    expect: { verdict: 'Wrong Answer', test: 'retry-places-once' },
+    expect: { verdict: 'Wrong Answer', test: 'generic-retry-place-order-starts-placed' },
   },
   {
     id: 'cache-never-invalidated',
@@ -262,19 +262,19 @@ const WRONG = [
     why: 'the cache is used as the database, so an order is gone when the cache is emptied',
     files: { 'customer_service.py': CACHE_ONLY_CUSTOMER, 'courier_service.py': CACHE_ONLY_COURIER, 'notifier.py': 'from katta import external, on\n\n\n@on("status_events")\ndef on_status_event(msg):\n    external("push").send(msg["order_id"])\n', 'orders_db.py': null },
     canvas: (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'db'); c.edges = c.edges.filter((e) => e.from !== 'db' && e.to !== 'db') },
-    expect: { verdict: 'Wrong Answer', test: 'survives-cache-flush' },
+    expect: { verdict: 'Wrong Answer', test: 'generic-flush-place-order-starts-placed' },
   },
   {
     id: 'push-sent-again-on-a-repeat-delivery',
     why: 'the handler does not note that the customer was told, so a message delivered twice sends two notifications',
     files: { 'notifier.py': swap(NOTIFIER, '    if event is None or event["notified"]:\n        return\n', '    if event is None:\n        return\n') },
-    expect: { verdict: 'Wrong Answer', test: 'duplicate-delivery-notifies-once' },
+    expect: { verdict: 'Wrong Answer', test: 'generic-duplicate-push-per-change' },
   },
   {
     id: 'repeated-update-refused',
     why: 'a courier app that repeats an update (its connection dropped) is told the step is bad, instead of the change simply being already made',
     files: { 'courier_service.py': swap(COURIER, '    if status == order["status"]:\n        # the courier app retried: the change is already made, so it is neither stored nor announced again\n        return {"order_id": order_id, "status": status, "seq": here + 1}\n', '') },
-    expect: { verdict: 'Wrong Answer', test: 'repeated-update-counts-once' },
+    expect: { verdict: 'Wrong Answer', test: 'generic-retry-status-moves-forward' },
   },
   {
     id: 'history-without-an-index',
@@ -305,8 +305,12 @@ const WRONG = [
 
 // hidden tests no wrong design above is stopped by, each with the reason (the calibration test checks this list is exact)
 const UNGUARDED = {
-  'survives-restart': 'only a design whose state lives in the service itself loses an order at a restart, and two copies already fail it on the first read (see orders-in-a-python-dict); the test keeps the durability rule on the page for the reader',
   'orders-stay-apart': 'a guard against a design that mixes orders up (one shared row); a wrong design for it would be written only for the test',
 }
 
-module.exports = { UNGUARDED, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }
+// the kinds of generic test (JUDGE.md 8.9) no wrong design above is stopped by, each with the reason; same exactness check as UNGUARDED
+const UNGUARDED_GENERIC = {
+  restart: 'only a design whose state lives in the service itself loses an order at a restart, and two copies already fail it on the first read (see orders-in-a-python-dict)',
+}
+
+module.exports = { UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }

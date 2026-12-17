@@ -648,7 +648,7 @@ the server.
 - `share`s add up to 1 within 1e-9 (here 0.70 + 0.10 + 0.20, which is not exactly 1 in floating point). `hitRatio` is how often that function's cached reads hit, used by
   the scale stage (§5.4); without it a cached read is treated as a miss. `workingSet` (how many keys the function's
   reads touch) and `ttlFullSeconds` (the TTL from which entries live long enough to earn the full ratio) come with it,
-  and scale it down for a cache that is too small or expires too soon.
+  and scale it down for a cache that is too small or expires too soon. `idempotent: true` marks a function that is safe to retry (§8.9).
 - Every contract function must be called **successfully** (returning a value, not a `UserError`) by at least one
   visible test, so it always has a profile (§5.4); validation names a function that isn't.
 - Every function a test calls must be in `functions`, and every type a function names must be in `types` or be one of
@@ -681,6 +681,8 @@ the server.
   { "id": "zone-down", "kind": "failure", "remove": "each_zone", "scale": 1, "hidden": true }
 ]
 ```
+
+Leave `scale` out to get exactly these five as the generic defaults (§8.9).
 
 ### 8.3.1 Capacity caps
 
@@ -865,6 +867,46 @@ say what to build but not what to call:
   marked `atCaps` also with every setting raised to the caps. Every hidden correctness test is failed by some wrong design, or is listed in the design file's
   `UNGUARDED` with the reason, so a new hidden test without one is a decision.
 - **Not covered:** the browser build (Run in a Web Worker) is the same core and is exercised by the frontend step; here Run is the Node build.
+
+### 8.9 Generic tests
+
+Most hidden tests are not about the problem: any design must survive a restart, an emptied cache, a client that retries and a
+queue that delivers twice. The judge **derives** these from each problem's **visible** correctness scenarios
+(`backend/judge/core/generic.js`), so no problem writes them and none drifts. All are hidden (§7.2), run after the problem's own
+hidden tests, and have ids and titles like `generic-restart-<scenario id>` / `generic: survives restart (from <scenario title>)`.
+The same file always gives the same list in the same order (kind after kind, scenario after scenario).
+
+| Kind | Built by | Needs in the judge file |
+|---|---|---|
+| survives restart | `restart_services` put before the scenario's last step that reads (a call, `expect_query` or `deliver`) | nothing |
+| survives cache flush | `flush_caches` put at the same place | nothing |
+| retry applied once | every call to an `idempotent` function repeated with the same arguments; the repeat must return the same result (or fail with the same error); every later check is the scenario's own | `functions[].idempotent: true` |
+| duplicate delivery | `duplicate_delivery` switched on before the first step for every `atLeastOnce` topic, in scenarios that `deliver`; checks unchanged | `topics: [{ "name": "order_events", "atLeastOnce": true }]` (the topic file's name) |
+
+A scenario that is one call and its checks gets no restart or flush test (nothing has been stored yet). The step kinds are the
+existing ones; a retry's "same result" is an `expect` of the first call's remembered result.
+
+**Scale defaults.** A judge file with **no `scale` array** gets the generic five: `peak` (load 1), `rush-hour` (load 3, hidden),
+`headroom` (stress, `minHeadroom` 2), `one-down` (failure `each_part`, 1) and `zone-down` (failure `each_zone`, 1, hidden). A
+present array, even an empty one, wins and is the problem's own.
+
+**The `generic` block** (optional) switches kinds off and tunes the scale defaults:
+
+```json
+"generic": { "restart": true, "cacheFlush": true, "retry": false, "duplicate": true,
+             "scale": { "peak": 1, "rush": 3, "headroom": 2, "oneDown": 1, "zoneDown": 1 } }
+```
+
+Each switch is a boolean (on unless `false`); in `scale`, a number sets that test's figure and `false` leaves the test out, and
+`"scale": false` leaves all five out. Test ids starting `generic-` are reserved.
+
+**Calibration** (§8.4): every kind derived for a problem is the one some wrong design is stopped by, or is listed in the
+design file's `UNGUARDED_GENERIC` with the reason.
+
+**Groups.** Every test, in the public file (`tests.visible` / `tests.hidden`) and in a result (`results[]`, `scale.tests[]`,
+`failed`), has `group`: `"generic"` for the ones above (the scale defaults too) and `"problem"` for the rest, so the page can show
+two groups. A hidden test is still only `{ id, title, group }` (§7.2). A generic failure is the same combined hidden outcome
+(Wrong Answer, its title), and a generic scale failure is Doesn't Scale / Not Fault Tolerant as any scale test.
 
 ## 9. Storage
 

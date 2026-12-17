@@ -119,7 +119,8 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, sc
   // (JUDGE.md 5.3), so it is shown as cut off.
   const submissionStop = r.stopped === 'submission_lines'
   const results = vis.map(({ test, res }) => {
-    const base = { id: test.id, title: test.title }
+    // Why `group` on every test: the page shows the generic tests apart from the problem's own (JUDGE.md 8.9)
+    const base = { id: test.id, title: test.title, group: test.group || 'problem' }
     if (!res || res.status === 'skipped') return { ...base, status: 'skipped' }
     const log = res.log && res.log.length ? res.log.join('') : undefined
     if (res.violations && res.violations.length) {
@@ -151,10 +152,10 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, sc
     }
     if (hid.includes(first)) {
       // JUDGE.md 7.2: one combined outcome, with the title and nothing else (no message, type, line, value or count)
-      return out('Wrong Answer', { message: null, failed: { id: test.id, title: test.title, hidden: true }, results: [...results, { id: test.id, title: test.title, hidden: true, status: 'failed', verdict: 'Wrong Answer' }] })
+      return out('Wrong Answer', { message: null, failed: { id: test.id, title: test.title, hidden: true, group: test.group || 'problem' }, results: [...results, { id: test.id, title: test.title, group: test.group || 'problem', hidden: true, status: 'failed', verdict: 'Wrong Answer' }] })
     }
     const entry = results.find((x) => x.id === test.id)
-    return out(entry.verdict, { message: entry.message, failed: { id: test.id, title: test.title, hidden: false } })
+    return out(entry.verdict, { message: entry.message, failed: { id: test.id, title: test.title, hidden: false, group: test.group || 'problem' } })
   }
 
   // 4. every test passed: the scale stages (JUDGE.md 7.1). Doesn't Scale (load and stress) comes before Not Fault Tolerant (failure), and
