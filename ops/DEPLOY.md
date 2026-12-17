@@ -83,9 +83,12 @@ The renovate deploy (`.github/workflows/deploy-renovate.yml`) does all of this o
    `/opt/prototype-katta/` to the app folder (`/opt/prototype-renovate/`), only when the file differs, then
    `daemon-reload`;
 4. enables and restarts `judge-runner@1` (up to `JUDGE_WORKERS`, set once in the workflow and written to `api.env`) after
-   every checkout, so the runner always runs the same commit as the API, and waits up to 30 s for its socket; it also
-   proves the API's user can write to the socket. A runner that does not come up fails the deploy and rolls it back
-   (the previous code is checked out and the runners are restarted on it).
+   every checkout, so the runner always runs the same commit as the API, and waits up to 30 s for its socket and for its
+   mode 0660. Whether the API can use the socket is proved by the API itself: `/health` carries
+   `judge: { runners, reachable }` (a connect-and-close to each socket, cached for a few seconds, no database call), and the
+   deploy's health wait requires `reachable == runners` when `JUDGE_WORKERS` > 0. A runner that does not come up, or that the
+   API cannot reach, fails the deploy (it prints the `/health` answer, `namei -lm` of the socket and the runner's journal)
+   and rolls it back (the previous code is checked out and the runners are restarted on it).
 
 The deploy runs as the SSH user with `sudo -n`; that user's sudo rights must allow `groupadd`, `useradd`, `usermod`,
 `install`, `cmp`, `systemctl` for these units and `journalctl`. The runner reads the code under the app folder as its own

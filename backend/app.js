@@ -11,6 +11,7 @@ const createMeRoutes = require('./routes/me')
 const createSiteRoutes = require('./routes/site')
 const createComponentRoutes = require('./routes/components')
 const createSimulateRoutes = require('./routes/simulate')
+const { createRunnerReachability } = require('./services/runnerClient')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
@@ -45,7 +46,13 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
 
   // health check for the deploy and rollback (unprefixed, see /v1 below): public, no database call, so it only says the process is up with its articles loaded;
   // release (the deployed folder name) lets the deploy confirm the new version, not the old one, is answering
-  app.get('/health', (req, res) => res.json({ status: 'ok', articles: store.list.length, ...(release && { release }) }))
+  // judge says whether the API can actually reach its runners (the deploy requires reachable == runners): a connect-and-close per socket, cached for a few seconds
+  // (services/runnerClient.js), so it still makes no database call and never takes longer than the probe timeout
+  const judgeReachability = submissionQueue && submissionQueue.instances ? createRunnerReachability(submissionQueue.instances) : null
+  app.get('/health', async (req, res) => {
+    const judge = judgeReachability ? await judgeReachability() : null
+    res.json({ status: 'ok', articles: store.list.length, ...(release && { release }), ...(judge && { judge }) })
+  })
 
   // every API route lives under /v1 (API-DESIGN rule 1), so a breaking change can later live beside it as /v2
   // /health stays above, at the root, on purpose: it is infrastructure, not the API, and the deploy workflow curls it

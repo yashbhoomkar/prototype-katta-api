@@ -228,7 +228,8 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     for (const f of inflight.values()) if (f.abort) f.abort()
   }
 
-  return { kick, start, stop, sweep, recover, cancelUser, processId }
+  // instances is exposed so /health can probe the same sockets this queue uses (app.js), not a second list that could drift
+  return { kick, start, stop, sweep, recover, cancelUser, processId, instances }
 }
 
 module.exports = { createJudgeQueue, LEASE_MS, MAX_ATTEMPTS, MAX_RESTARTS }

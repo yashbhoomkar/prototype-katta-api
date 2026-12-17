@@ -162,21 +162,31 @@ jobs:
             point() { app ln -sfn "$1" "$BASE/current.next" && app mv -Tf "$BASE/current.next" "$BASE/current"; }
             # waits up to 30 s for /health to answer ok AND name release $1, proving the new version (not the old one) is serving
             # (its own temp file name, so a prototype deploy running at the same time cannot overwrite it)
+            # When judge runners are configured it also requires judge.reachable == judge.runners: /health connects to each runner socket from inside the API, so
+            # this is the one test of what matters (the running API can reach its runners), instead of guessing at file permissions from outside
+            # (JSON parsed with node, which the server has, since a grep on the nested counts would be fragile)
+            # The judge requirement is opt-in (second argument `judge`): the rollback asks only for the previous release, whose code may predate the judge field
             healthy() { for attempt in $(seq 1 30); do
-                if curl --fail --silent --show-error "http://127.0.0.1:$PORT/health" >/tmp/renovate-health.json 2>/dev/null && grep -q "\"release\":\"$1\"" /tmp/renovate-health.json; then cat /tmp/renovate-health.json; echo; return 0; fi
-                sleep 1; done; return 1; }
+                if curl --fail --silent --show-error "http://127.0.0.1:$PORT/health" >/tmp/renovate-health.json 2>/dev/null && grep -q "\"release\":\"$1\"" /tmp/renovate-health.json \
+                   && { [ "$2" != judge ] || [ "${WORKERS:-0}" -le 0 ] || node -e 'const h=JSON.parse(require("fs").readFileSync("/tmp/renovate-health.json","utf8"));process.exit(h.judge&&h.judge.runners>0&&h.judge.reachable===h.judge.runners?0:1)'; }; then cat /tmp/renovate-health.json; echo; return 0; fi
+                sleep 1; done
+              # the evidence for a failure, printed once: what /health said, the permissions along each socket's path, and the runner's own log
+              echo 'health check failed; the last /health answer, then (when runners are configured) the sockets and the runners logs:'
+              cat /tmp/renovate-health.json 2>/dev/null; echo
+              if [ "$2" = judge ] && [ "${WORKERS:-0}" -gt 0 ]; then for n in $(seq 1 "$WORKERS"); do
+                sudo -n namei -lm "/run/judge-runner/$n/sock" || true; sudo -n journalctl -u "judge-runner@$n" -n 40 --no-pager || true
+              done; fi
+              return 1; }
             # writes the systemd drop-in that points the service at the entry file and the settings file
             # SupplementaryGroups is what lets the API reach the runners' sockets (mode 0660, group judge-socket): unlike `usermod -aG`, it applies to the very next
             # restart of the service, so the first deploy works too
             write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; echo "SupplementaryGroups=$RUNNER_GROUP"; } | sudo -n tee "$DROPIN" >/dev/null; }
-            # restarts the judge-runner instances and checks that each one is usable by the API, in four steps, each of which names itself when it fails:
+            # restarts the judge-runner instances and checks that each one came up, in three steps, each of which names itself when it fails:
             #  1. restart, then wait (30 s) for the socket file, which exists from the moment the runner binds;
             #  2. wait for its mode to be 0660 (the runner sets it a moment after binding, so reading it earlier would be a race);
-            #  3. make /run/judge-runner (the parent systemd makes for judge-runner/<n>) reachable by the group, whatever mode systemd gave it;
-            #  4. try to write to the socket as the API will be: user techkatta with the group judge-socket, which is what SupplementaryGroups= gives it.
-            # Why step 4 is done by root with setpriv and not with `sudo -u techkatta test`: the latter needs sudo to allow that command as that user (a rule written for
-            # git and npm need not allow it, and sudo then fails exactly like a permission error), and it only sees the groups the user has in /etc/group at that moment.
-            # setpriv gives the API's real identity without either, and on failure the permissions and the group are printed, so the cause is in the log.
+            #  3. make /run/judge-runner (the parent systemd makes for judge-runner/<n>) reachable by the group, whatever mode systemd gave it.
+            # Whether the API can really use the sockets is not tested here: an earlier `setpriv ... test -w` pre-check from outside failed on a correct server
+            # (the permissions were right), so that test is now healthy(), which asks the running API (/health connects to each socket).
             restart_runners() { for n in $(seq 1 "$WORKERS"); do
                 SOCK="/run/judge-runner/$n/sock"
                 sudo -n systemctl restart "judge-runner@$n"
@@ -185,12 +195,6 @@ jobs:
                 ok=0; for attempt in $(seq 1 10); do if [ "$(sudo -n stat -c %a "$SOCK" 2>/dev/null)" = 660 ]; then ok=1; break; fi; sleep 1; done
                 [ "$ok" = 1 ] || { echo "$SOCK did not get mode 660"; sudo -n stat -c '%a %U:%G %n' "$SOCK"; return 1; }
                 sudo -n chgrp "$RUNNER_GROUP" /run/judge-runner; sudo -n chmod 0750 /run/judge-runner
-                if ! sudo -n setpriv --reuid=techkatta --regid=techkatta --groups="$RUNNER_GROUP" test -w "$SOCK"; then
-                  echo "the API's user cannot write to $SOCK; permissions along the path and the group, to find the cause:"
-                  sudo -n namei -lm "$SOCK" || true; sudo -n stat -c '%a %U:%G %n' "$SOCK" || true
-                  getent group "$RUNNER_GROUP" || true; id techkatta || true
-                  return 1
-                fi
               done; }
 
             # Never touch production or the prototype: refuse if any renovate path equals one of theirs.
@@ -343,7 +347,7 @@ jobs:
             sudo -n systemctl enable "$SVC" >/dev/null 2>&1
             sudo -n systemctl restart "$SVC"
             # success means the new release answers /health; anything else triggers the rollback trap
-            healthy "$NAME" || { echo "The renovate API did not come back serving $NAME."; exit 1; }
+            healthy "$NAME" judge || { echo "The renovate API did not come back serving $NAME."; exit 1; }
             DEPLOYED=1
             # the new version is serving, so the rollback copies are no longer needed
             sudo -n rm -f "$ETC/api.env.prev" "$DROPIN.prev"
