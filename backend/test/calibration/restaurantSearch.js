@@ -211,6 +211,16 @@ const WRONG = [
     expect: { verdict: 'Not Fault Tolerant', test: 'one-down' },
   },
   {
+    // Why the judge is changed here: the generic rush-hour test (3 x the peak) already stops any search engine that cannot also take a cache losing a node, because a
+    // cold cache costs the engine about 5 x the misses and the rush about 3 x. A problem that knows its lunch rush is only 2 x may say so (JUDGE.md 8.9), and then the
+    // two-node engine passes every snapshot test (peak, 2 x rush, headroom, one down, one zone down) and only the timeline shows what the loss does to it.
+    id: 'cache-node-loss-takes-the-engine-down',
+    why: 'the search engine is sized for the traffic with the cache working; when one cache node dies its keys are cold, the misses go to the two-node engine and it is over 100 % busy',
+    judge: (j) => { j.generic = { ...(j.generic || {}), scale: { rush: 2 } } },
+    canvas: (c) => { node1(c, 'index').props = { nodes: 2 } },
+    expect: { verdict: 'Not Fault Tolerant', test: 'part-dies' },
+  },
+  {
     id: 'missing-arrow',
     why: 'the search service reads the index but the canvas has no arrow to it',
     canvas: (c) => { dropEdge(c, 's1', 'index'); dropEdge(c, 's2', 'index') },

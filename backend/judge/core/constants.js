@@ -73,8 +73,23 @@ const HEADROOM_BANDS = Object.freeze([1, 1.5, 2, 3, 5, 10, 20, 50, 100])
 // that number (JUDGE.md 8.1: externals are the problem's mocks), and a reader must not be able to make a payment provider fast by drawing it as a different block.
 const EXTERNAL_CALL_MS = 100
 
+// The chaos simulator (JUDGE.md 8.10): it runs this many simulated seconds in 1 s steps, a fixed length so every problem's timeline lines up with the page's
+// metrics panel and a pass costs the same everywhere; a test's events and deadlines must fit inside it.
+const CHAOS_SECONDS = 60
+// A cache node that was killed comes back empty, and its keys fill again only as they are read: for this long after the event ends the cache still earns the lowered
+// hit ratio. A teaching number (like SCAN_COST), long enough that a store behind the cache feels the cold start, short enough to fit the 60 s window.
+const CHAOS_WARMUP_S = 10
+// A queue counts as drained when no more than this many messages wait: under a single message the "backlog" is only the one in flight, not a lag
+const CHAOS_DRAINED_AT = 1
+// The most events one chaos test may script: each one is a state the simulator routes once, so the bound keeps a pass cheap and a test readable
+const CHAOS_MAX_EVENTS = 6
+
 module.exports = Object.freeze({
   SCAN_COST,
+  CHAOS_SECONDS,
+  CHAOS_WARMUP_S,
+  CHAOS_DRAINED_AT,
+  CHAOS_MAX_EVENTS,
   STRESS_MAX,
   STRESS_RUNS,
   HEADROOM_BANDS,

@@ -85,17 +85,20 @@ test('a switch in the generic block turns a kind off, and no marker means no ret
 
 // Intent: a file with no `scale` gets the five generic tests, a tuned figure or a false changes one, and a present array (even an empty one) still wins
 test('the scale defaults are the generic five, tunable, and a present scale array wins', () => {
-  const five = scaleOf({})
+  // the two generic chaos tests come after the five (JUDGE.md 8.10) and have their own file, judgeChaos.test.js
+  const five = scaleOf({}).filter((t) => t.kind !== 'chaos')
+  assert.deepEqual(scaleOf({}).slice(5).map((t) => t.id), ['part-dies', 'slow-store'])
   assert.deepEqual(five.map((t) => [t.id, t.kind, t.scale ?? t.minHeadroom, t.remove, t.hidden === true]), [
     ['peak', 'load', 1, undefined, false], ['rush-hour', 'load', 3, undefined, true], ['headroom', 'stress', 2, undefined, false],
     ['one-down', 'failure', 1, 'each_part', false], ['zone-down', 'failure', 1, 'each_zone', true]
   ])
   assert.ok(five.every((t) => t.group === 'generic'))
-  const tuned = scaleOf({ generic: { scale: { rush: 5, headroom: 3, zoneDown: false } } })
+  const tuned = scaleOf({ generic: { scale: { rush: 5, headroom: 3, zoneDown: false }, chaos: false } })
   assert.deepEqual(tuned.map((t) => t.id), ['peak', 'rush-hour', 'headroom', 'one-down'])
   assert.equal(tuned[1].scale, 5)
   assert.equal(tuned[2].minHeadroom, 3)
-  assert.deepEqual(scaleOf({ generic: { scale: false } }), [])
+  assert.deepEqual(scaleOf({ generic: { scale: false, chaos: false } }), [])
+  assert.deepEqual(scaleOf({ generic: { scale: false } }).map((t) => t.id), ['part-dies', 'slow-store'], 'the chaos defaults have a switch of their own')
   const own = [{ id: 'mine', kind: 'load', scale: 1 }]
   assert.equal(scaleOf({ scale: own }), own)
   assert.deepEqual(scaleOf({ scale: [] }), [])

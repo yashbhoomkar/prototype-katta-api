@@ -583,7 +583,7 @@ not the interpreter**:
 ### 7.1 Verdicts, in order
 
 `Compile Error` → `Wiring Error` → `Runtime Error` / `Wrong Answer` / `Time Limit Exceeded` / `Memory Limit Exceeded`
-→ `Doesn't Scale` → `Not Fault Tolerant` → **`Accepted`**. Apart from these, `Judge Timeout` (the wall-clock backstop
+→ `Doesn't Scale` → `Not Fault Tolerant` (the failure tests, then the chaos tests, §8.10) → **`Accepted`**. Apart from these, `Judge Timeout` (the wall-clock backstop
 outside a hidden scenario, §5.3) says the run was cut off, and `Judge Error` (§6.1, the runner failed twice) asks the reader to submit again.
 
 ### 7.2 What is shown for a hidden test
@@ -888,7 +888,8 @@ existing ones; a retry's "same result" is an `expect` of the first call's rememb
 
 **Scale defaults.** A judge file with **no `scale` array** gets the generic five: `peak` (load 1), `rush-hour` (load 3, hidden),
 `headroom` (stress, `minHeadroom` 2), `one-down` (failure `each_part`, 1) and `zone-down` (failure `each_zone`, 1, hidden). A
-present array, even an empty one, wins and is the problem's own.
+present array, even an empty one, wins and is the problem's own. Two **chaos** tests (`part-dies`, `slow-store`, §8.10) follow the five, with
+their own switch, `generic.chaos`.
 
 **The `generic` block** (optional) switches kinds off and tunes the scale defaults:
 
@@ -907,6 +908,54 @@ design file's `UNGUARDED_GENERIC` with the reason.
 `failed`), has `group`: `"generic"` for the ones above (the scale defaults too) and `"problem"` for the rest, so the page can show
 two groups. A hidden test is still only `{ id, title, group }` (§7.2). A generic failure is the same combined hidden outcome
 (Wrong Answer, its title), and a generic scale failure is Doesn't Scale / Not Fault Tolerant as any scale test.
+
+### 8.10 Chaos over time
+
+The tests of §5.5 are snapshots. A **chaos test** (`kind: "chaos"`, code in `backend/judge/core/{timeline,chaosTests}.js`) steps the
+same model through **60 simulated seconds in 1 s steps** (`CHAOS_SECONDS`): each second routes that second's traffic with the
+parts as the events left them, using the §5.5 rules (capacity, busy, latency) and no rule of its own. Queues carry backlog from
+one second to the next: a handler gets what the requests leave free (requests are served first), arrivals minus that capacity is
+the backlog, and a queue of messages is **drained** at 1 message or less. A synchronous part over capacity serves its capacity and
+the excess **fails**; a function's error rate is the chance a run touches a part that fails it. Profiles and routes are computed
+once; a (state, traffic) pair is analysed once, so a flat run costs a few passes, not 60.
+
+```json
+{ "id": "part-dies", "kind": "chaos",
+  "traffic": { "shape": "spike", "scale": 1, "at": 20, "for": 10, "by": 2 },
+  "events": [ { "at": 20, "until": 40, "kind": "kill", "target": "each_part" } ],
+  "pass": { "maxErrorRate": 0.01, "recoverWithinS": 10, "drainWithinS": 20 } }
+```
+
+- **`traffic`** (optional, default flat at the peak): `flat {scale}`, `ramp {from, to}` over the run, `spike {scale, at, for, by}`.
+- **Events** (1 to 6; `at` default 0, `until` default the end):
+  `kill` removes a unit (the unit rules of a failure test; a zone target removes the zone; a cache node does not fail its callers,
+  it **goes cold**: the hit ratio falls by its share of the keys, so the store behind it takes the misses, until `until` plus
+  10 s of warm-up, `CHAOS_WARMUP_S`); `slow` multiplies a part's latency **and its busy figure** by `factor` (a request that takes 5 x as long
+  holds its unit 5 x as long); `timeout` makes an outside service fail its calls (a function that calls it fails with that share of
+  its runs; a handler that calls it stops, so its queue grows); `split` cuts the arrows between parts drawn in different zones (all of
+  them, or those touching the zone named as target; a design with no zones has nothing to cut).
+- **`target`**: `each_part` (one run per part on a request path that has a unit to lose, the first failing run ends the test), a part's id or
+  name, a zone's id or label, a role or block (`store`, `cache`, `sql-database`), `busiest_<role or block>` (the busiest at the test's traffic)
+  or, for `timeout`, an outside service of the judge file.
+- **Pass criteria**: `maxErrorRate` (a share, 0.01 = 1 %, on **each function**) with `recoverWithinS`: after the first event starts, a
+  function may be over the rate for that many seconds, and never before it or after; `drainWithinS`: every queue is drained that many
+  seconds after the last event ends (an event with no `until` counts from its start). A deadline must fit in the 60 s.
+- **Verdict**: **Not Fault Tolerant**, after the `failure` tests (so after Doesn't Scale, §7.1), naming the event, the function, the part and the
+  number: "list_restaurant: 17.1 % of its requests fail 10 s after one node of rc is killed, the test allows 1 % after 10 s; index is over 100 % busy".
+- **Generic defaults** (§8.9; a problem with its own `scale` array lists its own): `part-dies` (visible: kill `each_part` at 20 s until 40 s,
+  `maxErrorRate` 0.01, `recoverWithinS` 10) and `slow-store` (hidden: `busiest_store` x5 for 20 s, drain within 20 s). Tune or switch off with
+  `"generic": { "chaos": { "partDies": { "maxErrorRate": 0.01, "recoverWithinS": 10 }, "slowStore": { "factor": 5, "forS": 20, "drainWithinS": 20 } } }`;
+  `false` for `chaos`, `partDies` or `slowStore` leaves it out. As the generic rush-hour test already bounds the busy figure, `slow-store` only
+  bites on problems that lower their rush.
+- **What is shown** (§7.2): **Run** returns exact per-second series in `scale.series[<test id>]`, labelled an estimate: for the part with the worst
+  second (or the failing run): `parts[{part, name, busy[], queue[]?}]` (busy as a share, queue in messages), `functions[{name, targetMs, latency[], errorRate[]}]`,
+  `events[]`, `traffic[]`, all 60 values each. **Submit** returns and stores the same shape in **bands** only (`bands: true`: busy 0 under 70 %,
+  1 70-100 %, 2 over 100 %; queue 0 empty, 1 backlog; latency 0 within target, 1 over; errors 0 within the limit, 1 over). A hidden chaos test shows
+  its title, status and message and has **no series**; `services/submissionResult.js` rebuilds the series from an allowlist and refuses one that is
+  not in bands or belongs to a hidden test.
+- **Cost**: O(seconds x functions x (parts + arrows)) per run, each state routed once; an `each_part` test is one run per part.
+- **Calibration** (§8.4): the references pass both defaults; `cache-node-loss-takes-the-engine-down` (restaurant search, a problem that sets its
+  rush to 2 x) is stopped by `part-dies` and by nothing else.
 
 ## 9. Storage
 

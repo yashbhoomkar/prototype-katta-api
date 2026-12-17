@@ -16,6 +16,12 @@ const KINDS = ['restart', 'cacheFlush', 'retry', 'duplicate']
 // Why defaults live here and not in each judge file: they are the same five tests everywhere, and a problem tunes the number it needs (JUDGE.md 8.9)
 const SCALE_DEFAULTS = { peak: 1, rush: 3, headroom: 2, oneDown: 1, zoneDown: 1 }
 
+// Why these defaults live here and are tunable: the same two chaos tests suit nearly every problem (JUDGE.md 8.10). A part dies at the peak for 20 s and users must
+// see almost nothing (errors back under 1 % within 10 s); the busiest store runs 5 x slower for 20 s and the queues behind it must be empty 20 s after it recovers.
+const CHAOS_DEFAULTS = { partDies: { maxErrorRate: 0.01, recoverWithinS: 10 }, slowStore: { factor: 5, forS: 20, drainWithinS: 20 } }
+// when the generic chaos events start: late enough that the design is in its steady state first
+const CHAOS_AT = 20
+
 // is this switch on? Everything is on unless the judge file's `generic` block says `false` for it
 const enabled = (judge, key) => !(judge.generic && judge.generic[key] === false)
 
@@ -112,6 +118,28 @@ const genericTests = (judge, visible) => {
 // (a number sets that test's figure, `false` leaves the test out, `false` for the whole block leaves all five out) (JUDGE.md 8.9). Generic ones are marked as such.
 const scaleOf = (judge) => {
   if (Array.isArray(judge.scale)) return judge.scale
+  return [...scaleDefaults(judge), ...chaosDefaults(judge)]
+}
+
+// The two generic chaos tests (JUDGE.md 8.10), tuned by `generic.chaos`: `false` leaves both out, `partDies` / `slowStore` set to `false` leave that one out and to an object tune its figures
+const chaosDefaults = (judge) => {
+  const set = judge.generic && judge.generic.chaos
+  if (set === false) return []
+  const own = set || {}
+  const tests = []
+  if (own.partDies !== false) {
+    const d = { ...CHAOS_DEFAULTS.partDies, ...(own.partDies || {}) }
+    tests.push({ id: 'part-dies', title: 'generic: a part dies at peak', kind: 'chaos', events: [{ at: CHAOS_AT, until: CHAOS_AT + 20, kind: 'kill', target: 'each_part' }], pass: { maxErrorRate: d.maxErrorRate, recoverWithinS: d.recoverWithinS } })
+  }
+  if (own.slowStore !== false) {
+    const d = { ...CHAOS_DEFAULTS.slowStore, ...(own.slowStore || {}) }
+    tests.push({ id: 'slow-store', title: 'generic: the busiest database slows down', kind: 'chaos', hidden: true, events: [{ at: CHAOS_AT, until: CHAOS_AT + d.forS, kind: 'slow', target: 'busiest_store', factor: d.factor }], pass: { drainWithinS: d.drainWithinS } })
+  }
+  return tests.map((t) => ({ ...t, group: GENERIC }))
+}
+
+// the generic five load, stress and failure tests (JUDGE.md 8.9)
+const scaleDefaults = (judge) => {
   const set = judge.generic && judge.generic.scale
   if (set === false) return []
   const n = { ...SCALE_DEFAULTS, ...(set || {}) }
@@ -125,4 +153,4 @@ const scaleOf = (judge) => {
   return tests.filter(Boolean).map((t) => ({ ...t, group: GENERIC }))
 }
 
-module.exports = { genericTests, scaleOf, GENERIC, PROBLEM, KINDS, SCALE_DEFAULTS }
+module.exports = { genericTests, scaleOf, GENERIC, PROBLEM, KINDS, SCALE_DEFAULTS, CHAOS_DEFAULTS, CHAOS_AT }

@@ -101,6 +101,8 @@ for (const p of PROBLEMS) {
   for (const w of p.WRONG) {
     test(`${p.slug}: wrong design "${w.id}" gets ${w.expect.verdict}${w.expect.test ? ` on ${w.expect.test}` : ''}`, async () => {
       const judge = judgeOf(p.slug)
+      // a wrong design may come with a problem that tunes its own generic tests (JUDGE.md 8.9), when the design is wrong only under that tuning
+      if (w.judge) w.judge(judge)
       const r = await runDesign({ judge, canvas: canvasOf(p, w), files: p.files(w.files), lookup: p.lookup })
       assert.equal(r.verdict, w.expect.verdict, `${w.why}: ${r.message}`)
       if (w.expect.test) assert.equal(failedId(r), w.expect.test, r.message)

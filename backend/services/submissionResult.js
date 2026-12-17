@@ -46,6 +46,20 @@ const scoreOf = (score) => {
   return { maxRps: count(score.maxRps), headroom: typeof score.headroom === 'number' ? score.headroom : 0, atLeastMax: score.atLeastMax === true, bottleneck: first ? text(first.name) : null }
 }
 
+// The seconds of a visible chaos test (JUDGE.md 8.10), for the page's metrics panel. Why this is rebuilt field by field and refused unless it is in bands: a Submit's
+// profiles include the hidden scenarios, so only the bands of JUDGE.md 7.2 may be stored (busy 0-2, backlog 0-1, latency 0-1, errors 0-1); exact series exist only on Run,
+// and a result that carries them (or any series for a hidden test, which the caller filters out by id) is dropped rather than trusted.
+const SERIES_SECONDS = C.CHAOS_SECONDS
+const bandsOf = (a) => (Array.isArray(a) ? a.slice(0, SERIES_SECONDS).map((v) => (v === 1 || v === 2 ? v : 0)) : [])
+const seriesOf = (s) => {
+  if (!isObject(s) || s.bands !== true) return null
+  const parts = (Array.isArray(s.parts) ? s.parts : []).filter(isObject).slice(0, 200).map((p) => ({ part: text(p.part), name: text(p.name), busy: bandsOf(p.busy), ...(Array.isArray(p.queue) && { queue: bandsOf(p.queue) }) }))
+  const functions = (Array.isArray(s.functions) ? s.functions : []).filter(isObject).slice(0, 12).map((f) => ({ name: text(f.name), targetMs: count(f.targetMs), latency: bandsOf(f.latency), errorRate: bandsOf(f.errorRate) }))
+  const events = (Array.isArray(s.events) ? s.events : []).filter(isObject).slice(0, C.CHAOS_MAX_EVENTS).map((e) => ({ at: count(e.at), until: count(e.until), label: text(e.label) }))
+  const traffic = (Array.isArray(s.traffic) ? s.traffic : []).slice(0, SERIES_SECONDS).map((m) => (typeof m === 'number' && Number.isFinite(m) ? m : 0))
+  return { seconds: SERIES_SECONDS, bands: true, scenario: text(s.scenario), events, traffic, parts, functions }
+}
+
 // Builds { verdict, passed, total, hiddenPassed, score, ms, result } from a judge result: `result` is the text of everything else a reader may see.
 // A result that is not a judge result at all (no known verdict) is refused with null, and the caller treats it as a failed run.
 const toStored = (r) => {
@@ -62,7 +76,18 @@ const toStored = (r) => {
   if (Array.isArray(r.described)) out.described = r.described
   const s = isObject(r.scale) ? r.scale : null
   const bandScore = s ? scoreOf(s.score) : null
-  if (s) out.scale = { estimate: false, bands: true, tests: (Array.isArray(s.tests) ? s.tests : []).filter(isObject).map(scaleTest), score: bandScore }
+  if (s) {
+    const tests = (Array.isArray(s.tests) ? s.tests : []).filter(isObject).map(scaleTest)
+    // a series is kept only for a test the reader may see in full: one that is in the list and not hidden (JUDGE.md 7.2)
+    const series = {}
+    if (isObject(s.series)) {
+      for (const t of tests) {
+        const one = t.hidden === true || !Object.hasOwn(s.series, t.id) ? null : seriesOf(s.series[t.id])
+        if (one) series[t.id] = one
+      }
+    }
+    out.scale = { estimate: false, bands: true, tests, score: bandScore, series }
+  }
 
   let json = JSON.stringify(out)
   if (Buffer.byteLength(json) > MAX_RESULT_BYTES) {

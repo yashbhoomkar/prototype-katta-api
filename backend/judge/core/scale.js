@@ -266,7 +266,8 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
   // that run `stem`: through proxies only (a client's request may also pass edge caches), splitting evenly at each branch among the hops that lead there
   // ("a gateway or load balancer sends a function only to the parts behind it that serve it", JUDGE.md 5.5). Returns { t: part -> share, x: proxy -> share
   // of the requests passing through it } or null when no way is left. Memoised per variant: the same (part, stem) is asked once per class that needs it.
-  const makeRouter = (alive) => {
+  // cut(u, h) says an arrow is down (a chaos `split`, JUDGE.md 8.10): the router then ignores it as if it were not drawn; null for none
+  const makeRouter = (alive, cut) => {
     const memo = new Map()
     const walk = (u, stem, front, onPath) => {
       const key = `${u}|${stem}|${front ? 1 : 0}`
@@ -275,7 +276,7 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
       onPath.add(u)
       const eligible = []
       for (const h of out[u]) {
-        if (!alive[h]) continue
+        if (!alive[h] || (cut && cut(u, h))) continue
         if (set && set.has(h)) eligible.push({ t: new Map([[h, 1]]), x: null, via: -1 })
         else if ((role[h] === 'proxy' || (front && role[h] === 'edge-cache')) && !onPath.has(h)) {
           const d = walk(h, stem, front, onPath)
@@ -390,10 +391,11 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
   }
 
   // a variant of the design: which parts are there, the visits of every class on it, and settings that differ (a unit lost)
-  const makeVariant = (removed, patch) => {
+  // cut: an optional (from part, to part) => true for an arrow that is down (a chaos split); routes are settled once here, like a removed part
+  const makeVariant = (removed, patch, cut) => {
     const alive = new Uint8Array(n).fill(1)
     for (const i of removed) alive[i] = 0
-    const route = makeRouter(alive)
+    const route = makeRouter(alive, cut || null)
     return { alive, removed, patch: patch || new Map(), visits: classes.map((K) => visitsOf(K, route, alive)) }
   }
 
@@ -418,7 +420,9 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
 
   // One pass at a traffic multiplier (1 = the peak): the loads, then the busy figure of every part, then (when asked) the latency of every function.
   // The arrays in the answer are the model's own and are overwritten by the next pass, so read what you need before asking again.
-  const pass = (variant, mult, { latency = false, allowBacklog = false } = {}) => {
+  // slow (a chaos event, JUDGE.md 8.10): a Float64Array of factors per part (1 = normal). Why it multiplies the busy figure too: a request that takes f times
+  // as long holds its unit f times as long (Little's law, the same reason a function's capacity is concurrency / latency), so a part slowed 5 x is 5 x as busy.
+  const pass = (variant, mult, { latency = false, allowBacklog = false, slow = null } = {}) => {
     for (const a of [inR, inW, sR, sW, aR, aW]) a.fill(0)
     for (const K of classes) {
       const rate = K.a + K.b * mult
@@ -442,16 +446,16 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
       const p = variant.patch.get(i) || props[i]
       const cap = capOf(i, p, inR[i], inW[i], sR[i], sW[i])
       capOfNode[i] = cap
-      const u = utilisationOf(cap, inR[i], inW[i], sR[i], sW[i])
+      const u = utilisationOf(cap, inR[i], inW[i], sR[i], sW[i]) * (slow ? slow[i] : 1)
       util[i] = u
       factor[i] = queueingFactor(u)
       if (allowBacklog && aR[i] + aW[i] > 0) {
         const sync = capOf(i, p, inR[i] - aR[i], inW[i] - aW[i], sR[i], sW[i])
-        factorSync[i] = queueingFactor(utilisationOf(sync, inR[i] - aR[i], inW[i] - aW[i], sR[i], sW[i]))
+        factorSync[i] = queueingFactor(utilisationOf(sync, inR[i] - aR[i], inW[i] - aW[i], sR[i], sW[i]) * (slow ? slow[i] : 1))
       } else factorSync[i] = factor[i]
       if (variant.alive[i] && (busiest < 0 || u > util[busiest])) busiest = i
     }
-    const view = { util, factor, latFactor: allowBacklog ? factorSync : factor, cap: capOfNode, inR, inW, sR, sW, aR, aW, busiest, variant, mult, latencyMs: null }
+    const view = { util, factor, latFactor: allowBacklog ? factorSync : factor, cap: capOfNode, inR, inW, sR, sW, aR, aW, busiest, variant, mult, slow, latencyMs: null }
     if (latency) view.latencyMs = latencies(variant, view)
     return view
   }
@@ -461,7 +465,7 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
     const f = view.latFactor[i]
     if (f === null) return null
     const lat = spec[i].model.latencyMs
-    return (write ? lat.write : lat.read) * f
+    return (write ? lat.write : lat.read) * f * (view.slow ? view.slow[i] : 1)
   }
   // Latency per contract function: the sum along its live chain (JUDGE.md 5.5). Every visit of one run costs the part's own time, so the proxies on the way, each
   // server it runs on, every read, write and cache access add up; a call to an outside service costs the problem's fixed time; a publish adds nothing and a
@@ -505,6 +509,15 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
       list.push(i)
     }
     return list
+  }
+  // The busy figure of a part from its synchronous load alone (the handlers' work left out), slow included: what the requests that wait for an answer see.
+  // Why it exists: the chaos simulator (timeline.js) serves requests first and lets queue work use what is left, which is how a queue lags behind
+  // instead of slowing the request path (the same rule `overloaded` applies for a test that allows a backlog).
+  const syncUtil = (view, i) => {
+    if (!(view.aR[i] + view.aW[i] > 0)) return view.util[i]
+    const p = view.variant.patch.get(i) || props[i]
+    const rest = capOf(i, p, view.inR[i] - view.aR[i], view.inW[i] - view.aW[i], view.sR[i], view.sW[i])
+    return utilisationOf(rest, view.inR[i] - view.aR[i], view.inW[i] - view.aW[i], view.sR[i], view.sW[i]) * (view.slow ? view.slow[i] : 1)
   }
   // the busy figure as the side that is over: reads or writes (for "first to break: orders_db (writes)")
   const sideOf = (view, i) => {
@@ -598,6 +611,16 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
     return list.map((g) => ({ id: g.id, name: g.label ? `zone "${g.label}"` : `zone ${g.id}`, parts: all.filter((i) => removable(i) && inside(canvas.nodes[i], g.id)) }))
   }
 
+  // The zone of every part (its innermost zone group's id, or null for a part outside every zone) and the zones' names: what a chaos `split` cuts between
+  const zoneGroups = new Map((canvas.groups || []).map((g) => [g.id, g]))
+  const zoneIdOf = canvas.nodes.map((nd) => {
+    for (let g = nd.parent, depth = 0; g !== undefined && depth < 8; g = zoneGroups.get(g) && zoneGroups.get(g).parent, depth++) if (zoneGroups.get(g) && zoneGroups.get(g).kind === 'zone') return g
+    return null
+  })
+  const zoneName = (id) => { const g = zoneGroups.get(id); return g && g.label ? `zone "${g.label}"` : `zone ${id}` }
+  // the part indexes that hold a topic (a queue or a stream file): where its backlog is
+  const topicParts = (topic) => (layout.byStem.get(topic) || []).map((nd) => idx.get(nd.id))
+
   // ---- the hints the simulator would give about this design at the peak, from one pass (JUDGE.md 5.6 "the simulator's own warnings") ----
   const simulatorHints = (view) => {
     const found = []
@@ -618,7 +641,7 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
   // the design as drawn, with every part there: the variant most passes use
   const base = makeVariant([])
 
-  return { ids, n, base, classes, spec, role, props, hints, lay, nameOf: (i) => nameOfNode(lay[i]), idx, makeVariant, pass, overloaded, sideOf, blame, onPath, lossOf, zones, simulatorHints }
+  return { ids, n, base, classes, spec, role, props, hints, lay, nameOf: (i) => nameOfNode(lay[i]), idx, makeVariant, pass, overloaded, syncUtil, zoneIdOf, zoneName, topicParts, sideOf, blame, onPath, lossOf, zones, simulatorHints }
 }
 
 module.exports = { buildScale, SINK }
