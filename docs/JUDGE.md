@@ -804,6 +804,42 @@ What was built in step 3 (`backend/judge/core/{simModel,profiles,scale,scaleTest
 - **The trace** gained what the review and the scale model need: the profiled runs (`world.runs`), what the files declared
   (`world.declared()`), `ret` on a call, `fields` and `at` (file, line) on a `find`, and `behind` on the reads and fills after a missed `get`.
 
+### 8.7 Where step 4 differs from the text above
+
+What was built in step 4 (`backend/models/Submission.js`, `backend/services/{judgeQueue,runnerClient,submissionResult,accepted}.js`,
+`backend/controllers/submissionController.js`, `backend/judge/runner/{job,frame}.js`), where it is not word for word what §6.1, §9.2, §10 and §13 say:
+
+- **The result is stored as text.** The row keeps the summary fields as columns (`verdict`, `passed`, `total`, `hiddenPassed`, `score`, `finishedAt`, `ms`) and the rest of
+  the redacted result (`stage`, `message`, `results`, `hints`, `failed`, `errors`, `parts`, `described`, `scale`) as one JSON text, `result`, like the canvas: a visible test holds
+  values the reader's code returned, whose keys MongoDB may refuse as field names. `GET .../:id` sends them flat beside the summary, built without parsing.
+- **`score` is `{ maxRps, headroom, atLeastMax, bottleneck }`**, from the first stress test: step 3 added `atLeastMax` ("holds at least 100 x"), and `bottleneck` is the name of the
+  first part to break (the full `firstToBreak` stays in `scale.score`). The whole of step 3's `scale: { estimate, bands, tests, score }` is stored, with `estimate: false` and
+  `bands: true` forced.
+- **Redaction is done twice.** `core/verdict.js` already collapses a hidden failure; `services/submissionResult.js` rebuilds the result from an allowlist before it is stored:
+  a hidden test keeps its id, title and status only, a hidden failure has no message and no errors, a hidden scale test keeps its status and (banded) message, and the exact
+  figures `busy` and `latencyMs` are dropped from the visible ones. A result with a verdict the judge does not know is refused and counts as a failed attempt. A log is cut at 64 KB,
+  and a result over 512 KB loses its logs and failure details before it is stored.
+- **The list rows also carry `status`**, and `verdict`, `passed`, `total`, `hiddenPassed` and `score` are `null` while a row is queued or running, so the page can show the one in flight.
+- **`accepted` and `acceptedAt` exist only where the app has a judge** (`judgeStore` and the queue are given to `createApp`; the real server always does). Apps built without
+  one, which older tests do, answer the two progress reads exactly as before. The first Accepted ticks `solved` with the time it finished.
+- **The job the runner is sent** is `{ mode: "submit", canvas, files, judge, lookup }`: `judge` is the full file (the one place the hidden tests go), and `lookup` holds only the
+  components the canvas uses, as `[id, spec]` pairs without `propsByKey` (a Map does not cross JSON; the runner rebuilds it). The runner has no components file and no database.
+  `runJob` calls `judgeDesign` for this shape and keeps the step 1 shape for the runtime tests; the framing of the socket moved to `judge/runner/frame.js` so the API's client and
+  the server cannot drift. `ms` is added by the runner, stored on the row and never returned.
+- **What counts as a failed attempt** (the second ends as Judge Error): the runner cannot be reached or closes without a whole answer, answers `error`, answers for another attempt,
+  sends an unreadable or unknown result, does not answer within the lease (the API cuts the socket, which frees the runner), or the lease expires and the watchdog finds it. A
+  `busy` answer is not one. After a failure the instance is left alone for 2 s, after `busy` for 3 s. A problem that has lost its judge between Submit and hand-over ends as Judge
+  Error at once (retrying cannot help).
+- **The limits are counters in the API's memory**, the minute and the day window both, so a restart of the API resets them (the same choice as the write limiter, §6.1 "in the handler").
+  `submission_pending` carries `Retry-After: 5`, `judge_busy` `10`. The waiting count counts `queued` rows only. A retry of a known `clientId` is `202` with the row's current
+  `status` (`done` included), whichever state it is in.
+- **Account deletion** deletes the rows (which is also what empties the queue of that reader's work) and calls the queue through `onAccountDeleted` in `services/accountDeletion.js`,
+  which cuts off a run of that reader's already on a runner.
+- **Reads need only a well-formed slug**, so a reader can still see the history of a problem whose judge or content has since gone; `POST` answers `404 Problem not found` for an
+  unknown problem and for one with no judge, like `GET /problems/:slug/judge`.
+- **Not done in step 4:** installing `judge-runner@.service` and the API's group membership in the deploy workflow (`ops/DEPLOY.md` says how); `content/judges/` is still empty, so
+  no problem can be submitted on the real site until step 5 adds the two judges.
+
 ## 9. Storage
 
 ### 9.1 The files: a third half of the workspace
@@ -913,7 +949,7 @@ Each step is one issue and one PR into `claude/local-workspace`, one agent at a 
    supervisor and worker (§6.1), its systemd template unit and the escape tests. No routes yet.
 2. **Compile, wiring and correctness**, the judge file format and validation, the verdicts, and the `files` half.
 3. **Trace and scale:** profiles, the simulator per function, load, stress and failure tests.
-4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion.
+4. **Submissions:** the routes, the collection, `solved` by the judge, account deletion. *(built; §8.7)*
 5. **The two problems' judges** (`order-status-updates`, `restaurant-search`) with reference and wrong designs, and
    the calibration test.
 6. **Frontend** (`claude/basic-frontend`): a file per part, the editor, Run in the browser, Submit, results and history.
