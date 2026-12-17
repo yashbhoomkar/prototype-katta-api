@@ -169,13 +169,28 @@ jobs:
             # SupplementaryGroups is what lets the API reach the runners' sockets (mode 0660, group judge-socket): unlike `usermod -aG`, it applies to the very next
             # restart of the service, so the first deploy works too
             write_dropin() { { echo '[Service]'; echo "WorkingDirectory=$APP/backend"; echo 'ExecStart='; echo "ExecStart=/usr/bin/node $APP/backend/server.js"; echo "EnvironmentFile=-$ETC/api.env"; echo "SupplementaryGroups=$RUNNER_GROUP"; } | sudo -n tee "$DROPIN" >/dev/null; }
-            # restarts the judge-runner instances and waits (up to 30 s each) for their sockets; the runner is the one place the reader's code runs, so it must be on the
-            # version just checked out, and the API's user must really be able to connect (proved with a write test as that user)
+            # restarts the judge-runner instances and checks that each one is usable by the API, in four steps, each of which names itself when it fails:
+            #  1. restart, then wait (30 s) for the socket file, which exists from the moment the runner binds;
+            #  2. wait for its mode to be 0660 (the runner sets it a moment after binding, so reading it earlier would be a race);
+            #  3. make /run/judge-runner (the parent systemd makes for judge-runner/<n>) reachable by the group, whatever mode systemd gave it;
+            #  4. try to write to the socket as the API will be: user techkatta with the group judge-socket, which is what SupplementaryGroups= gives it.
+            # Why step 4 is done by root with setpriv and not with `sudo -u techkatta test`: the latter needs sudo to allow that command as that user (a rule written for
+            # git and npm need not allow it, and sudo then fails exactly like a permission error), and it only sees the groups the user has in /etc/group at that moment.
+            # setpriv gives the API's real identity without either, and on failure the permissions and the group are printed, so the cause is in the log.
             restart_runners() { for n in $(seq 1 "$WORKERS"); do
+                SOCK="/run/judge-runner/$n/sock"
                 sudo -n systemctl restart "judge-runner@$n"
-                ok=0; for attempt in $(seq 1 30); do if sudo -n test -S "/run/judge-runner/$n/sock"; then ok=1; break; fi; sleep 1; done
+                ok=0; for attempt in $(seq 1 30); do if sudo -n test -S "$SOCK"; then ok=1; break; fi; sleep 1; done
                 [ "$ok" = 1 ] || { echo "judge-runner@$n did not open its socket"; sudo -n journalctl -u "judge-runner@$n" -n 40 --no-pager; return 1; }
-                app test -w "/run/judge-runner/$n/sock" || { echo "the API user cannot write to /run/judge-runner/$n/sock (is it in the group $RUNNER_GROUP?)"; return 1; }
+                ok=0; for attempt in $(seq 1 10); do if [ "$(sudo -n stat -c %a "$SOCK" 2>/dev/null)" = 660 ]; then ok=1; break; fi; sleep 1; done
+                [ "$ok" = 1 ] || { echo "$SOCK did not get mode 660"; sudo -n stat -c '%a %U:%G %n' "$SOCK"; return 1; }
+                sudo -n chgrp "$RUNNER_GROUP" /run/judge-runner; sudo -n chmod 0750 /run/judge-runner
+                if ! sudo -n setpriv --reuid=techkatta --regid=techkatta --groups="$RUNNER_GROUP" test -w "$SOCK"; then
+                  echo "the API's user cannot write to $SOCK; permissions along the path and the group, to find the cause:"
+                  sudo -n namei -lm "$SOCK" || true; sudo -n stat -c '%a %U:%G %n' "$SOCK" || true
+                  getent group "$RUNNER_GROUP" || true; id techkatta || true
+                  return 1
+                fi
               done; }
 
             # Never touch production or the prototype: refuse if any renovate path equals one of theirs.
@@ -246,6 +261,8 @@ jobs:
             PREV_SHA=$(app git -C "$APP" rev-parse HEAD)
             PREV_REL=$(app readlink "$BASE/current" || true)
             echo "previous: code $PREV_SHA, content ${PREV_REL:-none}"
+            # whether runners were already running before this deploy: the rollback puts back exactly that (a server that had none gets none, and no failure is reported for them)
+            PREV_RUNNERS=0; if sudo -n systemctl is-active --quiet "judge-runner@1"; then PREV_RUNNERS=1; fi
             STARTED=0; DEPLOYED=0; T=''; N=''
             # puts back the previous code, release, settings and service entry when this deploy fails after changing the server
             rollback() {
@@ -259,8 +276,10 @@ jobs:
               sudo -n journalctl -u "$SVC" -n 80 --no-pager
               app git -C "$APP" reset --hard "$PREV_SHA"
               app bash -c "cd $APP/backend && npm ci --omit=dev"
-              # the runners go back to the previous code too (best effort: the API answers without them, its Submits then end as Judge Error)
-              restart_runners || echo 'The judge runners did not come back on the previous code.'
+              # The runners go back to the previous code too, but only if there were runners before: then a failure to restart them is worth saying (the API still
+              # answers without them, its Submits then end as Judge Error). If there were none, the ones this deploy started are stopped and disabled, and nothing is reported.
+              if [ "$PREV_RUNNERS" = 1 ]; then restart_runners || echo 'The judge runners did not come back on the previous code.'
+              else for n in $(seq 1 "$WORKERS"); do sudo -n systemctl disable --now "judge-runner@$n" >/dev/null 2>&1; done; fi
               if [ -n "$PREV_REL" ]; then point "$PREV_REL"; fi
               # the previous version may have a different entry file, content path and settings, so its saved settings and drop-in come back with its code
               if sudo -n test -e "$ETC/api.env.prev"; then sudo -n mv -f "$ETC/api.env.prev" "$ETC/api.env"; fi
