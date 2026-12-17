@@ -188,7 +188,9 @@ gives the verdict. Run and Submit use the same code (§6).
 - **The contract:** each contract function is defined exactly once, with the same parameter names in the same order.
   Type hints are optional and not compared as text; types are checked at runtime (§5.3).
 - Every part that needs a file has one, and every file is used by some part (an unused file is a hint, not an error).
-  A part with only a description (§9.1) has no file. If **any** part is described but not coded, Run does no code
+  A part with only a description (§9.1) has no file. Only parts that need a file count (compute,
+  store, cache, topic, scheduler); a description on a client, proxy or external part is simply ignored. If **any** such
+  part is described but not coded, Run does no code
   stage at all and shows the canvas-only check of §9.1 instead, and Submit gives **Compile Error** naming every such
   part ("menu_service is described, not coded"). Coded parts are never judged on their own while others are missing.
 - **Restricted Python**, so reader code can't reach the interpreter's internals (`sys`, frames, other modules' state),
@@ -290,7 +292,11 @@ Runtime checks:
   backstop, so a design inside the budgets never meets the backstop. A starting point to measure against: 200,000
   lines per scenario, 2,000,000 per submission. Memory: 256 MB of WebAssembly memory per submission, measured on a
   worker that starts fresh for every submission (§6.1), so earlier readers' memory never counts; over it:
-  **Memory Limit Exceeded**, naming the scenario that was running.
+  **Memory Limit Exceeded**, naming the scenario that was running. WebAssembly memory never shrinks, so the mark is
+  for the whole submission: memory a design leaks in one scenario still counts in the next. Submit therefore runs the
+  visible scenarios first, in the same order as Run, so a visible test's memory outcome is the same in both; only
+  hidden ones (which come after) can be pushed over by what earlier scenarios left, and the reference designs of each
+  problem must peak well under the limit (§8.4).
 - Runtime Error, a scenario's Time Limit Exceeded, Memory Limit Exceeded and Judge Timeout (below) are reported as such
   for **visible** tests only. A hidden scenario that fails in any way, including running out of memory or meeting the
   backstop while it runs, gives the combined hidden outcome of §7.2, because the reader's code can choose to fail in
@@ -344,11 +350,12 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
   many reads a miss costs. Every scenario starts cold, so each cached function misses at least once. The scale
   stage then uses the **problem's** hit ratio for that function (`functions[].hitRatio`, §8.1), never the cache's
   `hitRatio` setting on the canvas: like traffic, how cacheable the data is belongs to the problem, not to the reader.
-  A cache only counts when the trace shows it both read and filled, and its own settings limit what it earns: the hit
+  A cache only counts when some trace reads it and some trace fills it (any traced `set` on it, from any
+  function, handler or schedule), and its own settings limit what it earns: the hit
   ratio used is the problem's `hitRatio` x min(1, `max_items` / the function's `workingSet`) x min(1, `ttl_seconds` /
   the function's `ttlFullSeconds`), where the TTL used is the shortest of the file's `ttl_seconds`
-  and every `ttl=` the function's trace passed to `set`, no TTL at all counts as 1, and no `max_items` (no size
-  limit) counts as 1. So `Cache(ttl_seconds=1,
+  and every `ttl=` passed to `set` on that cache in any trace (so a short TTL set by a handler counts too), no TTL at all counts as 1, and no `max_items` (no size
+  limit) counts as 1. Functions sharing one cache share its `max_items` in proportion to their `workingSet`s. So `Cache(ttl_seconds=1,
   max_items=1)` earns almost nothing, and a cache sized for the working set earns the problem's full ratio.
 - **Scheduled functions** are traced when an `advance` step makes their schedule fire.
 - Every contract function has a profile (a visible test calls each one successfully, §8.1). A reader's **handler or schedule that no
@@ -532,7 +539,9 @@ not the interpreter**:
   lease); another Submit meanwhile gets
   `429 { error: "submission_pending" }`. The database enforces it, so two Submits sent at once can't both get in: such
   rows carry `pending: true` (removed when the row is done), with a unique index on `userId` limited to them; the
-  insert's duplicate-key error becomes the same `429`. At most 10 readers wait in all (a soft limit: a count before
+  insert's duplicate-key error becomes the same `429` when it is on that index; on the `(userId, clientId)` index it
+  means a retry raced the first request, so the API reads that submission and returns it (or `409 client_id_reused`
+  for another problem's). At most 10 readers wait in all (a soft limit: a count before
   the insert, so Submits arriving in the same moment can take it a few over, which only lengthens the wait); beyond that, `503 { error: "judge_busy" }`
   with `Retry-After`. Submissions are judged in the background (§10), so no HTTP request waits for the queue.
 
