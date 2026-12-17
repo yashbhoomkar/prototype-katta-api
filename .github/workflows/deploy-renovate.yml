@@ -175,7 +175,10 @@ jobs:
                 sudo -n systemctl restart "judge-runner@$n"
                 ok=0; for attempt in $(seq 1 30); do if sudo -n test -S "/run/judge-runner/$n/sock"; then ok=1; break; fi; sleep 1; done
                 [ "$ok" = 1 ] || { echo "judge-runner@$n did not open its socket"; sudo -n journalctl -u "judge-runner@$n" -n 40 --no-pager; return 1; }
-                app test -w "/run/judge-runner/$n/sock" || { echo "the API user cannot write to /run/judge-runner/$n/sock (is it in the group $RUNNER_GROUP?)"; return 1; }
+                # checked with exactly the groups the API service gets (its drop-in's SupplementaryGroups), not `sudo -u`, whose
+                # group list comes from the group records and can miss a just-added membership; on failure the modes are printed
+                sudo -n setpriv --reuid=techkatta --regid=techkatta --groups="$RUNNER_GROUP" test -w "/run/judge-runner/$n/sock" || {
+                  echo "the API user cannot write to /run/judge-runner/$n/sock"; sudo -n ls -ld /run/judge-runner "/run/judge-runner/$n" "/run/judge-runner/$n/sock"; id techkatta; return 1; }
               done; }
 
             # Never touch production or the prototype: refuse if any renovate path equals one of theirs.
