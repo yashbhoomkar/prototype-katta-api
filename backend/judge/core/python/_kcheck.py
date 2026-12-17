@@ -17,6 +17,9 @@ _BAD_PREFIXES = ('gi_', 'cr_', 'ag_', 'tb_', 'f_', 'co_')
 _BAD_SUFFIXES = ('_code', '_frame')
 # Why: Literal["a"] and Annotated[int, "doc"] take strings that are data, not code
 _STRING_OK_IN = frozenset(['Literal', 'Annotated'])
+# Why: `Cls.mro()` lists the base classes of a library class, and the first base of our datetime subclass is the real C
+# datetime whose now() reads the host clock; it is the one public (no underscore) name that leads to a class's bases
+_BAD_NAMES = frozenset(['mro'])
 
 
 def _is_zero_arg_super(node):
@@ -34,6 +37,8 @@ def _attr_problem(attr, ctx, value):
         return "the attribute '" + attr + "' is not allowed (names that start with __ lead to the interpreter's internals)"
     if attr.startswith(_BAD_PREFIXES) or attr.endswith(_BAD_SUFFIXES):
         return "the attribute '" + attr + "' is not allowed (frame, code and traceback attributes are out)"
+    if attr in _BAD_NAMES:
+        return "the attribute '" + attr + "' is not allowed (it leads to the base classes of a library class)"
     return None
 
 
@@ -41,6 +46,8 @@ class _Checker(ast.NodeVisitor):
     def __init__(self):
         self.errors = []
         self.imported = set()
+        # the `super` names that are the function of a zero-argument `super()` call; any other use of the name is out
+        self.plain_super = set()
 
     def error(self, node, message):
         self.errors.append((getattr(node, 'lineno', 1), getattr(node, 'col_offset', 0) + 1, message))
@@ -67,6 +74,20 @@ class _Checker(ast.NodeVisitor):
 
     def visit_Name(self, node):
         self._name_ok(node.id, node, node.ctx)
+        if node.id == 'super' and id(node) not in self.plain_super:
+            # Why: JUDGE.md 5.1 allows only the zero-argument form. `super(datetime, datetime).now()` skips the clock
+            # subclass and reaches the real C datetime, so the name may not be passed around or called with arguments.
+            # The message starts with "the name" so it sorts after the attribute messages when both are on one line.
+            self.error(node, "the name 'super' is only allowed as the zero-argument call super()")
+
+    def visit_Call(self, node):
+        if _is_zero_arg_super(node):
+            self.plain_super.add(id(node.func))
+        elif isinstance(node.func, ast.Name) and node.func.id == 'super':
+            # reported here with the call's position; the name itself is then not reported a second time
+            self.plain_super.add(id(node.func))
+            self.error(node, "the call super(...) with arguments is not allowed (write the zero-argument super())")
+        self.generic_visit(node)
 
     def visit_arg(self, node):
         self._name_ok(node.arg, node)

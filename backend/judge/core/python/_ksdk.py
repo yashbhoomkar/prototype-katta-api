@@ -3,6 +3,7 @@
 # thin layer that forwards to the JavaScript engine (the "bridge"), so the in-memory parts, the counts and the stack all
 # live outside Python, where reader code cannot touch them (JUDGE.md 6.1). Harness code, never loaded as a reader module.
 import json
+import weakref
 import dataclasses
 import annotationlib
 
@@ -191,96 +192,105 @@ def log(*args):
 
 
 # ---- stores ----
+# Why the objects below keep nothing on themselves: reader code can read any attribute that has no `__` in front, and
+# write to anything it can read (`db('s')._tables['Orders'] = fake` would change the object every service copy shares, and
+# the `_stores` cache below kept it across restarts). So each SDK object has no attribute at all (`__slots__` with only the
+# weak reference), its state lives in this table that only harness code can reach, and a name with an underscore is always
+# an AttributeError. The methods are public API names; helpers are module functions, not methods.
+_STATE = weakref.WeakKeyDictionary()
+
+
+def _restore(floats, value):
+    # Why remember the float fields: JSON has one number type, so 25.0 comes back from the engine as 25; a field
+    # declared `float` is turned back into a float on the way out so reader code sees the type it declared.
+    if not floats:
+        return value
+    if isinstance(value, list):
+        for row in value:
+            _restore(floats, row)
+    elif isinstance(value, dict):
+        for f in floats:
+            v = dict.get(value, f)
+            if type(v) is int:
+                dict.__setitem__(value, f, float(v))
+    return value
+
+
+def _table_do(table, op, *args):
+    # Why a function and not a method: a method called _do would be an underscore attribute a reader could call
+    store, _kind, name, floats, _ops = _STATE[table]
+    return _restore(floats, _send('db', {'store': store, 'table': name, 'op': op, 'args': list(args)}))
+
 
 class _TableBase:
-    __slots__ = ('_store', '_kind', '_name', '_floats', '_ops')
+    __slots__ = ('__weakref__',)
 
     def __init__(self, store, kind, name, tdef, ops):
-        self._store = store
-        self._kind = kind
-        self._name = name
-        self._ops = ops
-        # Why remember the float fields: JSON has one number type, so 25.0 comes back from the engine as 25; a field
-        # declared `float` is turned back into a float on the way out so reader code sees the type it declared.
-        self._floats = tuple(f['name'] for f in tdef['fields'] if f.get('type') == 'float')
-
-    def _do(self, op, *args):
-        return self._restore(_send('db', {'store': self._store, 'table': self._name, 'op': op, 'args': list(args)}))
-
-    def _restore(self, value):
-        if not self._floats:
-            return value
-        if isinstance(value, list):
-            for row in value:
-                self._restore(row)
-        elif isinstance(value, dict):
-            for f in self._floats:
-                v = dict.get(value, f)
-                if type(v) is int:
-                    dict.__setitem__(value, f, float(v))
-        return value
+        # Why a tuple in _STATE: the table's name, kind and float fields are all it needs, and none is an attribute
+        _STATE[self] = (store, kind, name, tuple(f['name'] for f in tdef['fields'] if f.get('type') == 'float'), ops)
 
     def __getattr__(self, op):
         # Why this message: JUDGE.md 3.2 says any other operation is an AttributeError naming the store kind
-        raise AttributeError(self._kind + " store '" + self._store + "' has no operation '" + op + "' (it has " + ', '.join(self._ops) + ")")
+        store, kind, _name_, _floats, ops = _STATE[self]
+        raise AttributeError(kind + " store '" + store + "' has no operation '" + op + "' (it has " + ', '.join(ops) + ")")
 
 
 class _BasicTable(_TableBase):
     __slots__ = ()
 
     def insert(self, row):
-        return self._do('insert', row)
+        return _table_do(self, 'insert', row)
 
     def get(self, key):
-        return self._do('get', key)
+        return _table_do(self, 'get', key)
 
     def update(self, key, **fields):
-        return self._do('update', key, fields)
+        return _table_do(self, 'update', key, fields)
 
     def delete(self, key):
-        return self._do('delete', key)
+        return _table_do(self, 'delete', key)
 
     def find(self, **equals):
-        return self._do('find', equals)
+        return _table_do(self, 'find', equals)
 
     def find_one(self, **equals):
-        return self._do('find_one', equals)
+        return _table_do(self, 'find_one', equals)
 
 
 class _TransactionalTable(_BasicTable):
     __slots__ = ()
 
     def update_if(self, key, expect, **fields):
-        return self._do('update_if', key, expect, fields)
+        return _table_do(self, 'update_if', key, expect, fields)
 
 
 class _KvTable(_TableBase):
     __slots__ = ()
 
     def put(self, row):
-        return self._do('put', row)
+        return _table_do(self, 'put', row)
 
     def get(self, key):
-        return self._do('get', key)
+        return _table_do(self, 'get', key)
 
     def delete(self, key):
-        return self._do('delete', key)
+        return _table_do(self, 'delete', key)
 
 
 class _Transaction:
     # Why a context manager: `with db("x").transaction():` is all-or-nothing, and an exception inside must roll back
     # (JUDGE.md 5.3). The rollback happens in the engine's store, so nothing in Python can skip it.
-    __slots__ = ('_store',)
+    __slots__ = ('__weakref__',)
 
     def __init__(self, store):
-        self._store = store
+        _STATE[self] = store
 
     def __enter__(self):
-        _send('tx', {'store': self._store, 'action': 'begin'})
+        _send('tx', {'store': _STATE[self], 'action': 'begin'})
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        _send('tx', {'store': self._store, 'action': 'rollback' if exc_type is not None else 'commit'})
+        _send('tx', {'store': _STATE[self], 'action': 'rollback' if exc_type is not None else 'commit'})
         return False
 
 
@@ -293,24 +303,25 @@ _OPS = {
 
 
 class _Store:
-    __slots__ = ('_name', '_kind', '_family', '_tables')
+    __slots__ = ('__weakref__',)
 
     def __init__(self, name, info):
-        self._name = name
-        self._kind = info['kind']
-        self._family = info['family']
-        cls = _TABLE_CLASSES[self._family]
-        self._tables = {t: cls(name, self._kind, t, tdef, _OPS[self._family]) for t, tdef in info['tables'].items()}
+        # Why the tables are built here once: db() caches the store, so a table proxy is made once per store and scenario
+        cls = _TABLE_CLASSES[info['family']]
+        tables = {t: cls(name, info['kind'], t, tdef, _OPS[info['family']]) for t, tdef in info['tables'].items()}
+        _STATE[self] = (name, info['kind'], info['family'], tables)
 
     def __getattr__(self, name):
-        tables = object.__getattribute__(self, '_tables')
-        if name in tables:
-            return tables[name]
-        if name == 'transaction' and self._family == 'transactional':
-            return lambda: _Transaction(self._name)
-        if name[:1].isupper():
-            raise AttributeError("store '" + self._name + "' has no table '" + name + "' (it has " + ', '.join(tables) + ")")
-        raise AttributeError(self._kind + " store '" + self._name + "' has no operation '" + name + "'; operations belong to its tables: db('" + self._name + "')." + (next(iter(tables), 'Table')) + "." + name + "(...)")
+        store, kind, family, tables = _STATE[self]
+        # Why underscore names are refused before the table lookup: nothing with an underscore is part of the SDK
+        if name[:1] != '_':
+            if name in tables:
+                return tables[name]
+            if name == 'transaction' and family == 'transactional':
+                return lambda: _Transaction(store)
+            if name[:1].isupper():
+                raise AttributeError("store '" + store + "' has no table '" + name + "' (it has " + ', '.join(tables) + ")")
+        raise AttributeError(kind + " store '" + store + "' has no operation '" + name + "'; operations belong to its tables: db('" + store + "')." + (next(iter(tables), 'Table')) + "." + name + "(...)")
 
 
 _stores = {}
@@ -327,19 +338,20 @@ def db(store):
 # ---- caches, externals ----
 
 class _CacheProxy:
-    __slots__ = ('_name',)
+    # Why no attribute: see _STATE
+    __slots__ = ('__weakref__',)
 
     def __init__(self, name):
-        self._name = name
+        _STATE[self] = name
 
     def get(self, key):
-        return _send('cache', {'name': self._name, 'op': 'get', 'key': key})
+        return _send('cache', {'name': _STATE[self], 'op': 'get', 'key': key})
 
     def set(self, key, value, ttl=None):
-        return _send('cache', {'name': self._name, 'op': 'set', 'key': key, 'value': value, 'ttl': ttl})
+        return _send('cache', {'name': _STATE[self], 'op': 'set', 'key': key, 'value': value, 'ttl': ttl})
 
     def delete(self, key):
-        return _send('cache', {'name': self._name, 'op': 'delete', 'key': key})
+        return _send('cache', {'name': _STATE[self], 'op': 'delete', 'key': key})
 
 
 def cache(name):
@@ -347,13 +359,16 @@ def cache(name):
 
 
 class _ExternalProxy:
-    __slots__ = ('_name',)
+    # Why no attribute: see _STATE
+    __slots__ = ('__weakref__',)
 
     def __init__(self, name):
-        self._name = name
+        _STATE[self] = name
 
     def __getattr__(self, fn):
-        name = object.__getattribute__(self, '_name')
+        if fn[:1] == '_':
+            raise AttributeError("an external service has no attribute '" + fn + "'")
+        name = _STATE[self]
 
         def invoke(*args):
             return _send('external', {'name': name, 'fn': fn, 'args': list(args)})
@@ -365,7 +380,8 @@ def external(name):
 
 
 def _reset():
-    # Why: stores are cached per scenario (db() is one bridge call per store, not one per use); a new scenario is a new world
+    # Why: stores are cached per scenario (db() is one bridge call per store, not one per use); a new scenario is a new
+    # world, and a restart (_krt.unload) also starts the proxies anew so nothing built before it is reused after it
     _stores.clear()
 
 
@@ -519,28 +535,60 @@ class Table(Record):
 
 # ---- the problem's record types (the `contract` module) ----
 
-def _make_record_type(name, fields):
+def _make_record_type(name, fields, registry=None):
     # Why generated classes: JUDGE.md 3.1 says "building one (Order(...)) checks the problem's required fields"; the
     # field list comes from the judge file, so the classes are made when a submission starts.
+    # Why the declared types are kept: a record built from plain data (a call argument, or Order(items=[{...}])) turns
+    # its fields into the declared record types too, so order.items[0] is an OrderItem and not a bare Record.
+    # `registry` is the table of the problem's record types, read when a record is built (the types refer to each other).
     required = tuple(fields)
+    declared = dict(fields)
 
     def __init__(self, *args, **kw):
         dict.__init__(self, *args, **kw)
         missing = [f for f in required if f not in self]
         if missing:
             raise TypeError(name + " is missing " + ', '.join(missing))
-    return type(name, (Record,), {'__init__': __init__, '__slots__': (), '_katta_fields': required, '__module__': 'contract'})
+        if registry is not None:
+            _convert_fields(self, declared, registry)
+    return type(name, (Record,), {'__init__': __init__, '__slots__': (), '_katta_fields': required, '_katta_types': declared, '__module__': 'contract'})
+
+
+def _convert_fields(rec, declared, types):
+    # Why a new value per field: a list the reader passed in is the reader's own and is not changed behind its back
+    for f, tstr in declared.items():
+        v = dict.get(rec, f, _MISSING)
+        if v is not _MISSING and isinstance(v, (dict, list)):
+            dict.__setitem__(rec, f, _convert(v, tstr, types))
+
+
+def _optional_inner(tstr):
+    # the spellings of "or None": Optional[X], optional[X], X | None
+    for pre in ('Optional[', 'optional['):
+        if tstr.startswith(pre) and tstr.endswith(']'):
+            return tstr[len(pre):-1].strip()
+    if tstr.endswith('| None'):
+        return tstr[:-6].strip()
+    return None
 
 
 def _convert(value, tstr, types):
     # Why: JUDGE.md 3.1 says the harness turns each contract argument into the problem's type (items arrives as a list
-    # of OrderItem). Unknown or builtin type names pass the value through.
+    # of OrderItem). It goes all the way down: list[...], optional types, and the fields of a record whose declared
+    # types are records or lists of them. Unknown or builtin type names pass the value through.
+    tstr = tstr.strip()
+    inner = _optional_inner(tstr)
+    if inner is not None:
+        return value if value is None else _convert(value, inner, types)
     if tstr.startswith('list[') and tstr.endswith(']') and isinstance(value, list):
         inner = tstr[5:-1]
         return [_convert(v, inner, types) for v in value]
     cls = types.get(tstr)
     if cls is not None and isinstance(value, dict):
+        if type(value) is cls:
+            return value  # already built as this type, so its fields were converted when it was built
         rec = Record.__new__(cls)
         dict.__init__(rec, value)
+        _convert_fields(rec, cls._katta_types, types)
         return rec
     return value

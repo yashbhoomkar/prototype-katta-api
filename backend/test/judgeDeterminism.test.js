@@ -5,6 +5,8 @@
 // make the same submission Accepted in one place and Wrong Answer in the other.
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const path = require('path')
+const { execFile } = require('child_process')
 const { judge, runService } = require('./judgeKit')
 
 // runs steps against one file and returns only what a reader could observe: step values and errors
@@ -109,6 +111,109 @@ def t():
   assert.deepEqual(v[0].slice(0, 2), ['1970-01-01T00:00:00', '1970-01-02T00:00:00'])
 })
 
+// Why a table of routes: the real datetime classes read the host clock in now(), today() and utcnow(), and a classmethod
+// can be called on any instance of the class, so every way to get a datetime or date must give the clock subclass
+const CLOCK_ROUTES = [
+  ['datetime.min', 'D.min.now()'],
+  ['datetime.max', 'D.max.utcnow()'],
+  ['datetime.min today', 'D.min.today()'],
+  ['date.min', 'd.min.today()'],
+  ['date.max', 'd.max.today()'],
+  ['datetime.date()', 'D.now().date().today()'],
+  ['datetime + timedelta', '(D.now() + td).now()'],
+  ['datetime - timedelta', '(D.now() - td).utcnow()'],
+  ['timedelta + datetime', '(td + D.now()).now()'],
+  ['datetime.replace', 'D.now().replace(year=2030).now()'],
+  ['datetime.combine', 'D.combine(d.today(), datetime.time()).now()'],
+  ['datetime.fromisoformat', 'D.fromisoformat("2020-01-01").now()'],
+  ['datetime.fromtimestamp', 'D.fromtimestamp(0).now()'],
+  ['datetime.utcfromtimestamp', 'D.utcfromtimestamp(0).now()'],
+  ['datetime.fromordinal', 'D.fromordinal(5).now()'],
+  ['datetime.fromisocalendar', 'D.fromisocalendar(2020, 1, 1).now()'],
+  ['astimezone()', 'D.now().astimezone().now()'],
+  ['astimezone(tz)', 'D.now().astimezone(datetime.timezone(datetime.timedelta(hours=2))).now()'],
+  ['timezone.fromutc', 'datetime.timezone.utc.fromutc(D.now().replace(tzinfo=datetime.timezone.utc)).now()'],
+  ['now(tz)', 'D.now(datetime.timezone.utc).now()'],
+  ['date + timedelta', '(d.today() + td).today()'],
+  ['date.replace', 'd.today().replace(day=1).today()'],
+  ['date.fromordinal', 'd.fromordinal(5).today()'],
+  ['date.fromisoformat', 'd.fromisoformat("2020-01-01").today()'],
+  ['date.fromtimestamp', 'd.fromtimestamp(0).today()'],
+  ['a reader subclass', 'Mine.now()'],
+  ['a reader subclass instance', 'Mine.now().replace(year=2031).now()']
+]
+
+test('every datetime and date a reader can get reads the virtual clock, whichever route it came by', async () => {
+  const lines = CLOCK_ROUTES.map(([name, expr]) => `    out[${JSON.stringify(name)}] = str(${expr})`).join('\n')
+  const source = `
+import datetime
+class Mine(datetime.datetime):
+    pass
+def t():
+    D = datetime.datetime
+    d = datetime.date
+    td = datetime.timedelta(days=1)
+    out = {}
+${lines}
+    return out
+`
+  const sc = await runService(source, [['t'], { advance: '90s' }, ['t']])
+  assert.ok(sc.steps, JSON.stringify(sc))
+  for (const step of [sc.steps[0], sc.steps[2]]) {
+    assert.equal(step.ok, true, JSON.stringify(step.error))
+    for (const [name] of CLOCK_ROUTES) {
+      // each route ends in now(), today() or utcnow(): the answer is the virtual 2026-01-01 and never the host's date
+      assert.match(step.value[name], /^2026-01-01( 00:0[01]:\d\d)?$/, `${name} gave ${step.value[name]}`)
+    }
+  }
+  assert.equal(sc.steps[2].value['datetime.min'], '2026-01-01 00:01:30')
+})
+
+// Why: a value of the base C class anywhere would have a now() or today() that reads the host clock
+test('min, max and the results of arithmetic and conversions are instances of the datetime classes the reader imported', async () => {
+  const source = `
+import datetime
+def t():
+    D = datetime.datetime
+    d = datetime.date
+    td = datetime.timedelta(days=1)
+    n = D.now()
+    pairs = [(D.min, D), (D.max, D), (d.min, d), (d.max, d), (n.date(), d), (n + td, D), (n - td, D), (n.replace(day=2), D), (n.astimezone(), D), (D.combine(n.date(), n.time()), D), (D.fromisoformat("2020-01-01"), D), (d.today() + td, d), (D.fromtimestamp(0), D), (d.fromtimestamp(0), d)]
+    return [type(v) is cls for v, cls in pairs]
+`
+  const v = await observe(source)
+  assert.deepEqual(v[0], v[0].map(() => true))
+})
+
+// Why: the real C datetime is only reachable by naming a base class, and these are the two ways to do it without an underscore name
+test('no route to a base class of datetime is left: mro() and super(...) with arguments do not compile', async () => {
+  for (const source of ['import datetime\ndef t():\n    return datetime.datetime.mro()[1].now()\n', 'import datetime\ndef t():\n    return super(datetime.datetime, datetime.datetime).now()\n', 'import datetime\ndef t():\n    s = super\n    return s(datetime.datetime, datetime.datetime).now()\n']) {
+    const r = await runService(source, [['t']])
+    assert.equal(r.stage, 'compile', source)
+  }
+})
+
+// Why a child process per zone: Node reads TZ when it starts, and Pyodide's C library takes the zone from it, so a
+// naive timestamp() or astimezone() would differ between the browser and the server (JUDGE.md 6, determinism)
+const runUnderZone = (tz) =>
+  new Promise((resolve, reject) => {
+    execFile(process.execPath, [path.join(__dirname, 'judgeTzProbe.js')], { env: { ...process.env, TZ: tz }, timeout: 120000 }, (err, stdout, stderr) => (err ? reject(new Error(`${err.message}\n${stderr}`)) : resolve(JSON.parse(stdout))))
+  })
+
+// Why: the answers must be the ones of UTC, so the browser (any zone) and the server give the same verdict
+test('datetime gives the same answers under different machine time zones (a naive value is UTC)', async () => {
+  const zones = ['Asia/Kolkata', 'America/Los_Angeles', 'UTC']
+  const runs = await Promise.all(zones.map(runUnderZone))
+  // the zones really differed in the child processes, or this test would prove nothing
+  assert.equal(new Set(runs.map((r) => r.offset)).size, 3, JSON.stringify(runs.map((r) => r.offset)))
+  assert.deepEqual(runs[0].value, runs[1].value)
+  assert.deepEqual(runs[0].value, runs[2].value)
+  assert.equal(runs[0].value.naive_timestamp, 86400 + 3 * 3600 + 4 * 60 + 5)
+  assert.equal(runs[0].value.naive_astimezone, '1970-01-02T03:04:05+00:00')
+  assert.equal(runs[0].value.naive_astimezone_tz, '1970-01-02T00:04:05-03:00')
+  assert.equal(runs[0].value.now_timestamp, 1767225600)
+})
+
 test('uuid4 and uuid1 come from the id generator, so they repeat from run to run', async () => {
   const source = 'import uuid\ndef t():\n    return [str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid1())]\n'
   const a = await observe(source)
@@ -116,6 +221,30 @@ test('uuid4 and uuid1 come from the id generator, so they repeat from run to run
   assert.deepEqual(a, b)
   assert.notEqual(a[0][0], a[0][1])
   assert.match(a[0][0], /^[0-9a-f-]{36}$/)
+})
+
+test('every uuid generator, the time- and random-based ones of Python 3.14 included, comes from the id generator', async () => {
+  // Why: uuid6 and uuid7 read the clock and uuid7 and uuid8 os.urandom; they are replaced like uuid1 and uuid4
+  const source = `
+import uuid
+def t():
+    a = [uuid.uuid1(), uuid.uuid4(), uuid.uuid6(), uuid.uuid7(), uuid.uuid8()]
+    b = [uuid.uuid7(), uuid.uuid8(), uuid.uuid8(1, 2, 3), uuid.uuid3(uuid.NAMESPACE_DNS, "x"), uuid.uuid5(uuid.NAMESPACE_DNS, "x")]
+    return [[str(u) for u in a], [u.version for u in a], [str(u) for u in b]]
+`
+  const first = await observe(source)
+  const second = await observe(source)
+  assert.deepEqual(first, second, 'the same ids in every run')
+  const [ids, versions, more] = first[0]
+  assert.deepEqual(versions, [1, 4, 6, 7, 8])
+  assert.equal(new Set([...ids, ...more.slice(0, 2)]).size, 7, 'every call gives a new id')
+  assert.equal(more[2], '00000000-0001-8002-8000-000000000003', 'parts the reader gives uuid8 are used as given')
+})
+
+test('the uuid view has no generator that is not routed to the id generator', async () => {
+  // Why a pinned list: a new Python version that adds a time- or random-based generator must be looked at, not inherited
+  const v = await observe('import uuid\ndef t():\n    return sorted(n for n in dir(uuid) if n.startswith("uuid") or n in ("getnode", "main"))\n')
+  assert.deepEqual(v[0], ['getnode', 'uuid1', 'uuid3', 'uuid4', 'uuid5', 'uuid6', 'uuid7', 'uuid8'])
 })
 
 test('new_id is a deterministic sequence per scenario and restarts with each scenario', async () => {

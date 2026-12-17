@@ -165,9 +165,11 @@ The only way the reader's code reaches other parts. The same names in the browse
   network. Changing an object after storing it does not change the stored row.
 - Allowed imports: the `katta` and `contract` modules and a short list of the standard library (`math`, `json`, `re`,
   `datetime`, `dataclasses`, `typing`, `enum`, `collections`, `itertools`, `functools`, `heapq`, `bisect`, `decimal`,
-  `uuid` with ids replaced by `new_id`, and `random`, seeded). The `datetime` a reader imports is a
+  `uuid` with ids replaced by `new_id` (`uuid1`, `uuid4`, `uuid6`, `uuid7` and `uuid8` all come from the id generator), and `random`, seeded). The `datetime` a reader imports is a
   wrapper module: its `datetime` and `date` are subclasses of the real ones whose `now()`, `today()` and `utcnow()`
-  read the virtual clock (the C types can't be patched in place). `random` is seeded: `random.seed()` with no argument, and every `random.Random()` made without a seed, use the fixed
+  read the virtual clock (the C types can't be patched in place); every `datetime` or `date` a reader can get is one of these
+  subclasses (`min`, `max`, `.date()`, arithmetic, `replace`, `astimezone`, `fromisoformat` and the rest), and a naive value is UTC
+  for `timestamp()` and `astimezone()`, so nothing depends on the time zone of the machine. `random` is seeded: `random.seed()` with no argument, and every `random.Random()` made without a seed, use the fixed
   seed (the harness replaces `Random.seed`, which `Random.__init__` calls), the functions a reader calls on the module
   (`random.choice` and the like) belong to a generator made for each service copy each time its modules load, seeded from the fixed seed, the
   part and the copy's index so two copies don't draw the same numbers (so it is
@@ -204,6 +206,9 @@ gives the verdict. Run and Submit use the same code (§6).
     and `if __name__ == "__main__":` is fine. `self.__dict__`, `__class__` and the rest stay out (they lead to
     `__subclasses__()` and the importer); the templates show the usual alternatives (`type(x).__name__`,
     `dataclasses.asdict(x)`);
+  - `super` only as the zero-argument call `super()` (never `super(A, self)`, and the name is not passed around), and no
+    attribute called `mro` (`Cls.mro()` lists a library class's real bases; the real C `datetime` among them would read
+    the host clock);
   - no frame, code or traceback attributes, by pattern rather than by list: any attribute starting `gi_`, `cr_`,
     `ag_`, `tb_`, `f_` or `co_`, or ending `_code` or `_frame` (so `gi_code.replace(...)` is out too);
   - no string annotations (`x: "Order"`), since a library may evaluate them as code later; `from __future__` is out
@@ -315,8 +320,8 @@ back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
 |---|---|
 | `call` | Calls a contract function as a given client app, with arguments; `as` names the result for later steps (`$o1.id`) |
 | `expect` | On the last result: a partial match (`{status: "paid"}`), a type (`"$str"`), or an error code (`{error: "payment_failed"}`) |
-| `deliver` | Delivers waiting messages until none are left (handlers can publish more), at most 1,000 |
-| `advance` | Moves the virtual clock (`"10m"`): TTLs expire, schedules fire |
+| `deliver` | Delivers waiting messages until none are left (handlers can publish more), at most 1,000; a `UserError` from a handler (or from a schedule during `advance`) is recorded in the step's `userErrors` and the step carries on |
+| `advance` | Moves the virtual clock (`"10m"`): TTLs expire, schedules fire (at most 1,000 runs per step; after that the schedules jump past the end of the step and the result carries a harness note, which is not the reader's failure) |
 | `fault` | Scripts the next behaviour of an external mock, makes a topic deliver twice, **flushes every cache**, or **restarts every service** (module globals reset) |
 | `expect_external` | How many times an external function was called, optionally with matching arguments |
 | `expect_query` | Calls a contract read function and compares, for checks like "the history shows every status in order" |

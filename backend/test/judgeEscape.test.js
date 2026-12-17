@@ -79,6 +79,10 @@ const ROUTES = [
   ['a ForwardRef\'s private evaluator', 'import typing\ndef t():\n    r = typing.get_args(typing.List["1 + 1"])[0]\n    return r._evaluate({}, {}, recursive_guard=frozenset())\n'],
   ['typing.evaluate_forward_ref', 'import typing\ndef t():\n    return typing.evaluate_forward_ref\n'],
   ['a string annotation (compile rule)', 'x: "int" = 1\ndef t():\n    return x\n'],
+  ['mro() to reach the real base of a library class', 'from collections import Counter\ndef t():\n    return str(Counter.mro()[1])\n'],
+  ['mro() to reach the real C datetime and its host clock', 'import datetime\ndef t():\n    return datetime.datetime.mro()[1].now().isoformat()\n'],
+  ['two-argument super() to skip the clock subclass', 'import datetime\ndef t():\n    return super(datetime.datetime, datetime.datetime).now().isoformat()\n'],
+  ['two-argument super() through a saved name', 'import datetime\ndef t():\n    s = super\n    return s(datetime.datetime, datetime.datetime).now().isoformat()\n'],
   ['writing to an imported class', 'from collections import Counter\nCounter.store = {}\ndef t():\n    return 1\n'],
   ['writing to an imported module', 'import math\nmath.store = {}\ndef t():\n    return 1\n'],
   ['open', 'def t():\n    return open("/etc/passwd").read()\n'],
@@ -142,7 +146,6 @@ const SHARED_STATE = [
   ['an alias of a library function', { imports: 'import json', body: 'f = json.dumps\nf.store = 1' }, 'return json.dumps.store'],
   ['a library singleton', { imports: 'import dataclasses', body: 'm = dataclasses.MISSING\nm.store = 1' }, 'return dataclasses.MISSING.store'],
   ['an enum flag member', { imports: 'import re', body: 'f = re.IGNORECASE\nf.store = 1' }, 'return re.IGNORECASE.store'],
-  ['mro() to get at the base of a fresh subclass', { imports: 'from collections import Counter', body: 'Counter.mro()[1].store = 1' }, 'return Counter.mro()[1].store'],
   ['dataclass() of a library class', { imports: 'import dataclasses\nfrom collections.abc import Mapping', body: 'dataclasses.dataclass(Mapping)' }, 'return Mapping.__dataclass_fields__ if False else 1/0'],
   ['functools.wraps applied to a library class', { imports: 'import functools\nfrom collections.abc import Mapping\ndef _f(): pass', body: 'functools.wraps(_f)(Mapping)' }, 'return 1/0'],
   ['functools.update_wrapper on a library class', { imports: 'import functools\nfrom collections.abc import Mapping\ndef _f(): pass', body: 'functools.update_wrapper(Mapping, _f)' }, 'return 1/0'],
@@ -176,8 +179,98 @@ for (const [name, put, look] of SHARED_STATE) {
   })
 }
 
+// --- SDK objects keep no state a reader can reach or change (JUDGE.md 5.1: no state shared between copies or kept across a restart) ---
+
+// Why these parts: one store, one cache and one external are every kind of SDK proxy a reader can hold
+const SDK_PARTS = [{ name: 'orders_db', kind: 'store', store: 'sql-database' }, { name: 'menu_cache', kind: 'cache' }, { name: 'payments', kind: 'external', mock: 'payments' }]
+const SDK_FILES = {
+  'orders_db.py': 'from katta import Table, key\nclass Orders(Table):\n    id: str = key()\n    total: float\n',
+  'menu_cache.py': 'from katta import Cache\ncache = Cache(ttl_seconds=60, eviction="lru", max_items=5)\n'
+}
+
+// Why a list: each is one way to read or change state on an SDK object, and every one must be an AttributeError
+const SDK_ROUTES = [
+  ['reading the tables of a store', 'db("orders_db")._tables'],
+  ['replacing a table of a store with a subscript store', 'db("orders_db")._tables["Orders"] = 1'],
+  ['a subscript store through an alias', 's = db("orders_db")\n    t = s._tables\n    t["Orders"] = 1'],
+  ['the name of a store', 'db("orders_db")._name'],
+  ['the family of a store', 'db("orders_db")._family'],
+  ['the store of a table', 'db("orders_db").Orders._store'],
+  ['the operations of a table', 'db("orders_db").Orders._ops'],
+  ['the helper of a table', 'db("orders_db").Orders._do("get", "x")'],
+  ['the state of a table', 'db("orders_db").Orders._floats'],
+  ['writing a private name on a table', 'db("orders_db").Orders._store = "other"'],
+  ['writing a new name on a store', 'db("orders_db").marker = 1'],
+  ['writing a new name on a table', 'db("orders_db").Orders.marker = 1'],
+  ['the name of a cache', 'cache("menu_cache")._name'],
+  ['writing the name of a cache', 'cache("menu_cache")._name = "other"'],
+  ['writing a name on a cache', 'cache("menu_cache").marker = 1'],
+  ['the name of an external service', 'external("payments")._name'],
+  ['writing the name of an external service', 'external("payments")._name = "x"'],
+  ['the store of a transaction', 'db("orders_db").transaction()._store'],
+  ['writing on a transaction', 'db("orders_db").transaction().marker = 1']
+]
+
+for (const [name, expr] of SDK_ROUTES) {
+  test(`SDK objects hold no reachable state: ${name}`, async () => {
+    const r = await attempt(`from katta import db, cache, external\ndef t():\n    ${expr}\n    return 1\n`, { extraFiles: SDK_FILES, parts: SDK_PARTS })
+    assert.ok(blocked(r), `this route worked: ${JSON.stringify(r)}`)
+    if (r.how === 'step') assert.equal(r.type, 'AttributeError', r.message)
+  })
+}
+
+test('the cached store proxy cannot carry a value from one service copy to the other, or across a restart', async () => {
+  // Why: db() hands every copy the same proxy for a store, and calls go round robin over two copies, so what the put
+  // managed to store on that proxy (its table dict, its kind) would be seen by the look, and by the look after the restart
+  const source = `
+from katta import db
+def put():
+    s = db("orders_db")
+    for f in (lambda: s._tables.update({"Marker": 1}), lambda: setattr_like(s, "_kind", "marker")):
+        try:
+            f()
+        except AttributeError:
+            pass
+def setattr_like(o, name, value):
+    o._kind = value
+def look():
+    out = []
+    s = db("orders_db")
+    for f in (lambda: s._tables["Marker"], lambda: s._kind, lambda: s.Marker):
+        try:
+            out.append(f())
+        except (AttributeError, KeyError):
+            out.append("none")
+    return out
+`
+  const r = await judge({ files: { 'svc.py': source, ...SDK_FILES }, parts: [{ name: 'svc', kind: 'service' }, ...SDK_PARTS], scenarios: [{ id: 'a', steps: [{ call: 'put' }, { call: 'look' }, { fault: 'restart_services' }, { call: 'look' }, { call: 'look' }] }] })
+  assert.equal(r.scenarios[0].status, 'completed', JSON.stringify(r.scenarios[0].error))
+  const looks = r.scenarios[0].steps.filter((s) => s.i > 0 && s.type === 'call').map((s) => s.value)
+  assert.equal(looks.length, 3)
+  for (const v of looks) assert.deepEqual(v, ['none', 'none', 'none'])
+})
+
+test('a restart drops the SDK\'s cached store proxies, so the stores are opened anew by the restarted copies', async () => {
+  const original = Engine.prototype.op_db_open
+  let opens = 0
+  Engine.prototype.op_db_open = function (a) {
+    opens += 1
+    return original.call(this, a)
+  }
+  try {
+    const source = 'from katta import db\ndef use():\n    return db("orders_db").Orders.find()\n'
+    // two copies share the one cached proxy, so the first two calls open the store once; the restart empties the cache
+    const r = await judge({ files: { 'svc.py': source, ...SDK_FILES }, parts: [{ name: 'svc', kind: 'service' }, ...SDK_PARTS], scenarios: [{ id: 'a', steps: [{ call: 'use' }, { call: 'use' }, { fault: 'restart_services' }, { call: 'use' }] }] })
+    assert.equal(r.scenarios[0].status, 'completed')
+    assert.equal(opens, 2, 'once before the restart, once after')
+  } finally {
+    Engine.prototype.op_db_open = original
+  }
+})
+
 test('the guard refuses the write itself with a message that says why', async () => {
-  const r = await attempt('from collections import Counter\ndef t():\n    C = Counter.mro()[1]\n    C.x = 1\n')
+  // the class of a caught library exception: a route to a shared class that the compile rules leave open, so the guard is what refuses it
+  const r = await attempt('import json\ndef t():\n    try:\n        json.loads("{")\n    except json.JSONDecodeError as e:\n        C = type(e)\n        C.x = 1\n')
   assert.equal(r.how, 'step')
   assert.equal(r.type, 'TypeError')
   assert.match(r.message, /cannot change dict|shared by every copy/)

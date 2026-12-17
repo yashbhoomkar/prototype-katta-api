@@ -192,7 +192,8 @@ class Engine {
     if (!Array.isArray(args)) throw new Error('args must be a list')
     s.checkOp(op)
     const t = s.table(table)
-    const out = t[op](...args)
+    // the writing frame is told to the store so an undo log only holds the writes of the frame that opened the transaction
+    const out = s.as(this.caller, () => t[op](...args))
     const write = ['insert', 'put', 'update', 'delete'].includes(op)
     this.tally(`db_${write ? 'write' : 'read'}`, `${store}.${table}`, { dbOp: op, access: out.access })
     return { r: out.value }
@@ -202,9 +203,10 @@ class Engine {
     const p = this.part(store, 'store')
     this.checkArrow(p.name, 'db')
     const s = this.world.stores.get(p.name)
-    if (action === 'begin') s.begin()
-    else if (action === 'commit') s.commit()
-    else if (action === 'rollback') s.rollback()
+    // a transaction belongs to the frame that began it (see Store.as): its commit and rollback find it by that frame
+    if (action === 'begin') s.begin(this.caller)
+    else if (action === 'commit') s.commit(this.caller)
+    else if (action === 'rollback') s.rollback(this.caller)
     else throw new Error('bad transaction action')
     return { r: null }
   }

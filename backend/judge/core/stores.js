@@ -211,8 +211,9 @@ class Store {
     this.kind = kind
     this.family = familyOf(kind)
     this.tables = new Map(tables.map((def) => [def.name, new StoreTable(def, this)]))
-    // one list of undo functions per open transaction; an empty array means no transaction is open
+    // the open transactions, innermost last: { owner: the frame that opened it, undo: [inverse functions] }
     this.txStack = []
+    this.actor = undefined // the frame whose operation is running (see as())
   }
 
   ops() {
@@ -230,30 +231,67 @@ class Store {
     return t
   }
 
+  // Why the actor: the transactions of one store are shared by every running function, and `call` can run service B
+  // inside service A's transaction. B's writes are B's own (committed as they happen), so A's rollback must not
+  // undo them; the engine says which frame is writing for the duration of each operation.
+  as(actor, fn) {
+    const before = this.actor
+    this.actor = actor
+    try {
+      return fn()
+    } finally {
+      this.actor = before
+    }
+  }
+
+  // an undo is kept only by the innermost open transaction that the writing frame opened; a write by a frame with no
+  // transaction of its own is not part of anyone's
   recordUndo(fn) {
-    if (this.txStack.length) this.txStack[this.txStack.length - 1].push(fn)
+    for (let i = this.txStack.length - 1; i >= 0; i--) {
+      if (this.txStack[i].owner === this.actor) {
+        this.txStack[i].undo.push(fn)
+        return
+      }
+    }
   }
 
-  begin() {
+  // owner: the engine frame that opened the transaction (undefined for code that is not running under an engine)
+  begin(owner) {
     this.checkOp('transaction')
-    this.txStack.push([])
+    this.txStack.push({ owner, undo: [] })
   }
 
-  // an inner commit hands its undo list to the outer transaction, so rolling the outer one back also undoes the inner one
-  commit() {
-    const done = this.txStack.pop()
-    if (done && this.txStack.length) this.txStack[this.txStack.length - 1].push(...done)
+  // index of the innermost open transaction of this owner, or -1 (an owner's transactions are closed innermost first,
+  // but another frame's can be open above them while a call is running)
+  _find(owner) {
+    for (let i = this.txStack.length - 1; i >= 0; i--) if (this.txStack[i].owner === owner) return i
+    return -1
+  }
+
+  // an inner commit hands its undo list to the next transaction of the SAME owner, so rolling the outer one back also
+  // undoes the inner one; with no outer transaction of its own the writes are simply committed
+  commit(owner) {
+    const i = this._find(owner)
+    if (i < 0) return
+    const [done] = this.txStack.splice(i, 1)
+    const outer = this._find(owner)
+    if (outer >= 0) this.txStack[outer].undo.push(...done.undo)
   }
 
   // replays the inverses newest first: all-or-nothing (JUDGE.md 5.3 "transaction() rolls back on an exception")
-  rollback() {
-    const undo = this.txStack.pop() || []
-    for (let i = undo.length - 1; i >= 0; i--) undo[i]()
+  rollback(owner) {
+    const i = this._find(owner)
+    if (i < 0) return
+    const [tx] = this.txStack.splice(i, 1)
+    for (let k = tx.undo.length - 1; k >= 0; k--) tx.undo[k]()
   }
 
   // a step that ended inside a transaction (a crash, a limit) must not leave half a transaction in the next step
   abortOpen() {
-    while (this.txStack.length) this.rollback()
+    while (this.txStack.length) {
+      const tx = this.txStack.pop()
+      for (let k = tx.undo.length - 1; k >= 0; k--) tx.undo[k]()
+    }
   }
 }
 

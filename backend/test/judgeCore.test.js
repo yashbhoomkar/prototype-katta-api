@@ -118,6 +118,41 @@ test('a transaction rolls back every change on an exception, and an inner commit
   assert.equal(t.get('o4').value.id, 'o4')
 })
 
+test('a rollback undoes only the writes of the frame that opened the transaction, not another frame\'s committed writes', () => {
+  // Why: `call` runs service B inside service A's transaction; B's insert is B's own (autocommitted), so A's rollback must keep it
+  const s = sqlStore()
+  const t = s.table('Orders')
+  const A = { part: 'a' }
+  const B = { part: 'b' }
+  s.begin(A)
+  s.as(A, () => t.insert(row('oa', 'c1', 'ka')))
+  s.as(B, () => t.insert(row('ob', 'c2', 'kb'))) // B has no transaction: committed at once
+  s.as(A, () => t.update('ob', { status: 'touched' })) // A changing B's row is A's write and is undone
+  s.rollback(A)
+  assert.equal(t.get('oa').value, null, "A's own insert is rolled back")
+  assert.equal(t.get('ob').value.status, 'new', "A's update of B's row is rolled back")
+  assert.equal(t.get('ob').value.id, 'ob', "B's committed insert stays")
+
+  // B's own transaction inside A's: B's rollback undoes B's writes only, and B's commit does not join A's
+  s.begin(A)
+  s.as(A, () => t.insert(row('oa2', 'c3', 'ka2')))
+  s.begin(B)
+  s.as(B, () => t.insert(row('ob2', 'c4', 'kb2')))
+  s.commit(B)
+  s.as(A, () => t.insert(row('oa3', 'c5', 'ka3')))
+  s.rollback(A)
+  assert.equal(t.get('oa2').value, null)
+  assert.equal(t.get('oa3').value, null)
+  assert.equal(t.get('ob2').value.id, 'ob2', "B committed its own transaction, so A's rollback keeps it")
+
+  s.begin(A)
+  s.begin(B)
+  s.as(B, () => t.insert(row('ob3', 'c6', 'kb3')))
+  s.rollback(B)
+  s.commit(A)
+  assert.equal(t.get('ob3').value, null, "B's rollback undid B's insert")
+})
+
 test('a step that ended inside a transaction does not leave half of one behind', () => {
   const s = sqlStore()
   s.begin()

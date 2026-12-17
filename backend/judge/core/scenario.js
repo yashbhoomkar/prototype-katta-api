@@ -39,6 +39,10 @@ const failure = (out) => {
   return { kind: out.kind, limit: out.limit, message: out.message }
 }
 
+// Why a note of a background UserError: a handler or a schedule has no caller to hand a UserError to, so it is an
+// expected failure of that run and not the end of the step; it is recorded and the step goes on
+const userErrorNote = (out, what) => ({ ...what, code: out.error.code, message: out.error.message })
+
 // how a failed run ends the scenario: a UserError is an answer the test can expect; everything else ends it
 const FATAL = { error: 'runtime_error', tle: 'tle', mle: 'mle', protocol: 'protocol' }
 
@@ -126,6 +130,7 @@ class ScenarioRunner {
     const e = this.engine
     const w = e.world
     let delivered = 0
+    const userErrors = []
     while (w.pending.length) {
       if (delivered >= C.MAX_DELIVERIES) return { ok: false, fatal: 'runtime_error', error: { kind: 'exception', type: 'DeliverLimit', message: `deliver stopped after ${C.MAX_DELIVERIES} messages; a handler may be publishing without end`, traceback: [] } }
       const m = w.pending.shift()
@@ -144,32 +149,49 @@ class ScenarioRunner {
       for (const t of targets) {
         for (let time = 0; time < (dup > 0 ? 2 : 1); time++) {
           const out = await e.runTop({ kind: 'handler', part: t.service, copy: w.nextCopy(t.service), fn: t.fn, args: [clone(m.msg)] })
-          if (out.kind !== 'ok') return this.settle(out)
+          // a UserError from a handler is recorded and the rest of the messages are still delivered
+          if (out.kind === 'user_error') userErrors.push(userErrorNote(out, { topic: m.topic, part: t.service, fn: t.fn }))
+          else if (out.kind !== 'ok') return this.settle(out)
         }
       }
     }
-    return { ok: true, value: { delivered } }
+    return { ok: true, value: userErrors.length ? { delivered, userErrors } : { delivered } }
   }
 
   // advance: moves the virtual clock; schedules that fall inside the step fire, in time order, with the clock at their time
-  async stepAdvance(step) {
+  async stepAdvance(step, ctx) {
     const e = this.engine
     const w = e.world
     const target = w.clock.now() + parseDuration(step.advance)
     let fires = 0
+    let capped = false
+    const userErrors = []
     for (;;) {
       let due = null
       for (const s of w.schedules) if (s.next <= target && (!due || s.next < due.next)) due = s
       if (!due) break
-      if (fires >= C.MAX_SCHEDULE_FIRES) return { ok: false, fatal: 'runtime_error', error: { kind: 'exception', type: 'ScheduleLimit', message: `more than ${C.MAX_SCHEDULE_FIRES} schedule runs in one advance`, traceback: [] } }
+      if (fires >= C.MAX_SCHEDULE_FIRES) {
+        // Why a cap and not an error: a 1-second schedule advanced by a year is the test's doing, not the reader's, so
+        // it must not be a Runtime Error; firing stops, every schedule jumps past the target, and a harness note says so
+        for (const s of w.schedules) if (s.next <= target) s.next += (Math.floor((target - s.next) / s.every) + 1) * s.every
+        capped = true
+        ctx.result.notes = ctx.result.notes || []
+        ctx.result.notes.push({ kind: 'schedule_cap', message: `advance stopped after ${C.MAX_SCHEDULE_FIRES} schedule runs; the schedules were moved past the end of the step` })
+        break
+      }
       fires += 1
       w.clock.t = due.next
       due.next += due.every
       const out = await e.runTop({ kind: 'schedule', part: due.service, copy: w.nextCopy(due.service), fn: due.fn, args: [] })
-      if (out.kind !== 'ok') return this.settle(out)
+      // a UserError from a schedule is recorded; the other schedules still fire and the clock still reaches the target
+      if (out.kind === 'user_error') userErrors.push(userErrorNote(out, { schedule: due.part, part: due.service, fn: due.fn, at: due.next - due.every }))
+      else if (out.kind !== 'ok') return this.settle(out)
     }
     w.clock.t = target
-    return { ok: true, value: { fires } }
+    const value = { fires }
+    if (capped) value.capped = true
+    if (userErrors.length) value.userErrors = userErrors
+    return { ok: true, value }
   }
 
   // fault: restart_services, flush_caches, duplicate_delivery, external (scripted behaviour)

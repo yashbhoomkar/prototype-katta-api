@@ -59,6 +59,10 @@ class World {
     } else if (part.kind === 'schedule') {
       if (loaded.schedules.length !== 1) throw new SdkError('SchemaError', `${part.name}.py must have exactly one Every(...) line (it has ${loaded.schedules.length})`)
       const s = loaded.schedules[0]
+      // Why checked here: a schedule that names a part that is not a service would crash the supervisor when it fires
+      // (there are no copies to pick from); it is the reader's mistake, so it is a setup error naming their file
+      const target = this.parts.get(s.service)
+      if (!target || target.kind !== 'service') throw new SdkError('SchemaError', `${part.name}.py: Every(call=(${JSON.stringify(s.service)}, ...)) names ${target ? `a ${target.kind}, not a service` : 'a service that does not exist'}`)
       this.schedules.push({ part: part.name, service: s.service, fn: s.fn, every: s.every_seconds, next: this.clock.now() + s.every_seconds })
     } else if (part.kind === 'service') {
       this.functions.set(part.name, new Set(loaded.functions))

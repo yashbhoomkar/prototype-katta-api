@@ -103,7 +103,7 @@ def begin_submission(p):
     # the problem's record types (the `contract` module), made once per submission
     _kviews.CONTRACT_TYPES.clear()
     for name, fields in p.get('types', {}).items():
-        _kviews.CONTRACT_TYPES[name] = _ksdk._make_record_type(name, dict(fields))
+        _kviews.CONTRACT_TYPES[name] = _ksdk._make_record_type(name, dict(fields), _kviews.CONTRACT_TYPES)
     return {}
 
 
@@ -232,6 +232,7 @@ def begin_scenario(p):
 def unload(p):
     _unload(set(p['parts']))
     _kviews.reset_library_caches()
+    _ksdk._reset()  # Why: a restart drops the SDK's store proxies too, so nothing cached before it is seen after it
     gc.collect()
     return {}
 

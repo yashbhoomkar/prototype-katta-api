@@ -432,3 +432,131 @@ test('a file without a Cache line, or with two, is a setup error naming the file
   assert.equal(none.status, 'setup_error')
   assert.match(none.error.message, /menu_cache.py must have exactly one Cache/)
 })
+
+// --- review findings: background UserErrors, schedule validation and cap, transaction ownership, nested contract types ---
+
+// Why a helper: the schedule file of these tests only differs in the call it names and the period
+const EVERY = (call, extra = 'seconds=10') => `from katta import Every\nschedule = Every(${extra}, call=${call})\n`
+
+test('a UserError from a schedule during advance is recorded; the other schedules fire and the clock still reaches the target', async () => {
+  // Why: the first run of tick raises an expected failure; advancing used to stop there, leaving the clock short and tock unrun
+  const src = `
+from katta import UserError, now, cache
+def tick():
+    raise UserError("tick_failed")
+def tock():
+    c = cache("menu_cache")
+    c.set("n", (c.get("n") or 0) + 1)
+def probe():
+    return [now(), cache("menu_cache").get("n")]
+`
+  const sc = await run(src, [{ advance: '60s' }, { call: 'probe' }], {
+    files: { 'menu_cache.py': 'from katta import Cache\ncache = Cache(ttl_seconds=7200, eviction="lru", max_items=10)\n', 'every.py': EVERY('("svc", "tick")'), 'every2.py': EVERY('("svc", "tock")', 'seconds=15') },
+    parts: [{ name: 'every', kind: 'schedule' }, { name: 'every2', kind: 'schedule' }]
+  })
+  assert.equal(sc.status, 'completed')
+  assert.equal(sc.steps[0].ok, true)
+  assert.equal(sc.steps[0].value.fires, 6 + 4, 'every run of both schedules happened')
+  assert.equal(sc.steps[0].value.userErrors.length, 6)
+  assert.deepEqual({ part: sc.steps[0].value.userErrors[0].part, fn: sc.steps[0].value.userErrors[0].fn, code: sc.steps[0].value.userErrors[0].code }, { part: 'svc', fn: 'tick', code: 'tick_failed' })
+  assert.deepEqual(sc.steps[1].value, [1767225600 + 60, 4], 'the clock is at the target and tock ran four times')
+})
+
+// Why: the first message's handler raises an expected failure; deliver used to return at once and leave the rest waiting
+test('a UserError from a handler during deliver is recorded and the remaining messages are still delivered', async () => {
+  const src = `
+from katta import on, publish, UserError, cache
+@on("order_events")
+def handle(msg):
+    if msg.n == 1:
+        raise UserError("bad_message")
+    cache("menu_cache").set("seen" + str(msg.n), True)
+def start():
+    for n in (1, 2, 3):
+        publish("order_events", {"n": n})
+def seen():
+    c = cache("menu_cache")
+    return [c.get("seen2"), c.get("seen3")]
+`
+  const sc = await run(src, [{ call: 'start' }, { deliver: true }, { call: 'seen' }])
+  assert.equal(sc.status, 'completed')
+  assert.equal(sc.steps[1].ok, true)
+  assert.equal(sc.steps[1].value.delivered, 3)
+  assert.deepEqual(sc.steps[1].value.userErrors.map((e) => [e.fn, e.code]), [['handle', 'bad_message']])
+  assert.deepEqual(sc.steps[2].value, [true, true])
+  assert.equal(sc.pending, 0)
+})
+
+// Why: Every(call=("unknown", ...)) used to crash the supervisor with a TypeError when it fired
+test('a schedule that calls a part that is not a service is a setup error naming its file, not a crash', async () => {
+  for (const [call, text] of [['("no_such_service", "tick")', /every.py: .* does not exist/], ['("orders_db", "tick")', /every.py: .* a store, not a service/]]) {
+    const sc = await run('def tick():\n    return 1\n', [{ advance: '30s' }], { files: { 'every.py': EVERY(call) }, parts: [{ name: 'every', kind: 'schedule' }] })
+    assert.equal(sc.status, 'setup_error', call)
+    assert.equal(sc.error.type, 'SchemaError')
+    assert.match(sc.error.message, text)
+  }
+})
+
+// Why: 2,000 one-second runs is the test's doing; it was reported as the reader's Runtime Error
+test('more schedule runs than the cap in one advance stop at the cap with a harness note, not a Runtime Error, and the schedule resumes after the step', async () => {
+  const sc = await run('from katta import now\ndef tick():\n    return 1\ndef t():\n    return now()\n', [{ advance: '2000s' }, { call: 't' }, { advance: '10s' }], { files: { 'every.py': EVERY('("svc", "tick")', 'seconds=1') }, parts: [{ name: 'every', kind: 'schedule' }] })
+  assert.equal(sc.status, 'completed', 'the reader is not at fault')
+  assert.equal(sc.steps[0].ok, true)
+  assert.equal(sc.steps[0].value.fires, 1000)
+  assert.equal(sc.steps[0].value.capped, true)
+  assert.equal(sc.steps[1].value, 1767225600 + 2000, 'the clock is at the target')
+  assert.equal(sc.steps[2].value.fires, 10, 'the schedule moved past the target: the next advance does not catch up on the skipped runs')
+  assert.equal(sc.notes.length, 1)
+  assert.equal(sc.notes[0].kind, 'schedule_cap')
+})
+
+test('a service called inside another service\'s transaction keeps its own writes when the caller rolls back', async () => {
+  // Why: B's insert is B's own and committed at once; A's rollback used to undo it too because it was recorded in A's log
+  const a = `
+from katta import db, call
+def go():
+    t = db("orders_db").Orders
+    try:
+        with db("orders_db").transaction():
+            t.insert({"id": "oa", "customer_id": "c1", "idempotency_key": "ka", "total": 1})
+            call("b", "add")
+            raise ValueError("boom")
+    except ValueError:
+        pass
+    return [t.get("oa"), t.get("ob") is not None, t.get("ob2") is not None]
+`
+  const b = `
+from katta import db
+def add():
+    t = db("orders_db").Orders
+    t.insert({"id": "ob", "customer_id": "c2", "idempotency_key": "kb", "total": 2})
+    with db("orders_db").transaction():
+        t.insert({"id": "ob2", "customer_id": "c3", "idempotency_key": "kb2", "total": 3})
+`
+  const sc = await run(a, [{ call: 'go' }], { files: { 'b.py': b }, parts: [{ name: 'b', kind: 'service' }] })
+  assert.equal(sc.status, 'completed', JSON.stringify(sc.error))
+  assert.deepEqual(sc.steps[0].value, [null, true, true], "A's insert is gone; B's autocommitted insert and B's own committed transaction stay")
+})
+
+// Why: order.items[0] used to stay a bare Record, so isinstance(item, OrderItem) was False for anything inside a record
+test('nested contract types are converted all the way down: list of records, a record in a record, optional ones, and built records', async () => {
+  const contract = { types: { OrderItem: { item_id: 'str', qty: 'int' }, Order: { id: 'str', items: 'list[OrderItem]', gift: 'Optional[OrderItem]' }, Batch: { orders: 'list[Order]', first: 'Order' } } }
+  const src = `
+from contract import Order, OrderItem, Batch
+def check(batch):
+    o = batch.orders[0]
+    built = Order(id="o9", items=[{"item_id": "z", "qty": 1}], gift=None)
+    return [
+        isinstance(batch, Batch), isinstance(o, Order), isinstance(o.items[0], OrderItem), type(o.items[0]).__name__,
+        isinstance(o.gift, OrderItem), isinstance(batch.first.items[1], OrderItem), o.items[0].qty,
+        isinstance(built.items[0], OrderItem), built.gift is None,
+    ]
+def one(order):
+    return [isinstance(order.items[0], OrderItem), isinstance(order.gift, OrderItem)]
+`
+  const order = { id: 'o1', items: [{ item_id: 'a', qty: 2 }, { item_id: 'b', qty: 3 }], gift: { item_id: 'g', qty: 1 } }
+  const r = await judge({ files: { 'svc.py': src }, parts: [{ name: 'svc', kind: 'service' }], contract, scenarios: [{ id: 's', steps: [{ call: 'check', args: [{ orders: [order], first: order }], sig: ['Batch'] }, { call: 'one', args: [{ ...order, gift: null }], sig: ['Order'] }] }] })
+  assert.equal(r.scenarios[0].status, 'completed', JSON.stringify(r.scenarios[0].error))
+  assert.deepEqual(r.scenarios[0].steps[0].value, [true, true, true, 'OrderItem', true, true, 2, true, true])
+  assert.deepEqual(r.scenarios[0].steps[1].value, [true, false], 'an absent optional stays None')
+})

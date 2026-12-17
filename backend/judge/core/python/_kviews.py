@@ -210,6 +210,10 @@ def _fresh(ctx, qual, name, cls):
 
 
 # ---- datetime: the virtual clock (JUDGE.md 4) ----
+# Why every value a reader can get is the subclass: the real C classes' now(), today() and utcnow() read the host clock,
+# and a classmethod is reachable from any instance (`datetime.min.now()`, `dt.date().today()`). So min, max, date(),
+# arithmetic and the rest all return the subclass, and the only ways to name a base class are closed: `super(a, b)`
+# with arguments and `.mro()` are Compile Errors (_kcheck), and `type(x)` of any value a reader can get is the subclass.
 
 _EPOCH = _dt.datetime(1970, 1, 1)
 _UTC = _dt.timezone.utc
@@ -263,6 +267,33 @@ class datetime(_dt.datetime, date):
     def utcfromtimestamp(cls, t):
         return cls.fromtimestamp(t)
 
+    def date(self):
+        # Why: the base method builds a base-class date, whose today() would be the real one
+        return date(self.year, self.month, self.day)
+
+    def timestamp(self):
+        # Why: the base method turns a naive datetime into a timestamp with the host's local time zone, so the browser
+        # and the server would disagree; here a naive datetime is UTC, like everything else in the clock
+        if self.tzinfo is None:
+            return (self - _EPOCH).total_seconds()
+        return super().timestamp()
+
+    def astimezone(self, tz=None):
+        # Why: with no argument (or on a naive value) the base method converts to or from the host's local zone; UTC instead
+        if tz is None:
+            tz = _UTC
+        if self.tzinfo is None:
+            return self.replace(tzinfo=_UTC).astimezone(tz)
+        return super().astimezone(tz)
+
+
+# Why assigned after the classes: the base classes' min and max are instances of the base classes, and `date.min.today()`
+# would be the real today(); these are instances of the subclasses
+date.min = date(1, 1, 1)
+date.max = date(9999, 12, 31)
+datetime.min = datetime(1, 1, 1)
+datetime.max = datetime(9999, 12, 31, 23, 59, 59, 999999)
+
 
 # ---- random: seeded (JUDGE.md 4) ----
 
@@ -303,6 +334,16 @@ def _random_special():
 def _make_uuid(version):
     h = hashlib.sha256(_ksdk.new_id().encode()).digest()[:16]
     return _uuid.UUID(bytes=h, version=version)
+
+
+def _uuid8(a=None, b=None, c=None):
+    # Why: uuid8 fills the parts it is not given from os.urandom; the parts come from the id generator instead. Parts the
+    # reader gives are used as given, and a call that gives all three is the real function (it is already deterministic).
+    h = int.from_bytes(hashlib.sha256(_ksdk.new_id().encode()).digest()[:16], 'big')
+    a = (h >> 80) & ((1 << 48) - 1) if a is None else a
+    b = (h >> 68) & ((1 << 12) - 1) if b is None else b
+    c = h & ((1 << 62) - 1) if c is None else c
+    return _uuid.uuid8(a, b, c)
 
 
 # ---- forward references: no string a reader supplies is ever evaluated as code ----
@@ -408,7 +449,10 @@ SPECIAL = {
         'tzinfo': lambda ctx: _dt.tzinfo, 'MINYEAR': lambda ctx: _dt.MINYEAR, 'MAXYEAR': lambda ctx: _dt.MAXYEAR, 'UTC': lambda ctx: _dt.UTC,
     },
     'random': _random_special(),
-    'uuid': {'uuid1': lambda ctx: (lambda *a, **k: _make_uuid(1)), 'uuid4': lambda ctx: (lambda: _make_uuid(4)), 'getnode': lambda ctx: (lambda: 0x6b6174746100)},
+    # Why every time- or random-based generator is replaced: uuid1 and uuid6 read the clock, uuid7 the clock and urandom,
+    # uuid4 and uuid8 urandom (JUDGE.md 4: ids come from new_id). uuid3 and uuid5 hash a name, so they stay the real ones.
+    'uuid': {'uuid1': lambda ctx: (lambda *a, **k: _make_uuid(1)), 'uuid4': lambda ctx: (lambda: _make_uuid(4)), 'getnode': lambda ctx: (lambda: 0x6b6174746100),
+             'uuid6': lambda ctx: (lambda *a, **k: _make_uuid(6)), 'uuid7': lambda ctx: (lambda: _make_uuid(7)), 'uuid8': lambda ctx: _uuid8},
     'functools': {'update_wrapper': lambda ctx: _update_wrapper, 'wraps': lambda ctx: _wraps},
     'katta': _katta_special(),
 }
