@@ -293,17 +293,29 @@ def _frames(tb):
     return out
 
 
+def _safe_str(x):
+    # Why every str() of a reader object is guarded: a reader exception (or message object) may define a __str__ that
+    # raises or loops forever. Unguarded, that escaped _execute and the whole submission failed with judge_failed instead
+    # of giving a verdict. A line-budget trip inside it is swallowed here on purpose: _tripped is already set, so
+    # _execute still reports the line limit verdict (JUDGE.md 5.3).
+    try:
+        return str(x)[:1000]
+    except BaseException:  # noqa: B902 (a reader's __str__ can end any way, none may escape the harness)
+        return '<exception str() failed>'
+
+
 def _describe(e):
     if isinstance(e, _ksdk.UserError):
+        # Why BaseException: e.code can be a reader object whose repr/json conversion misbehaves, same risk as _safe_str
         try:
             code = json.loads(_ksdk._dumps(e.code))
-        except Exception:
-            code = str(e.code)
-        return {'kind': 'user', 'code': code, 'message': str(e.message)[:1000]}
+        except BaseException:  # noqa: B902
+            code = _safe_str(e.code)
+        return {'kind': 'user', 'code': code, 'message': _safe_str(e.message)}
     own = _frames(e.__traceback__)
     if isinstance(e, _ksdk.RemoteError):
-        return {'kind': 'exception', 'type': e.type_name, 'message': str(e)[:1000], 'traceback': list(e.remote_traceback) + own}
-    return {'kind': 'exception', 'type': type(e).__name__, 'message': str(e)[:1000], 'traceback': own}
+        return {'kind': 'exception', 'type': e.type_name, 'message': _safe_str(e), 'traceback': list(e.remote_traceback) + own}
+    return {'kind': 'exception', 'type': type(e).__name__, 'message': _safe_str(e), 'traceback': own}
 
 
 def _execute(run):

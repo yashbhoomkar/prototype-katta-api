@@ -176,6 +176,29 @@ def t():
   assert.deepEqual(step.value, ['refused', 'refused', 'refused', 'refused', 'int', 'A', 'no three'])
 })
 
+test('type() of a class gives the same restricted type back, so it cannot build classes or rebuild functions either', async () => {
+  // Why: type(int) used to return the real builtins.type, and through it type('X', (), {}) and type(f) came back for free
+  const step = await run(`
+class A:
+    pass
+def f(): pass
+def t():
+    out = []
+    T = type(int)
+    for args in (("X", (), {}), (f,)):
+        try:
+            T(*args)
+            out.append("allowed")
+        except TypeError:
+            out.append("refused")
+    out.append(type(int) is type)
+    out.append(isinstance(A(), type(A())))
+    out.append(isinstance(A, type(A)))
+    return out
+`)
+  assert.deepEqual(step.value, ['refused', 'refused', true, true, true])
+})
+
 test('isinstance and issubclass still work with type() and with the real classes', async () => {
   const step = await run(`
 from collections import Counter

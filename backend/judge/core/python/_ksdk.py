@@ -2,6 +2,7 @@
 # Why this module exists: the reader's code reaches the other parts only through these functions, and each of them is a
 # thin layer that forwards to the JavaScript engine (the "bridge"), so the in-memory parts, the counts and the stack all
 # live outside Python, where reader code cannot touch them (JUDGE.md 6.1). Harness code, never loaded as a reader module.
+import copy
 import json
 import weakref
 import dataclasses
@@ -527,7 +528,9 @@ class Table(Record):
         for f in type(self)._katta_def['fields']:
             if f['name'] not in self:
                 if f['hasDefault']:
-                    dict.__setitem__(self, f['name'], f['default'])
+                    # Why a copy per row: a list/dict/set default stored as-is is one object shared by every row, so
+                    # `row.tags.append(...)` on one row would change them all (and survive in the class). Defaults are plain values.
+                    dict.__setitem__(self, f['name'], copy.deepcopy(f['default']))
                 else:
                     missing.append(f['name'])
         if missing:

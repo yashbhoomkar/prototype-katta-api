@@ -164,7 +164,19 @@ def guard(obj):
         raise TypeError('cannot change ' + getattr(obj, '__qualname__', 'a library object') + ': it is shared by every copy and survives a restart')
     if id(obj) in _SHARED_IDS:
         raise TypeError('cannot change a shared library object')
-    return obj
+    # Why an allow-list of types and not only the id list: a library object reached through a class attribute (an enum
+    # member such as re.RegexFlag.IGNORECASE, which has a __dict__) never passes through _wrap, so its id is not in
+    # _SHARED_IDS, and `m.note = 7` would persist across restart_services and across scenarios. A reader may therefore set
+    # attributes only on instances of classes it owns: its own classes, the per-copy fresh subclasses, the SDK's records
+    # (their writes go into the record, not onto the object) and exceptions (raised anew each time, never held by a class).
+    t = type(obj)
+    if t.__module__.startswith(MODULE_PREFIX) or t in _FRESH or isinstance(obj, (_ksdk.Record, BaseException)):
+        return obj
+    # Why an object with no __dict__ passes: it has nowhere to keep a new attribute, so the write fails by itself with
+    # the AttributeError the SDK objects (slots only, JUDGE.md 5.1) are tested for, and nothing is shared.
+    if not hasattr(obj, '__dict__'):
+        return obj
+    raise TypeError('cannot change a ' + t.__name__ + ': it belongs to the library and is shared by every copy and scenario')
 
 
 def _wrap(ctx, qual, name, value):
@@ -507,6 +519,11 @@ class _SafeType(metaclass=_TypeMeta):
         t = type(args[0])
         if t in _FORBIDDEN_TYPES:
             raise TypeError("type() of a " + t.__name__ + " is not available")
+        # Why the wrapper again for `type` and every metaclass: type(int) is the real builtins.type, which would hand the
+        # reader back the three-argument form (class creation) and type(f) for functions, both banned above. The wrapper
+        # keeps `type(int) is type` and isinstance(C, type(C)) reading right (see _TypeMeta) without the escape.
+        if issubclass(t, type):
+            return _SafeType
         return t
 
 

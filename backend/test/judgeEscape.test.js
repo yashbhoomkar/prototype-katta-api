@@ -146,6 +146,9 @@ const SHARED_STATE = [
   ['an alias of a library function', { imports: 'import json', body: 'f = json.dumps\nf.store = 1' }, 'return json.dumps.store'],
   ['a library singleton', { imports: 'import dataclasses', body: 'm = dataclasses.MISSING\nm.store = 1' }, 'return dataclasses.MISSING.store'],
   ['an enum flag member', { imports: 'import re', body: 'f = re.IGNORECASE\nf.store = 1' }, 'return re.IGNORECASE.store'],
+  // Why this one apart from re.IGNORECASE: the member is reached through a class attribute, so no view ever handed it out and
+  // the id list of the guard does not know it; only the guard's rule on the type of the object stops the write
+  ['an enum member reached through a class attribute', { imports: 'import re', body: 'm = re.RegexFlag.IGNORECASE\nm.note = 7' }, 'return re.RegexFlag.IGNORECASE.note'],
   ['dataclass() of a library class', { imports: 'import dataclasses\nfrom collections.abc import Mapping', body: 'dataclasses.dataclass(Mapping)' }, 'return Mapping.__dataclass_fields__ if False else 1/0'],
   ['functools.wraps applied to a library class', { imports: 'import functools\nfrom collections.abc import Mapping\ndef _f(): pass', body: 'functools.wraps(_f)(Mapping)' }, 'return 1/0'],
   ['functools.update_wrapper on a library class', { imports: 'import functools\nfrom collections.abc import Mapping\ndef _f(): pass', body: 'functools.update_wrapper(Mapping, _f)' }, 'return 1/0'],

@@ -496,7 +496,12 @@ not the interpreter**:
   supervisor; once it has passed 256 MB the step is **Memory Limit Exceeded**, whatever the Python code did, so
   catching `MemoryError` hides nothing, and an uncaught `MemoryError` is reported as Memory Limit Exceeded, not as a
   Runtime Error. The worker thread's JavaScript heap is capped too (`resourceLimits`), and a worker that dies of it is
-  Memory Limit Exceeded as well.
+  Memory Limit Exceeded as well. **The supervisor's own data is counted too:** rows, cache values and published
+  messages a reader stores live in the main process, outside the WebAssembly count, so each scenario has a budget of
+  128 MB for them. The measure is the serialised length of each storing bridge message (a db insert, put, update or
+  delete, a cache set, a publish), added up as bytes written and never taken off again on delete or eviction, which keeps
+  it exact and cheap; past the budget the scenario is Memory Limit Exceeded. A single bridge message over 16 MB is
+  Memory Limit Exceeded as well, before it is parsed.
 - **Extra layers inside the worker**, on top of the supervisor split and the process boundary: before reader code
   loads, the worker removes `process`, `require`, `fetch`, `WebSocket` and other host objects from its JavaScript
   global scope (leaving only the message bridge), and the Python import hook blocks `js`, `pyodide`, `pyodide_js` and

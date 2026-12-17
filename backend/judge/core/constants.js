@@ -29,6 +29,17 @@ const MEMORY_LIMIT_BYTES = 256 * 1024 * 1024
 const WASM_PAGE_BYTES = 65536
 const MEMORY_MAX_PAGES = MEMORY_LIMIT_BYTES / WASM_PAGE_BYTES + 64
 
+// Memory the supervisor holds for one scenario: the rows, cache values and messages that reader code stores through the
+// bridge live in the main process, outside the 256 MB WebAssembly count above, so they need a budget of their own.
+// 128 MB sits well under the 1 GB MemoryMax= of the instance (JUDGE.md 6.1) even with the JavaScript copies and
+// the serialised text of each value alive at once, and it is half the wasm cap, so the two together stay a safe distance
+// from the OOM killer, which would end the submission with no verdict at all. It is counted as the bytes of bridge
+// messages that store data (never decreased: see JUDGE.md 5.3).
+const SUPERVISOR_MEMORY_BYTES = 128 * 1024 * 1024
+// One bridge message may be at most 16 MB: a single call (or its reply copy) must not be able to jump past the budget above
+// before it is counted, and no honest design sends a value this big through an SDK call.
+const MAX_BRIDGE_MESSAGE_BYTES = 16 * 1024 * 1024
+
 // One wall-clock backstop per submission, for what the counts cannot see (a built-in that sorts a huge list is
 // one line). 30 s is the value of JUDGE.md 5.3 and is the same everywhere.
 const BACKSTOP_MS = 30000
@@ -57,6 +68,8 @@ module.exports = Object.freeze({
   MAX_SDK_CALLS_PER_SUBMISSION,
   MAX_CALL_DEPTH,
   MEMORY_LIMIT_BYTES,
+  SUPERVISOR_MEMORY_BYTES,
+  MAX_BRIDGE_MESSAGE_BYTES,
   WASM_PAGE_BYTES,
   MEMORY_MAX_PAGES,
   BACKSTOP_MS,

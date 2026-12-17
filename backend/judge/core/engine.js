@@ -41,6 +41,8 @@ class Engine {
       maxSdkCalls: C.MAX_SDK_CALLS,
       maxSdkCallsPerSubmission: C.MAX_SDK_CALLS_PER_SUBMISSION,
       maxCallDepth: C.MAX_CALL_DEPTH,
+      supervisorMemoryBytes: C.SUPERVISOR_MEMORY_BYTES,
+      maxBridgeMessageBytes: C.MAX_BRIDGE_MESSAGE_BYTES,
       // wiring check: (callerPart, targetPart, op) -> true, or a text saying why the call is not allowed (step 2 passes the canvas rules)
       allow: null,
       ...options
@@ -52,6 +54,7 @@ class Engine {
     this.captureLog = false
     this.log = []
     this.logBytes = 0
+    this.heldBytes = 0 // bytes of data stored on the supervisor side in this scenario (see holds)
     this.resetStep()
   }
 
@@ -78,6 +81,13 @@ class Engine {
   // ---- messages from Python (synchronous) ----
 
   handle(body) {
+    // Why before parsing: an oversized message (a 1 GB string in one insert) must be refused without being parsed and
+    // copied again, or the one message could already be what the OOM killer ends the process for. Memory Limit Exceeded,
+    // the same verdict the wasm cap gives, because it is the same kind of fault: the design holds too much.
+    if (typeof body === 'string' && body.length > this.options.maxBridgeMessageBytes && !this.abort) {
+      this.abort = { kind: 'mle' }
+      return reply({ e: { cls: '_Abort' } })
+    }
     let msg
     try {
       msg = JSON.parse(body)
@@ -87,7 +97,7 @@ class Engine {
     if (this.abort) return reply({ e: { cls: '_Abort' } })
     if (!msg || typeof msg !== 'object' || !this.frames.length) return this.broken('the harness protocol was broken')
     try {
-      if (msg.t === 'sdk' && SDK_OPS.has(msg.op)) return this.sdk(msg.op, msg.a || {})
+      if (msg.t === 'sdk' && SDK_OPS.has(msg.op)) return this.sdk(msg.op, msg.a || {}, body.length)
       if (msg.t === 'returned') return this.returned(msg)
     } catch (e) {
       // a bug in the harness or a malformed message: reported to the caller as an error and kept for the job result, never thrown into the transport
@@ -109,7 +119,24 @@ class Engine {
     return this.frames[this.frames.length - 1]
   }
 
-  sdk(op, a) {
+  // Does this op leave the reader's data in the supervisor's memory? Only the ones that store: a db write, a cache set
+  // and a publish. Reads, calls and the log (capped on its own) hold nothing new.
+  holds(op, a) {
+    return (op === 'db' && WRITES.has(a.op)) || (op === 'cache' && a.op === 'set') || op === 'publish'
+  }
+
+  sdk(op, a, size = 0) {
+    // Why the length of the message as the measure: it is already serialised, so measuring costs nothing, and it is an
+    // honest size of what is about to be kept (a row, a cache value, a message). Counted before the op runs, so a
+    // failed write (a duplicate key) is counted too: the message was still held while it was checked. It is the bytes
+    // written and never goes down on delete or eviction, which keeps the count exact and cheap (JUDGE.md 5.3).
+    if (this.holds(op, a)) {
+      this.heldBytes += size
+      if (this.heldBytes > this.options.supervisorMemoryBytes) {
+        this.abort = { kind: 'mle' }
+        return reply({ e: { cls: '_Abort' } })
+      }
+    }
     try {
       // Why before the op: a call that fails a check (a wiring error, a bad argument, a duplicate key) still cost the
       // supervisor a message, and a loop of them must hit the SDK cap like any other loop and not run on to the backstop.
@@ -323,7 +350,8 @@ class Engine {
     // memory first: the worker's JavaScript measured it, whatever the Python code did or caught (JUDGE.md 6.1)
     const memoryOver = mem && (mem.oom || mem.highWater > C.MEMORY_LIMIT_BYTES)
     if (res.harnessError) throw new Error(`harness failure: ${res.harnessError}`)
-    if (memoryOver || this.sawMemoryError || (res.error && res.error.type === 'MemoryError')) return { kind: 'mle', mem, lines: res.lines }
+    // the supervisor's own data budget (holds) is the same verdict: the design keeps too much, whatever the worker measured
+    if (memoryOver || (this.abort && this.abort.kind === 'mle') || this.sawMemoryError || (res.error && res.error.type === 'MemoryError')) return { kind: 'mle', mem, lines: res.lines }
     if (this.abort && this.abort.kind === 'protocol') return { kind: 'protocol', message: this.abort.message, lines: res.lines }
     if (this.abort && this.abort.kind === 'sdk_calls') return { kind: 'tle', limit: this.abort.limit === 'submission' ? 'submission' : 'sdk_calls', lines: res.lines }
     if (res.limit) return { kind: 'tle', limit: res.limit, lines: res.lines }
@@ -368,6 +396,7 @@ class Engine {
     this.captureLog = capture
     this.log = []
     this.logBytes = 0
+    this.heldBytes = 0 // the budget is per scenario: each one starts from a new world
     this.abort = null
     this.sawMemoryError = false
     await this.host.call('begin_scenario', {})

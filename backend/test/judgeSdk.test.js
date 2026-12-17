@@ -650,3 +650,46 @@ test('arguments beyond the contract signature are passed on, not dropped', async
   assert.equal(r.scenarios[0].status, 'completed', JSON.stringify(r.scenarios[0].error))
   assert.deepEqual(r.scenarios[0].steps[0].value, ['OrderItem', 'more'], 'the second argument reached the function')
 })
+
+test('an exception whose __str__ raises is a normal Runtime Error, with a fixed text in place of its message', async () => {
+  // Why: describing the failure called str() on the reader's exception outside any guard, so its __str__ failing made the
+  // whole submission fail as a harness error instead of giving the verdict for that one step
+  const sc = await run('class E(Exception):\n    def __str__(self):\n        raise ValueError()\ndef f():\n    raise E()\ndef g():\n    return 1\n', [{ call: 'f' }, { call: 'g' }])
+  assert.equal(sc.status, 'runtime_error')
+  assert.equal(sc.steps[0].error.type, 'E')
+  assert.match(sc.steps[0].error.message, /str\(\) failed/)
+})
+
+test('a UserError message whose __str__ never ends is the line limit verdict, not a crash and not a success', async () => {
+  // Why: the line budget trips inside the harness's own str() of the message; that must still end the step as over the limit
+  const src = 'from katta import UserError\nclass M:\n    def __str__(self):\n        while True:\n            pass\ndef f():\n    raise UserError("c", M())\n'
+  const sc = await run(src, [{ call: 'f' }])
+  assert.equal(sc.status, 'tle')
+  assert.equal(sc.error.limit, 'scenario')
+})
+
+test('storing too much through the bridge is Memory Limit Exceeded quickly, whatever the wasm memory says', async () => {
+  // Why: rows live in the main process, outside the wasm count; 200 inserts of 1 MB (200 MB) once grew it by GBs and the
+  // process was OOM-killed with no verdict. The budget (128 MB of bridge messages per scenario) ends it first.
+  const src = 'from katta import db\ndef fill():\n    for i in range(200):\n        db("orders_db").Orders.insert({"id": str(i), "customer_id": "c", "idempotency_key": str(i), "total": 1.0, "blob": "x" * 1000000})\n    return "done"\n'
+  const t0 = Date.now()
+  const sc = await run(src, [{ call: 'fill' }])
+  assert.equal(sc.status, 'mle', JSON.stringify(sc.error))
+  assert.ok(Date.now() - t0 < 20000, 'the budget stops it long before the backstop')
+})
+
+test('one bridge message over the size cap is Memory Limit Exceeded, and a small budget option ends a modest loop the same way', async () => {
+  // Why the option: it lets the budget itself be tested with small values; the cap is the one the constants set
+  const big = 'from katta import cache\ndef f():\n    cache("menu_cache").set("k", "x" * 20000000)\n'
+  assert.equal((await run(big, [{ call: 'f' }])).status, 'mle')
+  const small = 'from katta import cache\ndef f():\n    for i in range(50):\n        cache("menu_cache").set("k" + str(i), "x" * 1000)\n    return 1\n'
+  assert.equal((await run(small, [{ call: 'f' }])).status, 'completed', 'under the default budget')
+  assert.equal((await run(small, [{ call: 'f' }], { options: { supervisorMemoryBytes: 10000 } })).status, 'mle')
+})
+
+test('a mutable default of a table field is copied for every row', async () => {
+  // Why: the default list was stored as it was, one object in every row, so appending to one row's list changed them all
+  const src = 'from katta import Table, key\nclass T(Table):\n    id: int = key()\n    tags: list = []\ndef f():\n    a = T(id=1)\n    a.tags.append("x")\n    return [T(id=2).tags, a.tags]\n'
+  const sc = await run(src, [{ call: 'f' }])
+  assert.deepEqual(sc.steps[0].value, [[], ['x']], JSON.stringify(sc.steps[0].error))
+})
