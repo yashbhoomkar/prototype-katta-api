@@ -35,4 +35,4 @@ class IdGenerator {
   }
 }
 
-module.exports = { IdGenerator, hashSeed, mulberry32 }
+module.exports = { IdGenerator }

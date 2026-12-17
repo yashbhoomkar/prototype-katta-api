@@ -4,7 +4,6 @@
 // synchronously, through the shared buffer (JUDGE.md 6.1).
 const path = require('node:path')
 const { Worker } = require('node:worker_threads')
-const C = require('../core/constants')
 
 const PYODIDE_DIR = path.join(__dirname, '..', '..', 'node_modules', 'pyodide')
 // 16 MB for one answer: a find() that returns a very large list is cut off with an error, never with a hang
@@ -111,4 +110,4 @@ class WorkerHost {
   }
 }
 
-module.exports = { WorkerHost, HostGone, ANSWER_BYTES, PYODIDE_DIR }
+module.exports = { WorkerHost, PYODIDE_DIR }

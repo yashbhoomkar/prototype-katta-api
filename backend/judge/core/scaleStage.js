@@ -74,4 +74,4 @@ const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, 
   }
 }
 
-module.exports = { runScaleStage, scaleTestsOf }
+module.exports = { runScaleStage }

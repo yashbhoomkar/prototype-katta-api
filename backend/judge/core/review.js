@@ -126,4 +126,4 @@ const reviewHints = ({ results, facts, raws, declared, judge, mode }) => [
   ...neverRanHints(declared, raws, mode)
 ]
 
-module.exports = { reviewHints, SPLIT_RATIO }
+module.exports = { reviewHints }

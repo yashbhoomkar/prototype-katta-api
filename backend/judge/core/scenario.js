@@ -319,4 +319,4 @@ class ScenarioRunner {
   }
 }
 
-module.exports = { ScenarioRunner, resolveRefs }
+module.exports = { ScenarioRunner }

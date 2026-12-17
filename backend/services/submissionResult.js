@@ -4,6 +4,7 @@
 // without a change here and a test that fails.
 const { VERDICTS } = require('../models/Submission')
 const C = require('../judge/core/constants')
+const { isObject } = require('../models/rules')
 
 // the one message of a result the judge could not produce (JUDGE.md 7.1: Judge Error asks the reader to submit again); the same words as core's own
 const JUDGE_ERROR_MESSAGE = 'the judge failed; please submit again'
@@ -11,7 +12,6 @@ const JUDGE_ERROR_MESSAGE = 'the judge failed; please submit again'
 // a stored result may not grow without bound whatever the reader's code printed or returned: the logs are capped per test by core, this is the whole
 const MAX_RESULT_BYTES = 512 * 1024
 
-const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 const count = (v) => (Number.isInteger(v) && v >= 0 ? v : 0)
 const text = (v) => (typeof v === 'string' ? v : null)
 
@@ -58,7 +58,8 @@ const toStored = (r) => {
   if (Array.isArray(r.parts)) out.parts = r.parts
   if (Array.isArray(r.described)) out.described = r.described
   const s = isObject(r.scale) ? r.scale : null
-  if (s) out.scale = { estimate: false, bands: true, tests: (Array.isArray(s.tests) ? s.tests : []).filter(isObject).map(scaleTest), score: scoreOf(s.score) }
+  const bandScore = s ? scoreOf(s.score) : null
+  if (s) out.scale = { estimate: false, bands: true, tests: (Array.isArray(s.tests) ? s.tests : []).filter(isObject).map(scaleTest), score: bandScore }
 
   let json = JSON.stringify(out)
   if (Buffer.byteLength(json) > MAX_RESULT_BYTES) {
@@ -66,7 +67,6 @@ const toStored = (r) => {
     out.results = out.results.map((t) => { const { log, failure, ...rest } = t; return rest })
     json = JSON.stringify(out)
   }
-  const bandScore = s ? scoreOf(s.score) : null
   return {
     verdict: r.verdict,
     passed: count(r.passed),
@@ -90,4 +90,4 @@ const judgeErrorStored = (total) => ({
   result: JSON.stringify({ stage: 'run', message: JUDGE_ERROR_MESSAGE, results: [], hints: [] }),
 })
 
-module.exports = { toStored, judgeErrorStored, JUDGE_ERROR_MESSAGE, MAX_RESULT_BYTES }
+module.exports = { toStored, judgeErrorStored }

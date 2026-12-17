@@ -3,6 +3,7 @@
 // two places need them: the judge-file validator (is every type name known?) and the correctness stage (does a contract
 // function's return value have the declared shape?, JUDGE.md 5.3). One parser means the two can never disagree on
 // what a type text means. Plain JavaScript with no Node-only APIs, because the browser runs the same check.
+const { isObject } = require('./values')
 
 // the builtin type names a judge file may use (JUDGE.md 8.1); `list` always carries its element type
 const BUILTINS = ['str', 'int', 'number', 'bool', 'dict']
@@ -31,8 +32,6 @@ const namedIn = (type, out = []) => {
   else if (type.kind === 'list') namedIn(type.of, out)
   return out
 }
-
-const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 // Does a value have the declared type? Returns null when it does, else a short reason that names where it differs
 // ("total: expected number, got a string"). Why only "required fields and kinds, extra fields are fine" (JUDGE.md 5.3):
@@ -71,7 +70,7 @@ const check = (value, type, types, path) => {
         case 'bool':
           return typeof value === 'boolean' ? null : `${at(path)}: expected bool, got ${describe(value)}`
         default:
-          return isPlainObject(value) ? null : `${at(path)}: expected dict, got ${describe(value)}`
+          return isObject(value) ? null : `${at(path)}: expected dict, got ${describe(value)}`
       }
     case 'list': {
       if (!Array.isArray(value)) return `${at(path)}: expected a list, got ${describe(value)}`
@@ -84,7 +83,7 @@ const check = (value, type, types, path) => {
     default: {
       const fields = Object.hasOwn(types, type.name) ? types[type.name] : null
       if (!fields) return `${at(path)}: the judge has no type ${type.name}`
-      if (!isPlainObject(value)) return `${at(path)}: expected ${type.name}, got ${describe(value)}`
+      if (!isObject(value)) return `${at(path)}: expected ${type.name}, got ${describe(value)}`
       for (const [name, text] of Object.entries(fields)) {
         if (!Object.hasOwn(value, name)) return `${path ? `${path}: ` : ''}${type.name} is missing the field ${name}`
         const bad = mismatch(value[name], text, types, path ? `${path}.${name}` : name)

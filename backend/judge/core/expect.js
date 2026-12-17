@@ -2,7 +2,7 @@
 // Why this file exists: the `expect` step of JUDGE.md 5.3.1 compares the last result with what the test wrote: "a partial
 // match ({status: "paid"}), a type ("$str"), or an error code ({error: "payment_failed"})". The matching is a pure
 // function of two values, so it lives apart from the runner and is shared by the browser and the server.
-const { deepEqual } = require('./values')
+const { deepEqual, isObject } = require('./values')
 
 // the type words a test may write in place of a value; they are checked before "$name" is read as a remembered result,
 // so no remembered name can hide one
@@ -12,7 +12,7 @@ const TYPE_WORDS = {
   $number: (v) => typeof v === 'number' && Number.isFinite(v),
   $bool: (v) => typeof v === 'boolean',
   $list: (v) => Array.isArray(v),
-  $dict: (v) => typeof v === 'object' && v !== null && !Array.isArray(v),
+  $dict: isObject,
   $null: (v) => v === null,
   $any: () => true
 }
@@ -27,7 +27,6 @@ const ABS_TOLERANCE = 1e-12
 // pass; two integers have no rounding error to forgive, so only a number with a fractional part gets the tolerance.
 const sameNumber = (a, b) => a === b || (!(Number.isInteger(a) && Number.isInteger(b)) && Math.abs(a - b) <= Math.max(REL_TOLERANCE * Math.max(Math.abs(a), Math.abs(b)), ABS_TOLERANCE))
 
-const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 const show = (v) => {
   const text = JSON.stringify(v)
@@ -64,4 +63,4 @@ const compare = (expected, actual, path = '') => {
   return deepEqual(expected, actual) ? null : { at: path, message: `${path || 'the result'}: expected ${show(expected)}, got ${show(actual)}` }
 }
 
-module.exports = { compare, isTypeWord, TYPE_WORDS }
+module.exports = { compare, isTypeWord }

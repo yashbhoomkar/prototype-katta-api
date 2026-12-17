@@ -129,4 +129,4 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   return buildResult({ r, mode, visible, hidden, layout, hints: cls.hints, options, scaleStage })
 }
 
-module.exports = { judgeDesign, correctnessOf }
+module.exports = { judgeDesign }

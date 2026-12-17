@@ -4,11 +4,10 @@
 const C = require('../core/constants')
 const { judgeSubmission } = require('../core/submission')
 const { judgeDesign } = require('../core/judge')
+const { isObject } = require('../core/values')
 
 // job, the step 1 shape: { files, parts, scenarios, contract?, options? }: the runtime and its escape tests drive the engine directly with it
 const validJob = (job) => job && typeof job === 'object' && job.files && typeof job.files === 'object' && Array.isArray(job.parts) && Array.isArray(job.scenarios)
-
-const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 // job, the API's shape (JUDGE.md 6.1, step 4): { mode, canvas, files, judge, lookup }. `lookup` is the components the canvas uses as [id, spec] pairs: a Map does not
 // cross JSON, and the runner has no components file of its own (a read-only file system and no secrets), so the API sends just what this design needs
@@ -46,4 +45,4 @@ const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) =>
   }
 }
 
-module.exports = { runJob, toLookup }
+module.exports = { runJob }

@@ -30,6 +30,44 @@ const isWriteKind = (t) => t === 'write' || t === 'cset' || t === 'publish' || t
 // the name a reader gave a part, else its id: the same rule the compile errors use
 const nameOfNode = (node) => node.label || node.id
 
+// The order of a class's stems: a walk from the entry along the calls, callee after caller (a back arrow of a call loop is cut); whatever the cut left out follows.
+const stemOrder = (K) => {
+  const order = []
+  const seen = new Set()
+  const calls = new Map()
+  for (const e of K.events) {
+    if (e.t !== 'call') continue
+    if (!calls.has(e.stem)) calls.set(e.stem, [])
+    calls.get(e.stem).push(e.target)
+  }
+  const visit = (s, path) => {
+    if (seen.has(s)) return
+    seen.add(s)
+    path.add(s)
+    for (const t of calls.get(s) || []) if (!path.has(t)) visit(t, path)
+    path.delete(s)
+    order.push(s)
+  }
+  if (K.entryStem !== null) visit(K.entryStem, new Set())
+  order.reverse()
+  for (const s of K.inv.keys()) if (!seen.has(s)) order.push(s)
+  return order
+}
+
+// The visits as arrays in part order, so the same design always adds up in the same order.
+const packVisits = (acc, noPath) => {
+  const nodes = [...acc.keys()].sort((a, b) => a - b)
+  const V = { node: Int32Array.from(nodes), r: new Float64Array(nodes.length), w: new Float64Array(nodes.length), sr: new Float64Array(nodes.length), sw: new Float64Array(nodes.length), noPath }
+  nodes.forEach((node, j) => {
+    const a = acc.get(node)
+    V.r[j] = a.r
+    V.w[j] = a.w
+    V.sr[j] = a.sr
+    V.sw[j] = a.sw
+  })
+  return V
+}
+
 // Builds the scale model of one design.
 //   canvas, layout: the canvas document and parts.buildLayout of it; lookup: the components lookup (role, block, model, defaults, propsByKey)
 //   judge: the judge file (functions, traffic, caps); raws: Map class key -> the profile chosen for it (profiles.chooseProfiles)
@@ -301,26 +339,7 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
         for (const [p, f] of d.x) hit(p, en.weight * f)
       }
     }
-    // the order of the stems: a walk from the entry along the calls, callee after caller; whatever a cut loop left out follows
-    const order = []
-    const seen = new Set()
-    const calls = new Map()
-    for (const e of K.events) {
-      if (e.t !== 'call') continue
-      if (!calls.has(e.stem)) calls.set(e.stem, [])
-      calls.get(e.stem).push(e.target)
-    }
-    const visit = (s, path) => {
-      if (seen.has(s)) return
-      seen.add(s)
-      path.add(s)
-      for (const t of calls.get(s) || []) if (!path.has(t)) visit(t, path)
-      path.delete(s)
-      order.push(s)
-    }
-    if (stem0 !== null) visit(stem0, new Set())
-    order.reverse()
-    for (const s of K.inv.keys()) if (!seen.has(s)) order.push(s)
+    const order = stemOrder(K)
     for (const A of order) {
       const invA = K.inv.get(A) || 0
       let here = pend.get(A)
@@ -367,17 +386,7 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
         }
       }
     }
-    // the visits as arrays in part order, so the same design always adds up in the same order
-    const nodes = [...acc.keys()].sort((a, b) => a - b)
-    const V = { node: Int32Array.from(nodes), r: new Float64Array(nodes.length), w: new Float64Array(nodes.length), sr: new Float64Array(nodes.length), sw: new Float64Array(nodes.length), noPath }
-    nodes.forEach((node, j) => {
-      const a = acc.get(node)
-      V.r[j] = a.r
-      V.w[j] = a.w
-      V.sr[j] = a.sr
-      V.sw[j] = a.sw
-    })
-    return V
+    return packVisits(acc, noPath)
   }
 
   // a variant of the design: which parts are there, the visits of every class on it, and settings that differ (a unit lost)
@@ -612,4 +621,4 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
   return { ids, n, base, classes, spec, role, props, hints, lay, nameOf: (i) => nameOfNode(lay[i]), idx, makeVariant, pass, overloaded, sideOf, blame, onPath, lossOf, zones, simulatorHints }
 }
 
-module.exports = { buildScale, nameOfNode, SINK }
+module.exports = { buildScale, SINK }

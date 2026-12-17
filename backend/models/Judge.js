@@ -53,23 +53,8 @@ const eachString = (value, visit) => {
 // does an expectation say "this call fails with a UserError"? The plain-object form {error: ...} of JUDGE.md 5.3.1
 const isErrorExpect = (e) => isObject(e) && Object.hasOwn(e, 'error')
 
-// Checks one judge file and returns every problem, each starting with the file and the path of the field ("x.json: functions[1].share ...").
-// file is the path under the judge folder, like "restaurant-search.json"
-const validateJudge = (obj, file) => {
-  const errors = []
-  const fail = (path, msg) => errors.push(`${file}: ${path} ${msg}`)
-  if (!isObject(obj)) return [`${file}: must be a JSON object`]
-  for (const key of Object.keys(obj)) if (!TOP_KEYS.includes(key)) fail(key, 'is not a known field')
-
-  const name = file.replace(/\.json$/, '')
-  if (!isSlug(obj.slug)) fail('slug', 'must match ^[a-z0-9][a-z0-9-]{0,63}$')
-  else if (obj.slug !== name) fail('slug', `"${obj.slug}" must equal the file name "${name}"`)
-  if (obj.format !== FORMAT) fail('format', `must be ${FORMAT}`)
-  if (!isPositiveInt(obj.version)) fail('version', 'must be a positive integer')
-  // JUDGE.md 8.1: Python is the only language until C++ and Java follow
-  if (obj.language !== 'python') fail('language', 'must be "python"')
-
-  // ---- types ----
+// the record types the file declares; returned because every type text in the functions is checked against them
+const checkTypes = (obj, fail) => {
   const types = isObject(obj.types) ? obj.types : (fail('types', 'must be an object of record types'), {})
   for (const [tname, fields] of Object.entries(types)) {
     if (!IDENT_REGEX.test(tname) || ['str', 'int', 'number', 'bool', 'dict', 'list'].includes(tname)) fail(`types.${tname}`, 'is not a usable type name (a name that starts with a letter, not a builtin)')
@@ -82,8 +67,11 @@ const validateJudge = (obj, file) => {
       typeProblems(text, types, `types.${tname}.${fname}`, fail)
     }
   }
+  return types
+}
 
-  // ---- clients ----
+// the clients of the design; returns the set of their ids
+const checkClients = (obj, fail) => {
   const clientIds = new Set()
   if (!Array.isArray(obj.clients) || obj.clients.length === 0) fail('clients', 'must be a non-empty array of { id, title }')
   else {
@@ -96,8 +84,11 @@ const validateJudge = (obj, file) => {
       if (!isText(c.title)) fail(`${p}.title`, 'must be a non-empty string')
     })
   }
+  return clientIds
+}
 
-  // ---- externals ----
+// the outside services; returns the set of their names
+const checkExternals = (obj, fail) => {
   const externals = new Set()
   if (!Array.isArray(obj.externals)) fail('externals', 'must be an array (empty when the problem has no outside service)')
   else {
@@ -112,8 +103,11 @@ const validateJudge = (obj, file) => {
       if (!MOCK_IDS.includes(x.mock)) fail(`${p}.mock`, `must be a mock that exists (${MOCK_IDS.join(', ')})`)
     })
   }
+  return externals
+}
 
-  // ---- functions ----
+// the contract functions and their shares; returns them by name
+const checkFunctions = (obj, { types, clientIds, fail }) => {
   const functions = new Map()
   if (!Array.isArray(obj.functions) || obj.functions.length === 0) fail('functions', 'must be a non-empty array')
   else {
@@ -151,11 +145,11 @@ const validateJudge = (obj, file) => {
     })
     if (Math.abs(total - 1) > SHARE_TOLERANCE) fail('functions', `shares must add up to 1 (they add up to ${total})`)
   }
+  return functions
+}
 
-  // ---- traffic ----
-  if (!isObject(obj.traffic) || Object.keys(obj.traffic).some((k) => k !== 'peakRps') || !(isNum(obj.traffic.peakRps) && obj.traffic.peakRps > 0)) fail('traffic', 'must be { peakRps } with a positive number')
-
-  // ---- caps ----
+// the caps on instances, shards and the like
+const checkCaps = (obj, fail) => {
   if (!isObject(obj.caps)) fail('caps', 'must be an object')
   else {
     for (const key of Object.keys(obj.caps)) if (![...CAP_KEYS, 'managed'].includes(key)) fail(`caps.${key}`, 'is not a known field')
@@ -167,8 +161,10 @@ const validateJudge = (obj, file) => {
       else for (const [block, rps] of Object.entries(obj.caps.managed)) if (!/^[a-z0-9-]+$/.test(block) || !(isNum(rps) && rps > 0)) fail(`caps.managed.${block}`, 'must be a positive number of requests a second, for a block id')
     }
   }
+}
 
-  // ---- templates ----
+// the starting text of each kind of file
+const checkTemplates = (obj, fail) => {
   if (!isObject(obj.templates)) fail('templates', 'must be an object of file kind to template text')
   else {
     for (const [kind, text] of Object.entries(obj.templates)) {
@@ -183,14 +179,10 @@ const validateJudge = (obj, file) => {
     // the service template is what "not coded yet" is measured against (JUDGE.md 2)
     if (!isText(obj.templates.service)) fail('templates.service', 'is required')
   }
+}
 
-  // ---- tests ----
-  const testIds = new Set()
-  const claimId = (id, p) => {
-    if (typeof id !== 'string' || !TEST_ID_REGEX.test(id)) return fail(`${p}.id`, `must match ${TEST_ID_REGEX.source}`)
-    if (testIds.has(id)) return fail(`${p}.id`, `"${id}" is used twice`)
-    testIds.add(id)
-  }
+// the correctness tests, and that every contract function is called successfully by a visible one
+const checkCorrectness = (obj, { functions, externals, claimId, fail }) => {
   // functions a visible test calls successfully (JUDGE.md 8.1: so every contract function has a profile)
   const called = new Set()
   if (!Array.isArray(obj.correctness) || obj.correctness.length === 0) fail('correctness', 'must be a non-empty array of tests')
@@ -208,6 +200,10 @@ const validateJudge = (obj, file) => {
     // JUDGE.md 8.1: validation names a function that no visible test calls successfully
     for (const name of functions.keys()) if (!called.has(name)) fail('correctness', `no visible test calls ${name} successfully (a call that is expected to fail does not count), so it would have no profile`)
   }
+}
+
+// the scale tests
+const checkScale = (obj, { claimId, fail }) => {
   if (!Array.isArray(obj.scale)) fail('scale', 'must be an array (empty until the problem has scale tests)')
   else {
     if (obj.scale.length > MAX_SCALE_TESTS) fail('scale', `has ${obj.scale.length} tests, at most ${MAX_SCALE_TESTS} are allowed`)
@@ -228,6 +224,41 @@ const validateJudge = (obj, file) => {
       if (t.kind === 'failure' && !REMOVE_MODES.includes(t.remove)) fail(`${p}.remove`, `must be one of ${REMOVE_MODES.join(', ')}`)
     })
   }
+}
+
+// Checks one judge file and returns every problem, each starting with the file and the path of the field ("x.json: functions[1].share ...").
+// file is the path under the judge folder, like "restaurant-search.json"
+const validateJudge = (obj, file) => {
+  const errors = []
+  const fail = (path, msg) => errors.push(`${file}: ${path} ${msg}`)
+  if (!isObject(obj)) return [`${file}: must be a JSON object`]
+  for (const key of Object.keys(obj)) if (!TOP_KEYS.includes(key)) fail(key, 'is not a known field')
+
+  const name = file.replace(/\.json$/, '')
+  if (!isSlug(obj.slug)) fail('slug', 'must match ^[a-z0-9][a-z0-9-]{0,63}$')
+  else if (obj.slug !== name) fail('slug', `"${obj.slug}" must equal the file name "${name}"`)
+  if (obj.format !== FORMAT) fail('format', `must be ${FORMAT}`)
+  if (!isPositiveInt(obj.version)) fail('version', 'must be a positive integer')
+  // JUDGE.md 8.1: Python is the only language until C++ and Java follow
+  if (obj.language !== 'python') fail('language', 'must be "python"')
+
+  const types = checkTypes(obj, fail)
+  const clientIds = checkClients(obj, fail)
+  const externals = checkExternals(obj, fail)
+  const functions = checkFunctions(obj, { types, clientIds, fail })
+
+  if (!isObject(obj.traffic) || Object.keys(obj.traffic).some((k) => k !== 'peakRps') || !(isNum(obj.traffic.peakRps) && obj.traffic.peakRps > 0)) fail('traffic', 'must be { peakRps } with a positive number')
+  checkCaps(obj, fail)
+  checkTemplates(obj, fail)
+
+  const testIds = new Set()
+  const claimId = (id, p) => {
+    if (typeof id !== 'string' || !TEST_ID_REGEX.test(id)) return fail(`${p}.id`, `must match ${TEST_ID_REGEX.source}`)
+    if (testIds.has(id)) return fail(`${p}.id`, `"${id}" is used twice`)
+    testIds.add(id)
+  }
+  checkCorrectness(obj, { functions, externals, claimId, fail })
+  checkScale(obj, { claimId, fail })
   return errors
 }
 
@@ -356,4 +387,4 @@ const publicJudge = (j) => {
   }
 }
 
-module.exports = { validateJudge, publicJudge, FORMAT }
+module.exports = { validateJudge, publicJudge }
