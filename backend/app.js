@@ -16,8 +16,9 @@ const createSimulateRoutes = require('./routes/simulate')
 // verifyToken: (credential) => Google payload, or throws
 // meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
 // simulateLimit is runs per minute per IP on POST /v1/simulate (default 60); an option for the same reason
+// submissionQueue (services/judgeQueue.js) turns Submit on together with judgeStore; submitLimits is { perMinute, perDay } per reader, an option for the same reason
 // trustProxy is Express's `trust proxy` setting (see below)
-const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback' }) => {
+const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, submissionQueue, submitLimits, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback' }) => {
   const app = express()
   // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
   // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
@@ -32,12 +33,12 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   // exposedHeaders because Retry-After is not a CORS-safelisted response header: without it a cross-origin frontend can't read the
   // limiter's backoff hint on a 429 and would have to guess how long to wait
   app.use(cors({ origin: origin || false, credentials: true, exposedHeaders: ['Retry-After'] }))
-  // the default 100 KB body limit for every route except the three workspace saves and the simulate run, which set their own limits (routes/me.js,
+  // the default 100 KB body limit for every route except the three workspace saves, Submit and the simulate run, which set their own limits (routes/me.js,
   // routes/simulate.js); this parser must skip them, or it would reject a 150 KB answer with 413 before that route's parser (and sign-in, or the
   // simulate limiter) ever ran
   const parseJson = express.json()
   // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace/Canvas reaches the route and must skip this parser too
-  const OWN_PARSER_PATH = /^\/v1\/(me\/problems\/[^/]+\/workspace\/(canvas|answer|files)|simulate)\/?$/i
+  const OWN_PARSER_PATH = /^\/v1\/(me\/problems\/[^/]+\/(workspace\/(canvas|answer|files)|submissions)|simulate)\/?$/i
   app.use((req, res, next) => (OWN_PARSER_PATH.test(req.path) ? next() : parseJson(req, res, next)))
   app.use(cookieParser())
   if (!quiet) app.use(logger)
@@ -60,7 +61,7 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
-    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore,
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, submissionQueue, submitLimits,
   }, requireAuth))
   v1.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in

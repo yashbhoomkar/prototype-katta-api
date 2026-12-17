@@ -3,6 +3,7 @@ const User = require('../models/User')
 const Session = require('../models/Session')
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
+const Submission = require('../models/Submission')
 const PendingDeletion = require('../models/PendingDeletion')
 
 // one deleter per collection that stores user data, so a new collection (sessions, progress, submissions) is one line here
@@ -19,7 +20,14 @@ const deleters = [
   // the reader's saved work and ticks are personal data, so they go with the account
   { commit: false, deleteFor: (ids) => Workspace.deleteMany({ userId: { $in: ids } }) },
   { commit: false, deleteFor: (ids) => Progress.deleteMany({ userId: { $in: ids } }) },
+  // the submissions hold the reader's code and canvas, so they go too (JUDGE.md 9.2); this also empties the judge queue of their work, since the queue is these rows
+  { commit: false, deleteFor: (ids) => Submission.deleteMany({ userId: { $in: ids } }) },
 ]
+// WHY a hook: a run already in flight on a runner belongs to a reader who no longer exists; the queue (services/judgeQueue.js) registers itself here so the runner is freed
+// at once and not after its 30 s (JUDGE.md 9.2). Kept as a list so this file does not import the queue (the queue imports this file); a hook that throws is only logged,
+// because the deletion has already committed
+const deletionHooks = []
+const onAccountDeleted = (fn) => deletionHooks.push(fn)
 const commitDeleter = deleters.find((d) => d.commit)
 // the cleanup deleters, in parallel because the collections are independent
 const cleanup = (ids) => Promise.all(deleters.filter((d) => !d.commit).map((d) => d.deleteFor(ids)))
@@ -38,6 +46,13 @@ const cleanup = (ids) => Promise.all(deleters.filter((d) => !d.commit).map((d) =
 const deleteAccount = async (userId) => {
   await PendingDeletion.updateOne({ userId }, { $set: { at: new Date() } }, { upsert: true })
   await commitDeleter.deleteFor([userId])
+  for (const hook of deletionHooks) {
+    try {
+      hook(userId)
+    } catch (err) {
+      console.error(`Account deletion hook failed: ${err && err.name}`)
+    }
+  }
   try {
     await cleanup([userId])
   } catch (err) {
@@ -109,4 +124,4 @@ const signedOutAfterWrite = async (userId, removeOwnRows) => {
   return true
 }
 
-module.exports = { deleteAccount, retryPendingDeletions, userExists, signedOutAfterWrite, deleters }
+module.exports = { onAccountDeleted, deleteAccount, retryPendingDeletions, userExists, signedOutAfterWrite, deleters }

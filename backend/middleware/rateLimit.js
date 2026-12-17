@@ -27,6 +27,37 @@ const createFixedWindow = ({ limit, windowMs, now = Date.now }) => {
   }
 }
 
+// WHY a separate counter from createFixedWindow: Submit's limits count only a submission that was really inserted (JUDGE.md 6.1, 13), so a retried, pending or
+// refused request must not use up the quota; that needs to look (check) without counting and to count (record) later, in the handler, which a middleware
+// that counts on entry cannot do. Same fixed window and the same in-memory choice as above.
+// check(key) -> 0 when another may be counted, else the whole seconds to wait; record(key) counts one
+const createQuota = ({ limit, windowMs, now = Date.now }) => {
+  const windows = new Map()
+  let nextSweep = now() + windowMs
+  const live = (key, t) => {
+    const w = windows.get(key)
+    return w && w.resetAt > t ? w : null
+  }
+  return {
+    check: (key) => {
+      const t = now()
+      const w = live(key, t)
+      return w && w.count >= limit ? Math.max(1, Math.ceil((w.resetAt - t) / 1000)) : 0
+    },
+    record: (key) => {
+      const t = now()
+      // expired windows are dropped here, at most once per window, as in createFixedWindow
+      if (t >= nextSweep) {
+        for (const [k, w] of windows) if (w.resetAt <= t) windows.delete(k)
+        nextSweep = t + windowMs
+      }
+      const w = live(key, t)
+      if (w) w.count += 1
+      else windows.set(key, { count: 1, resetAt: t + windowMs })
+    },
+  }
+}
+
 // the one 429 answer, so every limiter tells clients the same thing and sets the same backoff hint
 const tooMany = (res, retryAfter) => {
   res.set('Retry-After', String(retryAfter))
@@ -111,4 +142,4 @@ const createIpLimiter = ({ limit = 60, windowMs = 60 * 1000, now = Date.now } = 
 // test hook: the once-per-process flag is module state, so a test must be able to start from "not yet warned"
 const resetProxyWarning = () => { warnedNoForwardedFor = false; warnedCloudflareIp = false }
 
-module.exports = { createFixedWindow, tooMany, createIpLimiter, ipKey, resetProxyWarning }
+module.exports = { createFixedWindow, createQuota, tooMany, createIpLimiter, ipKey, resetProxyWarning }

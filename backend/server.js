@@ -15,7 +15,9 @@ const Session = require('./models/Session')
 const Workspace = require('./models/Workspace')
 const Progress = require('./models/Progress')
 const PendingDeletion = require('./models/PendingDeletion')
-const { retryPendingDeletions } = require('./services/accountDeletion')
+const Submission = require('./models/Submission')
+const { retryPendingDeletions, onAccountDeleted } = require('./services/accountDeletion')
+const { createJudgeQueue } = require('./services/judgeQueue')
 const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
 const { normaliseOrigin, parseTrustProxy } = require('./config')
 
@@ -70,7 +72,7 @@ const start = async () => {
   // the 409 on a double first save, the one-tick-per-slug rule, one note per deletion, one user per Google account (googleSub) and one session per
   // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
-  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init()])
+  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init()])
 
   // rows saved before the canvas/answer split would 500 on every read and save, so they are converted before traffic is taken;
   // after the indexes so the collection exists, and a failure stops the start (like the indexes) rather than serving broken rows; only the count is logged
@@ -96,6 +98,20 @@ const start = async () => {
   await retryDeletions(0)
   setInterval(() => retryDeletions(), 60 * 60 * 1000).unref()
 
+  // The judge queue (JUDGE.md 6.1): the submissions rows are the queue, and this hands them to the judge-runner instances (one Unix socket each). Started after the
+  // indexes (the one-pending rule rests on one) and before traffic: its startup pass puts the `running` rows of the previous process back in the queue.
+  // JUDGE_WORKERS is how many instances run (default 1 on a single-CPU VPS, at most 2); JUDGE_SOCKET_DIR is where systemd makes their sockets.
+  const workers = Math.min(2, Math.max(1, parseInt(process.env.JUDGE_WORKERS, 10) || 1))
+  const socketDir = process.env.JUDGE_SOCKET_DIR || '/run/judge-runner'
+  const submissionQueue = createJudgeQueue({
+    instances: Array.from({ length: workers }, (_, i) => path.join(socketDir, String(i + 1), 'sock')),
+    judgeStore,
+    lookup: componentStore.lookup,
+  })
+  // an account deletion frees the runner of that reader's run at once (JUDGE.md 9.2)
+  onAccountDeleted((userId) => submissionQueue.cancelUser(userId))
+  await submissionQueue.start()
+
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
   const verifyToken = async (credential) => {
@@ -110,6 +126,7 @@ const start = async () => {
     siteStore,
     componentStore,
     judgeStore,
+    submissionQueue,
     verifyToken,
     // public by design; /auth/config hands it to the frontend
     googleClientId: process.env.GOOGLE_CLIENT_ID,

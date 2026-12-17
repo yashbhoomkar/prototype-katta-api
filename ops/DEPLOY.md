@@ -18,7 +18,8 @@ Why this file exists: the deploy is a GitHub Actions workflow, and this explains
 
 `api.env` holds `GOOGLE_CLIENT_ID`, `MONGODB_URI`, `SESSION_SECRET`, `FRONTEND_ORIGIN`, `SIGNIN_REQUIRED` (default 0),
 `ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR`, `PROBLEMS_DIR`, `JUDGES_DIR` and `SITE_FILE` (`.../current/articles`, `.../current/problems`, `.../current/judges`, `.../current/site.json`, so a rollback restores all content) and
-`RELEASE_NAME` (shown by `/health`). The old `AI_*` and `JUDGE_*` settings are gone; nothing reads them.
+`RELEASE_NAME` (shown by `/health`). The old `AI_*` settings are gone; nothing reads them. Of the old `JUDGE_*` settings only `JUDGE_WORKERS` is read again (below), and
+`JUDGE_SOCKET_DIR` is new.
 
 **Service entry.** The unit already on the server runs `node backend/src/server.js`, which no longer exists. The deploy
 writes a systemd drop-in (`prototype.conf`, with the same `sudo` it always used) that clears `ExecStart` and sets
@@ -56,10 +57,10 @@ In production the API logs one warning (`nginx must send X-Forwarded-For`) the f
   environment and only on `main`, so no other branch can read them.
 - Secrets: `VPS_SSH_KEY`, `MONGODB_URI`; optional `SESSION_SECRET`.
 - Variables (all optional): `VPS_HOST`, `VPS_USER`, `VPS_FINGERPRINT`, `GOOGLE_CLIENT_ID`, `FRONTEND_ORIGIN`,
-  `ACCOUNTS_DB`, `SIGNIN_REQUIRED`. Delete leftover `AI_*` and `JUDGE_WORKERS` variables; they are ignored.
+  `ACCOUNTS_DB`, `SIGNIN_REQUIRED`, `JUDGE_WORKERS`. Delete leftover `AI_*` variables; they are ignored.
 - If a variable `SIGNIN_REQUIRED` is already set to 1, the API will require sign-in; set it to 0 for open articles.
 
-## Judge runner (the sandbox for reader code; not yet wired into the deploy)
+## Judge runner (the sandbox for reader code; the API now talks to it, the deploy does not install it yet)
 
 Why this section exists: `docs/JUDGE.md` section 6.1 runs the reader's code in separate processes, `judge-runner@1` (and
 `@2`), so the boundary is the operating system and not the interpreter. `ops/judge-runner@.service` is the systemd
@@ -67,7 +68,12 @@ template unit for them, with every directive of that section: its own user, no s
 (`PrivateNetwork=yes`, `IPAddressDeny=any`), a read-only file system, a system-call filter, and per-instance `MemoryMax=`
 and `CPUQuota=`. Each instance listens on `/run/judge-runner/<n>/sock` (mode 0660, group shared with the API's user).
 
-One-time set-up on the server (the deploy workflow does not do this yet; it comes with the API wiring of step 4):
+The API (step 4) hands each Submit to an idle instance over that socket: `JUDGE_WORKERS` (default 1, at most 2) says how many
+instances it uses, and `JUDGE_SOCKET_DIR` (default `/run/judge-runner`) where systemd makes their directories, so instance
+`n` is `<dir>/<n>/sock`. With no runner running a Submit is not lost: the API tries each submission twice, and then the
+reader sees Judge Error ("please submit again"). Enable as many instances as `JUDGE_WORKERS` says.
+
+One-time set-up on the server (the deploy workflow does not do this yet):
 
 ```
 groupadd --system judge-socket

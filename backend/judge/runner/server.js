@@ -5,21 +5,12 @@
 const fs = require('node:fs')
 const net = require('node:net')
 const { runJob } = require('./job')
-
-// a request is one frame: a 4-byte big-endian length and then JSON. 4 MB is far above a 200 KB set of files.
-const MAX_FRAME = 4 * 1024 * 1024
+const { frame, MAX_FRAME } = require('./frame')
 
 // How often a half-closed caller is checked for being gone. Why: once the caller has said "that is my whole request"
 // (a half-close), the socket stays readable-ended whether the caller waits for the answer or has vanished, and only a
 // write tells the two apart; an empty write is a harmless way to ask.
 const GONE_CHECK_MS = 200
-
-const frame = (obj) => {
-  const body = Buffer.from(JSON.stringify(obj))
-  const head = Buffer.alloc(4)
-  head.writeUInt32BE(body.length)
-  return Buffer.concat([head, body])
-}
 
 // The runner is the judge of whether it is idle, not the API's memory (JUDGE.md 6.1): `busy` is this flag.
 const createRunnerServer = ({ socketPath, pool, backstopMs, log = () => {} }) => {
