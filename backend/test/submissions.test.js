@@ -980,6 +980,13 @@ const problemTotals = async (slug = SLUG) => {
   const s = await ProblemStat.findOne({ slug }).lean()
   return s ? { submissions: s.submissions, accepted: s.accepted } : null
 }
+// WHY a wait: the row turns `done` first and its counters are written right after (services/judgeQueue.js finish, counted only by the write that ended the row), and the page
+// polls the row, so a test that reads the counters the moment `finished` returns can come in between the two writes, which under load it does (the "Judge Error and
+// Judge Timeout" test failed about one run in fifteen). This waits for the counters to reach the stated figures, then asserts them, so a wrong figure still fails with its diff
+const countersAre = async (read, want) => {
+  await until(async () => { try { assert.deepEqual(await read(), want); return true } catch { return false } }, 'the counters to be written').catch(() => {})
+  assert.deepEqual(await read(), want)
+}
 
 // Intent: each final verdict bumps both counters exactly once, and an Accepted bumps accepted too; nothing counts before the verdict is final
 test('a final verdict counts once on the problem and on the reader, and a running submission counts nothing', async (t) => {
@@ -994,16 +1001,16 @@ test('a final verdict counts once on the problem and on the reader, and a runnin
   const ada = await userOf('good')
   const first = await (await submit(url, cookie)).json()
   await finished(url, cookie, first.submission.id)
-  assert.deepEqual(await problemTotals(), { submissions: 1, accepted: 0 })
-  assert.deepEqual(await activityTotals(ada._id), { submissions: 1, accepted: 0, unjudged: 0 })
+  await countersAre(problemTotals, { submissions: 1, accepted: 0 })
+  await countersAre(() => activityTotals(ada._id), { submissions: 1, accepted: 0, unjudged: 0 })
   // the second is held on the runner: running is not final, so nothing moves yet
   const second = await (await submit(url, cookie)).json()
   await until(() => runner.calls.length === 2, 'the second hand-over')
   assert.deepEqual(await problemTotals(), { submissions: 1, accepted: 0 })
   g.open()
   await finished(url, cookie, second.submission.id)
-  assert.deepEqual(await problemTotals(), { submissions: 2, accepted: 1 })
-  assert.deepEqual(await activityTotals(ada._id), { submissions: 2, accepted: 1, unjudged: 0 })
+  await countersAre(problemTotals, { submissions: 2, accepted: 1 })
+  await countersAre(() => activityTotals(ada._id), { submissions: 2, accepted: 1, unjudged: 0 })
 })
 
 // Intent: a client retry of the same Submit (same clientId), before or after the verdict, is the same row, so it can never count twice
@@ -1046,7 +1053,7 @@ test('Judge Error and Judge Timeout show on the map but not in any rate', async 
   const ada = await userOf('good')
   const { submission } = await (await submit(url, cookie)).json()
   await finished(url, cookie, submission.id)
-  assert.deepEqual(await activityTotals(ada._id), { submissions: 1, accepted: 0, unjudged: 1 })
+  await countersAre(() => activityTotals(ada._id), { submissions: 1, accepted: 0, unjudged: 1 })
   assert.equal(await problemTotals(), null)
   // a Judge Timeout from the runner is stored as that verdict and treated the same
   const timeout = await start(t, { runner: verdictRunner('Judge Timeout') })
@@ -1054,7 +1061,7 @@ test('Judge Error and Judge Timeout show on the map but not in any rate', async 
   const bob = await userOf('good-bob')
   const second = await (await submit(timeout.url, cookie2)).json()
   await finished(timeout.url, cookie2, second.submission.id)
-  assert.deepEqual(await activityTotals(bob._id), { submissions: 1, accepted: 0, unjudged: 1 })
+  await countersAre(() => activityTotals(bob._id), { submissions: 1, accepted: 0, unjudged: 1 })
   assert.equal(await problemTotals(), null)
 })
 
