@@ -61,7 +61,7 @@ const createProblemController = (store, judgeStore, stats, solutionStore) => {
   // WHY the same 404 for an unknown slug and a problem with no solution yet: to a reader there is nothing to show either way
   const getSolution = (req, res) => {
     const entry = solutionStore && solutionStore.bySlug.get(req.params.slug)
-    if (!entry || !store.bySlug.has(req.params.slug)) return res.status(404).json({ error: 'Solution not found' })
+    if (!entry) return res.status(404).json({ error: 'Solution not found' })
     res.set('Cache-Control', 'no-store')
     res.status(200).type('application/json').send(entry.json)
   }

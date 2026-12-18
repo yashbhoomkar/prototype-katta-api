@@ -2,7 +2,7 @@
 const Progress = require('../models/Progress')
 const { STATUSES } = require('../models/Progress')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
-const { acceptedMarks, acceptedAt, solvedWithSolutionOnly } = require('../services/accepted')
+const { acceptedMarks, acceptedInfo } = require('../services/accepted')
 
 // the URL says "articles" or "problems", the stored kind is singular; one table so the two never drift
 const KINDS = { articles: 'article', problems: 'problem' }
@@ -47,14 +47,13 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
   const getProblemStatus = async (req, res) => {
     const { slug } = req.params
     if (!problemStore.bySlug.has(slug)) return res.status(404).json({ error: notFound.problem })
-    const [tick, accepted, assisted] = await Promise.all([
+    const [tick, accepted] = await Promise.all([
       Progress.findOne({ userId: req.user._id, kind: 'problem', slug }, { _id: 0, status: 1, at: 1 }).lean(),
-      withAccepted ? acceptedAt(req.user._id, slug) : undefined,
-      withAccepted ? solvedWithSolutionOnly(req.user._id, slug) : undefined,
+      withAccepted ? acceptedInfo(req.user._id, slug) : undefined,
     ])
     // acceptedAt comes from the submissions, so it is there whatever the tick says (JUDGE.md 9.2)
     // solvedWithSolution says the Accepted was only ever of a design copied from the solution: the page shows "Solved with solution" and not "Solved"
-    res.status(200).json({ ...(tick || { status: null }), ...(withAccepted && { acceptedAt: accepted, solvedWithSolution: assisted }) })
+    res.status(200).json({ ...(tick || { status: null }), ...(withAccepted && { acceptedAt: accepted.at, solvedWithSolution: accepted.assisted }) })
   }
 
   // one handler per kind, built from the table, so the article and problem routes share the same checks

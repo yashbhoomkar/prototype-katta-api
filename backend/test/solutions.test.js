@@ -7,8 +7,6 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { loadSolutions } = require('../services/solutionStore')
-const { validateCanvas } = require('../models/Canvas')
-const { validateFiles } = require('../models/Files')
 const { useDatabase, serveApp, signIn, problemStore, componentStore } = require('./helpers')
 
 const servers = useDatabase()
@@ -34,18 +32,6 @@ after(() => { for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: tr
 // Intent: every problem the site ships has a solution (the Solution tab would otherwise be empty for it), no more and no fewer
 test('every problem has a solution file, and every solution file is of a problem', () => {
   assert.deepEqual([...solutionStore.bySlug.keys()].sort(), [...problemStore.bySlug.keys()].sort())
-})
-
-// Intent: what readers can copy to their canvas must be saveable as it is, so each file passes the very validators of the workspace saves, with nothing rewritten
-test('every solution is a canvas and files the workspace would store as they are', () => {
-  for (const { data } of solutionStore.list) {
-    const canvas = validateCanvas(data.canvas, componentStore.lookup)
-    assert.equal(canvas.error, undefined, `${data.slug}: ${canvas.error}`)
-    assert.equal(canvas.text, JSON.stringify(data.canvas), `${data.slug}: canvas is canonical`)
-    const files = validateFiles(data.files)
-    assert.equal(files.error, undefined, `${data.slug}: ${files.error}`)
-    assert.equal(files.text, JSON.stringify(data.files), `${data.slug}: files are canonical`)
-  }
 })
 
 // Intent: the preview draws from the saved positions, so a solution whose parts all sit on one spot would be a pile; every part has its own place

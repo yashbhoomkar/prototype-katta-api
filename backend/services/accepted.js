@@ -6,8 +6,6 @@ const { signedOutAfterWrite } = require('./accountDeletion')
 // { <slug>: <time of the earliest Accepted> } for one reader, from one query on the (userId, verdict, problem, finishedAt) index (JUDGE.md 9.2)
 // WHY a group and not a find: a reader may have many Accepted submissions of one problem (a retry for a better score), and the page wants one time each
 // WHY min of finishedAt: the earliest is the Accepted mark's time, and it is the row trimming never deletes (controllers/submissionController.js)
-const acceptedMap = async (userId) => (await acceptedMarks(userId)).at
-
 // The same read with one more answer: which of those problems were only ever solved with the solution (every Accepted of it has solvedWithSolution), so the page can say
 // "Solved with solution" instead of "Solved". WHY `clean` is a count in the same group and not a second query: it is one more number on rows the group already reads.
 // A later clean Accepted makes the problem clean again: the honest mark is the best the reader has done, not the first thing they did.
@@ -20,19 +18,14 @@ const acceptedMarks = async (userId) => {
   return { at: new Map(rows.map((r) => [r._id, r.at])), assisted: new Set(rows.filter((r) => r.clean === 0).map((r) => r._id)) }
 }
 
-// the same for one problem: one indexed read of the earliest Accepted; null when the reader has none
-const acceptedAt = async (userId, problem) => {
-  const row = await Submission.findOne({ userId, verdict: 'Accepted', problem }, { _id: 0, finishedAt: 1 }).sort({ finishedAt: 1 }).lean()
-  return row ? row.finishedAt : null
-}
-
-// true when the reader has an Accepted of this problem and none of them is clean (see acceptedMarks); one indexed existence check, so the problem page's single read stays cheap
-const solvedWithSolutionOnly = async (userId, problem) => {
-  const [any, clean] = await Promise.all([
-    Submission.exists({ userId, verdict: 'Accepted', problem }),
-    Submission.exists({ userId, verdict: 'Accepted', problem, solvedWithSolution: { $ne: true } }),
+// the same for one problem, in one grouped read: the time of the earliest Accepted (null when the reader has none) and whether every Accepted of it was solved with the
+// solution (a clean one later makes it false, as in acceptedMarks). WHY one read and not a lookup plus two existence checks: it is the problem page's single status read
+const acceptedInfo = async (userId, problem) => {
+  const [row] = await Submission.aggregate([
+    { $match: { userId, verdict: 'Accepted', problem } },
+    { $group: { _id: null, at: { $min: '$finishedAt' }, clean: { $sum: { $cond: [{ $eq: ['$solvedWithSolution', true] }, 0, 1] } } } },
   ])
-  return !!any && !clean
+  return { at: row ? row.at : null, assisted: !!row && row.clean === 0 }
 }
 
 // WHY only the first Accepted ticks: "Solved" stays the reader's own word (JUDGE.md 9.2), so a reader who unticked a problem is never re-ticked by a later Accepted;
@@ -63,4 +56,4 @@ const tickSolvedIfFirst = async ({ userId, problem, submissionId, at, fromSoluti
   }
 }
 
-module.exports = { acceptedMap, acceptedMarks, acceptedAt, solvedWithSolutionOnly, tickSolvedIfFirst }
+module.exports = { acceptedMarks, acceptedInfo, tickSolvedIfFirst }

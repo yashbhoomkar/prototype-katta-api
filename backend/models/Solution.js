@@ -23,8 +23,8 @@ const validateSolution = (lookup) => (obj, file) => {
   if (canvas.error) return fail(canvas.error)
   const files = validateFiles(obj.files)
   if (files.error) return fail(files.error)
-  if (JSON.stringify(JSON.parse(canvas.text)) !== JSON.stringify(obj.canvas)) return fail('canvas is not in its canonical form (save it through the canvas validator)')
-  if (JSON.stringify(JSON.parse(files.text)) !== JSON.stringify(obj.files)) return fail('files is not in its canonical form (save it through the files validator)')
+  if (canvas.text !== JSON.stringify(obj.canvas)) return fail('canvas is not in its canonical form (save it through the canvas validator)')
+  if (files.text !== JSON.stringify(obj.files)) return fail('files is not in its canonical form (save it through the files validator)')
   return []
 }
 

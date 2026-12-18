@@ -53,7 +53,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
       Submission.findOne(accepted, { _id: 1 }).sort({ finishedAt: 1 }).lean(),
       Submission.findOne({ ...accepted, solvedWithSolution: { $ne: true } }, { _id: 1 }).sort({ finishedAt: 1 }).lean(),
     ])
-    const kept = [keep, keepClean].filter(Boolean).map((r) => r._id)
+    const kept = [...new Set([keep, keepClean].filter(Boolean).map((r) => String(r._id)))]
     const oldest = await Submission.findOne({ userId, problem, status: 'done', ...(kept.length && { _id: { $nin: kept } }) }, { _id: 1 }).sort({ createdAt: 1 }).lean()
     if (oldest) await Submission.deleteOne({ _id: oldest._id })
   }
