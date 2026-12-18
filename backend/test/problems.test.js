@@ -289,7 +289,7 @@ test('problem routes', async (t) => {
     assert.strictEqual(res.status, 200)
     assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
     const { problems } = await res.json()
-    assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search', 'url-shortener', 'paste-bin', 'rate-limiter', 'news-feed', 'notification-sender', 'image-serving', 'leaderboard'])
+    assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search', 'url-shortener', 'paste-bin', 'rate-limiter', 'news-feed', 'notification-sender', 'image-serving', 'leaderboard', 'ticket-booking'])
     assert.deepStrictEqual(Object.keys(problems[0]).sort(), ['acceptance', 'difficulty', 'number', 'slug', 'submissions', 'title', 'topics', 'updated'])
   })
 

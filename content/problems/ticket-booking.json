@@ -1,0 +1,135 @@
+{
+  "_why": [
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/008-ticket-booking.json): the slug, the title, the difficulty (hard), the topics, the Zotato story (the IPL final, tickets on sale at 10 am, lakhs of fans on one seat map), the rules (a seat is never sold twice, the seat map may be 2 seconds old and the booking is checked at the database, a confirmed booking is never lost, booking ids never repeat), the shape of the load (the map is read far more than seats are booked, a few shows take almost all the traffic) and his latency targets (booking 250 ms, seat map 150 ms) are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Number: 10, the next free place in this site's list (the owner's source file is number 8 in its own list).",
+    "Peak traffic: the page says 3,067 requests a second (about 2,660 seat-map reads, 400 bookings and a few ticket lookups), not the owner's 9,200 (8,000 seat-map reads and 1,200 bookings a second). A server is rated 500 requests a second and a SQL shard takes 1,000 writes, and the judge also tests 3 x the peak (the generic rush-hour test): the owner's figure at 3 x would need 4 shards and more servers than the caps allow, and at 1 x it would let a design with no cache pass. His figure is 3 x this one, so the page's 10 am row and the judge's rush-hour test send his 8,000 reads and 1,200 bookings a second. The page and the judge must state one peak (problemJudgeFigures.test.js).",
+    "Added to the requirements, because a test has to be able to check them: the seat map lists the seats that are sold, in seat order (the judge starts every test with empty stores, so the seats of a show are not created first; every seat not listed is free), and a booking answers with the booking id, the show, the seat and the fan; a fan who asks again for a seat they already hold (a lost answer) gets the same booking, not a refusal; a seat that is taken is refused with the error seat_taken; and a booking id opens the booking (get_booking, a few lookups a second), which is the only way to check that booking ids never repeat. His 'the conditional update that does the checking' cannot be shown as such: the booking is an insert of the seat's row, and the database refuses a second insert of the same seat, which is the same check made by the primary.",
+    "Left out, because the judge has no way to grade them: the budget of 2 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it his 'big everything: Over Budget' wrong design; how many copies a write waits for (his sync=true and 'async replica: Data Lost': the judge does not model a replica that is behind, so a confirmed booking is graded by the cache-emptied and restart tests and by the replica every part needs to survive losing a unit); the day-before test (500 reads and 50 bookings a second, where the budget is checked); his 99.9 % and 95 % availability figures (the one-down, zone-down and cache-restart tests stand for them).",
+    "Verdicts that differ from his: 'long ttl: Wrong Answer' is the same, on the 2-second scenario. 'medium db: Overloaded' is Doesn't Scale on the rush-hour test (the one-shard wrong design). 'random ids: Wrong Answer' is Wrong Answer on the booking-ids test (a few ids, and a counter kept in a variable). The new ones are the mistakes the story is about: selling from the stale map, a booking that overwrites, a retry that is refused and a refused fan who takes the seat over.",
+    "Related articles: caching (the seat map's two-second lifetime). Related problems: the URL shortener (a second create of a taken alias is refused, as a second booking of a taken seat is) and the order status updates (a conditional write, so two updates racing cannot both win). The prototype has no article on consistency or on PostgreSQL, which the owner links."
+  ],
+  "format": 1,
+  "slug": "ticket-booking",
+  "number": 10,
+  "title": "Design ticket booking with no double sale",
+  "difficulty": "hard",
+  "topics": [
+    "consistency",
+    "read-your-writes",
+    "durability"
+  ],
+  "updated": "2026-12-18",
+  "related": {
+    "articles": [
+      "caching"
+    ],
+    "problems": [
+      "url-shortener",
+      "order-status-updates"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Zotato sells tickets for the **IPL final**. At 10 am sharp, lakhs of fans open the **seat map** and try to **book**. Each booking takes one seat and creates a booking id."
+        },
+        {
+          "t": "p",
+          "x": "Design the seat map read and the booking write. Each seat of each show has its own `seat_id`. The seat map is read far more than seats are booked, and a few shows (the final) take almost all the traffic."
+        },
+        {
+          "t": "p",
+          "x": "The rules are strict. The seat map is only a guide: it may be up to **2 seconds** old, and the booking itself is checked at the database, so a stale map can't sell a seat twice."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Get the seat map of a show: the **seats that are sold**, in seat order. Every seat that is not listed is free; a show nobody has booked has an **empty list**, not an error.",
+            "Book a seat: give the fan the seat and a **booking id**, and answer with the booking id, the show, the seat and the fan. A seat is **never sold twice**: a fan who asks for a seat that is taken is refused with the error `seat_taken`, even when their seat map is a second old. A fan who asks again for the seat they already hold (their answer was lost) gets **the same booking**.",
+            "A confirmed booking is **never lost**: the bookings are kept in a database, not only in a cache, so they are still there when the cache restarts or a server does.",
+            "**Booking ids never repeat**, across every show. Get a booking: a booking id opens the booking, and an unknown one is `not_found`.",
+            "A seat map may be at most **2 seconds old**: a seat that has been booked shows in its show's map within 2 seconds.",
+            "The design must keep working when any one part fails, and when a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Shows and bookings",
+              "value": "5,000 shows, up to 50 crore bookings",
+              "note": "A few shows, the final above all, take almost all the traffic."
+            },
+            {
+              "label": "Freshness",
+              "value": "2 seconds",
+              "note": "The most a seat map may be out of date. The booking is what decides, and it is checked at the database."
+            },
+            {
+              "label": "Peak traffic",
+              "value": "3,067 requests a second",
+              "note": "About 2,660 seat-map reads, 400 bookings and a few ticket lookups. The owner's real peak is 8,000 seat-map reads and 1,200 bookings a second, which is 3 times this one: the judge also sends it (next row)."
+            },
+            {
+              "label": "10 am rush",
+              "value": "3 x the peak",
+              "note": "About 8,000 seat-map reads and 1,200 bookings a second, when sales open. The design must hold it, and keep working when the cache restarts during it."
+            },
+            {
+              "label": "Seat-map latency",
+              "value": "150 ms",
+              "note": "For reading a seat map, even at the 10 am rush."
+            },
+            {
+              "label": "Booking latency",
+              "value": "250 ms",
+              "note": "For booking a seat (and for opening a booking)."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 6,134 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Budget",
+              "value": "₹2 lakh a month",
+              "note": "Not graded yet: the judge does not price parts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The seat map may be 2 seconds old. What cache lifetime does that allow, and what does a short lifetime do to the hit ratio when a few shows take almost all the reads?",
+            "A fan's seat map can be 2 seconds out of date. Who decides that a seat is taken: the map, or the database that holds the booking? What happens to a fan who books from a map that still shows the seat free?",
+            "Two fans book the same seat. What does the database need to do, in one step, so that exactly one of them wins, and what does the other one get back?",
+            "A seat map that is a minute old is wrong for too long. Which copies of the data could be that far behind?",
+            "1,200 bookings a second at the 10 am rush: how many writes a second does one shard of the database take?"
+          ]
+        }
+      ]
+    }
+  ]
+}
