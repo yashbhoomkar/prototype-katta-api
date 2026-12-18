@@ -289,14 +289,14 @@ test('problem routes', async (t) => {
     assert.strictEqual(res.status, 200)
     assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
     const { problems } = await res.json()
-    assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search', 'url-shortener', 'paste-bin', 'rate-limiter'])
+    assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search', 'url-shortener', 'paste-bin', 'rate-limiter', 'news-feed'])
     assert.deepStrictEqual(Object.keys(problems[0]).sort(), ['acceptance', 'difficulty', 'number', 'slug', 'submissions', 'title', 'topics', 'updated'])
   })
 
   // the frontend lists one difficulty at a time
   await t.test('?difficulty= filters', async () => {
     const { problems } = await (await fetch(`${url}/v1/problems?difficulty=medium`)).json()
-    assert.deepStrictEqual(problems.map((p) => p.slug), ['restaurant-search'])
+    assert.deepStrictEqual(problems.map((p) => p.slug), ['restaurant-search', 'news-feed'])
   })
 
   // topic is free-form, so a known one filters and an unknown one is an empty list, not an error
