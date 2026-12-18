@@ -845,7 +845,7 @@ What was built in step 4 (`backend/models/Submission.js`, `backend/services/{jud
 ### 8.8 The two problems' judge files (step 5)
 
 `content/judges/order-status-updates.json` and `content/judges/restaurant-search.json`, with their calibration (§8.4) in `backend/test/judgeCalibration.test.js`
-and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1; test code, never served). What was decided, because the problem pages
+and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1, and for the fourth `pasteBin.js`, §8.8.2; test code, never served). What was decided, because the problem pages
 say what to build but not what to call:
 
 - **Traffic is a teaching number, and the page says the same one (owner, 2026-12-18).** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000, and each page states
@@ -891,6 +891,28 @@ it has no queue, no outside service and no search. The page's `_why` says which 
   The generic `restart` and `cacheFlush` tests have no wrong design of their own (the first is caught earlier by two copies, the second by the problem's own hidden test), and say so in `UNGUARDED_GENERIC`.
 - **`_why`.** JSON has no comments, so a judge file may carry a top-level `_why` object (one reason per figure or scenario id). It is validated as text, never served (`publicJudge` copies fields by name),
   and a problem file's `_why` is dropped by the problem store before it is served.
+
+#### 8.8.2 paste-bin (the fourth problem)
+
+`content/problems/paste-bin.json`, `content/judges/paste-bin.json`, `backend/test/calibration/pasteBin.js`. **Easy**: the owner's statement for tech.katta.cc (Zotato engineers sharing logs) is kept, and it is
+the URL shortener's shape with a different lesson: **the size of an item** (10 KB) decides how much a cache can hold. The page's `_why` lists every figure that changed from the owner's file. The figures and why:
+
+- **Peak 4,500 requests a second, 99 % of them opens** (4,455 `get_paste`, 45 `create_paste`). The owner's peak is kept. His 30 saves a second became 45 because the judge splits the peak by a share and 1 % is the nearest round one.
+  The generic rush-hour test is 3 x the peak, 13,365 opens a second, and one SQL primary with the one replica `caps.replicas 1` allows reads 10,000, so a design with **no cache** (or a cache that holds
+  too little) fails `rush-hour`. With the replica gone the primary still reads 5,000, above the 4,455 opens that reach it when the cache is empty, so one replica is enough for fault tolerance.
+- **Latency 80 ms to open, 200 ms to create**, **headroom 2 x**. The owner has 100 ms (quiet hour) and 80 ms (incident); the judge has one target per function, graded at the peak and at the 3 x rush, so the stricter is used,
+  and it needs 20 open servers in each zone (at 16 + 16 the servers are 83 % busy at the rush and an open takes longer than 80 ms). The 200 ms for a save is not the owner's (he gives none).
+- **Item size.** The judge cannot weigh bytes, so the cache's `max_items` carries it: `hitRatio` 0.95, `workingSet` 1,000,000 (the owner's hot set, 10 GB at 10 KB each) and `ttlFullSeconds` 3,600 (the owner's reference hour).
+  The reference's cache (1,000,000 items, 3,600 s) earns the full ratio; a cache of 200,000 items (a fifth, the owner's small cache) earns a fifth of it, and one that expires in 30 s almost none.
+- **Not modelled, so not graded:** the owner's budget (no price per part, §12), his 99.9 % and 95 % availability (the one-down, zone-down and chaos tests stand for them) and the sync of a replica
+  (his "async replica: Data Lost" has no counterpart). `create_paste` is not `idempotent`: the owner has no retry promise, so no retry test is derived.
+- **Scenarios.** Visible: `create-then-open`, `unknown-id-is-not-found`, `two-pastes-stay-apart`, `an-opened-paste-opens-again` (open twice, then two hours later, past the cache's hour). Hidden: `ids-never-repeat` (40 creates, each must open to
+  its own text), `a-long-paste-comes-back-whole` (10,000 characters) and `open-after-the-cache-is-emptied`.
+- **Calibration.** The reference (two zones, 20 open servers in each and 2 create servers in each, one SQL database with a replica, a two-node cache of 1,000,000 items) is Accepted with no hint and holds 3 x on Submit (4.47 x on Run).
+  Wrong designs and their verdicts: `small-cache` (Doesn't Scale on `rush-hour`, also at the caps), `no-cache` (the same), `cache-expires-in-seconds` (the same), `one-database-no-replica` (Not Fault Tolerant on `one-down`),
+  `one-small-open-server` (Doesn't Scale on `peak`), `ids-from-a-tiny-space` (Wrong Answer on `ids-never-repeat`), `ids-counted-in-a-python-variable` (Runtime Error on `two-pastes-stay-apart`: both copies hand out the same id),
+  `pastes-only-in-the-cache` (Wrong Answer on `open-after-the-cache-is-emptied`), `long-paste-cut-short` (Wrong Answer on `a-long-paste-comes-back-whole`) and `missing-open-wiring` (Wiring Error).
+  The generic `restart` and `cacheFlush` tests have no wrong design of their own and say so in `UNGUARDED_GENERIC`, for the same reasons as the URL shortener's.
 
 ### 8.9 Generic tests
 
