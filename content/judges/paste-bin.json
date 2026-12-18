@@ -1,0 +1,1016 @@
+{
+  "format": 1,
+  "slug": "paste-bin",
+  "version": 1,
+  "language": "python",
+  "_why": {
+    "peakRps": "4,500, the owner's peak, kept: the page states the same figure (problemJudgeFigures.test.js). The generic rush-hour test (3 x the peak) sends 13,365 opens a second, and one SQL primary with the one replica the caps allow reads 10,000, so a design with no cache fails it; at the owner's 4,500 the problem teaches the cache without any change to the figure.",
+    "shares": "get_paste 0.99 and create_paste 0.01: 4,455 opens and 45 saves a second at the peak. The owner's 30 saves at the peak became 45 because 1 % is the nearest round share; opens stay 99 to 1.",
+    "latencyMs": "get_paste 80 ms is the owner's incident bar (the stricter of his 100 ms and 80 ms; the judge grades one target, at the peak and at the 3 x rush). At the rush a design of 16 + 16 servers is 83 % busy and queueing pushes an open past 80 ms; 20 + 20 (67 % busy) holds, which is why the caps allow 40 instances. An open is a load balancer, a server and a cache, plus one database read on a miss, about 30 ms with no queueing. create_paste 200 ms is not the owner's (he gives none): a save is a load balancer, a server and a database write, and 200 ms leaves room for the queueing at the rush.",
+    "hitRatio": "0.95 over a working set of 1,000,000 pastes (the owner's hot set, 10 GB at 10 KB each) with ttlFullSeconds 3600 (the owner's reference cache lifetime): a cache that holds all of them for an hour earns the full ratio, one that holds a fifth (200,000 items, the owner's small cache) earns a fifth of it, and one that expires in seconds earns almost nothing. This is how the judge turns 'a paste is 10 KB' into a number: it cannot weigh bytes, so max_items stands for the memory.",
+    "idempotent": "none marked: the owner's statement has no retry promise, and a retried save makes a second paste with its own id, which breaks no promise. get_paste only reads. So no retry test is derived.",
+    "caps": "instances 40 and nodes 3 leave the reference room (20 + 20 open servers, 2 + 2 create servers, 2 cache nodes); replicas 1 and shards 1 are what make the no-cache and small-cache designs fail: more replicas would lift the database's reads to 15,000 and let 13,365 through. One replica is enough for fault tolerance: losing it leaves the primary's 5,000 reads, above the 4,455 opens that reach it when the cache is empty.",
+    "scale": "no scale array: the generic five (peak, rush-hour, headroom, one-down, zone-down) and the two chaos tests are the right tests, and the page's headroom of 2 x is their minHeadroom.",
+    "create-then-open": "the base case: what create_paste returns is what get_paste opens.",
+    "unknown-id-is-not-found": "an id that was never made is not found, and nothing is cached for it.",
+    "two-pastes-stay-apart": "ids never repeat, in the small: if two creates got one id, the first paste would open with the second's text.",
+    "an-opened-paste-opens-again": "the same paste is opened again and again (the story): the second open comes from the cache and must be the same text; two hours later, past an hour's cache life, it must still open, because it never expires and is stored somewhere else than the cache.",
+    "ids-never-repeat": "hidden: forty creates must give forty ids that each open to their own text; an id space too small to be unique overwrites or refuses one of them. Forty is enough that a space of a few hundred ids certainly clashes.",
+    "a-long-paste-comes-back-whole": "hidden: the owner's item size. A paste of 10,000 characters must come back whole; a store or a cache that keeps only the first part of a long text (a short column) fails it.",
+    "open-after-the-cache-is-emptied": "hidden: a paste that was opened (so cached) must still open after the cache loses it, which is true only if the paste is stored somewhere else; 'a created paste must never be lost'."
+  },
+  "types": {
+    "Paste": {
+      "id": "str",
+      "body": "str"
+    },
+    "Created": {
+      "id": "str"
+    }
+  },
+  "clients": [
+    {
+      "id": "viewer_app",
+      "title": "Engineer opening a paste"
+    },
+    {
+      "id": "author_app",
+      "title": "Engineer sharing a paste"
+    }
+  ],
+  "functions": [
+    {
+      "name": "get_paste",
+      "client": "viewer_app",
+      "params": [
+        "id: str"
+      ],
+      "returns": "Paste",
+      "share": 0.99,
+      "latencyMs": 80,
+      "hitRatio": 0.95,
+      "workingSet": 1000000,
+      "ttlFullSeconds": 3600
+    },
+    {
+      "name": "create_paste",
+      "client": "author_app",
+      "params": [
+        "body: str"
+      ],
+      "returns": "Created",
+      "share": 0.01,
+      "latencyMs": 200
+    }
+  ],
+  "traffic": {
+    "peakRps": 4500
+  },
+  "externals": [],
+  "caps": {
+    "instances": 40,
+    "maxInstances": 40,
+    "replicas": 1,
+    "shards": 1,
+    "nodes": 3,
+    "partitions": 16,
+    "managed": {
+      "function": 3000,
+      "key-value-store": 40000
+    }
+  },
+  "templates": {
+    "service": "from katta import call, db, cache, publish, external, on, new_id, now, UserError\n\n# the functions of this service go here\n",
+    "schema": "from katta import Table, key, index, unique\n\n# declare a table: a class that extends Table, with one key() field\n",
+    "cache": "from katta import Cache\n\ncache = Cache(ttl_seconds=300, eviction=\"lru\", max_items=100_000)\n",
+    "topic": "from katta import Topic\n\ntopic = Topic(delivery=\"at_least_once\")\n",
+    "schedule": "from katta import Every\n\nschedule = Every(minutes=5, call=(\"service\", \"function\"))\n"
+  },
+  "correctness": [
+    {
+      "id": "create-then-open",
+      "title": "A new paste opens to its text",
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          ],
+          "as": "p"
+        },
+        {
+          "expect": {
+            "id": "$str"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$p.id",
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "unknown-id-is-not-found",
+      "title": "An id that was never made is not found",
+      "steps": [
+        {
+          "call": "get_paste",
+          "args": [
+            "nowhere"
+          ]
+        },
+        {
+          "expect": {
+            "error": "not_found"
+          }
+        }
+      ]
+    },
+    {
+      "id": "two-pastes-stay-apart",
+      "title": "Two pastes keep their own ids and texts",
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          ],
+          "as": "a"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "KATTA_ENV=prod\nPAYMENTS_TIMEOUT_MS=30000\n"
+          ],
+          "as": "b"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$a.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$b.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "KATTA_ENV=prod\nPAYMENTS_TIMEOUT_MS=30000\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "an-opened-paste-opens-again",
+      "title": "A paste opened again, even hours later, is the same text",
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          ],
+          "as": "p"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        },
+        {
+          "advance": "2h"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ids-never-repeat",
+      "title": "Forty pastes get forty different ids",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 1\n"
+          ],
+          "as": "p1"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 2\n"
+          ],
+          "as": "p2"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 3\n"
+          ],
+          "as": "p3"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 4\n"
+          ],
+          "as": "p4"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 5\n"
+          ],
+          "as": "p5"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 6\n"
+          ],
+          "as": "p6"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 7\n"
+          ],
+          "as": "p7"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 8\n"
+          ],
+          "as": "p8"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 9\n"
+          ],
+          "as": "p9"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 10\n"
+          ],
+          "as": "p10"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 11\n"
+          ],
+          "as": "p11"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 12\n"
+          ],
+          "as": "p12"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 13\n"
+          ],
+          "as": "p13"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 14\n"
+          ],
+          "as": "p14"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 15\n"
+          ],
+          "as": "p15"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 16\n"
+          ],
+          "as": "p16"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 17\n"
+          ],
+          "as": "p17"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 18\n"
+          ],
+          "as": "p18"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 19\n"
+          ],
+          "as": "p19"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 20\n"
+          ],
+          "as": "p20"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 21\n"
+          ],
+          "as": "p21"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 22\n"
+          ],
+          "as": "p22"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 23\n"
+          ],
+          "as": "p23"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 24\n"
+          ],
+          "as": "p24"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 25\n"
+          ],
+          "as": "p25"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 26\n"
+          ],
+          "as": "p26"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 27\n"
+          ],
+          "as": "p27"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 28\n"
+          ],
+          "as": "p28"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 29\n"
+          ],
+          "as": "p29"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 30\n"
+          ],
+          "as": "p30"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 31\n"
+          ],
+          "as": "p31"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 32\n"
+          ],
+          "as": "p32"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 33\n"
+          ],
+          "as": "p33"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 34\n"
+          ],
+          "as": "p34"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 35\n"
+          ],
+          "as": "p35"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 36\n"
+          ],
+          "as": "p36"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 37\n"
+          ],
+          "as": "p37"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 38\n"
+          ],
+          "as": "p38"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 39\n"
+          ],
+          "as": "p39"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "paste number 40\n"
+          ],
+          "as": "p40"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p1.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 1\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p2.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 2\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p3.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 3\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p4.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 4\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p5.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 5\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p6.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 6\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p7.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 7\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p8.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 8\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p9.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 9\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p10.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 10\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p11.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 11\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p12.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 12\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p13.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 13\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p14.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 14\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p15.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 15\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p16.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 16\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p17.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 17\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p18.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 18\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p19.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 19\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p20.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 20\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p21.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 21\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p22.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 22\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p23.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 23\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p24.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 24\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p25.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 25\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p26.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 26\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p27.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 27\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p28.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 28\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p29.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 29\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p30.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 30\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p31.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 31\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p32.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 32\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p33.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 33\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p34.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 34\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p35.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 35\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p36.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 36\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p37.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 37\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p38.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 38\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p39.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 39\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p40.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "paste number 40\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-long-paste-comes-back-whole",
+      "title": "A paste of 10 KB comes back whole",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:00:00 WARN payments-api retry 01 of 40 for order 1000: upstream timed out after 30000 ms\n2026-12-18 09:00:01 WARN payments-api retry 02 of 40 for order 1001: upstream timed out after 30000 ms\n2026-12-18 09:00:02 WARN payments-api retry 03 of 40 for order 1002: upstream timed out after 30000 ms\n2026-12-18 09:00:03 WARN payments-api retry 04 of 40 for order 1003: upstream timed out after 30000 ms\n2026-12-18 09:00:04 WARN payments-api retry 05 of 40 for order 1004: upstream timed out after 30000 ms\n2026-12-18 09:00:05 WARN payments-api retry 06 of 40 for order 1005: upstream timed out after 30000 ms\n2026-12-18 09:00:06 WARN payments-api retry 07 of 40 for order 1006: upstream timed out after 30000 ms\n2026-12-18 09:00:07 WARN payments-api retry 08 of 40 for order 1007: upstream timed out after 30000 ms\n2026-12-18 09:00:08 WARN payments-api retry 09 of 40 for order 1008: upstream timed out after 30000 ms\n2026-12-18 09:00:09 WARN payments-api retry 10 of 40 for order 1009: upstream timed out after 30000 ms\n2026-12-18 09:00:10 WARN payments-api retry 11 of 40 for order 1010: upstream timed out after 30000 ms\n2026-12-18 09:00:11 WARN payments-api retry 12 of 40 for order 1011: upstream timed out after 30000 ms\n2026-12-18 09:00:12 WARN payments-api retry 13 of 40 for order 1012: upstream timed out after 30000 ms\n2026-12-18 09:00:13 WARN payments-api retry 14 of 40 for order 1013: upstream timed out after 30000 ms\n2026-12-18 09:00:14 WARN payments-api retry 15 of 40 for order 1014: upstream timed out after 30000 ms\n2026-12-18 09:00:15 WARN payments-api retry 16 of 40 for order 1015: upstream timed out after 30000 ms\n2026-12-18 09:00:16 WARN payments-api retry 17 of 40 for order 1016: upstream timed out after 30000 ms\n2026-12-18 09:00:17 WARN payments-api retry 18 of 40 for order 1017: upstream timed out after 30000 ms\n2026-12-18 09:00:18 WARN payments-api retry 19 of 40 for order 1018: upstream timed out after 30000 ms\n2026-12-18 09:00:19 WARN payments-api retry 20 of 40 for order 1019: upstream timed out after 30000 ms\n2026-12-18 09:00:20 WARN payments-api retry 21 of 40 for order 1020: upstream timed out after 30000 ms\n2026-12-18 09:00:21 WARN payments-api retry 22 of 40 for order 1021: upstream timed out after 30000 ms\n2026-12-18 09:00:22 WARN payments-api retry 23 of 40 for order 1022: upstream timed out after 30000 ms\n2026-12-18 09:00:23 WARN payments-api retry 24 of 40 for order 1023: upstream timed out after 30000 ms\n2026-12-18 09:00:24 WARN payments-api retry 25 of 40 for order 1024: upstream timed out after 30000 ms\n2026-12-18 09:00:25 WARN payments-api retry 26 of 40 for order 1025: upstream timed out after 30000 ms\n2026-12-18 09:00:26 WARN payments-api retry 27 of 40 for order 1026: upstream timed out after 30000 ms\n2026-12-18 09:00:27 WARN payments-api retry 28 of 40 for order 1027: upstream timed out after 30000 ms\n2026-12-18 09:00:28 WARN payments-api retry 29 of 40 for order 1028: upstream timed out after 30000 ms\n2026-12-18 09:00:29 WARN payments-api retry 30 of 40 for order 1029: upstream timed out after 30000 ms\n2026-12-18 09:00:30 WARN payments-api retry 31 of 40 for order 1030: upstream timed out after 30000 ms\n2026-12-18 09:00:31 WARN payments-api retry 32 of 40 for order 1031: upstream timed out after 30000 ms\n2026-12-18 09:00:32 WARN payments-api retry 33 of 40 for order 1032: upstream timed out after 30000 ms\n2026-12-18 09:00:33 WARN payments-api retry 34 of 40 for order 1033: upstream timed out after 30000 ms\n2026-12-18 09:00:34 WARN payments-api retry 35 of 40 for order 1034: upstream timed out after 30000 ms\n2026-12-18 09:00:35 WARN payments-api retry 36 of 40 for order 1035: upstream timed out after 30000 ms\n2026-12-18 09:00:36 WARN payments-api retry 37 of 40 for order 1036: upstream timed out after 30000 ms\n2026-12-18 09:00:37 WARN payments-api retry 38 of 40 for order 1037: upstream timed out after 30000 ms\n2026-12-18 09:00:38 WARN payments-api retry 39 of 40 for order 1038: upstream timed out after 30000 ms\n2026-12-18 09:00:39 WARN payments-api retry 40 of 40 for order 1039: upstream timed out after 30000 ms\n2026-12-18 09:00:40 WARN payments-api retry 01 of 40 for order 1040: upstream timed out after 30000 ms\n2026-12-18 09:00:41 WARN payments-api retry 02 of 40 for order 1041: upstream timed out after 30000 ms\n2026-12-18 09:00:42 WARN payments-api retry 03 of 40 for order 1042: upstream timed out after 30000 ms\n2026-12-18 09:00:43 WARN payments-api retry 04 of 40 for order 1043: upstream timed out after 30000 ms\n2026-12-18 09:00:44 WARN payments-api retry 05 of 40 for order 1044: upstream timed out after 30000 ms\n2026-12-18 09:00:45 WARN payments-api retry 06 of 40 for order 1045: upstream timed out after 30000 ms\n2026-12-18 09:00:46 WARN payments-api retry 07 of 40 for order 1046: upstream timed out after 30000 ms\n2026-12-18 09:00:47 WARN payments-api retry 08 of 40 for order 1047: upstream timed out after 30000 ms\n2026-12-18 09:00:48 WARN payments-api retry 09 of 40 for order 1048: upstream timed out after 30000 ms\n2026-12-18 09:00:49 WARN payments-api retry 10 of 40 for order 1049: upstream timed out after 30000 ms\n2026-12-18 09:00:50 WARN payments-api retry 11 of 40 for order 1050: upstream timed out after 30000 ms\n2026-12-18 09:00:51 WARN payments-api retry 12 of 40 for order 1051: upstream timed out after 30000 ms\n2026-12-18 09:00:52 WARN payments-api retry 13 of 40 for order 1052: upstream timed out after 30000 ms\n2026-12-18 09:00:53 WARN payments-api retry 14 of 40 for order 1053: upstream timed out after 30000 ms\n2026-12-18 09:00:54 WARN payments-api retry 15 of 40 for order 1054: upstream timed out after 30000 ms\n2026-12-18 09:00:55 WARN payments-api retry 16 of 40 for order 1055: upstream timed out after 30000 ms\n2026-12-18 09:00:56 WARN payments-api retry 17 of 40 for order 1056: upstream timed out after 30000 ms\n2026-12-18 09:00:57 WARN payments-api retry 18 of 40 for order 1057: upstream timed out after 30000 ms\n2026-12-18 09:00:58 WARN payments-api retry 19 of 40 for order 1058: upstream timed out after 30000 ms\n2026-12-18 09:00:59 WARN payments-api retry 20 of 40 for order 1059: upstream timed out after 30000 ms\n2026-12-18 09:01:00 WARN payments-api retry 21 of 40 for order 1060: upstream timed out after 30000 ms\n2026-12-18 09:01:01 WARN payments-api retry 22 of 40 for order 1061: upstream timed out after 30000 ms\n2026-12-18 09:01:02 WARN payments-api retry 23 of 40 for order 1062: upstream timed out after 30000 ms\n2026-12-18 09:01:03 WARN payments-api retry 24 of 40 for order 1063: upstream timed out after 30000 ms\n2026-12-18 09:01:04 WARN payments-api retry 25 of 40 for order 1064: upstream timed out after 30000 ms\n2026-12-18 09:01:05 WARN payments-api retry 26 of 40 for order 1065: upstream timed out after 30000 ms\n2026-12-18 09:01:06 WARN payments-api retry 27 of 40 for order 1066: upstream timed out after 30000 ms\n2026-12-18 09:01:07 WARN payments-api retry 28 of 40 for order 1067: upstream timed out after 30000 ms\n2026-12-18 09:01:08 WARN payments-api retry 29 of 40 for order 1068: upstream timed out after 30000 ms\n2026-12-18 09:01:09 WARN payments-api retry 30 of 40 for order 1069: upstream timed out after 30000 ms\n2026-12-18 09:01:10 WARN payments-api retry 31 of 40 for order 1070: upstream timed out after 30000 ms\n2026-12-18 09:01:11 WARN payments-api retry 32 of 40 for order 1071: upstream timed out after 30000 ms\n2026-12-18 09:01:12 WARN payments-api retry 33 of 40 for order 1072: upstream timed out after 30000 ms\n2026-12-18 09:01:13 WARN payments-api retry 34 of 40 for order 1073: upstream timed out after 30000 ms\n2026-12-18 09:01:14 WARN payments-api retry 35 of 40 for order 1074: upstream timed out after 30000 ms\n2026-12-18 09:01:15 WARN payments-api retry 36 of 40 for order 1075: upstream timed out after 30000 ms\n2026-12-18 09:01:16 WARN payments-api retry 37 of 40 for order 1076: upstream timed out after 30000 ms\n2026-12-18 09:01:17 WARN payments-api retry 38 of 40 for order 1077: upstream timed out after 30000 ms\n2026-12-18 09:01:18 WARN payments-api retry 39 of 40 for order 1078: upstream timed out after 30000 ms\n2026-12-18 09:01:19 WARN payments-api retry 40 of 40 for order 1079: upstream timed out after 30000 ms\n2026-12-18 09:01:20 WARN payments-api retry 01 of 40 for order 1080: upstream timed out after 30000 ms\n2026-12-18 09:01:21 WARN payments-api retry 02 of 40 for order 1081: upstream timed out after 30000 ms\n2026-12-18 09:01:22 WARN payments-api retry 03 of 40 for order 1082: upstream timed out after 30000 ms\n2026-12-18 09:01:23 WARN payments-api retry 04 of 40 for order 1083: upstream timed out after 30000 ms\n2026-12-18 09:01:24 WARN payments-api retry 05 of 40 for order 1084: upstream timed out after 30000 ms\n2026-12-18 09:01:25 WARN payments-api retry 06 of 40 for order 1085: upstream timed out after 30000 ms\n2026-12-18 09:01:26 WARN payments-api retry 07 of 40 for order 1086: upstream timed out after 30000 ms\n2026-12-18 09:01:27 WARN payments-api retry 08 of 40 for order 1087: upstream timed out after 30000 ms\n2026-12-18 09:01:28 WARN payments-api retry 09 of 40 for order 1088: upstream timed out after 30000 ms\n2026-12-18 09:01:29 WARN payments-api retry 10 of 40 for order 1089: upstream timed out after 30000 ms\n2026-12-18 09:01:30 WARN payments-api retry 11 of 40 for order 1090: upstream timed out after 30000 ms\n2026-12-18 09:01:31 WARN payments-api retry 12 of 40 for order 1091: upstream timed out after 30000 ms\n2026-12-18 09:01:32 WARN payments-api retry 13 of 40 for order 1092: upstream timed out after 30000 ms\n2026-12-18 09:01:33 WARN payments-api retry 14 of 40 for order 1093: upstream timed out after 30000 ms\n2026-12-18 09:01:34 WARN payments-api retry 15 of 40 for order 1094: upstream timed out after 30000 ms\n2026-12-18 09:01:35 WARN payments-api retry 16 of 40 for order 1095: upstream timed out after 30000 ms\n2026-12-18 09:01:36 WARN payments-api retry 17 of 40 for order 1096: upstream timed out after 30000 ms\n2026-12-1"
+          ],
+          "as": "p"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$p.id",
+            "body": "2026-12-18 09:00:00 WARN payments-api retry 01 of 40 for order 1000: upstream timed out after 30000 ms\n2026-12-18 09:00:01 WARN payments-api retry 02 of 40 for order 1001: upstream timed out after 30000 ms\n2026-12-18 09:00:02 WARN payments-api retry 03 of 40 for order 1002: upstream timed out after 30000 ms\n2026-12-18 09:00:03 WARN payments-api retry 04 of 40 for order 1003: upstream timed out after 30000 ms\n2026-12-18 09:00:04 WARN payments-api retry 05 of 40 for order 1004: upstream timed out after 30000 ms\n2026-12-18 09:00:05 WARN payments-api retry 06 of 40 for order 1005: upstream timed out after 30000 ms\n2026-12-18 09:00:06 WARN payments-api retry 07 of 40 for order 1006: upstream timed out after 30000 ms\n2026-12-18 09:00:07 WARN payments-api retry 08 of 40 for order 1007: upstream timed out after 30000 ms\n2026-12-18 09:00:08 WARN payments-api retry 09 of 40 for order 1008: upstream timed out after 30000 ms\n2026-12-18 09:00:09 WARN payments-api retry 10 of 40 for order 1009: upstream timed out after 30000 ms\n2026-12-18 09:00:10 WARN payments-api retry 11 of 40 for order 1010: upstream timed out after 30000 ms\n2026-12-18 09:00:11 WARN payments-api retry 12 of 40 for order 1011: upstream timed out after 30000 ms\n2026-12-18 09:00:12 WARN payments-api retry 13 of 40 for order 1012: upstream timed out after 30000 ms\n2026-12-18 09:00:13 WARN payments-api retry 14 of 40 for order 1013: upstream timed out after 30000 ms\n2026-12-18 09:00:14 WARN payments-api retry 15 of 40 for order 1014: upstream timed out after 30000 ms\n2026-12-18 09:00:15 WARN payments-api retry 16 of 40 for order 1015: upstream timed out after 30000 ms\n2026-12-18 09:00:16 WARN payments-api retry 17 of 40 for order 1016: upstream timed out after 30000 ms\n2026-12-18 09:00:17 WARN payments-api retry 18 of 40 for order 1017: upstream timed out after 30000 ms\n2026-12-18 09:00:18 WARN payments-api retry 19 of 40 for order 1018: upstream timed out after 30000 ms\n2026-12-18 09:00:19 WARN payments-api retry 20 of 40 for order 1019: upstream timed out after 30000 ms\n2026-12-18 09:00:20 WARN payments-api retry 21 of 40 for order 1020: upstream timed out after 30000 ms\n2026-12-18 09:00:21 WARN payments-api retry 22 of 40 for order 1021: upstream timed out after 30000 ms\n2026-12-18 09:00:22 WARN payments-api retry 23 of 40 for order 1022: upstream timed out after 30000 ms\n2026-12-18 09:00:23 WARN payments-api retry 24 of 40 for order 1023: upstream timed out after 30000 ms\n2026-12-18 09:00:24 WARN payments-api retry 25 of 40 for order 1024: upstream timed out after 30000 ms\n2026-12-18 09:00:25 WARN payments-api retry 26 of 40 for order 1025: upstream timed out after 30000 ms\n2026-12-18 09:00:26 WARN payments-api retry 27 of 40 for order 1026: upstream timed out after 30000 ms\n2026-12-18 09:00:27 WARN payments-api retry 28 of 40 for order 1027: upstream timed out after 30000 ms\n2026-12-18 09:00:28 WARN payments-api retry 29 of 40 for order 1028: upstream timed out after 30000 ms\n2026-12-18 09:00:29 WARN payments-api retry 30 of 40 for order 1029: upstream timed out after 30000 ms\n2026-12-18 09:00:30 WARN payments-api retry 31 of 40 for order 1030: upstream timed out after 30000 ms\n2026-12-18 09:00:31 WARN payments-api retry 32 of 40 for order 1031: upstream timed out after 30000 ms\n2026-12-18 09:00:32 WARN payments-api retry 33 of 40 for order 1032: upstream timed out after 30000 ms\n2026-12-18 09:00:33 WARN payments-api retry 34 of 40 for order 1033: upstream timed out after 30000 ms\n2026-12-18 09:00:34 WARN payments-api retry 35 of 40 for order 1034: upstream timed out after 30000 ms\n2026-12-18 09:00:35 WARN payments-api retry 36 of 40 for order 1035: upstream timed out after 30000 ms\n2026-12-18 09:00:36 WARN payments-api retry 37 of 40 for order 1036: upstream timed out after 30000 ms\n2026-12-18 09:00:37 WARN payments-api retry 38 of 40 for order 1037: upstream timed out after 30000 ms\n2026-12-18 09:00:38 WARN payments-api retry 39 of 40 for order 1038: upstream timed out after 30000 ms\n2026-12-18 09:00:39 WARN payments-api retry 40 of 40 for order 1039: upstream timed out after 30000 ms\n2026-12-18 09:00:40 WARN payments-api retry 01 of 40 for order 1040: upstream timed out after 30000 ms\n2026-12-18 09:00:41 WARN payments-api retry 02 of 40 for order 1041: upstream timed out after 30000 ms\n2026-12-18 09:00:42 WARN payments-api retry 03 of 40 for order 1042: upstream timed out after 30000 ms\n2026-12-18 09:00:43 WARN payments-api retry 04 of 40 for order 1043: upstream timed out after 30000 ms\n2026-12-18 09:00:44 WARN payments-api retry 05 of 40 for order 1044: upstream timed out after 30000 ms\n2026-12-18 09:00:45 WARN payments-api retry 06 of 40 for order 1045: upstream timed out after 30000 ms\n2026-12-18 09:00:46 WARN payments-api retry 07 of 40 for order 1046: upstream timed out after 30000 ms\n2026-12-18 09:00:47 WARN payments-api retry 08 of 40 for order 1047: upstream timed out after 30000 ms\n2026-12-18 09:00:48 WARN payments-api retry 09 of 40 for order 1048: upstream timed out after 30000 ms\n2026-12-18 09:00:49 WARN payments-api retry 10 of 40 for order 1049: upstream timed out after 30000 ms\n2026-12-18 09:00:50 WARN payments-api retry 11 of 40 for order 1050: upstream timed out after 30000 ms\n2026-12-18 09:00:51 WARN payments-api retry 12 of 40 for order 1051: upstream timed out after 30000 ms\n2026-12-18 09:00:52 WARN payments-api retry 13 of 40 for order 1052: upstream timed out after 30000 ms\n2026-12-18 09:00:53 WARN payments-api retry 14 of 40 for order 1053: upstream timed out after 30000 ms\n2026-12-18 09:00:54 WARN payments-api retry 15 of 40 for order 1054: upstream timed out after 30000 ms\n2026-12-18 09:00:55 WARN payments-api retry 16 of 40 for order 1055: upstream timed out after 30000 ms\n2026-12-18 09:00:56 WARN payments-api retry 17 of 40 for order 1056: upstream timed out after 30000 ms\n2026-12-18 09:00:57 WARN payments-api retry 18 of 40 for order 1057: upstream timed out after 30000 ms\n2026-12-18 09:00:58 WARN payments-api retry 19 of 40 for order 1058: upstream timed out after 30000 ms\n2026-12-18 09:00:59 WARN payments-api retry 20 of 40 for order 1059: upstream timed out after 30000 ms\n2026-12-18 09:01:00 WARN payments-api retry 21 of 40 for order 1060: upstream timed out after 30000 ms\n2026-12-18 09:01:01 WARN payments-api retry 22 of 40 for order 1061: upstream timed out after 30000 ms\n2026-12-18 09:01:02 WARN payments-api retry 23 of 40 for order 1062: upstream timed out after 30000 ms\n2026-12-18 09:01:03 WARN payments-api retry 24 of 40 for order 1063: upstream timed out after 30000 ms\n2026-12-18 09:01:04 WARN payments-api retry 25 of 40 for order 1064: upstream timed out after 30000 ms\n2026-12-18 09:01:05 WARN payments-api retry 26 of 40 for order 1065: upstream timed out after 30000 ms\n2026-12-18 09:01:06 WARN payments-api retry 27 of 40 for order 1066: upstream timed out after 30000 ms\n2026-12-18 09:01:07 WARN payments-api retry 28 of 40 for order 1067: upstream timed out after 30000 ms\n2026-12-18 09:01:08 WARN payments-api retry 29 of 40 for order 1068: upstream timed out after 30000 ms\n2026-12-18 09:01:09 WARN payments-api retry 30 of 40 for order 1069: upstream timed out after 30000 ms\n2026-12-18 09:01:10 WARN payments-api retry 31 of 40 for order 1070: upstream timed out after 30000 ms\n2026-12-18 09:01:11 WARN payments-api retry 32 of 40 for order 1071: upstream timed out after 30000 ms\n2026-12-18 09:01:12 WARN payments-api retry 33 of 40 for order 1072: upstream timed out after 30000 ms\n2026-12-18 09:01:13 WARN payments-api retry 34 of 40 for order 1073: upstream timed out after 30000 ms\n2026-12-18 09:01:14 WARN payments-api retry 35 of 40 for order 1074: upstream timed out after 30000 ms\n2026-12-18 09:01:15 WARN payments-api retry 36 of 40 for order 1075: upstream timed out after 30000 ms\n2026-12-18 09:01:16 WARN payments-api retry 37 of 40 for order 1076: upstream timed out after 30000 ms\n2026-12-18 09:01:17 WARN payments-api retry 38 of 40 for order 1077: upstream timed out after 30000 ms\n2026-12-18 09:01:18 WARN payments-api retry 39 of 40 for order 1078: upstream timed out after 30000 ms\n2026-12-18 09:01:19 WARN payments-api retry 40 of 40 for order 1079: upstream timed out after 30000 ms\n2026-12-18 09:01:20 WARN payments-api retry 01 of 40 for order 1080: upstream timed out after 30000 ms\n2026-12-18 09:01:21 WARN payments-api retry 02 of 40 for order 1081: upstream timed out after 30000 ms\n2026-12-18 09:01:22 WARN payments-api retry 03 of 40 for order 1082: upstream timed out after 30000 ms\n2026-12-18 09:01:23 WARN payments-api retry 04 of 40 for order 1083: upstream timed out after 30000 ms\n2026-12-18 09:01:24 WARN payments-api retry 05 of 40 for order 1084: upstream timed out after 30000 ms\n2026-12-18 09:01:25 WARN payments-api retry 06 of 40 for order 1085: upstream timed out after 30000 ms\n2026-12-18 09:01:26 WARN payments-api retry 07 of 40 for order 1086: upstream timed out after 30000 ms\n2026-12-18 09:01:27 WARN payments-api retry 08 of 40 for order 1087: upstream timed out after 30000 ms\n2026-12-18 09:01:28 WARN payments-api retry 09 of 40 for order 1088: upstream timed out after 30000 ms\n2026-12-18 09:01:29 WARN payments-api retry 10 of 40 for order 1089: upstream timed out after 30000 ms\n2026-12-18 09:01:30 WARN payments-api retry 11 of 40 for order 1090: upstream timed out after 30000 ms\n2026-12-18 09:01:31 WARN payments-api retry 12 of 40 for order 1091: upstream timed out after 30000 ms\n2026-12-18 09:01:32 WARN payments-api retry 13 of 40 for order 1092: upstream timed out after 30000 ms\n2026-12-18 09:01:33 WARN payments-api retry 14 of 40 for order 1093: upstream timed out after 30000 ms\n2026-12-18 09:01:34 WARN payments-api retry 15 of 40 for order 1094: upstream timed out after 30000 ms\n2026-12-18 09:01:35 WARN payments-api retry 16 of 40 for order 1095: upstream timed out after 30000 ms\n2026-12-18 09:01:36 WARN payments-api retry 17 of 40 for order 1096: upstream timed out after 30000 ms\n2026-12-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "open-after-the-cache-is-emptied",
+      "title": "A paste still opens after the cache loses it",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          ],
+          "as": "p"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "fault": "flush_caches"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        }
+      ]
+    }
+  ]
+}
