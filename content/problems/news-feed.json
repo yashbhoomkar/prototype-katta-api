@@ -1,0 +1,135 @@
+{
+  "_why": [
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/004-news-feed.json): the slug, the title, the difficulty (medium), the Zotato story, the requirements (a feed of the newest 20 posts, at most 30 seconds old, an accepted post never lost, fan-out left out on purpose) and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Number: 6, the next free place in this site's list (the owner's source file is number 4 in its own list).",
+    "Peak traffic: the owner's 8,000 opens and 800 posts a second are kept, as 8,800 requests a second in all (about 8,000 opens and 800 posts, 10 to 1). The page and the judge must state one peak (problemJudgeFigures.test.js).",
+    "Open latency: the owner's 99th percentile of 120 ms is kept. His median of 14 ms is not graded: the judge has one target per function and a server alone takes 20 ms in the model, so no design could meet it; the note on the page says so. Post latency 200 ms is not the owner's (he gives none) and is added because the judge needs one for each function.",
+    "Item size (4 KB, the owner's lesson): the judge cannot weigh bytes, so it is the cache's max_items that carries it. The working set is 50 lakh feeds (20 GB at 4 KB); the owner's reference cache is 16 GB, which holds 40 lakh of them, four fifths, and the hint says so in feeds, not bytes.",
+    "Freshness: the owner's 30 seconds is kept and graded by a scenario (a post is made after a feed was read, 31 seconds pass, the feed must show it). The owner's 'a short TTL with no clearing: Too Slow' is graded as Doesn't Scale on the rush-hour test (the judge gives a cache that lives 30 seconds almost no hits); 'a long TTL with no clearing: Wrong Answer' is graded as Wrong Answer on the freshness scenario, the same verdicts as his.",
+    "Store figures: the owner's 'a medium SQL primary takes 1,000 writes a second' is the prototype's 1,000 writes a second a SQL shard, so the SQL wrong design (his 'sql feeds: Overloaded') is Doesn't Scale on the rush-hour test: at the rush 2,400 posts a second are 2,400 writes against the 2,000 two shards take. His NoSQL store (nosql nodes 3, rf 3, w 2) is a document store of two shards and one replica here, because the cache has to matter: a wide-column cluster reads 10,000 a second a node, and three nodes would answer even the uncached rush.",
+    "Left out, because the judge has no way to grade them: how many copies a write waits for (rf, w; the judge does not model a quorum, so his 'quick writes: Data Lost' wrong design has no counterpart), the median of 14 ms, the budget of 1.75 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it his 'big everything: Over Budget' wrong design, and the 99.9 % and 99 % availability figures (the one-down, zone-down and chaos tests stand for them).",
+    "Added: nothing to the requirements. A post is not marked idempotent: a retried post is a second post by design."
+  ],
+  "format": 1,
+  "slug": "news-feed",
+  "number": 6,
+  "title": "Design a news feed (read path)",
+  "difficulty": "medium",
+  "topics": [
+    "caching",
+    "invalidation",
+    "nosql"
+  ],
+  "updated": "2026-12-18",
+  "related": {
+    "articles": [
+      "caching"
+    ],
+    "problems": [
+      "restaurant-search",
+      "paste-bin"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Zotato's community app shows each user a home feed of posts from the restaurants and friends they follow. A feed is kept ready for each user, about **4 KB** (the newest 20 posts), and it is rebuilt when someone they follow posts."
+        },
+        {
+          "t": "p",
+          "x": "Design the **feed read** and the **post write**. Opening the app reads one feed; a post updates the feed it belongs to. Here **one post is one write to one user's feed**."
+        },
+        {
+          "t": "p",
+          "x": "Feeds must be **fresh**: a feed may be at most **30 seconds** old. A post that was accepted must not be lost. Opens should feel instant."
+        },
+        {
+          "t": "p",
+          "x": "One thing this problem leaves out: **fan-out**. In a real feed one post is copied into every follower's feed (200 writes, or lakhs for a big account, as the News feed question explains). Here a post touches one key, so the problem teaches only the **read path**: freshness against the hit ratio."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Open the app: return the user's feed, the **newest 20 posts, newest first**. A post is an id and its text. A user nobody has posted to has an **empty feed**, not an error.",
+            "Publish a post: add it to a user's feed and answer with the id of the new post. A feed keeps only the newest 20, so the oldest posts fall off the end.",
+            "A feed may be at most **30 seconds old**: a post that has been accepted shows in the feed within 30 seconds.",
+            "A post that was accepted must **not be lost**, not when a machine dies and not when a cache is emptied. A feed that lives only in a cache is not kept.",
+            "Opens must feel instant, and the design must keep working when any one part fails."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Users with a feed",
+              "value": "50 lakh",
+              "note": "Each feed is about 4 KB (the newest 20 posts), so about 20 GB in all. Opens are spread over all of them with little skew."
+            },
+            {
+              "label": "Freshness",
+              "value": "30 seconds",
+              "note": "The most a feed may be out of date."
+            },
+            {
+              "label": "Peak traffic",
+              "value": "8,800 requests a second",
+              "note": "About 8,000 feed opens and 800 posts. Every post is a read and a write of one user's feed."
+            },
+            {
+              "label": "Open latency",
+              "value": "120 ms",
+              "note": "For an open, even at the peak. The owner also wants half of the opens under 14 ms; the judge gives one target for each function, so only the 120 ms is graded."
+            },
+            {
+              "label": "Post latency",
+              "value": "200 ms",
+              "note": "For a post."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 17,600 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Budget",
+              "value": "₹1.75 lakh a month",
+              "note": "Not graded yet: the judge does not price parts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "With 50 lakh feeds and a cache that forgets a feed after 30 seconds, how likely is a feed to be asked for twice before it is forgotten? What does that do to the hit ratio?",
+            "If every post clears its feed from the cache, the cache can keep a feed for an hour. What does that do to the hit ratio, and what must a post do to a feed that is cached?",
+            "A feed is 4 KB and a cache of 16 GB holds 40 lakh of the 50 lakh feeds. How many feeds should the cache be allowed to hold?",
+            "The first post of a user, and a feed that was opened while it was empty: does the cache know about them?",
+            "800 posts a second plus the cache's misses, and 3 x that at the rush: how many shards does the store need, and what does a SQL database take a second per shard?"
+          ]
+        }
+      ]
+    }
+  ]
+}

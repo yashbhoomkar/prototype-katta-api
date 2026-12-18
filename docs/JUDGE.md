@@ -845,7 +845,7 @@ What was built in step 4 (`backend/models/Submission.js`, `backend/services/{jud
 ### 8.8 The two problems' judge files (step 5)
 
 `content/judges/order-status-updates.json` and `content/judges/restaurant-search.json`, with their calibration (§8.4) in `backend/test/judgeCalibration.test.js`
-and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1, and for the fourth `pasteBin.js`, §8.8.2, and for the fifth `rateLimiter.js`, §8.8.3; test code, never served). What was decided, because the problem pages
+and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1, and for the fourth `pasteBin.js`, §8.8.2, and for the fifth `rateLimiter.js`, §8.8.3, and for the sixth `newsFeed.js`, §8.8.4; test code, never served). What was decided, because the problem pages
 say what to build but not what to call:
 
 - **Traffic is a teaching number, and the page says the same one (owner, 2026-12-18).** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000, and each page states
@@ -936,6 +936,30 @@ a cache" is graded by a test the judge already derives, not by a change to the j
   `counters-only-in-a-cache` (Wrong Answer on `generic-flush-first-call-is-counted`), `counts-kept-in-a-python-variable` (Wrong Answer on `first-call-is-counted`: the other copy has its own dict), `too-few-servers` and `tight-servers` (Doesn't Scale on `peak`, the second by latency),
   `too-few-storage-nodes` (Doesn't Scale on `rush-hour`), `one-usage-server` (Not Fault Tolerant on `one-down`), `all-servers-in-one-zone` (Not Fault Tolerant on `zone-down`), `limit-is-99` (Wrong Answer on `the-101st-call-is-refused`), `counts-never-restart` (Wrong Answer on `the-count-starts-again-next-minute`),
   `users-share-sixteen-counters`, `blocked-user-stays-blocked` and `usage-ignores-the-minute` (Wrong Answer on each hidden test) and `missing-usage-wiring` (Wiring Error). The generic `restart` test has no wrong design of its own and says so in `UNGUARDED_GENERIC`, for the same reason as the URL shortener's.
+
+#### 8.8.4 news-feed (the sixth problem)
+
+`content/problems/news-feed.json`, `content/judges/news-feed.json`, `backend/test/calibration/newsFeed.js`. **Medium**: the owner's statement for tech.katta.cc (Zotato's community app, a feed of the newest 20 posts) is kept, and
+it is the first problem where **freshness fights the hit ratio**: a cache that forgets a feed after the 30 seconds the page allows is useless with 50 lakh feeds, and a long one is only safe if every post clears the feed it changes.
+Fan-out stays out on purpose (a post is one write to one user's feed), as in the owner's text. Nothing in the judge core changed: the SDK's `cache.delete` is the invalidation (the trace counts it as a cache write) and the
+hit-ratio model already turns a short lifetime into a low hit ratio. The page's `_why` lists every figure that changed from the owner's file. The figures and why:
+
+- **Peak 8,800 requests a second, 10 opens to 1 post** (8,000 `get_feed`, 800 `publish_post`: the owner's figures whole, as shares 0.909091 and 0.090909).
+- **Latency 120 ms to open** (the owner's 99th percentile), **200 ms to post** (not his: he gives none), **headroom 2 x**. The owner's median of 14 ms is **not graded**: the judge has one target per function and a server alone is 20 ms in the model.
+  120 ms is met at the 3 x rush by servers up to about 80 % busy and missed beyond (`tight-servers`, 27 + 27 feed servers, is 89 %).
+- **Cache**: `hitRatio` 0.99 (the share a post has just cleared is tiny), `workingSet` 5,000,000 (the owner's feeds, 20 GB at 4 KB) and `ttlFullSeconds` 3,600 (his reference hour). The cache's `max_items` carries the size: the reference's 4,000,000 feeds are his 16 GB,
+  four fifths of the working set, so about 79 % of opens hit (his 80 %); 400,000 earns a tenth of that, and a cache that lives 30 seconds earns almost nothing. That is how "hardly any feed is asked for twice in 30 seconds" becomes a number.
+- **Store**: a **document store** of two shards and one replica (caps `shards 2`, `replicas 1`), not the owner's NoSQL cluster of `rf 3, w 2`. The cache has to matter, and a wide-column cluster reads 10,000 a second a node, so three nodes would answer even the uncached rush.
+  With two shards the rush's 26,400 reads a second are over 100 % (the same with a replica that serves reads), and a SQL design is stopped by its writes (1,000 a shard against 2,400 posts a second at the rush), which is the owner's `sql-feeds` wrong design.
+- **Not modelled, so not graded:** how many copies a write waits for (`rf`, `w`), so the owner's `quick-writes: Data Lost` wrong design has no counterpart; the median of 14 ms; the budget of 1.75 lakh (no price per part, §12) and with it `big-everything: Over Budget`; and his availability figures
+  (the one-down, zone-down and chaos tests stand for them). `publish_post` is not `idempotent`: a retried post is a second post by design. The post id (`new_id()`) is only a label inside a feed, so no scenario can tell two equal ids apart and none is graded.
+- **Scenarios.** Visible: `a-post-shows-in-the-feed`, `a-new-feed-is-empty`, `newest-post-comes-first`, `feeds-are-kept-apart`, `the-feed-keeps-the-newest-20` (22 posts) and `a-feed-is-at-most-30-seconds-old` (read, post, advance 31 s, read: the promise).
+  Hidden: `forty-feeds-stay-apart`, `the-first-post-shows-after-an-empty-feed-was-read` (the empty feed is cached too), `a-post-survives-the-cache-being-emptied` and `a-busy-feed-keeps-its-newest-20-over-hours` (25 posts, two hours, one more post: a write that starts from the cached feed loses the older ones).
+- **Calibration.** The reference (two zones, 40 feed servers and 4 post servers in each, one document store of 2 shards and 1 replica, a three-node cache of 4,000,000 feeds that lives an hour and is cleared by every post) is Accepted with no hint and holds 3 x on Submit (3.89 x on Run).
+  Wrong designs and their verdicts: `no-cache`, `small-cache`, `short-ttl-no-invalidate` and `sql-feeds` (Doesn't Scale on `rush-hour`, each also at the caps), `long-ttl-no-invalidate` and `clears-the-wrong-key` (Wrong Answer on `a-feed-is-at-most-30-seconds-old`),
+  `feeds-only-in-the-cache` (Wrong Answer on `a-post-survives-the-cache-being-emptied`), `feeds-kept-in-a-python-variable` (Wrong Answer on `a-post-shows-in-the-feed`: the other copy has its own dict), `oldest-post-first`, `feed-grows-forever`, `users-share-sixteen-feeds`,
+  `first-post-does-not-clear-the-cache` and `post-starts-from-the-cache` (Wrong Answer, one hidden test each), `too-few-servers` and `tight-servers` (Doesn't Scale on `rush-hour`, the second by latency), `one-database-no-replica` (Not Fault Tolerant on `one-down`),
+  `all-servers-in-one-zone` (Not Fault Tolerant on `zone-down`) and `missing-cache-wiring` (Wiring Error). The generic `restart` and `cacheFlush` tests have no wrong design of their own, for the same reasons as the URL shortener's and the paste bin's, and say so in `UNGUARDED_GENERIC`.
 
 ### 8.9 Generic tests
 
