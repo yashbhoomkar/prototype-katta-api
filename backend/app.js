@@ -71,7 +71,7 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
-    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, submissionQueue, submitLimits, now,
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, now,
   }, requireAuth))
   // paid articles are previews for a signed-out reader only when sign-in is required; free ones are always whole
   v1.use('/articles', createArticleRoutes(store, signinRequired ? createOptionalAuth(sessionSecret, secureCookie) : null))
