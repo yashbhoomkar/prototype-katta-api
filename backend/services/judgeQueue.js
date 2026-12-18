@@ -114,10 +114,14 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
       return
     }
     let response = null
+    // `cancelled` is set by cancelUser: the reader's account was deleted while this run was in flight
+    const flight = { userId: String(row.userId), abort: null, cancelled: false }
     try {
       const job = buildJob(row, entry)
-      inflight.set(row.attempt, { userId: String(row.userId), abort: null })
-      response = await runner(slot.path, { attempt: row.attempt, job }, { timeoutMs: leaseMs, register: (abort) => { const f = inflight.get(row.attempt); if (f) f.abort = abort } })
+      inflight.set(row.attempt, flight)
+      // WHY the abort is called at once when the reader is already gone: a deletion can land between the claim and the moment the runner call hands over its abort, and
+      // cancelUser then found nothing to cut off, so the run kept the runner busy for a reader who no longer exists
+      response = await runner(slot.path, { attempt: row.attempt, job }, { timeoutMs: leaseMs, register: (abort) => { flight.abort = abort; if (flight.cancelled) abort() } })
     } catch (err) {
       // only the error's code or message (a socket error, a timeout): never the job, which holds the reader's code
       log(`Judge runner call failed: ${err && (err.code || err.message)}`)
@@ -125,6 +129,11 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     } finally {
       inflight.delete(row.attempt)
     }
+    // WHY a cancelled run writes nothing: the deletion removes the row, so there is nothing to retry or finish, and what the cut-off looks like to the queue (a failed
+    // attempt) would put the row back, hand it to the runner again, end it as a Judge Error and count it in the heat map after the deletion had emptied the reader's
+    // counters, leaving an activity row for an account that is gone (it was the one flake left in the deletion test). The same goes for a result that arrived just in time:
+    // an Accepted one would tick the problem solved for a reader whose progress was already deleted
+    if (flight.cancelled) return
     try {
       if (response && response.status === 'busy') {
         await requeueUncounted(row)
@@ -237,7 +246,11 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   // an account deletion frees the runner at once (JUDGE.md 9.2: "Account deletion also removes the reader's queued work from the runner"): queued rows are deleted
   // with the account, and a run in flight is cut off so its slot does not stay busy for a reader who no longer exists; its late result matches no row and is ignored
   const cancelUser = (userId) => {
-    for (const f of inflight.values()) if (f.userId === String(userId) && f.abort) f.abort()
+    for (const f of inflight.values()) {
+      if (f.userId !== String(userId)) continue
+      f.cancelled = true
+      if (f.abort) f.abort()
+    }
   }
 
   const stop = () => {
