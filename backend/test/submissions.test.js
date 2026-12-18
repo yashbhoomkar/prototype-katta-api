@@ -791,8 +791,13 @@ test('an app built without a judge has no submission routes and the progress rea
 test('deleting the account deletes its submissions, frees the runner, and a late result ticks nothing', async (t) => {
   let aborted = false
   const g = gate()
+  // WHY a second gate: the row turns `running` in the database a moment before the queue has the run registered as in flight (the claim's reply still has to come back
+  // and the runner be called), so waiting for the row alone let the DELETE arrive first, when there was nothing to abort yet, and `aborted` stayed false (about one run in ten
+  // under load). This opens when the runner has registered its abort, the moment a run in flight can be cut off, so the assertions below are about the deletion and not about a race
+  const registered = gate()
   const runner = async (socketPath, request, opts) => {
     opts.register(() => { aborted = true; g.open({ status: 'error' }) })
+    registered.open()
     return g.wait
   }
   const { url, queue } = await start(t, { runner })
@@ -807,6 +812,7 @@ test('deleting the account deletes its submissions, frees the runner, and a late
   await ProblemStat.create({ slug: SLUG, submissions: 2, accepted: 2 })
   const { submission } = await (await submit(url, cookie)).json()
   await until(async () => (await Submission.findById(submission.id).lean()).status === 'running', 'the run to start')
+  await registered.wait
   const res = await call(url, 'DELETE', '', { cookie, body: { confirm: 'delete my account' } })
   assert.equal(res.status, 204)
   assert.equal(await Submission.countDocuments({ userId: ada._id }), 0)

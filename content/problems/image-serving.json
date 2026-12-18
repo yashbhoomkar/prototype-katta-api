@@ -1,0 +1,142 @@
+{
+  "_why": [
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/006-image-serving.json): the slug, the title, the difficulty (medium), the topics, the Zotato story (restaurants upload photos now and then, customers view them all the time), the requirements (a photo is about 200 KB and never changes after upload, a new photo gets a new name, views are quick, names never repeat) and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Number: 8, the next free place in this site's list (the owner's source file is number 6 in its own list).",
+    "Peak traffic: the page says 5,000 requests a second (4,900 views and 100 uploads), not the owner's 60,000 views and up to 1,250 uploads a second. A server is rated 500 requests a second and the judge allows 60 instances, so the owner's figure cannot be served by any design this judge accepts, and the judge cannot take views off the servers: its CDN passes requests through (JUDGE.md 5.5) while the owner's CDN reads the object store itself with no server on the view path. The 49 views to 1 upload (his 48 to 1) is kept. The page and the judge must state one peak (problemJudgeFigures.test.js).",
+    "The lesson that the bytes of a photo never pass through the API servers cannot be graded: the judge cannot weigh bytes and its tests cannot send to a signed link, so the upload call here carries the photo with it (as text) and returns its name. The page says so and keeps the owner's sentence as the story. What is graded is where the photo is kept (object storage, not a cache), how it is named, and how views are kept off the store (the cache in front of it).",
+    "View latency 160 ms is the owner's 99th percentile for views; upload latency 110 ms is his 99th percentile for uploads (his t02 test). His median of 10 ms is not graded: the judge has one target per function and a server alone is 20 ms; the page keeps it as a note.",
+    "Object storage: the page states that it answers at most 10,000 calls a second in this practice judge (caps.managed in the judge file). The owner's object store serves a million a second and cannot be overloaded; the judge has no credit for a CDN, so the cache in front of the store is what keeps views off it, and a ceiling is what makes a design with no cache fail.",
+    "Hot photos: the owner's 1 crore distinct photos with a skew of 0.9 become 10 lakh hot photos (200 GB at 200 KB each) and the owner's CDN hit ratio of 95 %; the page asks how many of them fit in a cache. The cache lives an hour for the full hit ratio (his CDN lived a day, which earns the same, and the page keeps his 'up to 1 day' for how old a photo may be).",
+    "Budget: the owner's statement says Rs 60,000 a month, his constraints list and his budget test say Rs 30,000. The page uses Rs 30,000 (the figure his test grades). Not graded: the judge does not price parts (JUDGE.md 12), so his 'many servers: Over Budget' wrong design has no counterpart.",
+    "Left out, because the judge has no way to grade them: the median of 10 ms and the budget (above); his 'no CDN' and 'views through servers' wrong designs (the first is a design with no cache here, the second has no counterpart: all views pass the servers); his availability figures (the one-down, zone-down and chaos tests stand for them). His 'cache behind servers: Overloaded' is the reference's own shape here.",
+    "Related articles: caching (the owner's editorial points to caching and CDNs). The prototype's other article, the URL shortener, is not about photos or files."
+  ],
+  "format": 1,
+  "slug": "image-serving",
+  "number": 8,
+  "title": "Design image upload and serving",
+  "difficulty": "medium",
+  "topics": [
+    "cdn",
+    "object-storage",
+    "static-content"
+  ],
+  "updated": "2026-12-18",
+  "related": {
+    "articles": [
+      "caching"
+    ],
+    "problems": [
+      "paste-bin",
+      "url-shortener"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Every restaurant on Zotato has photos: dishes, menus, the shop front. Restaurants **upload** photos now and then, and customers **view** them all the time: each menu page shows a dozen."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that stores and serves the photos. A photo is about **200 KB** and **never changes** after upload (a new photo gets a new name). A few photos (the famous biryani) take most of the views, and they come from all over India."
+        },
+        {
+          "t": "p",
+          "x": "In a real design the bytes of a photo never pass through your API servers: the CDN reads photos straight from the object store, and the upload call only makes the name and signs the upload link (the phone then sends the bytes to storage itself). This practice judge can't send bytes to a link, so **the upload call carries the photo as text** and returns its name; the judge can't weigh bytes either, so a photo here is a short text and the cache's size stands for the 200 KB."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Upload a photo for a restaurant: answer with the photo's **name** (its id) and the restaurant. **Names never repeat**: a restaurant's new photo gets a new name, and the old photo keeps its own.",
+            "View a photo by its name: answer with the photo exactly as it was uploaded, even a large one. A name that was never made is **not found**.",
+            "A photo is **kept**, not only cached: it is still there after the cache loses it and after a restart, and it never expires.",
+            "A photo never changes, so a view may be as old as **1 day** (the CDN's or cache's lifetime) and is never wrong.",
+            "The design must keep working when any one part fails, and when a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Photos in total",
+              "value": "20 crore",
+              "note": "About 200 KB each, so about 40 TB: what stores that much cheaply?"
+            },
+            {
+              "label": "Hot photos",
+              "value": "10 lakh",
+              "note": "The famous biryani and its neighbours take most views, and the same ones are viewed again and again. At 200 KB each they are 200 GB: how many of them fit in your cache? A cache that holds a fiftieth of them sends almost every view to the object store."
+            },
+            {
+              "label": "Peak traffic",
+              "value": "5,000 requests a second",
+              "note": "In the evening, when menu pages are busy. About 4,900 are views and 100 are uploads: 49 views for every upload. The owner's real peak is 60,000 views a second; this practice judge uses a smaller figure that its servers can serve."
+            },
+            {
+              "label": "View latency",
+              "value": "160 ms",
+              "note": "For viewing a photo, even at the peak. The owner also wants half of the views under 10 ms; the judge grades one figure for each call, so only this one is graded."
+            },
+            {
+              "label": "Upload latency",
+              "value": "110 ms",
+              "note": "For uploading a photo."
+            },
+            {
+              "label": "Object storage",
+              "value": "10,000 calls a second",
+              "note": "The most the object store answers in this practice judge. A real one serves far more, but here it makes the cache matter: every view that misses the cache is a call to it."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 10,000 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Photo freshness",
+              "value": "up to 1 day",
+              "note": "How old a viewed photo may be. Photos never change, so a cached photo is never wrong."
+            },
+            {
+              "label": "Budget",
+              "value": "₹30,000 a month",
+              "note": "Not graded yet: the judge does not price parts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A photo never changes. Where could a copy live that is close to the viewer and in front of everything else?",
+            "How many of the hot photos does your cache hold, and for how long? A cache that holds a fiftieth of them sends almost every view to the object store, and the uploads share that store.",
+            "What stores 20 crore files of 200 KB cheaply? A cache is not the place a photo is kept: what happens when it is emptied?",
+            "A photo is named when it is uploaded. What could two uploads share that should not make them the same name, and what would a name made from the restaurant do to its second photo?",
+            "The viewing and the uploading are different jobs, with 49 views to 1 upload. Should they be the same part, and how many of each does a lost zone leave?"
+          ]
+        }
+      ]
+    }
+  ]
+}
