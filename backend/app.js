@@ -18,8 +18,9 @@ const { createRunnerReachability } = require('./services/runnerClient')
 // meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
 // simulateLimit is runs per minute per IP on POST /v1/simulate (default 60); an option for the same reason
 // submissionQueue (services/judgeQueue.js) turns Submit on together with judgeStore; submitLimits is { perMinute, perDay } per reader, an option for the same reason
+// now is an injectable clock (default Date.now) for the routes whose answer depends on today's date, so a test pins the day instead of racing midnight
 // trustProxy is Express's `trust proxy` setting (see below)
-const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, submissionQueue, submitLimits, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback' }) => {
+const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, submissionQueue, submitLimits, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
   const app = express()
   // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
   // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
@@ -68,7 +69,7 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
-    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, submissionQueue, submitLimits,
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, submissionQueue, submitLimits, now,
   }, requireAuth))
   v1.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
   // problems are always public: the site is free, so reading never needs sign-in

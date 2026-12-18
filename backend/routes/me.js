@@ -4,6 +4,7 @@ const { createMeController } = require('../controllers/meController')
 const { createWorkspaceController } = require('../controllers/workspaceController')
 const { createProgressController } = require('../controllers/progressController')
 const { createSubmissionController } = require('../controllers/submissionController')
+const { createProfileController } = require('../controllers/profileController')
 const { CANVAS_BODY_LIMIT, ANSWER_BODY_LIMIT, FILES_BODY_LIMIT } = require('../models/Workspace')
 const { SUBMISSION_BODY_LIMIT, PER_MINUTE, PER_DAY } = require('../models/Submission')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../middleware/writeGuards')
@@ -29,6 +30,11 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   const guards = [noStore, createRequireOrigin(clientOrigin), requireAuth, createWriteLimiter({ limit: writeLimit })]
 
   router.delete('/', ...guards, deleteMe)
+
+  // the profile page's reads; always mounted (an app without a judge just has no submissions, so they answer zeros) and read-only, so no Origin-bound write rules apply beyond the shared guards
+  const { getActivity, getProfileStats } = createProfileController({ problemStore, now })
+  router.get('/activity', ...guards, getActivity)
+  router.get('/profile-stats', ...guards, getProfileStats)
 
   router.get('/progress', ...guards, getProgress)
   // the problem page's single tick, so it needs one small read instead of the whole progress map
