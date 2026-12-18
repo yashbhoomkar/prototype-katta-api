@@ -21,6 +21,9 @@ const userActivitySchema = new mongoose.Schema({
   accepted: { type: Number, default: 0 },
   // of `submissions`, the ones the judge itself failed (Judge Error / Judge Timeout): shown on the map but left out of the acceptance rate, as the profile always did
   unjudged: { type: Number, default: 0 },
+  // Accepted submissions that were solved with the solution (Submission.solvedWithSolution): counted here and nowhere else, so they are not in `submissions` or `accepted`
+  // and a day with only these is not an active day, which is what keeps them out of the streaks and the acceptance rate
+  assisted: { type: Number, default: 0 },
 }, { versionKey: false })
 
 // unique so the upsert that opens a slot can never create two rows for it; userId leads so the heat map's range read, the profile totals and account deletion all use it

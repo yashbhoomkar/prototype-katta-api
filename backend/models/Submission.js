@@ -45,6 +45,13 @@ const submissionSchema = new mongoose.Schema({
   // the canonical JSON text of the canvas and of the files document, exactly as the workspace stores them (the keys of files contain dots, which MongoDB refuses as field names)
   canvas: { type: String, required: true },
   files: { type: String, required: true },
+  // true when the reader pressed "Copy to Canvas" on the problem's solution and has not started over since: the page sends it with Submit and it is stored as sent
+  // WHY the server trusts it: it is the reader's own honesty mark, and a reader who hides it only costs themselves the label (nothing is gained by lying about it)
+  fromSolution: { type: Boolean, default: false },
+  // set when the row ends Accepted and fromSolution was true: the solve is real but it is not a clean one, so the counters, the streaks and the Solved tick leave it out
+  // WHY a stored field and not "Accepted and fromSolution" worked out on every read: the reads (profile, marks) filter and group on it, and the counters are written once
+  // at the end of the row, so one decision made there stays the same however the rules of the page change later
+  solvedWithSolution: { type: Boolean },
   verdict: { type: String, enum: VERDICTS },
   finishedAt: { type: Date },
   // visible tests only, so a reader cannot count the hidden ones (JUDGE.md 7.2)
@@ -72,7 +79,9 @@ submissionSchema.index({ status: 1, leaseUntil: 1 })
 // one pending submission per reader; partial so done rows (which carry no `pending`) are not in it
 submissionSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: { pending: true } })
 // the Accepted marks: one indexed query per reader (JUDGE.md 9.2); verdict before problem so "earliest Accepted per problem" reads the index in order
-submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1 })
+// solvedWithSolution is the last key so the marks' grouped reads (services/accepted.js) and the profile's group by verdict and problem stay covered by the index: without it each
+// Accepted row would be fetched whole, and a row carries a canvas and files of up to 640 KB
+submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1, solvedWithSolution: 1 })
 
 // the profile's recent-accepted list (GET /me/profile-stats): "newest accepted" walks it backwards and stops after ten, reading the index and ten rows. The heat map no longer uses it:
 // it reads the userActivity counters (models/UserActivity.js), because these rows are trimmed to 50 per problem and would undercount

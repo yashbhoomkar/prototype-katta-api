@@ -1,9 +1,9 @@
 // Calibration designs for content/judges/notification-sender.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: the judge file's tests and caps are only trustworthy when a design known to be right is Accepted and each known mistake gets exactly its
-// verdict and test (the owner's wrong designs: no queue, too few workers, no retry, a push sent twice). It is test code: nothing here is served to readers.
+// verdict and test (the owner's wrong designs: no queue, too few workers, no retry, a push sent twice). The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 // the catalogue the judge resolves component names with, loaded the way the server loads it
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
@@ -12,95 +12,23 @@ const SLUG = 'notification-sender'
 // one node helper so a design reads as the picture it describes
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: servers and workers each in two zones, so losing a zone or one unit of any part on the path still leaves a way through (JUDGE.md 5.5).
-// 20 + 20 servers take the 11,988 sends of the spike at 60 % busy, so a send stays fast; 22 + 22 workers clear about 3,700 a second, which empties the queue after
-// the spike with room to lose a worker; the store is two document shards (6,000 writes a second, more than the workers write) with a replica. The arrows from the
-// workers back to the queue are the retry: a worker puts a failed push back by publishing it again.
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('sender', 'client', { app: 'sender_app' }),
-    node('lb', 'load-balancer'),
-    node('a1', 'server', { file: 'send_service.py', parent: 'za', props: { instances: 20 } }),
-    node('a2', 'server', { file: 'send_service.py', parent: 'zb', props: { instances: 20 } }),
-    node('q', 'queue', { file: 'notifications.py' }),
-    node('w1', 'worker', { file: 'notifier.py', parent: 'za', props: { instances: 22 } }),
-    node('w2', 'worker', { file: 'notifier.py', parent: 'zb', props: { instances: 22 } }),
-    node('db', 'document-database', { file: 'notifications_db.py', props: { shards: 2, replicas: 1 } }),
-    node('push', 'external-service', { label: 'Push' }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['sender', 'lb'], ['lb', 'a1'], ['lb', 'a2'], ['a1', 'q'], ['a2', 'q'], ['a1', 'db'], ['a2', 'db'],
-    ['q', 'w1'], ['q', 'w2'], ['w1', 'q'], ['w2', 'q'], ['w1', 'db'], ['w2', 'db'], ['w1', 'push'], ['w2', 'push'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the server's side: it only hands the send over, so the spike never reaches the store. It writes nothing, so the notification's id is made from the caller's key
-const SEND = `from katta import db, publish
-
-
-def send_notification(user_id, body, idempotency_key):
-    # the id comes from the caller's key, so a retried send is the same notification everywhere and the worker can tell it has seen it
-    notification_id = "n-" + idempotency_key
-    publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
-    return {"id": notification_id, "status": "queued"}
-
-
-def get_notification(notification_id):
-    row = db("notifications_db").Notifications.get(notification_id)
-    # a notification the worker has not recorded yet is still waiting in the queue
-    return {"id": notification_id, "status": row["status"] if row is not None else "queued"}
-`
+const SEND = SOURCES['send_service.py']
 
 // the worker's side: records a send once and tries a failed push again, which is what "delivered within 3 minutes, never lost, one push each" asks of it
-const NOTIFIER = `from katta import db, external, publish, on
-
-MAX_ATTEMPTS = 5  # a push that never works must end as failed, or the queue never empties
-
-
-@on("notifications")
-def deliver(msg):
-    table = db("notifications_db").Notifications
-    # a message can arrive twice (a retried send, or the queue delivering at least once): a notification already recorded is done
-    if table.get(msg["id"]) is not None:
-        return
-    try:
-        sent = external("push").send(msg["user_id"])["ok"]
-    except Exception:
-        sent = False
-    if not sent:
-        if msg["attempt"] < MAX_ATTEMPTS:
-            # put it back in the queue to try again, instead of dropping it
-            publish("notifications", {**msg, "attempt": msg["attempt"] + 1})
-            return
-        status = "failed"
-    else:
-        status = "sent"
-    table.insert({"id": msg["id"], "user_id": msg["user_id"], "body": msg["body"], "status": status})
-`
+const NOTIFIER = SOURCES['notifier.py']
 
 // the table: the notification's id is the key, so a status check and the worker's duplicate check are each one lookup
-const SCHEMA = `from katta import Table, key
-
-
-class Notifications(Table):
-    id: str = key()
-    user_id: str
-    body: str
-    status: str
-`
+const SCHEMA = SOURCES['notifications_db.py']
 
 // the reference files; a wrong design replaces one or more of them
-const SOURCES = {
-  'send_service.py': SEND,
-  'notifier.py': NOTIFIER,
-  'notifications_db.py': SCHEMA,
-  'notifications.py': 'from katta import Topic\n\ntopic = Topic(delivery="at_least_once")\n',
-}
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'send_service.py': 'service', 'notifier.py': 'service', 'notifications_db.py': 'schema', 'notifications.py': 'topic' }
 
@@ -126,7 +54,6 @@ const dropEdge = (c, from, to) => { c.edges = c.edges.filter((e) => !(e.from ===
 // the no-queue mistake: the server pushes and records every send itself, so the store takes the whole spike
 const INLINE_SEND = `from katta import db, external
 
-
 def send_notification(user_id, body, idempotency_key):
     notification_id = "n-" + idempotency_key
     table = db("notifications_db").Notifications
@@ -143,7 +70,6 @@ def send_notification(user_id, body, idempotency_key):
         table.insert({"id": notification_id, "user_id": user_id, "body": body, "status": status})
     return {"id": notification_id, "status": "sent"}
 
-
 def get_notification(notification_id):
     row = db("notifications_db").Notifications.get(notification_id)
     return {"id": notification_id, "status": row["status"] if row is not None else "queued"}
@@ -155,12 +81,10 @@ const MEMORY_NOTIFIER = swap(swap(swap(NOTIFIER, '\n\n@on(', '\nSENT = set()  # 
 // the cache-as-the-database mistake: the record of what was sent lives in a cache, which is emptied without notice
 const CACHE_SEND = `from katta import cache, publish
 
-
 def send_notification(user_id, body, idempotency_key):
     notification_id = "n-" + idempotency_key
     publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
     return {"id": notification_id, "status": "queued"}
-
 
 def get_notification(notification_id):
     row = cache("notifications_cache").get(notification_id)
@@ -169,7 +93,6 @@ def get_notification(notification_id):
 const CACHE_NOTIFIER = `from katta import cache, external, publish, on
 
 MAX_ATTEMPTS = 5  # a push that never works must end as failed, or the queue never empties
-
 
 @on("notifications")
 def deliver(msg):
@@ -189,7 +112,6 @@ def deliver(msg):
 // the front-door-only mistake: a cache of the keys the server has seen stops a retried send being published twice, but a queue that delivers a message twice is not a retry
 const FRONT_DOOR_SEND = `from katta import cache, db, publish
 
-
 def send_notification(user_id, body, idempotency_key):
     notification_id = "n-" + idempotency_key
     seen = cache("seen_keys")
@@ -197,7 +119,6 @@ def send_notification(user_id, body, idempotency_key):
         seen.set(idempotency_key, True, ttl=100000)
         publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
     return {"id": notification_id, "status": "queued"}
-
 
 def get_notification(notification_id):
     row = db("notifications_db").Notifications.get(notification_id)

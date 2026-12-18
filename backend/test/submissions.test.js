@@ -428,7 +428,7 @@ test('the list is newest first, at most 50, the reader\'s own rows for this prob
   const { submissions } = await (await list(url, cookie)).json()
   assert.equal(submissions.length, 50)
   assert.equal(submissions[0].verdict, 'Accepted')
-  assert.deepEqual(Object.keys(submissions[0]), ['id', 'status', 'verdict', 'passed', 'total', 'hiddenPassed', 'score', 'createdAt'])
+  assert.deepEqual(Object.keys(submissions[0]), ['id', 'status', 'verdict', 'passed', 'total', 'hiddenPassed', 'score', 'solvedWithSolution', 'createdAt'])
   assert.deepEqual(submissions[0].score, { maxRps: 800, headroom: 2, atLeastMax: false, bottleneck: 'orders_db' })
   const times = submissions.map((s) => Date.parse(s.createdAt))
   assert.deepEqual([...times].sort((a, b) => b - a), times)
@@ -756,8 +756,8 @@ test('GET /me/progress has an accepted map beside the ticks, and the problem rea
   const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
   const cookie = await signIn(url)
   const before = await (await call(url, 'GET', '/progress', { cookie })).json()
-  assert.deepEqual(before, { articles: {}, problems: {}, accepted: {} })
-  assert.deepEqual(await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json(), { status: null, acceptedAt: null })
+  assert.deepEqual(before, { articles: {}, problems: {}, accepted: {}, solvedWithSolution: [] })
+  assert.deepEqual(await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json(), { status: null, acceptedAt: null, solvedWithSolution: false })
   const first = await submitAndFinish(url, cookie)
   const second = await submitAndFinish(url, cookie)
   const progress = await (await call(url, 'GET', '/progress', { cookie })).json()
@@ -770,10 +770,10 @@ test('GET /me/progress has an accepted map beside the ticks, and the problem rea
   assert.deepEqual(after.problems, {})
   assert.equal(after.accepted[SLUG], first.finishedAt)
   const one = await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json()
-  assert.deepEqual(one, { status: null, acceptedAt: first.finishedAt })
+  assert.deepEqual(one, { status: null, acceptedAt: first.finishedAt, solvedWithSolution: false })
   // another reader has none of it
   const bob = await signIn(url, 'good-bob')
-  assert.deepEqual(await (await call(url, 'GET', '/progress', { cookie: bob })).json(), { articles: {}, problems: {}, accepted: {} })
+  assert.deepEqual(await (await call(url, 'GET', '/progress', { cookie: bob })).json(), { articles: {}, problems: {}, accepted: {}, solvedWithSolution: [] })
 })
 
 // Intent: without a judge an app answers exactly what it always did, so no existing client sees a new field
@@ -1088,4 +1088,135 @@ test('a failing counter write is logged by name and the verdict still lands', as
     UserActivity.updateOne = original
   }
   assert.deepEqual(lines, ['Recording submission stats failed: MongoServerError'])
+})
+
+// ---- solved with the solution (the honest mark) ----
+
+// the same Submit as submitAndFinish, with the flag the page sets after "Copy to Canvas"
+const submitFromSolution = async (url, cookie, fromSolution = true) => {
+  const { submission } = await (await submit(url, cookie, body({ fromSolution }))).json()
+  return finished(url, cookie, submission.id)
+}
+const activityDay = async (url, cookie) => (await call(url, 'GET', '/activity', { cookie })).json()
+const profile = async (url, cookie) => (await call(url, 'GET', '/profile-stats', { cookie })).json()
+
+// Intent: the flag is the reader's honesty mark, so a wrong kind of value is a page bug and is refused instead of quietly stored as "no"; absent means no
+test('Submit takes fromSolution as a boolean (absent is false), stores it as sent, and refuses any other kind of value', async (t) => {
+  const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  for (const bad of ['yes', 1, null, {}]) {
+    const res = await submit(url, cookie, body({ fromSolution: bad }))
+    assert.equal(res.status, 400, JSON.stringify(bad))
+    assert.match((await res.json()).error, /fromSolution/)
+  }
+  assert.equal(await Submission.countDocuments({}), 0, 'a refused request inserts nothing')
+  const plain = await (await submit(url, cookie)).json()
+  await finished(url, cookie, plain.submission.id)
+  const flagged = await (await submit(url, cookie, body({ fromSolution: true }))).json()
+  await finished(url, cookie, flagged.submission.id)
+  const rows = await Submission.find({}).sort({ createdAt: 1 }).lean()
+  assert.deepEqual(rows.map((r) => r.fromSolution), [false, true])
+})
+
+// Intent: an Accepted of a copied solution is real but not clean: it is marked on the row, the list and the one-submission read, leaves no Solved tick, and the problem
+// read and the progress list say it was solved with the solution
+test('an Accepted with fromSolution is solvedWithSolution: marked on the submission, no Solved tick, and the progress reads say so', async (t) => {
+  const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  const done = await submitFromSolution(url, cookie)
+  assert.equal(done.verdict, 'Accepted')
+  assert.equal(done.solvedWithSolution, true)
+  assert.equal((await (await list(url, cookie)).json()).submissions[0].solvedWithSolution, true)
+  assert.equal(await tickOf(ada._id), null, 'not a clean solve, so no Solved tick')
+  const one = await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json()
+  assert.equal(one.solvedWithSolution, true)
+  assert.ok(one.acceptedAt, 'it is still an Accepted and has its time')
+  const progress = await (await call(url, 'GET', '/progress', { cookie })).json()
+  assert.deepEqual(progress.solvedWithSolution, [SLUG])
+  assert.ok(progress.accepted[SLUG])
+})
+
+// Intent: a clean Accepted is untouched by the new rule, and a clean one after an assisted one is the first real solve: it ticks, and the mark turns clean
+test('a clean Accepted ticks Solved and is not solvedWithSolution; after an assisted one it ticks and clears the mark', async (t) => {
+  const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  const assisted = await submitFromSolution(url, cookie)
+  assert.equal(assisted.solvedWithSolution, true)
+  assert.equal(await tickOf(ada._id), null)
+  const clean = await submitFromSolution(url, cookie, false)
+  assert.equal(clean.solvedWithSolution, false)
+  assert.equal((await tickOf(ada._id)).status, 'solved')
+  const one = await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json()
+  assert.equal(one.solvedWithSolution, false, 'the best the reader has done is a clean solve')
+  assert.equal(one.acceptedAt, clean.finishedAt, 'and its time is the clean solve, not the assisted one before it')
+  assert.notEqual(assisted.finishedAt, clean.finishedAt)
+  assert.deepEqual((await (await call(url, 'GET', '/progress', { cookie })).json()).solvedWithSolution, [])
+})
+
+// Intent: the counters. An assisted Accepted is counted apart (assisted), so it is not an active day, not in a streak, not in the acceptance rate of the reader or of the
+// problem, not a solved problem on the profile and not in "recent"; a failed attempt that started from the solution is an ordinary attempt
+test('an assisted Accepted is left out of streaks, rates, solved counts and recent; a failed attempt from the solution counts as usual', async (t) => {
+  const runner = verdictRunner('Accepted', 'Wrong Answer')
+  const { url } = await start(t, { runner, limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  await submitFromSolution(url, cookie)
+  let map = await activityDay(url, cookie)
+  assert.deepEqual(map.days, [], 'a day with only an assisted solve is not an active day')
+  assert.deepEqual(map.totals, { submissions: 0, activeDays: 0, maxStreak: 0, currentStreak: 0 })
+  const counters = await UserActivity.find({ userId: ada._id }).lean()
+  assert.deepEqual(counters.map((c) => [c.submissions, c.accepted, c.assisted]), [[0, 0, 1]])
+  assert.equal(await ProblemStat.countDocuments({}), 0, 'the problem acceptance rate never sees it')
+  let p = await profile(url, cookie)
+  assert.equal(p.solved.all.solved, 0)
+  assert.equal(p.attempting, 1, 'worked on, not solved cleanly')
+  assert.deepEqual(p.recent, [])
+  assert.deepEqual(p.acceptance, { accepted: 0, submissions: 0, rate: null })
+
+  await submitFromSolution(url, cookie)
+  map = await activityDay(url, cookie)
+  assert.equal(map.totals.submissions, 1, 'the failed attempt is an ordinary submission')
+  assert.equal(map.totals.activeDays, 1)
+  assert.equal(map.totals.currentStreak, 1)
+  const stat = await ProblemStat.findOne({ slug: SLUG }).lean()
+  assert.deepEqual([stat.submissions, stat.accepted], [1, 0])
+})
+
+// Intent: a repair must not undo the rule: the backfill rebuilds the same counters the live path wrote, so an assisted Accepted does not come back as an active day
+test('the backfill counts an assisted Accepted as assisted, exactly as the live path does', async (t) => {
+  const { backfillStats } = require('../services/statsBackfill')
+  const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  await submitFromSolution(url, cookie)
+  const live = await UserActivity.find({ userId: ada._id }).lean()
+  await UserActivity.deleteMany({})
+  await ProblemStat.deleteMany({})
+  await backfillStats()
+  const rebuilt = await UserActivity.find({ userId: ada._id }).lean()
+  assert.deepEqual(rebuilt.map((c) => [c.submissions, c.accepted, c.unjudged, c.assisted]), live.map((c) => [c.submissions, c.accepted, c.unjudged, c.assisted]))
+  assert.equal(await ProblemStat.countDocuments({}), 0)
+})
+
+// Intent: trimming must not turn a clean mark back into "with solution": the earliest Accepted and the earliest clean Accepted are both kept
+test('trimming past 50 rows keeps the earliest Accepted and the earliest clean Accepted', async (t) => {
+  const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  const at = (n) => new Date(Date.UTC(2026, 0, 1, 0, n))
+  const mk = (n, extra) => ({ userId: ada._id, problem: SLUG, clientId: crypto.randomUUID(), status: 'done', canvas: '{}', files: '{}', createdAt: at(n), finishedAt: at(n), ...extra })
+  await Submission.insertMany([
+    mk(0, { verdict: 'Accepted', fromSolution: true, solvedWithSolution: true }),
+    mk(1, { verdict: 'Accepted' }),
+    ...Array.from({ length: 48 }, (_, i) => mk(i + 2, { verdict: 'Wrong Answer' })),
+  ])
+  const { submission } = await (await submit(url, cookie)).json()
+  await finished(url, cookie, submission.id)
+  const rows = await Submission.find({ userId: ada._id, problem: SLUG }).sort({ createdAt: 1 }).lean()
+  assert.equal(rows.length, 50)
+  assert.equal(rows[0].solvedWithSolution, true, 'the earliest Accepted is kept')
+  assert.equal(rows[1].verdict, 'Accepted', 'so is the earliest clean one')
+  assert.ok(rows[1].solvedWithSolution !== true)
 })

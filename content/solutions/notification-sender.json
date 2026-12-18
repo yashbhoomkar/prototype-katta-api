@@ -1,0 +1,169 @@
+{
+  "slug": "notification-sender",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "sender",
+        "component": "client",
+        "pos": [0, 0, 10],
+        "app": "sender_app"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 10]
+      },
+      {
+        "id": "a1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 20
+        },
+        "file": "send_service.py"
+      },
+      {
+        "id": "a2",
+        "component": "server",
+        "pos": [20, 0, 15],
+        "parent": "zb",
+        "props": {
+          "instances": 20
+        },
+        "file": "send_service.py"
+      },
+      {
+        "id": "q",
+        "component": "queue",
+        "pos": [70, 0, 26],
+        "file": "notifications.py"
+      },
+      {
+        "id": "w1",
+        "component": "worker",
+        "pos": [80, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 22
+        },
+        "file": "notifier.py"
+      },
+      {
+        "id": "w2",
+        "component": "worker",
+        "pos": [80, 0, 15],
+        "parent": "zb",
+        "props": {
+          "instances": 22
+        },
+        "file": "notifier.py"
+      },
+      {
+        "id": "db",
+        "component": "document-database",
+        "pos": [70, 0, 31],
+        "props": {
+          "shards": 2,
+          "replicas": 1
+        },
+        "file": "notifications_db.py"
+      },
+      {
+        "id": "push",
+        "component": "external-service",
+        "pos": [70, 0, 36],
+        "label": "Push"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [50, 0, 5],
+        "size": [70, 9]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [50, 0, 16],
+        "size": [70, 9]
+      }
+    ],
+    "edges": [
+      {
+        "from": "sender",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "a1"
+      },
+      {
+        "from": "lb",
+        "to": "a2"
+      },
+      {
+        "from": "a1",
+        "to": "q"
+      },
+      {
+        "from": "a2",
+        "to": "q"
+      },
+      {
+        "from": "a1",
+        "to": "db"
+      },
+      {
+        "from": "a2",
+        "to": "db"
+      },
+      {
+        "from": "q",
+        "to": "w1"
+      },
+      {
+        "from": "q",
+        "to": "w2"
+      },
+      {
+        "from": "w1",
+        "to": "q"
+      },
+      {
+        "from": "w2",
+        "to": "q"
+      },
+      {
+        "from": "w1",
+        "to": "db"
+      },
+      {
+        "from": "w2",
+        "to": "db"
+      },
+      {
+        "from": "w1",
+        "to": "push"
+      },
+      {
+        "from": "w2",
+        "to": "push"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "notifications.py": "from katta import Topic\n\ntopic = Topic(delivery=\"at_least_once\")\n",
+      "notifications_db.py": "from katta import Table, key\n\n\nclass Notifications(Table):\n    id: str = key()\n    user_id: str\n    body: str\n    status: str\n",
+      "notifier.py": "from katta import db, external, publish, on\n\nMAX_ATTEMPTS = 5  # a push that never works must end as failed, or the queue never empties\n\n\n@on(\"notifications\")\ndef deliver(msg):\n    table = db(\"notifications_db\").Notifications\n    # a message can arrive twice (a retried send, or the queue delivering at least once): a notification already recorded is done\n    if table.get(msg[\"id\"]) is not None:\n        return\n    try:\n        sent = external(\"push\").send(msg[\"user_id\"])[\"ok\"]\n    except Exception:\n        sent = False\n    if not sent:\n        if msg[\"attempt\"] < MAX_ATTEMPTS:\n            # put it back in the queue to try again, instead of dropping it\n            publish(\"notifications\", {**msg, \"attempt\": msg[\"attempt\"] + 1})\n            return\n        status = \"failed\"\n    else:\n        status = \"sent\"\n    table.insert({\"id\": msg[\"id\"], \"user_id\": msg[\"user_id\"], \"body\": msg[\"body\"], \"status\": status})\n",
+      "send_service.py": "from katta import db, publish\n\n\ndef send_notification(user_id, body, idempotency_key):\n    # the id comes from the caller's key, so a retried send is the same notification everywhere and the worker can tell it has seen it\n    notification_id = \"n-\" + idempotency_key\n    publish(\"notifications\", {\"id\": notification_id, \"user_id\": user_id, \"body\": body, \"attempt\": 1})\n    return {\"id\": notification_id, \"status\": \"queued\"}\n\n\ndef get_notification(notification_id):\n    row = db(\"notifications_db\").Notifications.get(notification_id)\n    # a notification the worker has not recorded yet is still waiting in the queue\n    return {\"id\": notification_id, \"status\": row[\"status\"] if row is not None else \"queued\"}\n"
+    },
+    "notes": {}
+  }
+}

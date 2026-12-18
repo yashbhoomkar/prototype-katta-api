@@ -9,6 +9,7 @@ const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
 const { loadComponents } = require('./services/componentStore')
 const { loadJudges } = require('./services/judgeStore')
+const { loadSolutions } = require('./services/solutionStore')
 const { checkCrossRefs } = require('./services/crossRefs')
 const User = require('./models/User')
 const Session = require('./models/Session')
@@ -68,6 +69,10 @@ const start = async () => {
   const judgesDir = process.env.JUDGES_DIR || path.join(__dirname, '..', 'content', 'judges')
   const judgeStore = loadJudges(judgesDir, problemStore)
   console.log(`Loaded ${judgeStore.list.length} judges`)
+  // solutions are content too, read once here and cached in memory; a bad file stops the start naming the file and the field
+  const solutionsDir = process.env.SOLUTIONS_DIR || path.join(__dirname, '..', 'content', 'solutions')
+  const solutionStore = loadSolutions(solutionsDir, problemStore, componentStore.lookup)
+  console.log(`Loaded ${solutionStore.list.length} solutions`)
 
   // dbName is explicit so users land in the build's own database, whatever the URI path says
   await mongoose.connect(process.env.MONGODB_URI, { dbName: process.env.ACCOUNTS_DB || 'techkatta_v2' })
@@ -129,6 +134,7 @@ const start = async () => {
     siteStore,
     componentStore,
     judgeStore,
+    solutionStore,
     submissionQueue,
     // the submission counters behind the acceptance column (one batched read for the list, one lookup for a detail)
     problemStats: { readAll: readProblemStats, readOne: readProblemStat },

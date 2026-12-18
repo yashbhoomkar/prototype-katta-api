@@ -326,7 +326,7 @@ jobs:
             app mkdir -p "$REL"
             app cp -a "$APP/content/." "$REL/"
             # everything the settings below point at must be in the release, or the API would fail at startup
-            for need in articles problems judges site.json components.json; do [ -e "$REL/$need" ] || { echo "content/$need is missing from this commit."; exit 1; }; done
+            for need in articles problems judges solutions site.json components.json; do [ -e "$REL/$need" ] || { echo "content/$need is missing from this commit."; exit 1; }; done
             point "$REL"
 
             # Settings: the whole file is rebuilt from GitHub on every deploy, plus the kept session secret when
@@ -336,8 +336,8 @@ jobs:
             T=$(umask 077; mktemp)
             printf %s "$API_ENV_B64" | base64 -d > "$T"
             grep -q '^SESSION_SECRET=' "$T" || sudo -n sh -c "printf 'SESSION_SECRET=\"%s\"\n' \"\$(cat '$ETC/session.secret')\"" >> "$T"
-            # where the articles, problems, judge files, site file and components file are (all inside this release, so a rollback covers them too) and which release this is (/health echoes it), known only on the server
-            printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "PROBLEMS_DIR=\"$BASE/current/problems\"" "SITE_FILE=\"$BASE/current/site.json\"" "COMPONENTS_FILE=\"$BASE/current/components.json\"" "JUDGES_DIR=\"$BASE/current/judges\"" "RELEASE_NAME=\"$NAME\"" >> "$T"
+            # where the articles, problems, judge files, solution files, site file and components file are (all inside this release, so a rollback covers them too) and which release this is (/health echoes it), known only on the server
+            printf '%s\n' "CONTENT_DIR=\"$BASE/current/articles\"" "PROBLEMS_DIR=\"$BASE/current/problems\"" "SITE_FILE=\"$BASE/current/site.json\"" "COMPONENTS_FILE=\"$BASE/current/components.json\"" "JUDGES_DIR=\"$BASE/current/judges\"" "SOLUTIONS_DIR=\"$BASE/current/solutions\"" "RELEASE_NAME=\"$NAME\"" >> "$T"
             sudo -n sh -c "umask 077; if [ -e '$ETC/api.env' ]; then cp -a '$ETC/api.env' '$ETC/api.env.prev'; fi; cat '$T' > '$ETC/api.env.next' && mv -f '$ETC/api.env.next' '$ETC/api.env'"
             rm -f "$T"
             # the runners start on the new code before the API does, so the first Submit after the restart finds them

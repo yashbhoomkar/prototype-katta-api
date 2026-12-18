@@ -1,0 +1,168 @@
+{
+  "slug": "news-feed",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "reader",
+        "component": "client",
+        "pos": [0, 0, 13],
+        "app": "reader_app"
+      },
+      {
+        "id": "poster",
+        "component": "client",
+        "pos": [0, 0, 18],
+        "app": "poster_app"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 15]
+      },
+      {
+        "id": "f1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 40
+        },
+        "file": "feed_service.py"
+      },
+      {
+        "id": "f2",
+        "component": "server",
+        "pos": [20, 0, 20],
+        "parent": "zb",
+        "props": {
+          "instances": 40
+        },
+        "file": "feed_service.py"
+      },
+      {
+        "id": "p1",
+        "component": "server",
+        "pos": [20, 0, 9],
+        "parent": "za",
+        "props": {
+          "instances": 4
+        },
+        "file": "post_service.py"
+      },
+      {
+        "id": "p2",
+        "component": "server",
+        "pos": [20, 0, 25],
+        "parent": "zb",
+        "props": {
+          "instances": 4
+        },
+        "file": "post_service.py"
+      },
+      {
+        "id": "db",
+        "component": "document-database",
+        "pos": [30, 0, 36],
+        "props": {
+          "shards": 2,
+          "replicas": 1
+        },
+        "file": "feeds_db.py"
+      },
+      {
+        "id": "fc",
+        "component": "cache",
+        "pos": [30, 0, 41],
+        "props": {
+          "nodes": 3
+        },
+        "file": "feed_cache.py"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [20, 0, 7],
+        "size": [10, 14]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [20, 0, 23],
+        "size": [10, 14]
+      }
+    ],
+    "edges": [
+      {
+        "from": "reader",
+        "to": "lb"
+      },
+      {
+        "from": "poster",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "f1"
+      },
+      {
+        "from": "lb",
+        "to": "f2"
+      },
+      {
+        "from": "lb",
+        "to": "p1"
+      },
+      {
+        "from": "lb",
+        "to": "p2"
+      },
+      {
+        "from": "f1",
+        "to": "fc"
+      },
+      {
+        "from": "f2",
+        "to": "fc"
+      },
+      {
+        "from": "f1",
+        "to": "db"
+      },
+      {
+        "from": "f2",
+        "to": "db"
+      },
+      {
+        "from": "p1",
+        "to": "db"
+      },
+      {
+        "from": "p2",
+        "to": "db"
+      },
+      {
+        "from": "p1",
+        "to": "fc"
+      },
+      {
+        "from": "p2",
+        "to": "fc"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "feed_cache.py": "from katta import Cache\n\n# 4,000,000 feeds is 16 GB at 4 KB; an hour is safe because a post clears the feed it changes, so a cached feed is never stale\ncache = Cache(ttl_seconds=3600, eviction=\"lru\", max_items=4_000_000)\n",
+      "feed_service.py": "from katta import db, cache\n\n\ndef get_feed(user_id):\n    feeds = cache(\"feed_cache\")\n    feed = feeds.get(user_id)\n    if feed is None:\n        # a miss: the one store read of an open; a user nobody has posted to gets an empty feed, which is cached like any other\n        row = db(\"feeds_db\").Feeds.get(user_id)\n        feed = {\"user_id\": user_id, \"posts\": row[\"posts\"] if row is not None else []}\n        # no short ttl here: the post service clears a feed when it changes, so a cached feed is never stale and may live the cache's whole hour\n        feeds.set(user_id, feed)\n    return feed\n",
+      "feeds_db.py": "from katta import Table, key\n\n\nclass Feeds(Table):\n    # the user is the key: every open and every post is one lookup by it, so the store can spread feeds over its shards\n    user_id: str = key()\n    posts: list\n    updated_at: float\n",
+      "post_service.py": "from katta import db, cache, new_id, now\n\nKEEP = 20  # the page's feed: the newest 20 posts, about 4 KB\n\n\ndef publish_post(user_id, text):\n    feeds = db(\"feeds_db\").Feeds\n    post = {\"id\": new_id(), \"text\": text}\n    row = feeds.get(user_id)\n    if row is None:\n        feeds.insert({\"user_id\": user_id, \"posts\": [post], \"updated_at\": now()})\n    else:\n        # newest first, and the oldest fall off the end so a feed never outgrows its 4 KB\n        feeds.update(user_id, posts=([post] + row[\"posts\"])[:KEEP], updated_at=now())\n    # cleared on both paths, the first post of a user too: an empty feed may be cached already, and it must not outlive the post by an hour\n    cache(\"feed_cache\").delete(user_id)\n    return {\"id\": post[\"id\"]}\n"
+    },
+    "notes": {}
+  }
+}

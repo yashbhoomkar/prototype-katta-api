@@ -54,6 +54,7 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /articles/:slug` | `{ article }`; a paid article is a `locked` preview for a signed-out reader when sign-in is required | exists |
 | `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated, submissions, acceptance }] }` | exists; `number` added; **built**: `submissions` (judged final verdicts, the judge's own failures left out) and `acceptance` (accepted over submissions, 0-100 with one decimal, `null` before the first submission). One batched read of the `problemStats` counters for the whole list, never a query per row |
 | `GET /problems/:slug` | `{ problem, nav, links, submissions, acceptance }` (3.1.1) | exists; `nav` and `links` new (#49); `submissions` and `acceptance` as in the list, from one lookup by slug |
+| `GET /problems/:slug/solution` | **Signed in only** (`401` otherwise, even for an unknown slug; `404` for an unknown slug or a problem with no solution file): `{ canvas, files, writeup }` (3.1.2). `no-store` | **built** |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
 | `POST /simulate` | Runs a canvas: load, latency, flow and issues per part (3.3.3) | new |
 | `GET /problems/:slug/judge` | The problem's contract, file templates and visible tests (`JUDGE.md` §10) | planned |
@@ -75,6 +76,22 @@ From tech.katta.cc and the owner (2026-12-15):
 - **`/daily`:** the same pick for everyone on a UTC date, chosen by a fixed rotation over the problems and the
   articles, so it needs no database and caches until midnight UTC. The rotation is a pure function of the date, so a
   test can check it.
+
+#### 3.1.2 The solution (`GET /problems/:slug/solution`)
+
+- **What it holds.** The reference design of the problem: `canvas` (the canvas document, 3.3.1, with the parts laid out), `files` (the files document of `JUDGE.md` 9.1, one Python file per part) and `writeup`, which is `null` until the owners write the explanations (the page shows "Write-up coming").
+  Both documents are exactly what a workspace save would store, so "Copy to Canvas" can put them in the reader's workspace as they are.
+- **Where it lives.** `content/solutions/<slug>.json`, one file for each problem (`slug`, `canvas`, `files`), read once at startup by `services/solutionStore.js` and kept as ready-made text. The file is checked by the same validators as a save, and
+  must already be in canonical form; a bad file, a slug that is not a problem or a file name that is not its slug stops the start. `SOLUTIONS_DIR` overrides the folder (the deploy points it at the release's copy, like the other content).
+- **Who may read it.** Sign-in is the only check on the server. When the page offers the solution is the page's rule, on purpose: unlocked after the reader has submitted this problem (read from `GET /me/problems/:slug/submissions`) or has had it open for
+  20 minutes (a timer in the browser), or at once after "Show anyway" and a warning. Putting those rules on the server would make "Show anyway" impossible.
+- **One source with the judge's calibration.** The same files are the reference designs of `backend/test/judgeCalibration.test.js`, so CI keeps proving that every solution that is served is Accepted with no hint (`JUDGE.md` 8.4). The wrong designs stay in
+  `backend/test/calibration/` and are never served.
+- **Honest marks (`solvedWithSolution`).** `POST /me/problems/:slug/submissions` takes an optional boolean `fromSolution` (`400` for any other value): the page sets it when the reader pressed "Copy to Canvas" and has not started over since. It is stored
+  on the submission. When the submission ends Accepted with `fromSolution` true, the row gets `solvedWithSolution: true`, and then: the Solved tick is not made (a later clean Accepted ticks it); the counters leave it out of `submissions` and
+  `accepted` (it is counted as `assisted` in `userActivity`), so it is not an active day and is in no streak, not in the reader's acceptance rate and not in the problem's; the profile does not count the problem as solved (it is "attempting") or list
+  it in recent. It is still an Accepted, with its `acceptedAt` (the time of the earliest clean Accepted when the reader has one, else of the earliest Accepted). A failed submission with `fromSolution` is an ordinary attempt. The submission reads carry `solvedWithSolution` (boolean), `GET /me/progress/problems/:slug` has `solvedWithSolution`
+  (true only when every Accepted of the reader is assisted: a clean one later makes it false) and `GET /me/progress` has `solvedWithSolution: [<slug>]` beside `accepted`. Trimming keeps the earliest Accepted and the earliest clean Accepted.
 
 ### 3.2 Sign-in (exists)
 
@@ -342,8 +359,8 @@ The routes of `JUDGE.md` 10, with the rules of its 6.1 and 13. All are under `/m
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; `202 { submission: { id, status: "queued" } }` |
-| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, status, verdict, passed, total, hiddenPassed, score, createdAt }] }`, newest first, at most 50 |
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId, fromSolution? }` (3.1.2); `202 { submission: { id, status: "queued" } }` |
+| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, status, verdict, passed, total, hiddenPassed, score, solvedWithSolution, createdAt }] }`, newest first, at most 50 |
 | `GET /me/problems/:slug/submissions/:id` | `{ submission }`: `{ id, status, createdAt }` while `queued` or `running`; when `done` also the verdict, the stored result, `canvas` and `files` |
 
 - **Order of checks** on `POST`: an unknown problem or one with no judge (`404`, before the body is read), the retry (a known `clientId`), the body (`400` names the path;
@@ -371,7 +388,7 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
 | `problemStats` | problem | `slug, submissions, accepted`: judged final verdicts only (Judge Error and Judge Timeout are not counted) | unique `slug` |
-| `userActivity` | user, 15-minute UTC slot | `userId, slot, submissions, accepted, unjudged` (`unjudged` is the part of `submissions` the judge itself failed, kept out of the acceptance rate) | unique `(userId, slot)` |
+| `userActivity` | user, 15-minute UTC slot | `userId, slot, submissions, accepted, unjudged, assisted` (`unjudged` is the part of `submissions` the judge itself failed, kept out of the acceptance rate; `assisted` counts Accepted submissions solved with the solution, which are in neither `submissions` nor `accepted`, 3.1.2) | unique `(userId, slot)` |
 | `submissions` | submission (also the judge queue) | see `JUDGE.md` 9.2; built in step 4 (`JUDGE.md` 8.7 lists where it differs) | see `JUDGE.md` 9.2 |
 
 - The streak is kept on the user row and updated in the same request that records the activity, so

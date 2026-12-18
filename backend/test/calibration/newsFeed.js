@@ -1,94 +1,29 @@
 // Calibration designs for content/judges/news-feed.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'news-feed'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: two zones, each with servers of the feed service (opens) and of the post service, one document store (two shards, one replica) and one
-// three-node feed cache outside the zones, so every part on a request path survives losing one unit or one whole zone (JUDGE.md 5.5). Opens are 10 x the posts,
-// so the two are separate services that grow separately. The cache is cleared by a post, which is what lets its lifetime be an hour (the page's whole lesson).
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('reader', 'client', { app: 'reader_app' }),
-    node('poster', 'client', { app: 'poster_app' }),
-    node('lb', 'load-balancer'),
-    node('f1', 'server', { file: 'feed_service.py', parent: 'za', props: { instances: 40 } }),
-    node('f2', 'server', { file: 'feed_service.py', parent: 'zb', props: { instances: 40 } }),
-    node('p1', 'server', { file: 'post_service.py', parent: 'za', props: { instances: 4 } }),
-    node('p2', 'server', { file: 'post_service.py', parent: 'zb', props: { instances: 4 } }),
-    node('db', 'document-database', { file: 'feeds_db.py', props: { shards: 2, replicas: 1 } }),
-    node('fc', 'cache', { file: 'feed_cache.py', props: { nodes: 3 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['reader', 'lb'], ['poster', 'lb'], ['lb', 'f1'], ['lb', 'f2'], ['lb', 'p1'], ['lb', 'p2'],
-    ['f1', 'fc'], ['f2', 'fc'], ['f1', 'db'], ['f2', 'db'], ['p1', 'db'], ['p2', 'db'], ['p1', 'fc'], ['p2', 'fc'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the opening side: the hot path. One cache lookup, the store only on a miss (and the miss is cached, an empty feed too)
-const FEED = `from katta import db, cache
-
-
-def get_feed(user_id):
-    feeds = cache("feed_cache")
-    feed = feeds.get(user_id)
-    if feed is None:
-        # a miss: the one store read of an open; a user nobody has posted to gets an empty feed, which is cached like any other
-        row = db("feeds_db").Feeds.get(user_id)
-        feed = {"user_id": user_id, "posts": row["posts"] if row is not None else []}
-        # no short ttl here: the post service clears a feed when it changes, so a cached feed is never stale and may live the cache's whole hour
-        feeds.set(user_id, feed)
-    return feed
-`
+const FEED = SOURCES['feed_service.py']
 
 // the posting side: one read and one write of the user's feed row, then the cached copy is cleared so the next open rebuilds it
-const POST = `from katta import db, cache, new_id, now
+const POST = SOURCES['post_service.py']
 
-KEEP = 20  # the page's feed: the newest 20 posts, about 4 KB
-
-
-def publish_post(user_id, text):
-    feeds = db("feeds_db").Feeds
-    post = {"id": new_id(), "text": text}
-    row = feeds.get(user_id)
-    if row is None:
-        feeds.insert({"user_id": user_id, "posts": [post], "updated_at": now()})
-    else:
-        # newest first, and the oldest fall off the end so a feed never outgrows its 4 KB
-        feeds.update(user_id, posts=([post] + row["posts"])[:KEEP], updated_at=now())
-    # cleared on both paths, the first post of a user too: an empty feed may be cached already, and it must not outlive the post by an hour
-    cache("feed_cache").delete(user_id)
-    return {"id": post["id"]}
-`
-
-const SCHEMA = `from katta import Table, key
-
-
-class Feeds(Table):
-    # the user is the key: every open and every post is one lookup by it, so the store can spread feeds over its shards
-    user_id: str = key()
-    posts: list
-    updated_at: float
-`
-
-const SOURCES = {
-  'feed_service.py': FEED,
-  'post_service.py': POST,
-  'feeds_db.py': SCHEMA,
-  // 4,000,000 is 16 GB at 4 KB a feed, the owner's reference cache and four fifths of the 5,000,000 feeds, so the hit ratio is about 79 %; the hour is the lifetime the judge needs for the full ratio, and it is safe because a post clears its feed
-  'feed_cache.py': 'from katta import Cache\n\n# 4,000,000 feeds is 16 GB at 4 KB; an hour is safe because a post clears the feed it changes, so a cached feed is never stale\ncache = Cache(ttl_seconds=3600, eviction="lru", max_items=4_000_000)\n',
-}
+const SCHEMA = SOURCES['feeds_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'feed_service.py': 'service', 'post_service.py': 'service', 'feeds_db.py': 'schema', 'feed_cache.py': 'cache' }
@@ -119,7 +54,6 @@ const cacheWith = (from, to) => swap(SOURCES['feed_cache.py'], from, to)
 const noCache = (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'fc'); c.edges = c.edges.filter((e) => e.to !== 'fc') }
 const NO_CACHE_FEED = `from katta import db
 
-
 def get_feed(user_id):
     row = db("feeds_db").Feeds.get(user_id)
     return {"user_id": user_id, "posts": row["posts"] if row is not None else []}
@@ -129,7 +63,6 @@ const NO_CACHE_POST = swap(swap(POST, 'from katta import db, cache, new_id, now'
 // the cache-as-the-database mistake: the feeds live only in the cache, so an emptied cache forgets every post that was accepted
 const CACHE_ONLY_FEED = `from katta import cache
 
-
 def get_feed(user_id):
     feed = cache("feed_cache").get(user_id)
     return feed if feed is not None else {"user_id": user_id, "posts": []}
@@ -137,7 +70,6 @@ def get_feed(user_id):
 const CACHE_ONLY_POST = `from katta import cache, new_id
 
 KEEP = 20
-
 
 def publish_post(user_id, text):
     feeds = cache("feed_cache")
@@ -154,10 +86,8 @@ const MEMORY_SERVICE = `from katta import new_id
 KEEP = 20
 FEEDS = {}
 
-
 def get_feed(user_id):
     return {"user_id": user_id, "posts": FEEDS.get(user_id, [])}
-
 
 def publish_post(user_id, text):
     post = {"id": new_id(), "text": text}
@@ -183,7 +113,6 @@ const POST_CLEAR_ON_UPDATE_ONLY = swap(swap(POST, '    cache("feed_cache").delet
 const POST_FROM_THE_CACHE = `from katta import db, cache, new_id, now
 
 KEEP = 20
-
 
 def publish_post(user_id, text):
     feeds = db("feeds_db").Feeds

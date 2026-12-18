@@ -1,0 +1,94 @@
+{
+  "slug": "chat-message-store",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "app",
+        "component": "client",
+        "pos": [0, 0, 10],
+        "app": "chat_app"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 10]
+      },
+      {
+        "id": "c1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 32
+        },
+        "file": "chat_service.py"
+      },
+      {
+        "id": "c2",
+        "component": "server",
+        "pos": [20, 0, 15],
+        "parent": "zb",
+        "props": {
+          "instances": 32
+        },
+        "file": "chat_service.py"
+      },
+      {
+        "id": "kv",
+        "component": "wide-column-database",
+        "pos": [30, 0, 26],
+        "props": {
+          "nodes": 4
+        },
+        "file": "messages_db.py"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [20, 0, 5],
+        "size": [10, 9]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [20, 0, 16],
+        "size": [10, 9]
+      }
+    ],
+    "edges": [
+      {
+        "from": "app",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "c1"
+      },
+      {
+        "from": "lb",
+        "to": "c2"
+      },
+      {
+        "from": "c1",
+        "to": "kv"
+      },
+      {
+        "from": "c2",
+        "to": "kv"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "chat_service.py": "from katta import db, new_id, now, UserError, DuplicateKeyError\n\nPAGE = 20  # the page's rule: opening a chat shows its latest 20 messages\n\n\ndef view(row):\n    # the fields a caller sees; the send_key is the store's own business\n    return {\"message_id\": row[\"message_id\"], \"chat_id\": row[\"chat_id\"], \"sender_id\": row[\"sender_id\"], \"body\": row[\"body\"], \"sent_at\": row[\"sent_at\"]}\n\n\ndef get_messages(chat_id):\n    # one read of one partition: the chat's index, so the cost does not grow with the number of chats\n    rows = db(\"messages_db\").Messages.find(chat_id=chat_id)\n    # oldest first by the time sent; messages sent in one second keep the order they were written in (sorted is stable)\n    rows = sorted(rows, key=lambda r: r[\"sent_at\"])\n    return {\"chat_id\": chat_id, \"messages\": [view(r) for r in rows[-PAGE:]]}\n\n\ndef send_message(chat_id, sender_id, body, client_msg_id):\n    messages = db(\"messages_db\").Messages\n    row = {\"message_id\": new_id(), \"chat_id\": chat_id, \"sender_id\": sender_id, \"body\": body, \"sent_at\": now(),\n           \"send_key\": sender_id + \":\" + client_msg_id}\n    try:\n        # the send_key is unique, so a retry (the answer was lost) is refused by the store itself and the message is not saved twice\n        messages.insert(row)\n    except DuplicateKeyError:\n        # the retry gets the message that was saved the first time, with its own id and time, so it keeps its place in the chat\n        row = messages.find_one(send_key=row[\"send_key\"])\n    return view(row)\n\n\ndef get_message(message_id):\n    row = db(\"messages_db\").Messages.get(message_id)\n    if row is None:\n        raise UserError(\"not_found\")\n    return view(row)\n",
+      "messages_db.py": "from katta import Table, key, index, unique\n\n\nclass Messages(Table):\n    # the message id is the key: it never repeats, and a message is opened by it\n    message_id: str = key()\n    # a chat is read by its id, so it is indexed: this is the partition key, and without it every chat opened reads the whole table\n    chat_id: str = index()\n    # one sender's one send: a retry carries the same pair, and the store refuses to hold it twice\n    send_key: str = unique()\n    sender_id: str\n    body: str\n    sent_at: float\n"
+    },
+    "notes": {}
+  }
+}

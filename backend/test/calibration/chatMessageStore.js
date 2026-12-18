@@ -1,93 +1,27 @@
 // Calibration designs for content/judges/chat-message-store.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'chat-message-store'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: two zones of chat servers and one wide-column cluster outside the zones, so every part on a request path survives losing one unit or
-// one whole zone (JUDGE.md 5.5). There is no cache on purpose: the page needs a message to show the moment it is sent, and a chat is opened far less often than
-// the cluster could answer. One service holds the three functions because they share one client; the review has nothing to split.
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('app', 'client', { app: 'chat_app' }),
-    node('lb', 'load-balancer'),
-    node('c1', 'server', { file: 'chat_service.py', parent: 'za', props: { instances: 32 } }),
-    node('c2', 'server', { file: 'chat_service.py', parent: 'zb', props: { instances: 32 } }),
-    node('kv', 'wide-column-database', { file: 'messages_db.py', props: { nodes: 4 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [['app', 'lb'], ['lb', 'c1'], ['lb', 'c2'], ['c1', 'kv'], ['c2', 'kv']].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the one service: a send is one insert (the store's unique send_key refuses a repeat, so the usual case costs one write and no read), a chat is opened with one
 // lookup of its partition and the latest 20 are cut from it
-const CHAT_SERVICE = `from katta import db, new_id, now, UserError, DuplicateKeyError
+const CHAT_SERVICE = SOURCES['chat_service.py']
 
-PAGE = 20  # the page's rule: opening a chat shows its latest 20 messages
-
-
-def view(row):
-    # the fields a caller sees; the send_key is the store's own business
-    return {"message_id": row["message_id"], "chat_id": row["chat_id"], "sender_id": row["sender_id"], "body": row["body"], "sent_at": row["sent_at"]}
-
-
-def get_messages(chat_id):
-    # one read of one partition: the chat's index, so the cost does not grow with the number of chats
-    rows = db("messages_db").Messages.find(chat_id=chat_id)
-    # oldest first by the time sent; messages sent in one second keep the order they were written in (sorted is stable)
-    rows = sorted(rows, key=lambda r: r["sent_at"])
-    return {"chat_id": chat_id, "messages": [view(r) for r in rows[-PAGE:]]}
-
-
-def send_message(chat_id, sender_id, body, client_msg_id):
-    messages = db("messages_db").Messages
-    row = {"message_id": new_id(), "chat_id": chat_id, "sender_id": sender_id, "body": body, "sent_at": now(),
-           "send_key": sender_id + ":" + client_msg_id}
-    try:
-        # the send_key is unique, so a retry (the answer was lost) is refused by the store itself and the message is not saved twice
-        messages.insert(row)
-    except DuplicateKeyError:
-        # the retry gets the message that was saved the first time, with its own id and time, so it keeps its place in the chat
-        row = messages.find_one(send_key=row["send_key"])
-    return view(row)
-
-
-def get_message(message_id):
-    row = db("messages_db").Messages.get(message_id)
-    if row is None:
-        raise UserError("not_found")
-    return view(row)
-`
-
-const SCHEMA = `from katta import Table, key, index, unique
-
-
-class Messages(Table):
-    # the message id is the key: it never repeats, and a message is opened by it
-    message_id: str = key()
-    # a chat is read by its id, so it is indexed: this is the partition key, and without it every chat opened reads the whole table
-    chat_id: str = index()
-    # one sender's one send: a retry carries the same pair, and the store refuses to hold it twice
-    send_key: str = unique()
-    sender_id: str
-    body: str
-    sent_at: float
-`
-
-const SOURCES = {
-  'chat_service.py': CHAT_SERVICE,
-  'messages_db.py': SCHEMA,
-}
+const SCHEMA = SOURCES['messages_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'chat_service.py': 'service', 'messages_db.py': 'schema', 'chat_cache.py': 'cache' }
@@ -138,10 +72,8 @@ const CACHE_ONLY_SERVICE = `from katta import cache, new_id, now, UserError
 
 FOR_EVER = 10_000_000  # seconds: long enough that nothing expires inside a test
 
-
 def get_messages(chat_id):
     return {"chat_id": chat_id, "messages": (cache("chat_cache").get("chat:" + chat_id) or [])[-20:]}
-
 
 def send_message(chat_id, sender_id, body, client_msg_id):
     store = cache("chat_cache")
@@ -153,7 +85,6 @@ def send_message(chat_id, sender_id, body, client_msg_id):
     store.set("message:" + message["message_id"], message, ttl=FOR_EVER)
     store.set("chat:" + chat_id, (store.get("chat:" + chat_id) or []) + [message], ttl=FOR_EVER)
     return message
-
 
 def get_message(message_id):
     message = cache("chat_cache").get("message:" + message_id)
@@ -173,10 +104,8 @@ const MEMORY_SERVICE = `from katta import new_id, now, UserError
 CHATS = {}
 SENT = {}
 
-
 def get_messages(chat_id):
     return {"chat_id": chat_id, "messages": CHATS.get(chat_id, [])[-20:]}
-
 
 def send_message(chat_id, sender_id, body, client_msg_id):
     key = sender_id + ":" + client_msg_id
@@ -186,7 +115,6 @@ def send_message(chat_id, sender_id, body, client_msg_id):
     SENT[key] = message
     CHATS.setdefault(chat_id, []).append(message)
     return message
-
 
 def get_message(message_id):
     for chat in CHATS.values():
@@ -218,12 +146,10 @@ const SCHEMA_ID_NOT_KEY = swap(swap(SCHEMA, 'message_id: str = key()', 'message_
 const LOOKUP_BY_INDEX = (text) => swap(text, 'row = db("messages_db").Messages.get(message_id)', 'row = db("messages_db").Messages.find_one(message_id=message_id)')
 const COUNTER_SERVICE = LOOKUP_BY_INDEX(swap(swap(CHAT_SERVICE, '"message_id": new_id()', '"message_id": next_id()'), 'def get_messages', `COUNTER = 0
 
-
 def next_id():
     global COUNTER
     COUNTER += 1
     return "msg-" + str(COUNTER)
-
 
 def get_messages`))
 const TINY_SPACE_SERVICE = LOOKUP_BY_INDEX(swap(swap(CHAT_SERVICE.replace('from katta import', 'import random\nfrom katta import'), '"message_id": new_id()', '"message_id": "msg-" + str(random.randrange(4))'), 'new_id, ', ''))

@@ -1,0 +1,160 @@
+{
+  "slug": "leaderboard",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "viewer",
+        "component": "client",
+        "pos": [0, 0, 13],
+        "app": "viewer_app"
+      },
+      {
+        "id": "player",
+        "component": "client",
+        "pos": [0, 0, 18],
+        "app": "player_app"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 15]
+      },
+      {
+        "id": "t1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 36
+        },
+        "file": "top_service.py"
+      },
+      {
+        "id": "t2",
+        "component": "server",
+        "pos": [20, 0, 20],
+        "parent": "zb",
+        "props": {
+          "instances": 36
+        },
+        "file": "top_service.py"
+      },
+      {
+        "id": "s1",
+        "component": "server",
+        "pos": [20, 0, 9],
+        "parent": "za",
+        "props": {
+          "instances": 4
+        },
+        "file": "score_service.py"
+      },
+      {
+        "id": "s2",
+        "component": "server",
+        "pos": [20, 0, 25],
+        "parent": "zb",
+        "props": {
+          "instances": 4
+        },
+        "file": "score_service.py"
+      },
+      {
+        "id": "db",
+        "component": "sql-database",
+        "pos": [30, 0, 36],
+        "props": {
+          "shards": 3,
+          "replicas": 1
+        },
+        "file": "scores_db.py"
+      },
+      {
+        "id": "tc",
+        "component": "cache",
+        "pos": [30, 0, 41],
+        "props": {
+          "nodes": 2
+        },
+        "file": "top_cache.py"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [20, 0, 7],
+        "size": [10, 14]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [20, 0, 23],
+        "size": [10, 14]
+      }
+    ],
+    "edges": [
+      {
+        "from": "viewer",
+        "to": "lb"
+      },
+      {
+        "from": "player",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "t1"
+      },
+      {
+        "from": "lb",
+        "to": "t2"
+      },
+      {
+        "from": "lb",
+        "to": "s1"
+      },
+      {
+        "from": "lb",
+        "to": "s2"
+      },
+      {
+        "from": "t1",
+        "to": "tc"
+      },
+      {
+        "from": "t2",
+        "to": "tc"
+      },
+      {
+        "from": "t1",
+        "to": "db"
+      },
+      {
+        "from": "t2",
+        "to": "db"
+      },
+      {
+        "from": "s1",
+        "to": "db"
+      },
+      {
+        "from": "s2",
+        "to": "db"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "score_service.py": "from katta import db\n\n\ndef submit_score(player_id, game_id, score):\n    scores = db(\"scores_db\").Scores\n    if scores.get(player_id) is None:\n        scores.insert({\"player_id\": player_id, \"game_id\": game_id, \"score\": score})\n    else:\n        # the same row whatever game it was in, so the player leaves the old game's list within the cache's seconds\n        scores.update(player_id, game_id=game_id, score=score)\n    return {\"player_id\": player_id, \"game_id\": game_id, \"score\": score}\n",
+      "scores_db.py": "from katta import Table, key, index\n\n\nclass Scores(Table):\n    # the player is the key: a score is one lookup by it and a player has one score at a time\n    player_id: str = key()\n    # the top list is read by game, so the game is indexed: without it every list that misses reads every score (a full scan costs 100 reads)\n    game_id: str = index()\n    score: int\n",
+      "top_cache.py": "from katta import Cache\n\n# 1,000 games running at once, so 1,000 lists; 4 seconds is the page's 5 less a second of replica lag\ncache = Cache(ttl_seconds=4, eviction=\"lru\", max_items=1_000)\n",
+      "top_service.py": "from katta import db, cache\n\nTOP = 100  # the page's list: the 100 best players of a game\n\n\ndef get_top(game_id):\n    lists = cache(\"top_cache\")\n    top = lists.get(game_id)\n    if top is None:\n        # a miss: the one store read of a list, by index(game_id); an unscored game gets an empty list, which is cached like any other\n        rows = db(\"scores_db\").Scores.find(game_id=game_id)\n        # highest score first, and the lower player id first on equal scores, so the same scores always give the same list\n        ranked = sorted(rows, key=lambda r: (-r[\"score\"], r[\"player_id\"]))[:TOP]\n        top = {\"game_id\": game_id, \"entries\": [{\"player_id\": r[\"player_id\"], \"score\": r[\"score\"]} for r in ranked]}\n        # no clearing on a submit: the cache's 4 seconds are the page's 5 seconds less the second a replica may be behind\n        lists.set(game_id, top)\n    return top\n"
+    },
+    "notes": {}
+  }
+}

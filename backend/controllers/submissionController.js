@@ -43,11 +43,18 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
   }
 
   // WHY only done rows are trimmed, and never the earliest Accepted: the pending row is the one being judged, and the earliest Accepted is the reader's mark and its files
-  // (JUDGE.md 9.2); two small reads happen only on the rare insert that goes past the limit
+  // (JUDGE.md 9.2); a few small reads happen only on the rare insert that goes past the limit
+  // WHY also the earliest clean Accepted: if the earliest Accepted was solved with the solution and a later one was clean, trimming the clean one would turn the reader's mark
+  // back into "Solved with solution"
   const trim = async (userId, problem) => {
     if ((await Submission.countDocuments({ userId, problem })) <= MAX_PER_PROBLEM) return
-    const keep = await Submission.findOne({ userId, problem, verdict: 'Accepted', status: 'done' }, { _id: 1 }).sort({ finishedAt: 1 }).lean()
-    const oldest = await Submission.findOne({ userId, problem, status: 'done', ...(keep && { _id: { $ne: keep._id } }) }, { _id: 1 }).sort({ createdAt: 1 }).lean()
+    const accepted = { userId, problem, verdict: 'Accepted', status: 'done' }
+    const [keep, keepClean] = await Promise.all([
+      Submission.findOne(accepted, { _id: 1 }).sort({ finishedAt: 1 }).lean(),
+      Submission.findOne({ ...accepted, solvedWithSolution: { $ne: true } }, { _id: 1 }).sort({ finishedAt: 1 }).lean(),
+    ])
+    const kept = [...new Set([keep, keepClean].filter(Boolean).map((r) => String(r._id)))]
+    const oldest = await Submission.findOne({ userId, problem, status: 'done', ...(kept.length && { _id: { $nin: kept } }) }, { _id: 1 }).sort({ createdAt: 1 }).lean()
     if (oldest) await Submission.deleteOne({ _id: oldest._id })
   }
 
@@ -56,13 +63,17 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
   const postSubmission = async (req, res) => {
     const { slug } = req.params
     const userId = req.user._id
-    const { canvas, files, clientId } = req.body || {}
+    const { canvas, files, clientId, fromSolution = false } = req.body || {}
     if (typeof clientId !== 'string' || !CLIENT_ID_REGEX.test(clientId)) return res.status(400).json({ error: 'clientId must be a UUID' })
     // lower case so one UUID in two spellings cannot be two submissions
     const client = clientId.toLowerCase()
 
     const known = await Submission.findOne({ userId, clientId: client }, { problem: 1, status: 1 }).lean()
     if (known) return sameClient(res, known, slug)
+
+    // WHY refused and not coerced: a flag that is "yes" or 1 is a page bug, and storing it as false would quietly turn a solution-assisted solve into a clean one;
+    // WHY before the canvas and files are validated: it is a type check, so a page that sends a bad flag does not cost the server a 640 KB validation first
+    if (typeof fromSolution !== 'boolean') return res.status(400).json({ error: 'fromSolution must be true or false' })
 
     const checkedCanvas = validateCanvas(canvas, lookup)
     if (checkedCanvas.error) return res.status(400).json({ error: checkedCanvas.error })
@@ -82,7 +93,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
 
     let row
     try {
-      row = await Submission.create({ userId, problem: slug, clientId: client, status: 'queued', pending: true, canvas: checkedCanvas.text, files: checkedFiles.text, createdAt: new Date(now()) })
+      row = await Submission.create({ userId, problem: slug, clientId: client, status: 'queued', pending: true, canvas: checkedCanvas.text, files: checkedFiles.text, fromSolution, createdAt: new Date(now()) })
     } catch (err) {
       if (!err || err.code !== 11000) throw err
       // which unique index lost tells what happened: (userId, clientId) means a retry of this very request raced the first one; userId alone is the pending index
@@ -113,11 +124,11 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
   const listSubmissions = async (req, res) => {
     const rows = await Submission.find(
       { userId: req.user._id, problem: req.params.slug },
-      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1 },
+      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, solvedWithSolution: 1 },
     ).sort({ createdAt: -1 }).limit(MAX_PER_PROBLEM).lean()
     res.status(200).json({
       submissions: rows.map((r) => ({
-        id: String(r._id), status: r.status, verdict: r.verdict ?? null, passed: r.passed ?? null, total: r.total ?? null, hiddenPassed: r.hiddenPassed ?? null, score: r.score ?? null, createdAt: r.createdAt,
+        id: String(r._id), status: r.status, verdict: r.verdict ?? null, passed: r.passed ?? null, total: r.total ?? null, hiddenPassed: r.hiddenPassed ?? null, score: r.score ?? null, solvedWithSolution: r.solvedWithSolution === true, createdAt: r.createdAt,
       })),
     })
   }
@@ -131,7 +142,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
     if (!OBJECT_ID.test(id)) return res.status(404).json({ error: 'Submission not found' })
     const row = await Submission.findOne(
       { _id: id, userId: req.user._id, problem: slug },
-      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, finishedAt: 1 },
+      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, finishedAt: 1, solvedWithSolution: 1 },
     ).lean()
     if (!row) return res.status(404).json({ error: 'Submission not found' })
     if (row.status !== 'done') return res.status(200).json({ submission: { id: String(row._id), status: row.status, createdAt: row.createdAt } })
@@ -139,7 +150,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
     // deleted between the two reads (an account deletion, or trimming)
     if (!body) return res.status(404).json({ error: 'Submission not found' })
     const head = JSON.stringify({
-      id: String(row._id), status: 'done', verdict: row.verdict, passed: row.passed, total: row.total, hiddenPassed: row.hiddenPassed, score: row.score ?? null, createdAt: row.createdAt, finishedAt: row.finishedAt,
+      id: String(row._id), status: 'done', verdict: row.verdict, passed: row.passed, total: row.total, hiddenPassed: row.hiddenPassed, score: row.score ?? null, solvedWithSolution: row.solvedWithSolution === true, createdAt: row.createdAt, finishedAt: row.finishedAt,
     })
     // `result` is a JSON object text (stage, message, results, ...): its braces come off so its fields sit beside the head's, flat for the page
     const inner = body.result ? body.result.slice(1, -1) : ''

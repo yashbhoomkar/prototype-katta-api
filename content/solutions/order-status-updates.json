@@ -1,0 +1,221 @@
+{
+  "slug": "order-status-updates",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "app",
+        "component": "client",
+        "pos": [0, 0, 13],
+        "app": "customer_app"
+      },
+      {
+        "id": "courier",
+        "component": "client",
+        "pos": [0, 0, 18],
+        "app": "courier_app"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 15]
+      },
+      {
+        "id": "api1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 5
+        },
+        "file": "customer_service.py"
+      },
+      {
+        "id": "api2",
+        "component": "server",
+        "pos": [20, 0, 20],
+        "parent": "zb",
+        "props": {
+          "instances": 5
+        },
+        "file": "customer_service.py"
+      },
+      {
+        "id": "cs1",
+        "component": "server",
+        "pos": [20, 0, 9],
+        "parent": "za",
+        "file": "courier_service.py"
+      },
+      {
+        "id": "cs2",
+        "component": "server",
+        "pos": [20, 0, 25],
+        "parent": "zb",
+        "file": "courier_service.py"
+      },
+      {
+        "id": "db",
+        "component": "sql-database",
+        "pos": [50, 0, 36],
+        "props": {
+          "replicas": 1
+        },
+        "file": "orders_db.py"
+      },
+      {
+        "id": "sc",
+        "component": "cache",
+        "pos": [30, 0, 36],
+        "props": {
+          "nodes": 2
+        },
+        "file": "status_cache.py"
+      },
+      {
+        "id": "q",
+        "component": "queue",
+        "pos": [30, 0, 41],
+        "file": "status_events.py"
+      },
+      {
+        "id": "notif",
+        "component": "server",
+        "pos": [40, 0, 4],
+        "parent": "za",
+        "file": "notifier.py"
+      },
+      {
+        "id": "notif2",
+        "component": "server",
+        "pos": [40, 0, 20],
+        "parent": "zb",
+        "file": "notifier.py"
+      },
+      {
+        "id": "push",
+        "component": "external-service",
+        "pos": [50, 0, 41],
+        "label": "Push"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [30, 0, 7],
+        "size": [30, 14]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [30, 0, 23],
+        "size": [30, 14]
+      }
+    ],
+    "edges": [
+      {
+        "from": "app",
+        "to": "lb"
+      },
+      {
+        "from": "courier",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "api1"
+      },
+      {
+        "from": "lb",
+        "to": "api2"
+      },
+      {
+        "from": "lb",
+        "to": "cs1"
+      },
+      {
+        "from": "lb",
+        "to": "cs2"
+      },
+      {
+        "from": "api1",
+        "to": "db"
+      },
+      {
+        "from": "api2",
+        "to": "db"
+      },
+      {
+        "from": "api1",
+        "to": "sc"
+      },
+      {
+        "from": "api2",
+        "to": "sc"
+      },
+      {
+        "from": "cs1",
+        "to": "db"
+      },
+      {
+        "from": "cs2",
+        "to": "db"
+      },
+      {
+        "from": "cs1",
+        "to": "sc"
+      },
+      {
+        "from": "cs2",
+        "to": "sc"
+      },
+      {
+        "from": "cs1",
+        "to": "q"
+      },
+      {
+        "from": "cs2",
+        "to": "q"
+      },
+      {
+        "from": "q",
+        "to": "notif"
+      },
+      {
+        "from": "q",
+        "to": "notif2"
+      },
+      {
+        "from": "notif",
+        "to": "push"
+      },
+      {
+        "from": "notif2",
+        "to": "push"
+      },
+      {
+        "from": "notif",
+        "to": "db"
+      },
+      {
+        "from": "notif2",
+        "to": "db"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "courier_service.py": "from katta import db, cache, publish, new_id, UserError\n\nSTEPS = [\"placed\", \"preparing\", \"picked_up\", \"on_the_way\", \"delivered\"]\n\n\ndef update_status(order_id, status):\n    orders = db(\"orders_db\")\n    order = orders.Orders.get(order_id)\n    if order is None:\n        raise UserError(\"not_found\")\n    here = STEPS.index(order[\"status\"])\n    if status == order[\"status\"]:\n        # the courier app retried: the change is already made, so it is neither stored nor announced again\n        return {\"order_id\": order_id, \"status\": status, \"seq\": here + 1}\n    if status not in STEPS or STEPS.index(status) != here + 1:\n        raise UserError(\"bad_transition\")\n    seq = here + 2\n    event = {\"id\": new_id(), \"order_id\": order_id, \"status\": status, \"seq\": seq, \"notified\": False}\n    # update_if so two updates racing on one order cannot both win\n    orders.Orders.update_if(order_id, expect={\"status\": order[\"status\"]}, status=status)\n    orders.StatusEvents.insert(event)\n    # the cached status is dropped so the customer never sees the old one after the change\n    cache(\"status_cache\").delete(order_id)\n    publish(\"status_events\", {\"event_id\": event[\"id\"]})\n    return {\"order_id\": order_id, \"status\": status, \"seq\": seq}\n",
+      "customer_service.py": "from katta import db, cache, new_id, UserError\n\nSTEPS = [\"placed\", \"preparing\", \"picked_up\", \"on_the_way\", \"delivered\"]\n\n\ndef _status(order):\n    return {\"order_id\": order[\"id\"], \"status\": order[\"status\"], \"seq\": STEPS.index(order[\"status\"]) + 1}\n\n\ndef place_order(customer_id, restaurant_id, idempotency_key):\n    # a retried request (the customer's connection dropped) must find the order it already made, not make a second one\n    orders = db(\"orders_db\")\n    seen = orders.Orders.find_one(idempotency_key=idempotency_key)\n    if seen:\n        return _status(seen)\n    order = {\"id\": new_id(), \"customer_id\": customer_id, \"restaurant_id\": restaurant_id,\n             \"status\": \"placed\", \"idempotency_key\": idempotency_key}\n    orders.Orders.insert(order)\n    # the first event of the history; nobody needs to be notified that the order they just placed was placed\n    orders.StatusEvents.insert({\"id\": new_id(), \"order_id\": order[\"id\"], \"status\": \"placed\", \"seq\": 1, \"notified\": True})\n    return _status(order)\n\n\ndef get_status(order_id):\n    # the most-read call: served from the cache, filled from the database on a miss\n    statuses = cache(\"status_cache\")\n    hit = statuses.get(order_id)\n    if hit is not None:\n        return hit\n    order = db(\"orders_db\").Orders.get(order_id)\n    if order is None:\n        raise UserError(\"not_found\")\n    result = _status(order)\n    statuses.set(order_id, result)\n    return result\n\n\ndef get_history(order_id):\n    events = db(\"orders_db\").StatusEvents.find(order_id=order_id)\n    return {\"order_id\": order_id, \"events\": [{\"status\": e[\"status\"], \"seq\": e[\"seq\"]} for e in sorted(events, key=lambda e: e[\"seq\"])]}\n",
+      "notifier.py": "from katta import db, external, on\n\n\n@on(\"status_events\")\ndef on_status_event(msg):\n    # a message can arrive twice (the topic is at-least-once), so the event records whether the customer was told\n    events = db(\"orders_db\").StatusEvents\n    event = events.get(msg[\"event_id\"])\n    if event is None or event[\"notified\"]:\n        return\n    external(\"push\").send(event[\"order_id\"])\n    events.update(event[\"id\"], notified=True)\n",
+      "orders_db.py": "from katta import Table, key, index, unique\n\n\nclass Orders(Table):\n    id: str = key()\n    customer_id: str = index()\n    idempotency_key: str = unique()\n    restaurant_id: str\n    status: str\n\n\nclass StatusEvents(Table):\n    id: str = key()\n    order_id: str = index()\n    status: str\n    seq: int\n    notified: bool\n",
+      "status_cache.py": "from katta import Cache\n\n# sized for the orders being watched at once, and short-lived because a status is only true until the next change\ncache = Cache(ttl_seconds=30, eviction=\"lru\", max_items=1_000_000)\n",
+      "status_events.py": "from katta import Topic\n\ntopic = Topic(delivery=\"at_least_once\")\n"
+    },
+    "notes": {}
+  }
+}

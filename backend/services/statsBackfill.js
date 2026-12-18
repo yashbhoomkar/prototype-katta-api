@@ -11,6 +11,9 @@ const { SLOT_MS } = require('../models/UserActivity')
 const BATCH = 1000
 // only ended rows count, exactly as the live path (finish) counts them; the judge's own failures are `unjudged` and stay out of a problem's totals
 const JUDGE_FAILED = ['Judge Timeout', 'Judge Error']
+// an Accepted row of a design copied from the solution. WHY from fromSolution and the verdict and not from the stored solvedWithSolution: those two are always on the row, so a
+// row whose end was written but whose mark was lost to a crash is still counted the way the live path (services/finalStats.js) counts it
+const ASSISTED = { $and: [{ $eq: ['$fromSolution', true] }, { $eq: ['$verdict', 'Accepted'] }] }
 
 // runs one grouped read and writes its groups in batches; `toOp` turns a group into a bulkWrite operation
 const writeGroups = async (pipeline, model, toOp) => {
@@ -39,19 +42,22 @@ const backfillStats = async () => {
     { $group: {
       // the slot start, by the same arithmetic as slotOf (models/UserActivity.js): createdAt minus its remainder in the slot, which stays a date
       _id: { userId: '$userId', slot: { $subtract: ['$createdAt', { $mod: [{ $toLong: '$createdAt' }, SLOT_MS] }] } },
-      submissions: { $sum: 1 },
-      accepted: { $sum: { $cond: [{ $eq: ['$verdict', 'Accepted'] }, 1, 0] } },
+      // WHY the solution-assisted Accepteds are left out of submissions and accepted and counted as `assisted`: exactly what the live path does (services/finalStats.js),
+      // or a repair would put them back into the streaks
+      submissions: { $sum: { $cond: [ASSISTED, 0, 1] } },
+      accepted: { $sum: { $cond: [{ $and: [{ $eq: ['$verdict', 'Accepted'] }, { $not: [ASSISTED] }] }, 1, 0] } },
       unjudged: { $sum: { $cond: [{ $in: ['$verdict', JUDGE_FAILED] }, 1, 0] } },
+      assisted: { $sum: { $cond: [ASSISTED, 1, 0] } },
     } },
   ], UserActivity, (g) => ({
     updateOne: {
       filter: { userId: g._id.userId, slot: g._id.slot },
-      update: { $max: { submissions: g.submissions, accepted: g.accepted, unjudged: g.unjudged } },
+      update: { $max: { submissions: g.submissions, accepted: g.accepted, unjudged: g.unjudged, assisted: g.assisted } },
       upsert: true,
     },
   }))
   const problems = await writeGroups([
-    { $match: { ...done, verdict: { $exists: true, $nin: JUDGE_FAILED } } },
+    { $match: { ...done, verdict: { $exists: true, $nin: JUDGE_FAILED }, $nor: [{ fromSolution: true, verdict: 'Accepted' }] } },
     { $group: { _id: '$problem', submissions: { $sum: 1 }, accepted: { $sum: { $cond: [{ $eq: ['$verdict', 'Accepted'] }, 1, 0] } } } },
   ], ProblemStat, (g) => ({
     updateOne: { filter: { slug: g._id }, update: { $max: { submissions: g.submissions, accepted: g.accepted } }, upsert: true },

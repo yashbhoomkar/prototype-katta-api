@@ -18,7 +18,8 @@ The site is free for now: with sign-in off every article is whole; with `SIGNIN_
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
 | `content/articles/<section>/<slug>.json` | The articles: tech.katta.cc's 69 articles in its own format (`concepts`, `components`, `interview-questions`, `real-systems`). Beside the folders: `index.json` (the reading order), `groups.json` (the group names per section), `example.json` (the made-up Zotato system the articles explain ideas with) and `problem-links.json` (the problems and challenges the articles name, mapped to this site's problems) |
 | `content/problems/<slug>.json` | The problems |
-| `content/judges/<slug>.json` | The judge file of a problem (tests, contract, templates; validated at startup, `docs/JUDGE.md` 8). `backend/test/judgeCalibration.test.js` judges each against a reference design and wrong designs in `backend/test/calibration/` |
+| `content/judges/<slug>.json` | The judge file of a problem (tests, contract, templates; validated at startup, `docs/JUDGE.md` 8). `backend/test/judgeCalibration.test.js` judges each against its reference design (read from `content/solutions/<slug>.json`) and wrong designs in `backend/test/calibration/` |
+| `content/solutions/<slug>.json` | The reference solution of a problem (`canvas` and `files`, in canonical form, validated at startup, `docs/API-DESIGN.md` 3.1.2); served to signed-in readers and judged by the calibration tests |
 | `content/site.json` | Site name, tagline, nav and example disclaimer (validated at startup) |
 | `content/components.json` | The canvas sidebar: categories, providers and components (validated at startup) |
 
@@ -48,6 +49,7 @@ The server refuses to start if `GOOGLE_CLIENT_ID`, `SESSION_SECRET`, `MONGODB_UR
 | `CONTENT_DIR` | Article directory (default `content/articles` at the repo root) |
 | `PROBLEMS_DIR` | Problem directory (default `content/problems` at the repo root) |
 | `JUDGES_DIR` | Judge files directory (default `content/judges` at the repo root; one `<problem slug>.json` per problem that has a judge; a bad file stops startup) |
+| `SOLUTIONS_DIR` | Solution files directory (default `content/solutions` at the repo root; one `<problem slug>.json` per problem that has a reference solution; a bad file stops startup) |
 | `JUDGE_WORKERS` | How many judge-runner instances the API hands Submits to (default 1, at most 2; `docs/JUDGE.md` 6.1) |
 | `JUDGE_SOCKET_DIR` | Where the runner instances' sockets are (default `/run/judge-runner`; instance `n` is `<dir>/<n>/sock`) |
 | `SITE_FILE` | Site config file (default `content/site.json` at the repo root) |
@@ -67,6 +69,7 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 | `GET /v1/articles/:slug` | `200` `{"article":{...the file, example, updated, readingMinutes}}` (the `practice` answers are never served), or `404` `{"error":"Article not found"}`. When sign-in is required (`SIGNIN_REQUIRED`), a signed-out reader gets a paid article as a preview `{...header, body:[first two paragraphs], headings, locked:true}`; `free` articles and signed-in readers get the whole. |
 | `GET /v1/problems` | `200` `{"problems":[{slug,number,title,difficulty,topics,updated}]}` (header fields only), sorted by `number`. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
 | `GET /v1/problems/:slug/judge` | `200` `{"judge":{...}}`: the public part of the problem's judge file (contract, types, templates, visible tests with steps, hidden tests as `{id,title}` only), or `404` `{"error":"Problem not found"}` for an unknown problem and for one with no judge. Public, `ETag`/`304`. |
+| `GET /v1/problems/:slug/solution` | `200` `{"canvas":{...},"files":{...},"writeup":null}`: the problem's reference solution. **Signed in only**: `401` `{"error":"Signed out"}` otherwise, `404` `{"error":"Solution not found"}` for an unknown problem or one with no solution. `no-store`. |
 | `GET /v1/problems/:slug` | `200` `{"problem":{...full problem, number},"nav":{prev,next},"links":{articles,problems}}`, or `404` `{"error":"Problem not found"}`. `nav.prev` / `nav.next` are the neighbours in `number` order, each `{slug,number,title,difficulty}` or `null` at either end (the top bar's arrows). `links.articles` is `related.articles` as `[{slug,section,title}]`, `links.problems` is `related.problems` as `[{slug,number,title,difficulty}]` (`[]` when none), both in the order the file lists them. All three are built once at startup. Public, `ETag`/`304`. |
 | `POST /v1/auth/google` | Body `{credential,termsAccepted}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential or a wrong `termsAccepted` (`terms_required`), `401` failed verification or unverified email. Needs an `Origin` equal to `FRONTEND_ORIGIN`, else `403` `{"error":"bad_origin"}`. |
 | `GET /v1/auth/config` | `200` `{enabled:true,provider:'google',clientId,signinRequired,termsVersion}`. Public (a Google client ID is public by design), `Cache-Control: public, max-age=300`. |

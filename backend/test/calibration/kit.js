@@ -3,6 +3,27 @@
 // raised to its caps or reduced to its templates is written once and cannot differ between the two problems.
 const { getHost } = require('../judgeKit')
 const { judgeDesign } = require('../../judge/core/judge')
+const path = require('path')
+const { loadArticles } = require('../../services/articleStore')
+const { loadProblems } = require('../../services/problemStore')
+const { loadComponents } = require('../../services/componentStore')
+const { loadSolutions } = require('../../services/solutionStore')
+
+// The reference designs are the served solution files (content/solutions), loaded once the way the server loads them (a bad file stops here, naming the field).
+// Why through the real loader: the file the tests judge is then exactly the file readers are served, validated by the same code.
+const contentRoot = path.join(__dirname, '..', '..', '..', 'content')
+let solutions
+const loadSolution = (slug) => {
+  if (!solutions) {
+    const problemStore = loadProblems(path.join(contentRoot, 'problems'), loadArticles(path.join(contentRoot, 'articles')))
+    const lookup = loadComponents(path.join(contentRoot, 'components.json')).lookup
+    solutions = loadSolutions(path.join(contentRoot, 'solutions'), problemStore, lookup)
+  }
+  const entry = solutions.bySlug.get(slug)
+  if (!entry) throw new Error(`calibration bug: content/solutions/${slug}.json does not exist`)
+  // a copy, so no test can change the file's data for another
+  return structuredClone(entry.data)
+}
 
 // Runs one design through the judge exactly as Submit does (the full judge file, hidden tests and scale tests included)
 const runDesign = async ({ judge, canvas, files, lookup, mode = 'submit' }) => judgeDesign(await getHost(), { judge, canvas, files, mode, lookup })
@@ -30,4 +51,4 @@ const templateFiles = (judge, files, kindOf) => {
   return out
 }
 
-module.exports = { runDesign, raiseToCaps, templateFiles }
+module.exports = { runDesign, raiseToCaps, templateFiles, loadSolution }

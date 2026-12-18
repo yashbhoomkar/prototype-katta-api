@@ -1,0 +1,135 @@
+{
+  "slug": "rate-limiter",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "caller",
+        "component": "client",
+        "pos": [0, 0, 13],
+        "app": "api_caller"
+      },
+      {
+        "id": "board",
+        "component": "client",
+        "pos": [0, 0, 18],
+        "app": "dashboard"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 15]
+      },
+      {
+        "id": "k1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 40
+        },
+        "file": "check_service.py"
+      },
+      {
+        "id": "k2",
+        "component": "server",
+        "pos": [20, 0, 20],
+        "parent": "zb",
+        "props": {
+          "instances": 40
+        },
+        "file": "check_service.py"
+      },
+      {
+        "id": "u1",
+        "component": "server",
+        "pos": [20, 0, 9],
+        "parent": "za",
+        "file": "usage_service.py"
+      },
+      {
+        "id": "u2",
+        "component": "server",
+        "pos": [20, 0, 25],
+        "parent": "zb",
+        "file": "usage_service.py"
+      },
+      {
+        "id": "kv",
+        "component": "wide-column-database",
+        "pos": [30, 0, 36],
+        "props": {
+          "nodes": 6
+        },
+        "file": "counters_db.py"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [20, 0, 7],
+        "size": [10, 14]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [20, 0, 23],
+        "size": [10, 14]
+      }
+    ],
+    "edges": [
+      {
+        "from": "caller",
+        "to": "lb"
+      },
+      {
+        "from": "board",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "k1"
+      },
+      {
+        "from": "lb",
+        "to": "k2"
+      },
+      {
+        "from": "lb",
+        "to": "u1"
+      },
+      {
+        "from": "lb",
+        "to": "u2"
+      },
+      {
+        "from": "k1",
+        "to": "kv"
+      },
+      {
+        "from": "k2",
+        "to": "kv"
+      },
+      {
+        "from": "u1",
+        "to": "kv"
+      },
+      {
+        "from": "u2",
+        "to": "kv"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "check_service.py": "from katta import db, now\n\nLIMIT = 100  # the page's rule: a user may make 100 calls in a minute\nWINDOW_SECONDS = 60  # the counter lives for one minute, so the row says which minute it counts\n\n\ndef check(user_id):\n    counters = db(\"counters_db\").Counters\n    window = int(now() // WINDOW_SECONDS)\n    row = counters.get(user_id)\n    if row is None:\n        calls = 1\n        counters.insert({\"user_id\": user_id, \"window\": window, \"calls\": calls})\n    elif row[\"window\"] != window:\n        # a new minute: the old count is dead, so start from one instead of adding to it\n        calls = 1\n        counters.update(user_id, window=window, calls=calls)\n    else:\n        calls = row[\"calls\"] + 1\n        counters.update(user_id, calls=calls)\n    # a refused call still counts, as the page says every check counts; only the answer changes\n    return {\"allowed\": calls <= LIMIT, \"calls\": calls}\n",
+      "counters_db.py": "from katta import Table, key\n\n\nclass Counters(Table):\n    # the user is the key: every check is one lookup by it, so the cluster can spread users over its nodes\n    user_id: str = key()\n    window: int\n    calls: int\n",
+      "usage_service.py": "from katta import db, now\n\nWINDOW_SECONDS = 60  # the same minute as the checks, or the dashboard would show a count the limiter has already dropped\n\n\ndef get_usage(user_id):\n    row = db(\"counters_db\").Counters.get(user_id)\n    window = int(now() // WINDOW_SECONDS)\n    # a row from an earlier minute is not this minute's usage, even though it is still in the store\n    calls = row[\"calls\"] if row is not None and row[\"window\"] == window else 0\n    return {\"user_id\": user_id, \"calls\": calls}\n"
+    },
+    "notes": {}
+  }
+}

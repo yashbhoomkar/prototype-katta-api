@@ -1,93 +1,29 @@
 // Calibration designs for content/judges/leaderboard.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'leaderboard'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: two zones, each with servers for the top list (reads) and for score submits (writes), one SQL database (three shards so the busiest
-// minute's 1,200 writes a second fit, one replica that serves the list's misses) and one two-node cache of the lists outside the zones, so every part on a
-// request path survives losing one unit or one whole zone (JUDGE.md 5.5). Reads are 20 x the submits, so the two are separate services that grow separately.
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('viewer', 'client', { app: 'viewer_app' }),
-    node('player', 'client', { app: 'player_app' }),
-    node('lb', 'load-balancer'),
-    node('t1', 'server', { file: 'top_service.py', parent: 'za', props: { instances: 36 } }),
-    node('t2', 'server', { file: 'top_service.py', parent: 'zb', props: { instances: 36 } }),
-    node('s1', 'server', { file: 'score_service.py', parent: 'za', props: { instances: 4 } }),
-    node('s2', 'server', { file: 'score_service.py', parent: 'zb', props: { instances: 4 } }),
-    node('db', 'sql-database', { file: 'scores_db.py', props: { shards: 3, replicas: 1 } }),
-    node('tc', 'cache', { file: 'top_cache.py', props: { nodes: 2 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['viewer', 'lb'], ['player', 'lb'], ['lb', 't1'], ['lb', 't2'], ['lb', 's1'], ['lb', 's2'],
-    ['t1', 'tc'], ['t2', 'tc'], ['t1', 'db'], ['t2', 'db'], ['s1', 'db'], ['s2', 'db'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the list side: the hot path. One cache lookup; on a miss the rows of the game are read by the index, ranked and cut to the top 100, and the list is cached
-const TOP_SERVICE = `from katta import db, cache
-
-TOP = 100  # the page's list: the 100 best players of a game
-
-
-def get_top(game_id):
-    lists = cache("top_cache")
-    top = lists.get(game_id)
-    if top is None:
-        # a miss: the one store read of a list, by index(game_id); an unscored game gets an empty list, which is cached like any other
-        rows = db("scores_db").Scores.find(game_id=game_id)
-        # highest score first, and the lower player id first on equal scores, so the same scores always give the same list
-        ranked = sorted(rows, key=lambda r: (-r["score"], r["player_id"]))[:TOP]
-        top = {"game_id": game_id, "entries": [{"player_id": r["player_id"], "score": r["score"]} for r in ranked]}
-        # no clearing on a submit: the cache's 4 seconds are the page's 5 seconds less the second a replica may be behind
-        lists.set(game_id, top)
-    return top
-`
+const TOP_SERVICE = SOURCES['top_service.py']
 
 // the submit side: one row a player, so a new score replaces the old and a player who starts another game moves to its list; the lists are not touched
-const SCORE_SERVICE = `from katta import db
+const SCORE_SERVICE = SOURCES['score_service.py']
 
-
-def submit_score(player_id, game_id, score):
-    scores = db("scores_db").Scores
-    if scores.get(player_id) is None:
-        scores.insert({"player_id": player_id, "game_id": game_id, "score": score})
-    else:
-        # the same row whatever game it was in, so the player leaves the old game's list within the cache's seconds
-        scores.update(player_id, game_id=game_id, score=score)
-    return {"player_id": player_id, "game_id": game_id, "score": score}
-`
-
-const SCHEMA = `from katta import Table, key, index
-
-
-class Scores(Table):
-    # the player is the key: a score is one lookup by it and a player has one score at a time
-    player_id: str = key()
-    # the top list is read by game, so the game is indexed: without it every list that misses reads every score (a full scan costs 100 reads)
-    game_id: str = index()
-    score: int
-`
-
-const SOURCES = {
-  'top_service.py': TOP_SERVICE,
-  'score_service.py': SCORE_SERVICE,
-  'scores_db.py': SCHEMA,
-  // 1,000 lists is every game running at once; 4 seconds is the page's 5 less a second for a replica that is behind, and the full hit ratio is earned from 4 s up
-  'top_cache.py': 'from katta import Cache\n\n# 1,000 games running at once, so 1,000 lists; 4 seconds is the page\'s 5 less a second of replica lag\ncache = Cache(ttl_seconds=4, eviction="lru", max_items=1_000)\n',
-}
+const SCHEMA = SOURCES['scores_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'top_service.py': 'service', 'score_service.py': 'service', 'scores_db.py': 'schema', 'top_cache.py': 'cache' }
@@ -120,7 +56,6 @@ const NO_CACHE_TOP = `from katta import db
 
 TOP = 100
 
-
 def get_top(game_id):
     rows = db("scores_db").Scores.find(game_id=game_id)
     ranked = sorted(rows, key=lambda r: (-r["score"], r["player_id"]))[:TOP]
@@ -132,7 +67,6 @@ const CACHE_ONLY_TOP = `from katta import cache
 
 TOP = 100
 
-
 def get_top(game_id):
     store = cache("top_cache")
     rows = [store.get("player:" + p) for p in (store.get("game:" + game_id) or [])]
@@ -142,7 +76,6 @@ def get_top(game_id):
 const CACHE_ONLY_SCORE = `from katta import cache
 
 FOR_EVER = 10_000_000  # seconds: long enough that nothing expires inside a test
-
 
 def submit_score(player_id, game_id, score):
     store = cache("top_cache")
@@ -163,11 +96,9 @@ const cacheOnlyCanvas = (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'db');
 const MEMORY_SERVICE = `TOP = 100
 SCORES = {}
 
-
 def get_top(game_id):
     rows = [{"player_id": p, "score": s} for p, (g, s) in SCORES.items() if g == game_id]
     return {"game_id": game_id, "entries": sorted(rows, key=lambda r: (-r["score"], r["player_id"]))[:TOP]}
-
 
 def submit_score(player_id, game_id, score):
     SCORES[player_id] = (game_id, score)
@@ -183,7 +114,6 @@ const memoryCanvas = (c) => {
 // the mistake of keeping one row for each player and game: a player who starts another game leaves the old row behind, still in the old game's list
 const COMPOSITE_SCHEMA = `from katta import Table, key, index
 
-
 class Scores(Table):
     id: str = key()
     player_id: str
@@ -191,7 +121,6 @@ class Scores(Table):
     score: int
 `
 const COMPOSITE_SCORE = `from katta import db
-
 
 def submit_score(player_id, game_id, score):
     scores = db("scores_db").Scores

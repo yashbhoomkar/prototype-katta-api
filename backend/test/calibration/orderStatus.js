@@ -1,158 +1,29 @@
 // Calibration designs for content/judges/order-status-updates.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: a judge file is only trustworthy if a design known to be right is Accepted and each known mistake gets exactly its verdict
-// and test, so the judge file's tests and caps are measured against real designs, not guessed. It is test code: nothing here is served to readers.
+// and test, so the judge file's tests and caps are measured against real designs, not guessed. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'order-status-updates'
 
-// one node helper so a design reads as the picture it describes
-const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
-
-// The reference canvas: two zones, each with a server of the order service and one of the notifier, a SQL database with a replica and a two-node
-// status cache outside the zones, so every part on a request path survives losing one unit or one whole zone (JUDGE.md 5.5)
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('app', 'client', { app: 'customer_app' }),
-    node('courier', 'client', { app: 'courier_app' }),
-    node('lb', 'load-balancer'),
-    node('api1', 'server', { file: 'customer_service.py', parent: 'za', props: { instances: 5 } }),
-    node('api2', 'server', { file: 'customer_service.py', parent: 'zb', props: { instances: 5 } }),
-    node('cs1', 'server', { file: 'courier_service.py', parent: 'za', props: { instances: 2 } }),
-    node('cs2', 'server', { file: 'courier_service.py', parent: 'zb', props: { instances: 2 } }),
-    node('db', 'sql-database', { file: 'orders_db.py', props: { replicas: 1 } }),
-    node('sc', 'cache', { file: 'status_cache.py', props: { nodes: 2 } }),
-    node('q', 'queue', { file: 'status_events.py' }),
-    node('notif', 'server', { file: 'notifier.py', parent: 'za' }),
-    node('notif2', 'server', { file: 'notifier.py', parent: 'zb' }),
-    node('push', 'external-service', { label: 'Push' }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['app', 'lb'], ['courier', 'lb'], ['lb', 'api1'], ['lb', 'api2'], ['lb', 'cs1'], ['lb', 'cs2'],
-    ['api1', 'db'], ['api2', 'db'], ['api1', 'sc'], ['api2', 'sc'], ['cs1', 'db'], ['cs2', 'db'], ['cs1', 'sc'], ['cs2', 'sc'], ['cs1', 'q'], ['cs2', 'q'],
-    ['q', 'notif'], ['q', 'notif2'], ['notif', 'push'], ['notif2', 'push'], ['notif', 'db'], ['notif2', 'db'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the customer's side: placing an order and reading it. STEPS is repeated in the courier's file because a service file may only import the SDK and the standard library
-const CUSTOMER = `from katta import db, cache, new_id, UserError
-
-STEPS = ["placed", "preparing", "picked_up", "on_the_way", "delivered"]
-
-
-def _status(order):
-    return {"order_id": order["id"], "status": order["status"], "seq": STEPS.index(order["status"]) + 1}
-
-
-def place_order(customer_id, restaurant_id, idempotency_key):
-    # a retried request (the customer's connection dropped) must find the order it already made, not make a second one
-    orders = db("orders_db")
-    seen = orders.Orders.find_one(idempotency_key=idempotency_key)
-    if seen:
-        return _status(seen)
-    order = {"id": new_id(), "customer_id": customer_id, "restaurant_id": restaurant_id,
-             "status": "placed", "idempotency_key": idempotency_key}
-    orders.Orders.insert(order)
-    # the first event of the history; nobody needs to be notified that the order they just placed was placed
-    orders.StatusEvents.insert({"id": new_id(), "order_id": order["id"], "status": "placed", "seq": 1, "notified": True})
-    return _status(order)
-
-
-def get_status(order_id):
-    # the most-read call: served from the cache, filled from the database on a miss
-    statuses = cache("status_cache")
-    hit = statuses.get(order_id)
-    if hit is not None:
-        return hit
-    order = db("orders_db").Orders.get(order_id)
-    if order is None:
-        raise UserError("not_found")
-    result = _status(order)
-    statuses.set(order_id, result)
-    return result
-
-
-def get_history(order_id):
-    events = db("orders_db").StatusEvents.find(order_id=order_id)
-    return {"order_id": order_id, "events": [{"status": e["status"], "seq": e["seq"]} for e in sorted(events, key=lambda e: e["seq"])]}
-`
+const CUSTOMER = SOURCES['customer_service.py']
 
 // the courier's side: moving an order one step forward, which is also what tells the customer
-const COURIER = `from katta import db, cache, publish, new_id, UserError
+const COURIER = SOURCES['courier_service.py']
 
-STEPS = ["placed", "preparing", "picked_up", "on_the_way", "delivered"]
+const NOTIFIER = SOURCES['notifier.py']
 
-
-def update_status(order_id, status):
-    orders = db("orders_db")
-    order = orders.Orders.get(order_id)
-    if order is None:
-        raise UserError("not_found")
-    here = STEPS.index(order["status"])
-    if status == order["status"]:
-        # the courier app retried: the change is already made, so it is neither stored nor announced again
-        return {"order_id": order_id, "status": status, "seq": here + 1}
-    if status not in STEPS or STEPS.index(status) != here + 1:
-        raise UserError("bad_transition")
-    seq = here + 2
-    event = {"id": new_id(), "order_id": order_id, "status": status, "seq": seq, "notified": False}
-    # update_if so two updates racing on one order cannot both win
-    orders.Orders.update_if(order_id, expect={"status": order["status"]}, status=status)
-    orders.StatusEvents.insert(event)
-    # the cached status is dropped so the customer never sees the old one after the change
-    cache("status_cache").delete(order_id)
-    publish("status_events", {"event_id": event["id"]})
-    return {"order_id": order_id, "status": status, "seq": seq}
-`
-
-const NOTIFIER = `from katta import db, external, on
-
-
-@on("status_events")
-def on_status_event(msg):
-    # a message can arrive twice (the topic is at-least-once), so the event records whether the customer was told
-    events = db("orders_db").StatusEvents
-    event = events.get(msg["event_id"])
-    if event is None or event["notified"]:
-        return
-    external("push").send(event["order_id"])
-    events.update(event["id"], notified=True)
-`
-
-const SCHEMA = `from katta import Table, key, index, unique
-
-
-class Orders(Table):
-    id: str = key()
-    customer_id: str = index()
-    idempotency_key: str = unique()
-    restaurant_id: str
-    status: str
-
-
-class StatusEvents(Table):
-    id: str = key()
-    order_id: str = index()
-    status: str
-    seq: int
-    notified: bool
-`
-
-const SOURCES = {
-  'customer_service.py': CUSTOMER,
-  'courier_service.py': COURIER,
-  'orders_db.py': SCHEMA,
-  'status_cache.py': 'from katta import Cache\n\n# sized for the orders being watched at once, and short-lived because a status is only true until the next change\ncache = Cache(ttl_seconds=30, eviction="lru", max_items=1_000_000)\n',
-  'status_events.py': 'from katta import Topic\n\ntopic = Topic(delivery="at_least_once")\n',
-  'notifier.py': NOTIFIER,
-}
+const SCHEMA = SOURCES['orders_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'customer_service.py': 'service', 'courier_service.py': 'service', 'orders_db.py': 'schema', 'status_cache.py': 'cache', 'status_events.py': 'topic', 'notifier.py': 'service' }
@@ -180,7 +51,6 @@ const dropEdge = (c, from, to) => { c.edges = c.edges.filter((e) => !(e.from ===
 // the cache-only mistake in full: every fact an order has lives in the cache, and nothing in a store
 const CACHE_ONLY_CUSTOMER = `from katta import cache, new_id, UserError
 
-
 def place_order(customer_id, restaurant_id, idempotency_key):
     c = cache("status_cache")
     seen = c.get("key:" + idempotency_key)
@@ -192,13 +62,11 @@ def place_order(customer_id, restaurant_id, idempotency_key):
     c.set("history:" + result["order_id"], [{"status": "placed", "seq": 1}], ttl=100000)
     return result
 
-
 def get_status(order_id):
     hit = cache("status_cache").get(order_id)
     if hit is None:
         raise UserError("not_found")
     return hit
-
 
 def get_history(order_id):
     return {"order_id": order_id, "events": cache("status_cache").get("history:" + order_id) or []}
@@ -206,7 +74,6 @@ def get_history(order_id):
 const CACHE_ONLY_COURIER = `from katta import cache, publish, UserError
 
 STEPS = ["placed", "preparing", "picked_up", "on_the_way", "delivered"]
-
 
 def update_status(order_id, status):
     c = cache("status_cache")

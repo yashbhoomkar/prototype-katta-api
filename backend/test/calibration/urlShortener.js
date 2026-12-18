@@ -1,111 +1,29 @@
 // Calibration designs for content/judges/url-shortener.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'url-shortener'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: two zones, each with a server of the redirect service and one of the link-making service, one SQL database with a replica and a
-// two-node link cache outside the zones, so every part on a request path survives losing one unit or one whole zone (JUDGE.md 5.5). The opening and the
-// making are separate services because opens are 100 x the creates and the two grow differently (the article's two paths).
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('phone', 'client', { app: 'customer_app' }),
-    node('marketing', 'client', { app: 'marketing_tool' }),
-    node('lb', 'load-balancer'),
-    node('r1', 'server', { file: 'redirect_service.py', parent: 'za', props: { instances: 18 } }),
-    node('r2', 'server', { file: 'redirect_service.py', parent: 'zb', props: { instances: 18 } }),
-    node('m1', 'server', { file: 'link_service.py', parent: 'za', props: { instances: 2 } }),
-    node('m2', 'server', { file: 'link_service.py', parent: 'zb', props: { instances: 2 } }),
-    node('db', 'sql-database', { file: 'links_db.py', props: { replicas: 1 } }),
-    node('lc', 'cache', { file: 'link_cache.py', props: { nodes: 2 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['phone', 'lb'], ['marketing', 'lb'], ['lb', 'r1'], ['lb', 'r2'], ['lb', 'm1'], ['lb', 'm2'],
-    ['r1', 'lc'], ['r2', 'lc'], ['r1', 'db'], ['r2', 'db'], ['m1', 'db'], ['m2', 'db'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the opening side: the hot path. One cache lookup, the database only on a miss.
-const REDIRECT = `from katta import db, cache, now, UserError
-
-
-def open_link(code):
-    links = cache("link_cache")
-    row = links.get(code)
-    if row is None:
-        # a miss: the one database read of an open, then kept for the next customer of the same promo link
-        row = db("links_db").Links.get(code)
-        if row is None:
-            raise UserError("not_found")
-        links.set(code, row)
-    # checked on every open, cached or not: the cache may keep a link for an hour, but an expired link must stop at once
-    if row["expires_at"] and now() >= row["expires_at"]:
-        raise UserError("gone")
-    return {"code": code, "url": row["url"]}
-`
+const REDIRECT = SOURCES['redirect_service.py']
 
 // the making side: a code that is free, or an alias that is not taken, written once
-const LINKS = `from katta import db, new_id, now, UserError
+const LINKS = SOURCES['link_service.py']
 
-
-def _link(row):
-    return {"code": row["code"], "url": row["url"]}
-
-
-def _free_code(links):
-    # ids are random, so a code is checked against the table before it is used; the key makes a clash fail the insert instead of overwriting a link
-    code = new_id()[3:11]
-    while links.get(code) is not None:
-        code = new_id()[3:11]
-    return code
-
-
-def create_link(url, alias, expires_in_s, idempotency_key):
-    links = db("links_db").Links
-    # a retried create (the marketing tool's connection dropped) must find the link it already made, not make a second one
-    seen = links.find_one(idempotency_key=idempotency_key)
-    if seen:
-        return _link(seen)
-    if alias:
-        # an alias is a code somebody chose: if it is taken, the first link stays and this create is refused
-        if links.get(alias) is not None:
-            raise UserError("alias_taken")
-        code = alias
-    else:
-        code = _free_code(links)
-    links.insert({"code": code, "url": url, "expires_at": now() + expires_in_s if expires_in_s else 0, "idempotency_key": idempotency_key})
-    return {"code": code, "url": url}
-`
-
-const SCHEMA = `from katta import Table, key, unique
-
-
-class Links(Table):
-    # the code is the key: every open is one lookup by it, with no second index on the hot path
-    code: str = key()
-    url: str
-    expires_at: int
-    idempotency_key: str = unique()
-`
-
-const SOURCES = {
-  'redirect_service.py': REDIRECT,
-  'link_service.py': LINKS,
-  'links_db.py': SCHEMA,
-  // 1 hour: the problem's "up to an hour" of freshness is the cache's whole life, and a link is checked for expiry on every open whatever the cache says
-  'link_cache.py': 'from katta import Cache\n\n# 1 hour is the most the problem lets a cached link live; 1,000,000 holds the hot links the problem names, so the full hit ratio is earned\ncache = Cache(ttl_seconds=3600, eviction="lru", max_items=1_000_000)\n',
-}
+const SCHEMA = SOURCES['links_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'redirect_service.py': 'service', 'link_service.py': 'service', 'links_db.py': 'schema', 'link_cache.py': 'cache' }
@@ -133,7 +51,6 @@ const dropEdge = (c, from, to) => { c.edges = c.edges.filter((e) => !(e.from ===
 // the cache-as-the-database mistake: a link lives only in the cache, so it is gone when the cache is emptied
 const CACHE_ONLY_REDIRECT = `from katta import cache, now, UserError
 
-
 def open_link(code):
     row = cache("link_cache").get(code)
     if row is None:
@@ -143,7 +60,6 @@ def open_link(code):
     return {"code": code, "url": row["url"]}
 `
 const CACHE_ONLY_LINKS = `from katta import cache, new_id, now, UserError
-
 
 def create_link(url, alias, expires_in_s, idempotency_key):
     links = cache("link_cache")
