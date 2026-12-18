@@ -1,0 +1,1874 @@
+{
+  "format": 1,
+  "slug": "leaderboard",
+  "version": 1,
+  "language": "python",
+  "_why": {
+    "peakRps": "8,400, not the owner's 25,200 (24,000 top-list reads and 1,200 score submits a second). A server is rated 500 requests a second, and the owner's figure sent at 3 x (the generic rush-hour test, 75,600) would need more servers in each zone than the caps allow (60). 8,400 is exactly a third of it: 8,000 reads and 400 submits, 20 to 1 as the owner's, so the rush-hour test at 3 x sends the owner's own 24,000 and 1,200 a second. The page states the same figure (problemJudgeFigures.test.js).",
+    "shares": "get_top 0.952381 and submit_score 0.047619: 8,000.0004 and 399.9996 a second at the peak, the owner's 24,000 to 1,200 (20 to 1) to four figures. A round 0.95 and 0.05 would move the submits to 420.",
+    "latencyMs": "get_top 120 ms is the owner's 99th percentile for the top list, kept. submit_score 200 ms is not the owner's (he gives none) and is added because the judge needs one for each function: a submit is a load balancer, a server, a read and a write of the player's row, about 40 ms with no queueing, and 200 ms leaves room for the queueing at 3 x the peak. At 3 x the peak a list is a load balancer, a server and a cache lookup, about 30 ms with no queueing; 120 ms is met by servers up to about 80 % busy and missed beyond (27 servers in each zone are 89 % busy: the tight-servers wrong design).",
+    "hitRatio": "0.99 over a working set of 1,000 lists (the owner's about a thousand games at once; his 10 lakh players are the rows, not the lists) with ttlFullSeconds 4. The 4 seconds are the owner's reference cache lifetime (his ttl_s 4: the 5 seconds the page allows, less the second an asynchronous replica may be behind). A cache that keeps a list for 4 seconds or longer earns the full ratio, one that keeps it for 1 second earns a quarter of it. 0.99 is his reading too: a thousand lists, read tens of thousands of times a second, are rebuilt once every 4 seconds each, about 250 misses a second in all.",
+    "idempotent": "submit_score is marked: the owner says a lost score is resent by the player's next answer, and a submit sets the player's score, so sending it twice must give the same result. The derived retry test therefore repeats every submit. It has no wrong design of its own (calibration/leaderboard.js UNGUARDED_GENERIC): adding scores up is the only way to break it, and the visible a-new-score-replaces-the-old fails that first.",
+    "caps": "instances 60 leave the reference room (36 + 36 list servers, 4 + 4 submit servers); shards 3 and replicas 1 are what the problem is about: a SQL shard takes 1,000 writes and 5,000 reads a second (10,000 with a replica that serves reads), so 3 shards take 3,000 writes and 30,000 reads. The 1,200 submits of the busiest minute need more than one shard (his 'medium-db: Overloaded', the one-shard wrong design), 24,000 uncached reads on top of them overload even 3 shards with a replica (his 'no-cache: Overloaded'), and a cache node that restarts at that minute sends the store about 13,000 reads a second, which the reference answers at 84 % busy only because the replica reads (the misses-read-the-primary-only wrong design is over 100 %). nodes 3 for the cache (the reference has 2); partitions 16 and managed key-value-store 40,000 are the usual.",
+    "scale": "the problem's own list, because the generic chaos tests do not carry the story's cache restart: the generic five (peak, rush-hour 3 x, headroom 2 x, one-down, zone-down) and the-cache-restarts, a hidden chaos test (the owner's t05) that kills one node of the cache for 15 seconds at the busiest minute (3 x the peak: his 24,000 reads and 1,200 submits a second); no error may pass 0.1 % (his availability of 0.999). The owner's flush of the whole cache is a single point of failure in the judge's model (one-down: a cache of one node leaves no list a path through it), so the restart test is about half of the lists going cold. His t03 (a server dies) and t04 (the database fails, availability 0.95) are the one-down and zone-down tests.",
+    "a-score-shows-in-the-top-list": "the base case: what submit_score returns is the player, the game and the score, and get_top lists that score for the game.",
+    "an-empty-game-has-an-empty-list": "a game nobody has scored in has an empty list, not an error (a match that has just begun is opened by every player).",
+    "the-highest-score-comes-first": "the list is highest score first (the owner's top list), and players with equal scores are listed by player id, the lower first. The owner does not say how ties are ordered; without a rule two correct designs would list the same scores differently, so the page states one. Four players, two of them tied at 90, submitted in an order that is not the answer's.",
+    "a-new-score-replaces-the-old": "a player has one score (the owner's table is scores(player_id pk, game_id, score)): a new score replaces the old, so the list shows the player once with the new score. A design that adds scores up, or keeps a row for every submit, fails.",
+    "games-keep-their-own-lists": "two games, each with a list of its own: a cache keyed by something other than the game (one cached list for every game) is caught here.",
+    "a-list-is-at-most-5-seconds-old": "the owner's freshness promise: a list is read (so it is cached), a better score is submitted, and 6 seconds later the next read must show it. A cache that keeps a list for a minute shows the old list and fails; one that lives 4 seconds, or is cleared by a submit, passes. A submit and an immediate read are not tested: the list may be 5 seconds old.",
+    "only-the-top-100-are-listed": "hidden: the list is the top 100 (the owner's top-100 list). 110 players score 1 to 110 in one game and the list must hold the players with 110 down to 11, so a list that is not cut, or is cut at the wrong end, fails. Too long for a visible test: it is 110 submits.",
+    "a-player-who-moves-to-another-game-leaves-the-old-list": "hidden: the owner's 'a player plays in one game at a time' and his table keyed by the player. A player who scored in one game and then in another must no longer be in the first game's list once the cache's seconds have passed; a design that keeps one row for each player and game leaves the old row behind. This is the state an earlier scenario leaves.",
+    "a-list-survives-the-cache-being-emptied": "hidden: the owner's 'it must keep working when the cache restarts'. A list that was read (so cached) must be rebuilt from the scores after the cache loses it, which is true only if the scores are kept somewhere else. The judge's own cache-flush test covers the same ground on every scenario and runs after this one."
+  },
+  "types": {
+    "Entry": {
+      "player_id": "str",
+      "score": "int"
+    },
+    "TopList": {
+      "game_id": "str",
+      "entries": "list[Entry]"
+    },
+    "Recorded": {
+      "player_id": "str",
+      "game_id": "str",
+      "score": "int"
+    }
+  },
+  "clients": [
+    {
+      "id": "viewer_app",
+      "title": "Game screen: the top list"
+    },
+    {
+      "id": "player_app",
+      "title": "Game screen: submitting a score"
+    }
+  ],
+  "functions": [
+    {
+      "name": "get_top",
+      "client": "viewer_app",
+      "params": [
+        "game_id: str"
+      ],
+      "returns": "TopList",
+      "share": 0.952381,
+      "latencyMs": 120,
+      "hitRatio": 0.99,
+      "workingSet": 1000,
+      "ttlFullSeconds": 4
+    },
+    {
+      "name": "submit_score",
+      "client": "player_app",
+      "params": [
+        "player_id: str",
+        "game_id: str",
+        "score: int"
+      ],
+      "returns": "Recorded",
+      "share": 0.047619,
+      "latencyMs": 200,
+      "idempotent": true
+    }
+  ],
+  "traffic": {
+    "peakRps": 8400
+  },
+  "externals": [],
+  "caps": {
+    "instances": 60,
+    "maxInstances": 60,
+    "replicas": 1,
+    "shards": 3,
+    "nodes": 3,
+    "partitions": 16,
+    "managed": {
+      "function": 3000,
+      "key-value-store": 40000
+    }
+  },
+  "templates": {
+    "service": "from katta import call, db, cache, publish, external, on, new_id, now, UserError\n\n# the functions of this service go here\n",
+    "schema": "from katta import Table, key, index, unique\n\n# declare a table: a class that extends Table, with one key() field\n",
+    "cache": "from katta import Cache\n\ncache = Cache(ttl_seconds=300, eviction=\"lru\", max_items=100_000)\n",
+    "topic": "from katta import Topic\n\ntopic = Topic(delivery=\"at_least_once\")\n",
+    "schedule": "from katta import Every\n\nschedule = Every(minutes=5, call=(\"service\", \"function\"))\n"
+  },
+  "correctness": [
+    {
+      "id": "a-score-shows-in-the-top-list",
+      "title": "A submitted score shows in the top list",
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            120
+          ]
+        },
+        {
+          "expect": {
+            "player_id": "player-1001",
+            "game_id": "game-7",
+            "score": 120
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 120
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "an-empty-game-has-an-empty-list",
+      "title": "A game nobody scored in has an empty list",
+      "steps": [
+        {
+          "call": "get_top",
+          "args": [
+            "game-9"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-9",
+            "entries": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "the-highest-score-comes-first",
+      "title": "The highest score comes first, equal scores by player id",
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1004",
+            "game-7",
+            90
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1003",
+            "game-7",
+            70
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            90
+          ]
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              },
+              {
+                "player_id": "player-1004",
+                "score": 90
+              },
+              {
+                "player_id": "player-1003",
+                "score": 70
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-new-score-replaces-the-old",
+      "title": "A player's new score replaces the old one",
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            60
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            80
+          ]
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 80
+              },
+              {
+                "player_id": "player-1002",
+                "score": 60
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "games-keep-their-own-lists",
+      "title": "Each game has a list of its own",
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-8",
+            90
+          ]
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-8"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-8",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-list-is-at-most-5-seconds-old",
+      "title": "A top list is at most 5 seconds old",
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            90
+          ]
+        },
+        {
+          "advance": "6s"
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "only-the-top-100-are-listed",
+      "title": "A list holds the top 100 players and no more",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2001",
+            "game-3",
+            1
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2002",
+            "game-3",
+            2
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2003",
+            "game-3",
+            3
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2004",
+            "game-3",
+            4
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2005",
+            "game-3",
+            5
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2006",
+            "game-3",
+            6
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2007",
+            "game-3",
+            7
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2008",
+            "game-3",
+            8
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2009",
+            "game-3",
+            9
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2010",
+            "game-3",
+            10
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2011",
+            "game-3",
+            11
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2012",
+            "game-3",
+            12
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2013",
+            "game-3",
+            13
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2014",
+            "game-3",
+            14
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2015",
+            "game-3",
+            15
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2016",
+            "game-3",
+            16
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2017",
+            "game-3",
+            17
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2018",
+            "game-3",
+            18
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2019",
+            "game-3",
+            19
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2020",
+            "game-3",
+            20
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2021",
+            "game-3",
+            21
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2022",
+            "game-3",
+            22
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2023",
+            "game-3",
+            23
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2024",
+            "game-3",
+            24
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2025",
+            "game-3",
+            25
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2026",
+            "game-3",
+            26
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2027",
+            "game-3",
+            27
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2028",
+            "game-3",
+            28
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2029",
+            "game-3",
+            29
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2030",
+            "game-3",
+            30
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2031",
+            "game-3",
+            31
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2032",
+            "game-3",
+            32
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2033",
+            "game-3",
+            33
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2034",
+            "game-3",
+            34
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2035",
+            "game-3",
+            35
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2036",
+            "game-3",
+            36
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2037",
+            "game-3",
+            37
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2038",
+            "game-3",
+            38
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2039",
+            "game-3",
+            39
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2040",
+            "game-3",
+            40
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2041",
+            "game-3",
+            41
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2042",
+            "game-3",
+            42
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2043",
+            "game-3",
+            43
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2044",
+            "game-3",
+            44
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2045",
+            "game-3",
+            45
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2046",
+            "game-3",
+            46
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2047",
+            "game-3",
+            47
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2048",
+            "game-3",
+            48
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2049",
+            "game-3",
+            49
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2050",
+            "game-3",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2051",
+            "game-3",
+            51
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2052",
+            "game-3",
+            52
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2053",
+            "game-3",
+            53
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2054",
+            "game-3",
+            54
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2055",
+            "game-3",
+            55
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2056",
+            "game-3",
+            56
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2057",
+            "game-3",
+            57
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2058",
+            "game-3",
+            58
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2059",
+            "game-3",
+            59
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2060",
+            "game-3",
+            60
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2061",
+            "game-3",
+            61
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2062",
+            "game-3",
+            62
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2063",
+            "game-3",
+            63
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2064",
+            "game-3",
+            64
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2065",
+            "game-3",
+            65
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2066",
+            "game-3",
+            66
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2067",
+            "game-3",
+            67
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2068",
+            "game-3",
+            68
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2069",
+            "game-3",
+            69
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2070",
+            "game-3",
+            70
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2071",
+            "game-3",
+            71
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2072",
+            "game-3",
+            72
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2073",
+            "game-3",
+            73
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2074",
+            "game-3",
+            74
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2075",
+            "game-3",
+            75
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2076",
+            "game-3",
+            76
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2077",
+            "game-3",
+            77
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2078",
+            "game-3",
+            78
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2079",
+            "game-3",
+            79
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2080",
+            "game-3",
+            80
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2081",
+            "game-3",
+            81
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2082",
+            "game-3",
+            82
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2083",
+            "game-3",
+            83
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2084",
+            "game-3",
+            84
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2085",
+            "game-3",
+            85
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2086",
+            "game-3",
+            86
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2087",
+            "game-3",
+            87
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2088",
+            "game-3",
+            88
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2089",
+            "game-3",
+            89
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2090",
+            "game-3",
+            90
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2091",
+            "game-3",
+            91
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2092",
+            "game-3",
+            92
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2093",
+            "game-3",
+            93
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2094",
+            "game-3",
+            94
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2095",
+            "game-3",
+            95
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2096",
+            "game-3",
+            96
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2097",
+            "game-3",
+            97
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2098",
+            "game-3",
+            98
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2099",
+            "game-3",
+            99
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2100",
+            "game-3",
+            100
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2101",
+            "game-3",
+            101
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2102",
+            "game-3",
+            102
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2103",
+            "game-3",
+            103
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2104",
+            "game-3",
+            104
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2105",
+            "game-3",
+            105
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2106",
+            "game-3",
+            106
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2107",
+            "game-3",
+            107
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2108",
+            "game-3",
+            108
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2109",
+            "game-3",
+            109
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-2110",
+            "game-3",
+            110
+          ]
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-3"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-3",
+            "entries": [
+              {
+                "player_id": "player-2110",
+                "score": 110
+              },
+              {
+                "player_id": "player-2109",
+                "score": 109
+              },
+              {
+                "player_id": "player-2108",
+                "score": 108
+              },
+              {
+                "player_id": "player-2107",
+                "score": 107
+              },
+              {
+                "player_id": "player-2106",
+                "score": 106
+              },
+              {
+                "player_id": "player-2105",
+                "score": 105
+              },
+              {
+                "player_id": "player-2104",
+                "score": 104
+              },
+              {
+                "player_id": "player-2103",
+                "score": 103
+              },
+              {
+                "player_id": "player-2102",
+                "score": 102
+              },
+              {
+                "player_id": "player-2101",
+                "score": 101
+              },
+              {
+                "player_id": "player-2100",
+                "score": 100
+              },
+              {
+                "player_id": "player-2099",
+                "score": 99
+              },
+              {
+                "player_id": "player-2098",
+                "score": 98
+              },
+              {
+                "player_id": "player-2097",
+                "score": 97
+              },
+              {
+                "player_id": "player-2096",
+                "score": 96
+              },
+              {
+                "player_id": "player-2095",
+                "score": 95
+              },
+              {
+                "player_id": "player-2094",
+                "score": 94
+              },
+              {
+                "player_id": "player-2093",
+                "score": 93
+              },
+              {
+                "player_id": "player-2092",
+                "score": 92
+              },
+              {
+                "player_id": "player-2091",
+                "score": 91
+              },
+              {
+                "player_id": "player-2090",
+                "score": 90
+              },
+              {
+                "player_id": "player-2089",
+                "score": 89
+              },
+              {
+                "player_id": "player-2088",
+                "score": 88
+              },
+              {
+                "player_id": "player-2087",
+                "score": 87
+              },
+              {
+                "player_id": "player-2086",
+                "score": 86
+              },
+              {
+                "player_id": "player-2085",
+                "score": 85
+              },
+              {
+                "player_id": "player-2084",
+                "score": 84
+              },
+              {
+                "player_id": "player-2083",
+                "score": 83
+              },
+              {
+                "player_id": "player-2082",
+                "score": 82
+              },
+              {
+                "player_id": "player-2081",
+                "score": 81
+              },
+              {
+                "player_id": "player-2080",
+                "score": 80
+              },
+              {
+                "player_id": "player-2079",
+                "score": 79
+              },
+              {
+                "player_id": "player-2078",
+                "score": 78
+              },
+              {
+                "player_id": "player-2077",
+                "score": 77
+              },
+              {
+                "player_id": "player-2076",
+                "score": 76
+              },
+              {
+                "player_id": "player-2075",
+                "score": 75
+              },
+              {
+                "player_id": "player-2074",
+                "score": 74
+              },
+              {
+                "player_id": "player-2073",
+                "score": 73
+              },
+              {
+                "player_id": "player-2072",
+                "score": 72
+              },
+              {
+                "player_id": "player-2071",
+                "score": 71
+              },
+              {
+                "player_id": "player-2070",
+                "score": 70
+              },
+              {
+                "player_id": "player-2069",
+                "score": 69
+              },
+              {
+                "player_id": "player-2068",
+                "score": 68
+              },
+              {
+                "player_id": "player-2067",
+                "score": 67
+              },
+              {
+                "player_id": "player-2066",
+                "score": 66
+              },
+              {
+                "player_id": "player-2065",
+                "score": 65
+              },
+              {
+                "player_id": "player-2064",
+                "score": 64
+              },
+              {
+                "player_id": "player-2063",
+                "score": 63
+              },
+              {
+                "player_id": "player-2062",
+                "score": 62
+              },
+              {
+                "player_id": "player-2061",
+                "score": 61
+              },
+              {
+                "player_id": "player-2060",
+                "score": 60
+              },
+              {
+                "player_id": "player-2059",
+                "score": 59
+              },
+              {
+                "player_id": "player-2058",
+                "score": 58
+              },
+              {
+                "player_id": "player-2057",
+                "score": 57
+              },
+              {
+                "player_id": "player-2056",
+                "score": 56
+              },
+              {
+                "player_id": "player-2055",
+                "score": 55
+              },
+              {
+                "player_id": "player-2054",
+                "score": 54
+              },
+              {
+                "player_id": "player-2053",
+                "score": 53
+              },
+              {
+                "player_id": "player-2052",
+                "score": 52
+              },
+              {
+                "player_id": "player-2051",
+                "score": 51
+              },
+              {
+                "player_id": "player-2050",
+                "score": 50
+              },
+              {
+                "player_id": "player-2049",
+                "score": 49
+              },
+              {
+                "player_id": "player-2048",
+                "score": 48
+              },
+              {
+                "player_id": "player-2047",
+                "score": 47
+              },
+              {
+                "player_id": "player-2046",
+                "score": 46
+              },
+              {
+                "player_id": "player-2045",
+                "score": 45
+              },
+              {
+                "player_id": "player-2044",
+                "score": 44
+              },
+              {
+                "player_id": "player-2043",
+                "score": 43
+              },
+              {
+                "player_id": "player-2042",
+                "score": 42
+              },
+              {
+                "player_id": "player-2041",
+                "score": 41
+              },
+              {
+                "player_id": "player-2040",
+                "score": 40
+              },
+              {
+                "player_id": "player-2039",
+                "score": 39
+              },
+              {
+                "player_id": "player-2038",
+                "score": 38
+              },
+              {
+                "player_id": "player-2037",
+                "score": 37
+              },
+              {
+                "player_id": "player-2036",
+                "score": 36
+              },
+              {
+                "player_id": "player-2035",
+                "score": 35
+              },
+              {
+                "player_id": "player-2034",
+                "score": 34
+              },
+              {
+                "player_id": "player-2033",
+                "score": 33
+              },
+              {
+                "player_id": "player-2032",
+                "score": 32
+              },
+              {
+                "player_id": "player-2031",
+                "score": 31
+              },
+              {
+                "player_id": "player-2030",
+                "score": 30
+              },
+              {
+                "player_id": "player-2029",
+                "score": 29
+              },
+              {
+                "player_id": "player-2028",
+                "score": 28
+              },
+              {
+                "player_id": "player-2027",
+                "score": 27
+              },
+              {
+                "player_id": "player-2026",
+                "score": 26
+              },
+              {
+                "player_id": "player-2025",
+                "score": 25
+              },
+              {
+                "player_id": "player-2024",
+                "score": 24
+              },
+              {
+                "player_id": "player-2023",
+                "score": 23
+              },
+              {
+                "player_id": "player-2022",
+                "score": 22
+              },
+              {
+                "player_id": "player-2021",
+                "score": 21
+              },
+              {
+                "player_id": "player-2020",
+                "score": 20
+              },
+              {
+                "player_id": "player-2019",
+                "score": 19
+              },
+              {
+                "player_id": "player-2018",
+                "score": 18
+              },
+              {
+                "player_id": "player-2017",
+                "score": 17
+              },
+              {
+                "player_id": "player-2016",
+                "score": 16
+              },
+              {
+                "player_id": "player-2015",
+                "score": 15
+              },
+              {
+                "player_id": "player-2014",
+                "score": 14
+              },
+              {
+                "player_id": "player-2013",
+                "score": 13
+              },
+              {
+                "player_id": "player-2012",
+                "score": 12
+              },
+              {
+                "player_id": "player-2011",
+                "score": 11
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-player-who-moves-to-another-game-leaves-the-old-list",
+      "title": "A player who starts another game leaves the first game's list",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            90
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            40
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-8",
+            10
+          ]
+        },
+        {
+          "advance": "6s"
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 40
+              }
+            ]
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-8"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-8",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 10
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-list-survives-the-cache-being-emptied",
+      "title": "A list is rebuilt from the scores after the cache loses it",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            90
+          ]
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "fault": "flush_caches"
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "scale": [
+    {
+      "id": "peak",
+      "title": "Peak load: 8,400 requests a second",
+      "kind": "load",
+      "scale": 1
+    },
+    {
+      "id": "rush-hour",
+      "title": "The busiest minute: 3 x the peak, 24,000 reads and 1,200 submits a second",
+      "kind": "load",
+      "scale": 3,
+      "hidden": true
+    },
+    {
+      "id": "headroom",
+      "title": "Headroom",
+      "kind": "stress",
+      "minHeadroom": 2
+    },
+    {
+      "id": "one-down",
+      "title": "One part down",
+      "kind": "failure",
+      "remove": "each_part",
+      "scale": 1
+    },
+    {
+      "id": "zone-down",
+      "title": "One zone down",
+      "kind": "failure",
+      "remove": "each_zone",
+      "scale": 1,
+      "hidden": true
+    },
+    {
+      "id": "the-cache-restarts",
+      "title": "A cache node restarts in the busiest minute",
+      "kind": "chaos",
+      "hidden": true,
+      "traffic": {
+        "shape": "flat",
+        "scale": 3
+      },
+      "events": [
+        {
+          "at": 10,
+          "until": 25,
+          "kind": "kill",
+          "target": "cache"
+        }
+      ],
+      "pass": {
+        "maxErrorRate": 0.001,
+        "recoverWithinS": 0
+      }
+    }
+  ]
+}
