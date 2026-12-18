@@ -18,7 +18,7 @@ const problemStore = loadProblems(path.join(contentRoot, 'problems'), articleSto
 // the real files, loaded the way the server loads them (a bad one stops here, naming the field)
 const judgeStore = loadJudges(path.join(contentRoot, 'judges'), problemStore)
 
-const PROBLEMS = [require('./calibration/orderStatus'), require('./calibration/restaurantSearch'), require('./calibration/urlShortener'), require('./calibration/pasteBin'), require('./calibration/rateLimiter'), require('./calibration/newsFeed'), require('./calibration/notificationSender'), require('./calibration/imageServing')]
+const PROBLEMS = [require('./calibration/orderStatus'), require('./calibration/restaurantSearch'), require('./calibration/urlShortener'), require('./calibration/pasteBin'), require('./calibration/rateLimiter'), require('./calibration/newsFeed'), require('./calibration/notificationSender'), require('./calibration/imageServing'), require('./calibration/leaderboard'), require('./calibration/ticketBooking')]
 
 // the full judge file of a problem: a fresh copy, so no test can change another's
 const judgeOf = (slug) => structuredClone(judgeStore.bySlug.get(slug).data)

@@ -1,0 +1,893 @@
+{
+  "format": 1,
+  "slug": "ticket-booking",
+  "version": 1,
+  "language": "python",
+  "_why": {
+    "peakRps": "3,067, not the owner's 9,200 (8,000 seat-map reads and 1,200 bookings a second). A server is rated 500 requests a second and a SQL shard takes 1,000 writes, and the generic rush-hour test sends 3 x the peak: the owner's figure at 3 x (27,600, with 3,600 bookings a second) would need 4 shards and more servers than the caps allow, and at 1 x one cache-less database of two shards would almost hold it. 3,067 is a third of his, so the rush-hour test at 3 x sends his own 8,000 reads and 1,200 bookings a second, and the page's 10 am row says so. The page states the same figure (problemJudgeFigures.test.js).",
+    "shares": "get_seats 0.8685, book_seat 0.1305 and get_booking 0.001: at 3 x the peak 7,991 seat maps, 1,201 bookings and 9 ticket lookups a second, the owner's 8,000 to 1,200 (a little under 7 to 1) to three figures. get_booking is not in the owner's statement: see the scenario a-booking-can-be-looked-up.",
+    "latencyMs": "get_seats 150 ms is the owner's seat-map promise (his tests t01 and t02) and book_seat 250 ms is his booking p99, kept; get_booking has none of his, so it takes the booking's 250 ms, which adds no row to the page. At 3 x the peak a map is a load balancer, a server and a cache lookup, about 30 ms with no queueing, and 150 ms is met by servers up to about 80 % busy and missed beyond (nine servers in each zone are 89 % busy: the tight-servers wrong design). A booking is a load balancer, a server and one write, about 37 ms, and 250 ms leaves room for the queueing.",
+    "hitRatio": "0.95 over a working set of 5,000 seat maps (the owner's 5,000 shows) with ttlFullSeconds 2, his cache's ttl_s 2 and the page's freshness: a cache that keeps a map for 2 seconds or longer earns the full ratio, one that keeps it for a second half of it. 0.95 reads his 'a few shows take almost all the traffic' (skew 0.9): the hot maps are rebuilt once every 2 seconds however many fans ask, and the 5,000 shows are not equally hot, so the tail of cold shows is the 5 % that misses, about 400 reads a second at the rush.",
+    "idempotent": "book_seat is marked: a fan whose answer was lost asks again with the same arguments and must get the same booking (a retry of a seat they hold is not 'taken'), so the derived retry test repeats every booking. It has no wrong design of its own (calibration/ticketBooking.js UNGUARDED_GENERIC): a design that refuses or changes the booking on a retry already fails the visible a-retry-is-the-same-booking first. get_booking and get_seats are reads and not marked.",
+    "caps": "instances 60 leave the reference room (12 + 12 map servers, 4 + 4 booking servers); shards 2 and replicas 1 are what the problem is about: a SQL shard takes 1,000 writes and 5,000 reads a second (10,000 with a replica that serves reads), so 2 shards take 2,000 writes and 20,000 reads. The 1,200 bookings of the rush need more than one shard (his 'medium-db: Overloaded', the one-shard wrong design); about 8,000 uncached reads on top of them fill the two shards (the no-cache wrong design, also at the caps: 40 % of the reads and 60 % of the writes make 100 %); and a cache node that restarts at the rush sends the store the misses of half the maps, which the reference answers at 82 % busy only because its replica reads (the misses-read-the-primary-only wrong design is over 100 %). The reference's database is 63 % busy at the rush. nodes 3 for the cache (the reference has 2); partitions 16 and managed key-value-store 40,000 are the usual.",
+    "scale": "the problem's own list, because the generic chaos tests do not carry the story's cache restart: the generic five (peak, rush-hour 3 x, headroom 2 x, one-down, zone-down) and the-cache-restarts, a hidden chaos test (the owner's t05) that kills one node of the cache for 15 seconds at the 10 am rush (3 x the peak: his 8,000 seat maps and 1,200 bookings a second); no error may pass 0.1 % (his availability of 0.999). The owner's flush of the whole cache is a single point of failure in the judge's model (one-down: a cache of one node leaves no map a path through it), so the restart test is about half of the maps going cold. His t03 (a server dies) and t04 (the database primary fails, availability 0.95) are the one-down and zone-down tests; his 'no data loss' is graded by the scenarios below, since the judge does not model a replica that is behind (his sync=false).",
+    "a-booking-takes-the-seat": "the base case: a booking answers with the booking id, the show, the seat and the fan, and the seat map lists the seat as sold. The judge starts every scenario with empty stores, so the map lists the seats that are sold (every other seat is free) and no test needs the seats of a show created first.",
+    "an-unsold-show-has-an-empty-map": "a show nobody has booked has an empty seat map, not an error (every fan opens the map of a show before anyone has booked).",
+    "a-taken-seat-is-refused": "the owner's first rule, 'a seat must never be sold twice': two fans ask for one seat, one after the other, and the second is refused with seat_taken (visible because a reader cannot be expected to guess the error's name). A design that lets the later booking replace the earlier fails here.",
+    "a-stale-seat-map-cannot-sell-a-seat-twice": "the heart of the problem and the owner's 'the seat map is only a guide ... the booking itself is checked at the database'. The map is read (so it is cached, and shows the seat free), a fan books the seat, and a second fan, whose map is still the old one, asks for it: the booking must be refused. A booking that decides from the cached map sells the seat twice. The judge runs one call at a time and cannot interleave two bookings, so 'two fans race for the last seat' is written as this order: the cached map says free and the database says taken. The check itself is a store operation, not a judge feature: the seat is the table's key and a second insert of a key is refused (a conditional write, update_if, does the same for a row that already exists).",
+    "a-retry-is-the-same-booking": "book_seat is idempotent: the owner's confirmed booking is never lost, so a fan who did not see the answer asks again and gets the booking they hold, and a different fan is still refused. A design that answers 'taken' to the fan who holds the seat fails.",
+    "a-seat-map-is-at-most-2-seconds-old": "the owner's freshness promise: a map is read (so it is cached), a seat is booked, and 3 seconds later the next read must show it. A cache that keeps a map for a minute shows the old map and fails (his long-ttl); one that lives 2 seconds, or is cleared by a booking, passes. A booking and an immediate read are not tested: the map may be 2 seconds old.",
+    "shows-keep-their-own-seat-maps": "two shows, each with a map of its own, and the sold seats in seat order (booked in the order A3, A1, so a list in booking order fails): a cache keyed by something other than the show, or a map that is not sorted, is caught here. The owner does not say how a map is ordered; without a rule two correct designs would list one set of sales differently, so the page states one.",
+    "a-booking-can-be-looked-up": "get_booking is not in the owner's statement. It is added because a test has to be able to read a booking by its id, and that is the only way to check his 'booking ids must never repeat' (booking-ids-never-repeat), and a booking that is not found answers not_found. A handful of lookups a second (share 0.001) is a fan opening their ticket.",
+    "booking-ids-never-repeat": "hidden: twelve bookings in two shows must have twelve different booking ids, each of which opens its own seat. A counter that each of the two service copies keeps for itself, or ids drawn from a few values (his 'random ids'), give two bookings one id, and a lookup by that id opens the wrong seat. His 32-bit random ids are not testable (the collisions come at crores of bookings); a space of a few values is the same mistake, small enough to show in twelve.",
+    "a-refused-fan-leaves-the-first-booking-alone": "hidden: refusing the second fan is not enough if the booking changed on the way. After the refusal the first booking must still open to its own fan, and the fan who holds the seat still gets the same booking on a retry. A design that gives the seat to the new fan and then refuses fails here, which none of the visible scenarios sees.",
+    "a-booking-survives-the-cache-being-emptied": "hidden: the owner's 'a confirmed booking must never be lost'. A seat is booked, the cache loses everything, and the seat must still be taken (another fan is refused) and its booking still there. This is true only if the bookings are kept in the store and not only in the cache. The judge's own cache-flush test covers the same ground on every scenario and runs after this one."
+  },
+  "types": {
+    "Booking": {
+      "booking_id": "str",
+      "show_id": "str",
+      "seat_id": "str",
+      "fan_id": "str"
+    },
+    "SeatMap": {
+      "show_id": "str",
+      "booked": "list[str]"
+    }
+  },
+  "clients": [
+    {
+      "id": "map_app",
+      "title": "Fan app: the seat map"
+    },
+    {
+      "id": "buy_app",
+      "title": "Fan app: booking"
+    }
+  ],
+  "functions": [
+    {
+      "name": "get_seats",
+      "client": "map_app",
+      "params": [
+        "show_id: str"
+      ],
+      "returns": "SeatMap",
+      "share": 0.8685,
+      "latencyMs": 150,
+      "hitRatio": 0.95,
+      "workingSet": 5000,
+      "ttlFullSeconds": 2
+    },
+    {
+      "name": "book_seat",
+      "client": "buy_app",
+      "params": [
+        "show_id: str",
+        "seat_id: str",
+        "fan_id: str"
+      ],
+      "returns": "Booking",
+      "share": 0.1305,
+      "latencyMs": 250,
+      "idempotent": true
+    },
+    {
+      "name": "get_booking",
+      "client": "buy_app",
+      "params": [
+        "booking_id: str"
+      ],
+      "returns": "Booking",
+      "share": 0.001,
+      "latencyMs": 250
+    }
+  ],
+  "traffic": {
+    "peakRps": 3067
+  },
+  "externals": [],
+  "caps": {
+    "instances": 60,
+    "maxInstances": 60,
+    "replicas": 1,
+    "shards": 2,
+    "nodes": 3,
+    "partitions": 16,
+    "managed": {
+      "function": 3000,
+      "key-value-store": 40000
+    }
+  },
+  "templates": {
+    "service": "from katta import call, db, cache, publish, external, on, new_id, now, UserError\n\n# the functions of this service go here\n",
+    "schema": "from katta import Table, key, index, unique\n\n# declare a table: a class that extends Table, with one key() field\n",
+    "cache": "from katta import Cache\n\ncache = Cache(ttl_seconds=300, eviction=\"lru\", max_items=100_000)\n",
+    "topic": "from katta import Topic\n\ntopic = Topic(delivery=\"at_least_once\")\n",
+    "schedule": "from katta import Every\n\nschedule = Every(minutes=5, call=(\"service\", \"function\"))\n"
+  },
+  "correctness": [
+    {
+      "id": "a-booking-takes-the-seat",
+      "title": "A booking takes the seat and gives a booking id",
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ],
+          "as": "b1"
+        },
+        {
+          "expect": {
+            "booking_id": "$str",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-A12",
+            "fan_id": "fan-1"
+          }
+        },
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-final",
+            "booked": [
+              "ipl-final-A12"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "an-unsold-show-has-an-empty-map",
+      "title": "A show nobody has booked has an empty seat map",
+      "steps": [
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-final",
+            "booked": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-taken-seat-is-refused",
+      "title": "A seat that is taken is refused to the next fan",
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ]
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "seat_taken"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-stale-seat-map-cannot-sell-a-seat-twice",
+      "title": "A fan with a stale seat map cannot book a seat that was taken",
+      "steps": [
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-final",
+            "booked": []
+          }
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ],
+          "as": "b1"
+        },
+        {
+          "expect": {
+            "booking_id": "$str",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-A12",
+            "fan_id": "fan-1"
+          }
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "seat_taken"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-retry-is-the-same-booking",
+      "title": "A fan who retries a booking gets the same booking",
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ],
+          "as": "b1"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b1.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-A12",
+            "fan_id": "fan-1"
+          }
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "seat_taken"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-seat-map-is-at-most-2-seconds-old",
+      "title": "A seat map is at most 2 seconds old",
+      "steps": [
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-final",
+            "booked": []
+          }
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ]
+        },
+        {
+          "advance": "3s"
+        },
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-final",
+            "booked": [
+              "ipl-final-A12"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "shows-keep-their-own-seat-maps",
+      "title": "Each show has a seat map of its own, sold seats in seat order",
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A3",
+            "fan-1"
+          ]
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A1",
+            "fan-2"
+          ]
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-semi",
+            "ipl-semi-B2",
+            "fan-1"
+          ]
+        },
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-final",
+            "booked": [
+              "ipl-final-A1",
+              "ipl-final-A3"
+            ]
+          }
+        },
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-semi"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-semi",
+            "booked": [
+              "ipl-semi-B2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-booking-can-be-looked-up",
+      "title": "A booking id opens the booking, and an unknown one is not found",
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ],
+          "as": "b1"
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b1.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b1.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-A12",
+            "fan_id": "fan-1"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "no-such-booking"
+          ]
+        },
+        {
+          "expect": {
+            "error": "not_found"
+          }
+        }
+      ]
+    },
+    {
+      "id": "booking-ids-never-repeat",
+      "title": "Twelve bookings have twelve different booking ids",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-R1",
+            "fan-1"
+          ],
+          "as": "b1"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-R2",
+            "fan-2"
+          ],
+          "as": "b2"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-R3",
+            "fan-3"
+          ],
+          "as": "b3"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-R4",
+            "fan-4"
+          ],
+          "as": "b4"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-R5",
+            "fan-5"
+          ],
+          "as": "b5"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-R6",
+            "fan-6"
+          ],
+          "as": "b6"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-semi",
+            "ipl-semi-R1",
+            "fan-7"
+          ],
+          "as": "b7"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-semi",
+            "ipl-semi-R2",
+            "fan-8"
+          ],
+          "as": "b8"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-semi",
+            "ipl-semi-R3",
+            "fan-9"
+          ],
+          "as": "b9"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-semi",
+            "ipl-semi-R4",
+            "fan-10"
+          ],
+          "as": "b10"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-semi",
+            "ipl-semi-R5",
+            "fan-11"
+          ],
+          "as": "b11"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-semi",
+            "ipl-semi-R6",
+            "fan-12"
+          ],
+          "as": "b12"
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b1.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b1.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-R1",
+            "fan_id": "fan-1"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b2.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b2.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-R2",
+            "fan_id": "fan-2"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b3.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b3.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-R3",
+            "fan_id": "fan-3"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b4.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b4.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-R4",
+            "fan_id": "fan-4"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b5.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b5.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-R5",
+            "fan_id": "fan-5"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b6.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b6.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-R6",
+            "fan_id": "fan-6"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b7.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b7.booking_id",
+            "show_id": "ipl-semi",
+            "seat_id": "ipl-semi-R1",
+            "fan_id": "fan-7"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b8.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b8.booking_id",
+            "show_id": "ipl-semi",
+            "seat_id": "ipl-semi-R2",
+            "fan_id": "fan-8"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b9.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b9.booking_id",
+            "show_id": "ipl-semi",
+            "seat_id": "ipl-semi-R3",
+            "fan_id": "fan-9"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b10.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b10.booking_id",
+            "show_id": "ipl-semi",
+            "seat_id": "ipl-semi-R4",
+            "fan_id": "fan-10"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b11.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b11.booking_id",
+            "show_id": "ipl-semi",
+            "seat_id": "ipl-semi-R5",
+            "fan_id": "fan-11"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b12.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b12.booking_id",
+            "show_id": "ipl-semi",
+            "seat_id": "ipl-semi-R6",
+            "fan_id": "fan-12"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-refused-fan-leaves-the-first-booking-alone",
+      "title": "A refused booking does not change the booking that holds the seat",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ],
+          "as": "b1"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "seat_taken"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b1.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b1.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-A12",
+            "fan_id": "fan-1"
+          }
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b1.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-A12",
+            "fan_id": "fan-1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-booking-survives-the-cache-being-emptied",
+      "title": "A booking and its seat are still taken after the cache loses everything",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-1"
+          ],
+          "as": "b1"
+        },
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "fault": "flush_caches"
+        },
+        {
+          "call": "book_seat",
+          "args": [
+            "ipl-final",
+            "ipl-final-A12",
+            "fan-2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "seat_taken"
+          }
+        },
+        {
+          "call": "get_booking",
+          "args": [
+            "$b1.booking_id"
+          ]
+        },
+        {
+          "expect": {
+            "booking_id": "$b1.booking_id",
+            "show_id": "ipl-final",
+            "seat_id": "ipl-final-A12",
+            "fan_id": "fan-1"
+          }
+        },
+        {
+          "call": "get_seats",
+          "args": [
+            "ipl-final"
+          ]
+        },
+        {
+          "expect": {
+            "show_id": "ipl-final",
+            "booked": [
+              "ipl-final-A12"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "scale": [
+    {
+      "id": "peak",
+      "title": "Peak load: 3,067 requests a second",
+      "kind": "load",
+      "scale": 1
+    },
+    {
+      "id": "rush-hour",
+      "title": "The 10 am rush: 3 x the peak, about 8,000 seat maps and 1,200 bookings a second",
+      "kind": "load",
+      "scale": 3,
+      "hidden": true
+    },
+    {
+      "id": "headroom",
+      "title": "Headroom",
+      "kind": "stress",
+      "minHeadroom": 2
+    },
+    {
+      "id": "one-down",
+      "title": "One part down",
+      "kind": "failure",
+      "remove": "each_part",
+      "scale": 1
+    },
+    {
+      "id": "zone-down",
+      "title": "One zone down",
+      "kind": "failure",
+      "remove": "each_zone",
+      "scale": 1,
+      "hidden": true
+    },
+    {
+      "id": "the-cache-restarts",
+      "title": "A cache node restarts in the 10 am rush",
+      "kind": "chaos",
+      "hidden": true,
+      "traffic": {
+        "shape": "flat",
+        "scale": 3
+      },
+      "events": [
+        {
+          "at": 10,
+          "until": 25,
+          "kind": "kill",
+          "target": "cache"
+        }
+      ],
+      "pass": {
+        "maxErrorRate": 0.001,
+        "recoverWithinS": 0
+      }
+    }
+  ]
+}
