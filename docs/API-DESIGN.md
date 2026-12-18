@@ -90,7 +90,7 @@ From tech.katta.cc and the owner (2026-12-15):
 - **Honest marks (`solvedWithSolution`).** `POST /me/problems/:slug/submissions` takes an optional boolean `fromSolution` (`400` for any other value): the page sets it when the reader pressed "Copy to Canvas" and has not started over since. It is stored
   on the submission. When the submission ends Accepted with `fromSolution` true, the row gets `solvedWithSolution: true`, and then: the Solved tick is not made (a later clean Accepted ticks it); the counters leave it out of `submissions` and
   `accepted` (it is counted as `assisted` in `userActivity`), so it is not an active day and is in no streak, not in the reader's acceptance rate and not in the problem's; the profile does not count the problem as solved (it is "attempting") or list
-  it in recent. It is still an Accepted, with its `acceptedAt`. A failed submission with `fromSolution` is an ordinary attempt. The submission reads carry `solvedWithSolution` (boolean), `GET /me/progress/problems/:slug` has `solvedWithSolution`
+  it in recent. It is still an Accepted, with its `acceptedAt` (the time of the earliest clean Accepted when the reader has one, else of the earliest Accepted). A failed submission with `fromSolution` is an ordinary attempt. The submission reads carry `solvedWithSolution` (boolean), `GET /me/progress/problems/:slug` has `solvedWithSolution`
   (true only when every Accepted of the reader is assisted: a clean one later makes it false) and `GET /me/progress` has `solvedWithSolution: [<slug>]` beside `accepted`. Trimming keeps the earliest Accepted and the earliest clean Accepted.
 
 ### 3.2 Sign-in (exists)

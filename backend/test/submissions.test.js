@@ -1150,6 +1150,8 @@ test('a clean Accepted ticks Solved and is not solvedWithSolution; after an assi
   assert.equal((await tickOf(ada._id)).status, 'solved')
   const one = await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json()
   assert.equal(one.solvedWithSolution, false, 'the best the reader has done is a clean solve')
+  assert.equal(one.acceptedAt, clean.finishedAt, 'and its time is the clean solve, not the assisted one before it')
+  assert.notEqual(assisted.finishedAt, clean.finishedAt)
   assert.deepEqual((await (await call(url, 'GET', '/progress', { cookie })).json()).solvedWithSolution, [])
 })
 

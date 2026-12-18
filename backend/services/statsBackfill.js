@@ -11,8 +11,9 @@ const { SLOT_MS } = require('../models/UserActivity')
 const BATCH = 1000
 // only ended rows count, exactly as the live path (finish) counts them; the judge's own failures are `unjudged` and stay out of a problem's totals
 const JUDGE_FAILED = ['Judge Timeout', 'Judge Error']
-// an Accepted row of a design copied from the solution (set when the row ended, models/Submission.js)
-const ASSISTED = { $eq: ['$solvedWithSolution', true] }
+// an Accepted row of a design copied from the solution. WHY from fromSolution and the verdict and not from the stored solvedWithSolution: those two are always on the row, so a
+// row whose end was written but whose mark was lost to a crash is still counted the way the live path (services/finalStats.js) counts it
+const ASSISTED = { $and: [{ $eq: ['$fromSolution', true] }, { $eq: ['$verdict', 'Accepted'] }] }
 
 // runs one grouped read and writes its groups in batches; `toOp` turns a group into a bulkWrite operation
 const writeGroups = async (pipeline, model, toOp) => {
@@ -56,7 +57,7 @@ const backfillStats = async () => {
     },
   }))
   const problems = await writeGroups([
-    { $match: { ...done, verdict: { $exists: true, $nin: JUDGE_FAILED }, solvedWithSolution: { $ne: true } } },
+    { $match: { ...done, verdict: { $exists: true, $nin: JUDGE_FAILED }, $nor: [{ fromSolution: true, verdict: 'Accepted' }] } },
     { $group: { _id: '$problem', submissions: { $sum: 1 }, accepted: { $sum: { $cond: [{ $eq: ['$verdict', 'Accepted'] }, 1, 0] } } } },
   ], ProblemStat, (g) => ({
     updateOne: { filter: { slug: g._id }, update: { $max: { submissions: g.submissions, accepted: g.accepted } }, upsert: true },

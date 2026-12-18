@@ -79,7 +79,9 @@ submissionSchema.index({ status: 1, leaseUntil: 1 })
 // one pending submission per reader; partial so done rows (which carry no `pending`) are not in it
 submissionSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: { pending: true } })
 // the Accepted marks: one indexed query per reader (JUDGE.md 9.2); verdict before problem so "earliest Accepted per problem" reads the index in order
-submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1 })
+// solvedWithSolution is the last key so the marks' grouped reads (services/accepted.js) and the profile's group by verdict and problem stay covered by the index: without it each
+// Accepted row would be fetched whole, and a row carries a canvas and files of up to 640 KB
+submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1, solvedWithSolution: 1 })
 
 // the profile's recent-accepted list (GET /me/profile-stats): "newest accepted" walks it backwards and stops after ten, reading the index and ten rows. The heat map no longer uses it:
 // it reads the userActivity counters (models/UserActivity.js), because these rows are trimmed to 50 per problem and would undercount

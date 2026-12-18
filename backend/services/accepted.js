@@ -6,26 +6,33 @@ const { signedOutAfterWrite } = require('./accountDeletion')
 // { <slug>: <time of the earliest Accepted> } for one reader, from one query on the (userId, verdict, problem, finishedAt) index (JUDGE.md 9.2)
 // WHY a group and not a find: a reader may have many Accepted submissions of one problem (a retry for a better score), and the page wants one time each
 // WHY min of finishedAt: the earliest is the Accepted mark's time, and it is the row trimming never deletes (controllers/submissionController.js)
-// The same read with one more answer: which of those problems were only ever solved with the solution (every Accepted of it has solvedWithSolution), so the page can say
-// "Solved with solution" instead of "Solved". WHY `clean` is a count in the same group and not a second query: it is one more number on rows the group already reads.
-// A later clean Accepted makes the problem clean again: the honest mark is the best the reader has done, not the first thing they did.
-// returns { at: Map slug -> time, assisted: Set of slugs }
+// The one group behind both marks reads: per problem, the time of the earliest Accepted of any kind and of the earliest clean one (an Accepted not solved with the solution).
+// WHY the mark's time is the earliest clean Accepted when there is one: the honest mark is the best the reader has done, so a clean solve on Friday after an assisted one on Monday
+// is "Solved" on Friday (the day the Solved tick is made), not on Monday. $min ignores null, so an assisted row adds nothing to cleanAt.
+const GROUP_MARKS = {
+  at: { $min: '$finishedAt' },
+  cleanAt: { $min: { $cond: [{ $eq: ['$solvedWithSolution', true] }, null, '$finishedAt'] } },
+}
+const markOf = (r) => ({ at: r.cleanAt || r.at, assisted: !r.cleanAt })
+
+// returns { at: Map slug -> time, assisted: Set of slugs }, where assisted holds the problems whose every Accepted was solved with the solution, so the page can say
+// "Solved with solution" instead of "Solved". WHY both answers from one group: it is one more number on rows the group already reads.
 const acceptedMarks = async (userId) => {
   const rows = await Submission.aggregate([
     { $match: { userId, verdict: 'Accepted' } },
-    { $group: { _id: '$problem', at: { $min: '$finishedAt' }, clean: { $sum: { $cond: [{ $eq: ['$solvedWithSolution', true] }, 0, 1] } } } },
+    { $group: { _id: '$problem', ...GROUP_MARKS } },
   ])
-  return { at: new Map(rows.map((r) => [r._id, r.at])), assisted: new Set(rows.filter((r) => r.clean === 0).map((r) => r._id)) }
+  return { at: new Map(rows.map((r) => [r._id, markOf(r).at])), assisted: new Set(rows.filter((r) => markOf(r).assisted).map((r) => r._id)) }
 }
 
-// the same for one problem, in one grouped read: the time of the earliest Accepted (null when the reader has none) and whether every Accepted of it was solved with the
-// solution (a clean one later makes it false, as in acceptedMarks). WHY one read and not a lookup plus two existence checks: it is the problem page's single status read
+// the same for one problem, in one grouped read: the mark's time (null when the reader has none) and whether it is "with solution". WHY one read and not a lookup plus two
+// existence checks: it is the problem page's single status read
 const acceptedInfo = async (userId, problem) => {
   const [row] = await Submission.aggregate([
     { $match: { userId, verdict: 'Accepted', problem } },
-    { $group: { _id: null, at: { $min: '$finishedAt' }, clean: { $sum: { $cond: [{ $eq: ['$solvedWithSolution', true] }, 0, 1] } } } },
+    { $group: { _id: null, ...GROUP_MARKS } },
   ])
-  return { at: row ? row.at : null, assisted: !!row && row.clean === 0 }
+  return row ? markOf(row) : { at: null, assisted: false }
 }
 
 // WHY only the first Accepted ticks: "Solved" stays the reader's own word (JUDGE.md 9.2), so a reader who unticked a problem is never re-ticked by a later Accepted;
