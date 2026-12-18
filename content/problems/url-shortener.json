@@ -1,0 +1,130 @@
+{
+  "_why": [
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/001-url-shortener.json): the slug, the title, the difficulty (easy), the Zotato story and the promises are kept; only the format (sections, a numbers table) and the figures below changed, and the judge file's _why says why each is what it is.",
+    "Peak traffic: the owner's 2,500 opens a second (about 2,525 calls with the new links) is now 4,000 requests a second, 3,960 opens and 40 new links, still 100 to 1. The page and the judge must state one peak (problemJudgeFigures.test.js), and the judge's rush-hour test (3 x the peak) must overload a design with no cache: one SQL primary and its one allowed replica read 10,000 a second, and 3 x 3,960 opens is 11,880. At 2,500 a no-cache design would still pass every test.",
+    "Latency: the owner's 100 ms for an open is kept; the 200 ms for a new link is kept; the judge measures the expected time on the simulator, not the 99th percentile of a replay.",
+    "Added to the owner's requirements: an optional custom alias and an optional expiry, because the judge's scenarios test them (an alias that is taken is refused; an expired link is gone). The owner's 'an edited URL may show up to an hour late' is the cache lifetime of 1 hour: this contract has no edit call, so what the hour limits is only how long a cached link may be served, and an expiry must still stop it at once.",
+    "Left out: click counts (the article's third path). The owner's statement has two requests, and a counter on every open would add a write per open that the owner's reads-only peak does not have; the article keeps them as a later problem.",
+    "The budget of 1 lakh a month is kept as a line but is not graded: the judge has no price per part yet (JUDGE.md 12).",
+    "Opens by the hot set: 10 lakh links (the owner's distinct keys) receive most opens; the judge's 95 % hit ratio for them is the number the cache earns when it holds them all for an hour."
+  ],
+  "format": 1,
+  "slug": "url-shortener",
+  "number": 3,
+  "title": "Design a URL shortener",
+  "difficulty": "easy",
+  "topics": [
+    "caching",
+    "ids",
+    "replication"
+  ],
+  "updated": "2026-12-18",
+  "related": {
+    "articles": [
+      "url-shortener",
+      "caching"
+    ],
+    "problems": [
+      "order-status-updates",
+      "restaurant-search"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Zotato sends crores of promo SMS a month. Each one carries a short link such as `zt.to/a8Kq2`, and opening it must take the customer to the long offer page at once."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind those links. It creates a short code for a long URL (marketing does this a few times a second) and opens links (customers do this all day, a hundred times as often, with an evening peak when the SMS go out)."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Create a short code for a long URL. Marketing may ask for its own name (an alias such as `diwali`) and for a link that expires after some time.",
+            "Open a code: send the customer to the long URL within 100 ms. A code that was never made is not found, and an expired one is gone.",
+            "A code must never point at two URLs, so an alias that is taken is refused and the first link stays as it was.",
+            "A link that was just created must never be lost, even if a machine dies, and a create that is retried makes one link, not two.",
+            "An opened link may come from a cache for up to an hour, but a link that has expired must stop opening at once."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Links in total",
+              "value": "10 crore",
+              "note": "Each is a code and a long URL of about 500 bytes."
+            },
+            {
+              "label": "Hot links",
+              "value": "10 lakh",
+              "note": "Most opens go to these. A promo link is opened by thousands of people in the same hour."
+            },
+            {
+              "label": "Peak traffic",
+              "value": "4,000 requests a second",
+              "note": "In the evening, when the SMS go out. About 3,960 open a link and 40 create one: 100 opens for every new link."
+            },
+            {
+              "label": "Open latency",
+              "value": "100 ms",
+              "note": "For opening a code."
+            },
+            {
+              "label": "Create latency",
+              "value": "200 ms",
+              "note": "For making a link."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 8,000 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Cache freshness",
+              "value": "up to 1 hour",
+              "note": "How long an opened link may be served from a cache."
+            },
+            {
+              "label": "Budget",
+              "value": "₹1 lakh a month",
+              "note": "Not graded yet: the judge does not price parts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Opens are 100 times the new links. Where could most opens be answered without the database?",
+            "A database on one machine is a single point of failure. What takes over when it dies, and does it have every acknowledged link?",
+            "A cached link can outlive its expiry. Where is the expiry checked?",
+            "Two links must never share a code. What makes a code that cannot repeat, and what happens when an alias is already taken?"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -42,6 +42,7 @@ test('a bad judge file is refused, and each error starts with the file and names
     'format must be 1': [(j) => { j.format = 2 }, /^order-status-updates\.json: format must be 1/],
     'slug must be a slug': [(j) => { j.slug = 'Bad Slug' }, /: slug must match/],
     'language must be python': [(j) => { j.language = 'ruby' }, /: language must be "python"/],
+    '_why that is not an object of text': [(j) => { j._why = { peak: 5 } }, /: _why must be an object of non-empty strings/],
     'an unknown top-level field': [(j) => { j.nope = 1 }, /: nope is not a known field/],
     'a type field that is not a string': [(j) => { j.types.Order = { bad: 1 } }, /: types\.Order\.bad must be a string/],
     'a client without a title': [(j) => { j.clients = ['Bad Id'] }, /: clients\[0\] must be/],
@@ -122,6 +123,14 @@ test('the public judge hides everything about a hidden test except its id, title
   // the steps of a hidden correctness test (its customer id is only used there) are nowhere in the public file
   assert.ok(!text.includes('"c9"'))
   assert.ok(!('correctness' in pub) && !('scale' in pub))
+})
+
+// Intent: a judge file's `_why` notes say why a hidden test exists, so they must never reach a reader through the public file
+test('the public judge does not carry the _why notes', () => {
+  const j = fixtureJudge()
+  j._why = { 'orders-stay-apart': 'guards a design that mixes two customers up' }
+  assert.deepStrictEqual(validateJudge(j, FILE), [])
+  assert.ok(!JSON.stringify(publicJudge(j)).includes('mixes two customers up'))
 })
 
 // Intent: a bad judge file must stop startup naming the path and the field, like the other content, so a deploy never serves a half-checked judge
