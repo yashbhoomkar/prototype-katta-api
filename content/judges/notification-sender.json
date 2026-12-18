@@ -1,0 +1,833 @@
+{
+  "_why": {
+    "peakRps": "1,000, the owner's normal load, not his spike. The judge's stress and failure tests take the workers' load at this rate with no backlog allowed, so a peak of 12,000 would have asked for workers that deliver at spike speed and taught nothing about a queue. The spike is the load test the-spike (12 x, with the backlog allowed) and the chaos test match-starts; the page's 'Peak traffic' row says 1,000 and a 'Spike' row says 12,000 (problemJudgeFigures.test.js checks the first). The owner's 12,000 a second for a minute is kept on the page whole.",
+    "shares": "send_notification 0.999 and get_notification 0.001: 999 sends and 1 status check a second at the peak, 11,988 and 12 in the spike. The owner has no status read; it is added (see get_notification) and kept tiny so the sends stay the owner's 1,000 and 12,000 to three figures.",
+    "latencyMs": "send_notification 200 ms: the owner gives none for the accept ('users don't need the notification within milliseconds'), so this is added because the judge needs one for each function. A send is a load balancer, a server and a publish, about 27 ms alone and about 56 ms at the spike (60 % busy servers); 13 servers in each zone (92 % busy in the spike) miss it. get_notification 100 ms: a load balancer, a server and one read of the store, about 25 ms. Neither is the delivery deadline: that is graded by the chaos test match-starts.",
+    "get_notification": "added, not in the owner's text. The owner says a worker 'records it in the database' but gives a test no way to see that, and the judge's restart and cache-flush tests need a read to look at what survived. A notification the worker has not recorded yet reads as queued, so a send is visibly queued, then sent (or failed after 5 tries).",
+    "idempotent": "send_notification is marked idempotent and takes an idempotency key, added to the owner's one SEND. The owner promises 'never lost', which makes the queue deliver at least once, and a caller that does not hear back sends again; both produce the same message twice, so the judge derives a retry test (the same send twice must be one notification) and a duplicate-delivery test (the topic delivers every message twice, a user still gets one push). The notification's id is made from the key, so the server needs no store to recognise a retry (it writes nothing: the owner's server only hands the send over).",
+    "topics": "notifications, at least once: the owner's queue. At least once is what 'never lost' needs (a worker that dies mid-send leaves its message to be delivered again), and it is what makes the duplicate-delivery test apply.",
+    "externals": "push, the judge's push mock: send(user_id) counts a call, can time out or answer {ok: false} when a scenario scripts it. The owner's story has a push service but no failure of it; a push that times out or is refused is the retry the page asks for ('must never be lost'), and the two scripted behaviours are the two ways a push fails.",
+    "caps": "instances 60: the reference is 20 + 20 servers and 22 + 22 workers. shards 2 and replicas 1: a document store of two shards takes 6,000 writes a second (3,000 a shard), which is more than the workers write (about 3,700 at their limit) and half the spike's 11,988, so a design that writes every send to the store directly fails the-spike at any size the caps allow, and a SQL store (1,000 a shard, 2,000) cannot keep up with the workers at all. nodes 1 and partitions 1: a wide-column store takes 20,000 writes a node and a key-value store 10,000 a partition, which would let a design with no queue absorb the spike; with one node or partition they are single points of failure and fail one-down. managed key-value-store 5,000 does the same for the managed one.",
+    "scale": "the problem's own list, because the generic five do not fit a spike: peak (1 x), the-spike (12 x with allowBacklog: the servers must accept every send, the workers may fall behind), headroom (2 x, no backlog), one-down, zone-down, and two chaos tests in the 60 simulated seconds. The generic rush-hour test (3 x, no backlog) is left out: the spike is the rush, and a steady 3,000 a second is not in the story. The generic slow-store test is replaced by the slow store inside match-starts.",
+    "the-spike": "the owner's 12,000 sends a second. allowBacklog lets the workers (and the store behind them) be over 100 % busy, which is the backlog; everything a request waits for (load balancer, servers, queue, the status read) must still fit and answer within its latency. A design that pushes and records inside the send (no queue) puts 11,988 writes a second on a store that takes 6,000 and fails here.",
+    "match-starts": "the owner's 'queue must be empty again' and 'delivered within 3 minutes', in the 60 simulated seconds of a chaos run. The spike is 5 seconds at 12 x from second 10; the owner's minute and 3 minutes are a 1 to 3 ratio, so the queue must be empty 22 seconds after the spike ends: the last message of the spike waits (12,000 - C) x 5 / C seconds for workers that clear C a second, and the drain test (12,000 - C) x 5 <= 22 (C - 1,000) holds from C = 3,040 a second, the owner's 3,000 within 1.3 %. The reference's 44 workers clear about 3,700 a second and the queue (49,900 messages at its worst) is empty 16 seconds after the spike; 36 workers (3,000 a second) miss, 38 pass. The judge needs an event to say when the trouble ends, so the store is 1.1 x slower while the spike lasts (a store does slow down under a flood of writes); errors may never be over 1 % (recoverWithinS 0), so the servers must accept the whole spike.",
+    "a-part-dies-in-the-spike": "hidden, the owner's 'a worker dies' and 'the database fails during a spike': one unit of each part on the path in turn (a server, a worker, the store's replica) is lost from second 10 to 25, the spike running from 10 to 15, and the queue must still be empty 22 seconds after the loss ends. The reference passes with room; a design with no spare worker fails match-starts first, so no wrong design is stopped by this test alone.",
+    "zone-down": "hidden: the owner's availability promise, as the other problems read it. Servers and workers are in two zones and the store and queue are managed across them.",
+    "a-send-is-delivered-and-recorded": "the base case: a send is accepted at once (an id comes back), a worker delivers it (one push to that user) and records it, and the status then reads sent. A design that never delivers, or never records, fails here.",
+    "every-user-is-notified-once": "fan-out: eight users, each with a text of their own, so each gets exactly one push and no push goes to the wrong user (three of them are checked by user).",
+    "a-push-that-times-out-is-tried-again": "the owner's 'must never be lost': the first two pushes time out and the third gets through, so the notification is sent after three calls. A worker that gives up on the first timeout loses it; one that does not expect a timeout crashes.",
+    "the-same-offer-goes-to-every-user": "hidden: an offer going live is one text for lakhs of users, forty here, each with its own key. A design that makes the id from the text, or sends one push for one text, pushes to the first user only.",
+    "a-refused-push-is-tried-again": "hidden: the push service can also answer {ok: false} instead of timing out; a worker that only watches for errors records a refused push as sent.",
+    "ids": "not graded: an id made from the key is only a label; the owner's SEND has 'unique_id' false.",
+    "budget": "not graded: the judge has no price per part yet, so the owner's 2.6 lakh a month, and with it his 'many workers: Over Budget' wrong design, have no counterpart. Neither has how many copies a write waits for (his 'async replica: Data Lost'), nor his 99.9 % availability (the one-down, zone-down and chaos tests stand for it).",
+    "a-push-that-never-works-ends-as-failed": "hidden: the other side of 'tried again': a push that never works (it times out 50 times) must end as failed, not be put back in the queue for ever. A worker with no limit on its tries never empties the queue (the judge stops it after 1,000 deliveries), and one that drops the message leaves no record."
+  },
+  "format": 1,
+  "slug": "notification-sender",
+  "version": 1,
+  "language": "python",
+  "types": {
+    "Notification": {
+      "id": "str",
+      "status": "str"
+    }
+  },
+  "clients": [
+    {
+      "id": "sender_app",
+      "title": "Zotato's match and offer systems"
+    }
+  ],
+  "functions": [
+    {
+      "name": "send_notification",
+      "client": "sender_app",
+      "params": [
+        "user_id: str",
+        "body: str",
+        "idempotency_key: str"
+      ],
+      "returns": "Notification",
+      "share": 0.999,
+      "latencyMs": 200,
+      "idempotent": true
+    },
+    {
+      "name": "get_notification",
+      "client": "sender_app",
+      "params": [
+        "notification_id: str"
+      ],
+      "returns": "Notification",
+      "share": 0.001,
+      "latencyMs": 100
+    }
+  ],
+  "traffic": {
+    "peakRps": 1000
+  },
+  "topics": [
+    {
+      "name": "notifications",
+      "atLeastOnce": true
+    }
+  ],
+  "externals": [
+    {
+      "name": "push",
+      "doc": "send(user_id) -> {ok}; one push notification to the user's phone a call; it can time out or answer {ok: false} when scripted",
+      "mock": "push"
+    }
+  ],
+  "caps": {
+    "instances": 60,
+    "maxInstances": 60,
+    "replicas": 1,
+    "shards": 2,
+    "nodes": 1,
+    "partitions": 1,
+    "managed": {
+      "function": 3000,
+      "key-value-store": 5000
+    }
+  },
+  "templates": {
+    "service": "from katta import call, db, cache, publish, external, on, new_id, now, UserError\n\n# the functions of this service go here\n",
+    "schema": "from katta import Table, key, index, unique\n\n# declare a table: a class that extends Table, with one key() field\n",
+    "cache": "from katta import Cache\n\ncache = Cache(ttl_seconds=300, eviction=\"lru\", max_items=100_000)\n",
+    "topic": "from katta import Topic\n\ntopic = Topic(delivery=\"at_least_once\")\n",
+    "schedule": "from katta import Every\n\nschedule = Every(minutes=5, call=(\"service\", \"function\"))\n"
+  },
+  "correctness": [
+    {
+      "id": "a-send-is-delivered-and-recorded",
+      "title": "A send is delivered and recorded as sent",
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "n"
+        },
+        {
+          "expect": {
+            "id": "$str"
+          }
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u1"
+          ]
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$n.id",
+            "status": "sent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "every-user-is-notified-once",
+      "title": "Eight users each get their own notification, once",
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Hi u1, your table at Biryani Bazaar is ready",
+            "table-1"
+          ],
+          "as": "n1"
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u2",
+            "Hi u2, your table at Biryani Bazaar is ready",
+            "table-2"
+          ],
+          "as": "n2"
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u3",
+            "Hi u3, your table at Biryani Bazaar is ready",
+            "table-3"
+          ],
+          "as": "n3"
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u4",
+            "Hi u4, your table at Biryani Bazaar is ready",
+            "table-4"
+          ],
+          "as": "n4"
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u5",
+            "Hi u5, your table at Biryani Bazaar is ready",
+            "table-5"
+          ],
+          "as": "n5"
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u6",
+            "Hi u6, your table at Biryani Bazaar is ready",
+            "table-6"
+          ],
+          "as": "n6"
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u7",
+            "Hi u7, your table at Biryani Bazaar is ready",
+            "table-7"
+          ],
+          "as": "n7"
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u8",
+            "Hi u8, your table at Biryani Bazaar is ready",
+            "table-8"
+          ],
+          "as": "n8"
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 8
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u1"
+          ]
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u5"
+          ]
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u8"
+          ]
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n8.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$n8.id",
+            "status": "sent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-push-that-times-out-is-tried-again",
+      "title": "A push that times out is tried again, not lost",
+      "steps": [
+        {
+          "fault": "external",
+          "name": "push",
+          "fn": "send",
+          "behaviour": "timeout",
+          "times": 2
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "n"
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 3,
+          "with": [
+            "u1"
+          ]
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$n.id",
+            "status": "sent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "the-same-offer-goes-to-every-user",
+      "title": "One offer text sent to forty users reaches all forty",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Offer: 20% off your next order, today only",
+            "offer-1"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u2",
+            "Offer: 20% off your next order, today only",
+            "offer-2"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u3",
+            "Offer: 20% off your next order, today only",
+            "offer-3"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u4",
+            "Offer: 20% off your next order, today only",
+            "offer-4"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u5",
+            "Offer: 20% off your next order, today only",
+            "offer-5"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u6",
+            "Offer: 20% off your next order, today only",
+            "offer-6"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u7",
+            "Offer: 20% off your next order, today only",
+            "offer-7"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u8",
+            "Offer: 20% off your next order, today only",
+            "offer-8"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u9",
+            "Offer: 20% off your next order, today only",
+            "offer-9"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u10",
+            "Offer: 20% off your next order, today only",
+            "offer-10"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u11",
+            "Offer: 20% off your next order, today only",
+            "offer-11"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u12",
+            "Offer: 20% off your next order, today only",
+            "offer-12"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u13",
+            "Offer: 20% off your next order, today only",
+            "offer-13"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u14",
+            "Offer: 20% off your next order, today only",
+            "offer-14"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u15",
+            "Offer: 20% off your next order, today only",
+            "offer-15"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u16",
+            "Offer: 20% off your next order, today only",
+            "offer-16"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u17",
+            "Offer: 20% off your next order, today only",
+            "offer-17"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u18",
+            "Offer: 20% off your next order, today only",
+            "offer-18"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u19",
+            "Offer: 20% off your next order, today only",
+            "offer-19"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u20",
+            "Offer: 20% off your next order, today only",
+            "offer-20"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u21",
+            "Offer: 20% off your next order, today only",
+            "offer-21"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u22",
+            "Offer: 20% off your next order, today only",
+            "offer-22"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u23",
+            "Offer: 20% off your next order, today only",
+            "offer-23"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u24",
+            "Offer: 20% off your next order, today only",
+            "offer-24"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u25",
+            "Offer: 20% off your next order, today only",
+            "offer-25"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u26",
+            "Offer: 20% off your next order, today only",
+            "offer-26"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u27",
+            "Offer: 20% off your next order, today only",
+            "offer-27"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u28",
+            "Offer: 20% off your next order, today only",
+            "offer-28"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u29",
+            "Offer: 20% off your next order, today only",
+            "offer-29"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u30",
+            "Offer: 20% off your next order, today only",
+            "offer-30"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u31",
+            "Offer: 20% off your next order, today only",
+            "offer-31"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u32",
+            "Offer: 20% off your next order, today only",
+            "offer-32"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u33",
+            "Offer: 20% off your next order, today only",
+            "offer-33"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u34",
+            "Offer: 20% off your next order, today only",
+            "offer-34"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u35",
+            "Offer: 20% off your next order, today only",
+            "offer-35"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u36",
+            "Offer: 20% off your next order, today only",
+            "offer-36"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u37",
+            "Offer: 20% off your next order, today only",
+            "offer-37"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u38",
+            "Offer: 20% off your next order, today only",
+            "offer-38"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u39",
+            "Offer: 20% off your next order, today only",
+            "offer-39"
+          ]
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u40",
+            "Offer: 20% off your next order, today only",
+            "offer-40"
+          ]
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 40
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u1"
+          ]
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u17"
+          ]
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u40"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-refused-push-is-tried-again",
+      "title": "A push the service refuses is tried again, not marked sent",
+      "hidden": true,
+      "steps": [
+        {
+          "fault": "external",
+          "name": "push",
+          "fn": "send",
+          "behaviour": "fail",
+          "times": 2
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "n"
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 3,
+          "with": [
+            "u1"
+          ]
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$n.id",
+            "status": "sent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-push-that-never-works-ends-as-failed",
+      "title": "A push that never works ends as failed, not tried for ever",
+      "hidden": true,
+      "steps": [
+        {
+          "fault": "external",
+          "name": "push",
+          "fn": "send",
+          "behaviour": "timeout",
+          "times": 50
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "n"
+        },
+        {
+          "deliver": true
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$n.id",
+            "status": "failed"
+          }
+        }
+      ]
+    }
+  ],
+  "scale": [
+    {
+      "id": "peak",
+      "title": "Peak load: 1,000 sends a second",
+      "kind": "load",
+      "scale": 1
+    },
+    {
+      "id": "the-spike",
+      "title": "The spike: 12,000 sends a second are accepted",
+      "kind": "load",
+      "scale": 12,
+      "allowBacklog": true
+    },
+    {
+      "id": "headroom",
+      "title": "Headroom",
+      "kind": "stress",
+      "minHeadroom": 2
+    },
+    {
+      "id": "one-down",
+      "title": "One part down",
+      "kind": "failure",
+      "remove": "each_part",
+      "scale": 1
+    },
+    {
+      "id": "zone-down",
+      "title": "One zone down",
+      "kind": "failure",
+      "remove": "each_zone",
+      "scale": 1,
+      "hidden": true
+    },
+    {
+      "id": "match-starts",
+      "title": "The match starts: the backlog empties",
+      "kind": "chaos",
+      "traffic": {
+        "shape": "spike",
+        "scale": 1,
+        "at": 10,
+        "for": 5,
+        "by": 12
+      },
+      "events": [
+        {
+          "at": 10,
+          "until": 15,
+          "kind": "slow",
+          "target": "busiest_store",
+          "factor": 1.1
+        }
+      ],
+      "pass": {
+        "maxErrorRate": 0.01,
+        "recoverWithinS": 0,
+        "drainWithinS": 22
+      }
+    },
+    {
+      "id": "a-part-dies-in-the-spike",
+      "title": "A part dies while the spike lasts",
+      "kind": "chaos",
+      "hidden": true,
+      "traffic": {
+        "shape": "spike",
+        "scale": 1,
+        "at": 10,
+        "for": 5,
+        "by": 12
+      },
+      "events": [
+        {
+          "at": 10,
+          "until": 25,
+          "kind": "kill",
+          "target": "each_part"
+        }
+      ],
+      "pass": {
+        "maxErrorRate": 0.01,
+        "recoverWithinS": 0,
+        "drainWithinS": 22
+      }
+    }
+  ]
+}
