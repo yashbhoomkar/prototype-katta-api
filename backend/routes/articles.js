@@ -2,14 +2,14 @@
 const express = require('express')
 const { createArticleController } = require('../controllers/articleController')
 
-// guards are injected so the same routes serve both the open and the sign-in-required setups
-const createArticleRoutes = (store, guards = []) => {
-  // any guard means the content is gated, so the controller switches its caching to private
-  const { getArticles, getArticle } = createArticleController(store, guards.length > 0)
+// `identify` is the optional-auth middleware (sets req.user for a signed-in reader, never refuses); when it is given, paid articles are
+// gated, so the same routes serve both the open setup (no identify) and the sign-in-required one
+const createArticleRoutes = (store, identify = null) => {
+  const { getArticles, getArticle } = createArticleController(store, Boolean(identify))
   const router = express.Router()
 
-  // guards run first so gated articles never reach the controller unauthenticated
-  guards.forEach((guard) => router.use(guard))
+  // identify runs first so the article handler knows who is asking; it does not refuse, so the list stays public
+  if (identify) router.use(identify)
   // keep the fixed list route ahead of /:slug so a future literal path can never be captured as a slug
   router.get('/', getArticles)
   router.get('/:slug', getArticle)

@@ -1,0 +1,2570 @@
+{
+  "section": "interview-questions",
+  "slug": "rider-dispatch",
+  "group": "medium",
+  "no": "QUESTION // 19",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design rider assignment for food delivery",
+  "dek": "At 8:30 pm Zotato has 3 lakh riders on the road and hundreds of new orders every second. Pick the right rider for each order, so the food is picked up just as it's ready, and never give one rider two orders by mistake.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Track every active rider's location and status (free, offered, assigned, delivering).",
+        "For each new order, choose a rider and offer it; if they decline or don't answer, offer it to the next.",
+        "Aim for the rider to reach the restaurant around when the food is ready: not early (waiting), not late (cold food).",
+        "Out of scope here: routing and maps, rider pay, and live tracking for customers (which reads the same locations)."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Speed",
+          "A first offer within a few seconds of the order being accepted by the restaurant"
+        ],
+        [
+          "Never double",
+          "A rider is never offered two orders at once"
+        ],
+        [
+          "Fresh",
+          "Locations are usually a few seconds old; riders silent for 30 seconds are left out"
+        ],
+        [
+          "Scale",
+          "3 lakh riders online at dinner, about 350 orders a second at the peak"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Location pings: 3 lakh riders × one every 4 seconds is 75,000 updates a second at dinner.",
+        "Latest locations: 3 lakh × about 100 bytes is 30 MB. It all fits in memory several times over; the problem is the update rate, not the size.",
+        "Orders: 1 crore a day, with about a quarter between 8 and 10 pm, is about 350 orders a second at the peak.",
+        "Each order looks at maybe 30 to 50 nearby free riders. 350 × 50 is under 20,000 rider checks a second: small for an in-memory map.",
+        "History: 75,000 pings × 100 bytes is 7.5 MB a second, about 27 GB an hour, kept in cheap storage for travel-time estimates and disputes."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Rider: `id`, `city`, `status`, `lat`, `lng`, `updated_at`, `offer_order_id`, `offer_until`.",
+        "Order: `id`, `restaurant`, `ready_at` (the kitchen's estimate), `status`, `rider_id`, `offers_tried`.",
+        "Cell: a small hexagon or square of the city, holding the ids of free riders inside it, kept in memory."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "POST /riders/r_88/location   { \"lat\": 18.5204, \"lng\": 73.8567, \"at\": \"20:31:04\" }   → 204\n← (to the rider app)          { \"offer\": { \"order\": \"#91\", \"pickup\": \"Koregaon Park\", \"expires_in\": 20 } }\nPOST /offers/91/accept       → 200 { \"assigned\": true }    or 409 { \"assigned\": false, \"reason\": \"expired\" }",
+      "say": "Riders send their location every few seconds. Offers are pushed to the rider app. Accepting succeeds only while the offer still stands."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "dispatch",
+      "cap": "Rider apps send locations to a location service that keeps only the latest one per rider, in an in-memory map of the city. For a new order, the dispatcher asks the map for free riders near the restaurant, scores them, and offers the order to the best."
+    },
+    {
+      "t": "p",
+      "x": "Split everything by city: Pune's riders never take Chennai's orders, so each city's map and dispatcher can live on their own machines, and a problem in one city stays in that city. Draw cities as service zones (Gurugram apart from Delhi), and give each rider to one zone at a time."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Where riders are"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "A DATABASE ROW PER RIDER, UPDATED ON EVERY PING",
+      "what": "UPDATE riders SET lat, lng on every ping, and query \"free riders within 2 km\" with a geo index for each order.",
+      "use": "Simple, and fine for a few thousand riders.",
+      "avoid": "75,000 updates a second to rows that a geo index must reshuffle each time, with the dispatcher reading the same rows. The database spends dinner time moving dots around.",
+      "ex": "At 8:30 pm the riders table falls behind, and the dispatcher offers orders to riders who moved 2 km since.",
+      "like": "Writing every rider's position on a whiteboard by hand, every 4 seconds."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "LATEST LOCATION IN MEMORY, BY CELL",
+      "what": "A location service per city keeps each rider's latest ping in memory and in the right cell of a grid (geohash or hexagons). Free riders near a point are the riders in its cell and the cells around it. Every ping also goes to a log for history.",
+      "use": "Updates are a memory write; nearby lookups read a few cells. One machine handles a big city.",
+      "avoid": "Memory is lost on a crash. Locations come back with the next pings, within seconds, and a standby copy reads the log. Rider status (free, offered, assigned) can't come back from pings, so it lives in a small durable store.",
+      "ex": "An order at Koregaon Park reads 7 cells and finds 42 free riders in under a millisecond.",
+      "like": "Riders standing in numbered squares on a map; to find someone near a spot, you look at that square and its neighbours."
+    },
+    {
+      "t": "h2",
+      "x": "Choosing the rider"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Nearest isn't best. A rider 3 minutes away for food ready in 15 minutes waits 12 minutes at the restaurant, while a rider 12 minutes away arrives just in time.",
+        "Score each candidate: travel time to the restaurant (from road distances, not straight lines) against the food's ready time, plus things like their current direction and how long they've been idle.",
+        "At the busiest times, collect the orders and free riders of the last few seconds and pair them all at once. One order's best rider might be the only good rider for another order; deciding together avoids that clash."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "One order at a time per rider"
+    },
+    {
+      "t": "fig",
+      "id": "offer-states",
+      "cap": "A rider goes free → offered (held for 20 seconds) → assigned → delivering → free. A decline or no answer in 20 seconds puts them back to free, and the order goes to the next rider."
+    },
+    {
+      "t": "list",
+      "items": [
+        "Making the offer is a conditional change in that status store, the one place every dispatcher checks: set status to offered only if it's still free. Status changes a few times per order, so this store stays quiet next to the pings. If two dispatchers try at once, one wins and the other picks someone else.",
+        "The offer expires after 20 seconds. Accepting after that gets a polite \"already gone\"; the order has moved on.",
+        "Accepting is also conditional: only if the offer is still this rider's. A rider tapping twice changes nothing."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When parts fail"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A rider's pings stop (a tunnel, a dead phone): after about 30 seconds they're left out of new offers, but keep any order they already have.",
+        "A city's location service dies: the standby takes over; within a few seconds every rider has pinged again and the map is whole. Who is offered or assigned is safe in the status store.",
+        "No rider accepts after several tries: widen the search area, tell the restaurant, and update the customer's delivery time honestly."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: riders sending locations, finding nearby free riders, offering an order and handling a decline.",
+        "Senior: in-memory cells instead of database writes per ping, the ping numbers, scoring by ready time, the 20-second hold as a conditional change.",
+        "Lead: splitting by city, batch matching at the peak, standby and rebuild from pings, stale riders, and what the customer is told."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"Give one rider two orders from the same restaurant?\" Batch them when both are ready within a few minutes and the drops are close; score the pair as one trip.",
+            "\"Live tracking for customers?\" Read the rider's latest location from the same map, a few times a minute; never from the database.",
+            "\"Rain, and half the riders go offline?\" Fewer candidates per order: widen the area, slow new orders with honest delivery times, and ask more riders to come online.",
+            "\"Faking location?\" Check that pings move at believable speeds and match the route; flag riders who jump.",
+            "\"How do you test it?\" Replay a recorded dinner of pings and orders against the dispatcher and compare waiting times at restaurants and doors."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "Dispatch has a dinner rush every day. The lunch and dinner rush challenge practises sizing for two daily peaks.",
+      "to": "problems/challenge/first-rush",
+      "go": "Try the lunch and dinner rush challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends what the rider and restaurant apps do: riders send their position every few seconds (only the latest one matters, and a position a few seconds old is fine), and now and then a restaurant asks for a rider for an order. The order is saved at once and must never be lost; the nearest free rider is found and offered it (through the push provider) within half a minute, and an order is never given to two riders.",
+    "entities": {
+      "riders": {
+        "rows": 500000,
+        "rowBytes": 100,
+        "growthPerDay": 100,
+        "fields": {
+          "rider_id": "string",
+          "location": "geo",
+          "status": "string",
+          "updated_at": "time"
+        },
+        "sample": [
+          {
+            "rider_id": "r1",
+            "location": [
+              18.52,
+              73.85
+            ],
+            "status": "free",
+            "updated_at": "2026-11-07T20:30:00Z"
+          },
+          {
+            "rider_id": "r2",
+            "location": [
+              18.53,
+              73.84
+            ],
+            "status": "busy",
+            "updated_at": "2026-11-07T20:30:02Z"
+          }
+        ]
+      },
+      "orders": {
+        "rows": 1000000000,
+        "rowBytes": 200,
+        "growthPerDay": 3000000,
+        "fields": {
+          "order_id": "string",
+          "restaurant_id": "string",
+          "rider_id": "string",
+          "status": "string"
+        },
+        "sample": [
+          {
+            "order_id": "o90",
+            "restaurant_id": "rest_7",
+            "rider_id": "r2",
+            "status": "picked_up"
+          },
+          {
+            "order_id": "o89",
+            "restaurant_id": "rest_3",
+            "rider_id": null,
+            "status": "finding_rider"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "location": [
+        "loc",
+        "position",
+        "coords",
+        "lat_lng"
+      ],
+      "status": [
+        "state"
+      ],
+      "rider_id": [
+        "partner_id",
+        "delivery_partner_id"
+      ]
+    },
+    "operations": [
+      {
+        "id": "ping",
+        "name": "A rider moves",
+        "kind": "write",
+        "share": 0.99,
+        "sample": true,
+        "request": {
+          "method": "POST",
+          "path": "/v1/riders/r1/location",
+          "body": {
+            "lat": 18.5204,
+            "lng": 73.8567
+          }
+        },
+        "bytesOut": 20,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "update",
+            "entity": "riders",
+            "by": {
+              "rider_id": "r1"
+            },
+            "set": {
+              "location": [
+                18.5204,
+                73.8567
+              ],
+              "updated_at": "2026-11-07T20:31:04Z"
+            },
+            "label": "Keeping r1's latest position"
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "ok": true
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      },
+      {
+        "id": "order",
+        "name": "An order needs a rider",
+        "kind": "write",
+        "share": 0.01,
+        "sample": true,
+        "request": {
+          "method": "POST",
+          "path": "/v1/orders/o91/dispatch",
+          "body": {
+            "restaurant_id": "rest_7"
+          }
+        },
+        "bytesOut": 100,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "orders",
+            "values": {
+              "order_id": "o91",
+              "restaurant_id": "rest_7",
+              "status": "finding_rider"
+            },
+            "unique": [
+              "order_id"
+            ],
+            "label": "Saving the order"
+          },
+          {
+            "id": "s2",
+            "op": "query",
+            "entity": "riders",
+            "near": {
+              "field": "location",
+              "at": [
+                18.52,
+                73.85
+              ],
+              "km": 3
+            },
+            "where": {
+              "status": "free"
+            },
+            "limit": 5,
+            "matches": 40,
+            "fields": [
+              "rider_id"
+            ],
+            "timing": "defer",
+            "withinSec": 30,
+            "label": "Finding the nearest free riders"
+          },
+          {
+            "id": "s3",
+            "op": "update",
+            "entity": "orders",
+            "by": {
+              "order_id": "o91"
+            },
+            "set": {
+              "rider_id": "r1",
+              "status": "offered"
+            },
+            "cond": {
+              "status": {
+                "eq": "finding_rider"
+              }
+            },
+            "timing": "defer",
+            "withinSec": 30,
+            "label": "Offering it to one rider only"
+          },
+          {
+            "id": "s4",
+            "op": "call",
+            "preset": "push",
+            "timing": "defer",
+            "withinSec": 30,
+            "label": "Telling the rider"
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "order_id": "$s1.order_id",
+            "status": "$s1.status"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        },
+        "durable": true,
+        "effect": "once",
+        "idempotencyField": "order_id"
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-ping",
+        "name": "A rider moves",
+        "desc": "Rider r1 sends a new position from the rider app. Only the latest position is kept; the trail goes to cheap storage later.",
+        "sample": true,
+        "op": "ping"
+      },
+      {
+        "id": "api-order",
+        "name": "An order needs a rider",
+        "desc": "The restaurant accepts order #91. It is recorded as waiting for a rider; choosing one and sending the offer follows a moment later.",
+        "sample": true,
+        "op": "order"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "25,000 location pings and offers a second in the afternoon.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 25000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "Dinner",
+        "desc": "75,000 a second for an hour from 8 pm: 3 lakh riders pinging every 4 seconds.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 75000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "noDuplicates"
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "Rain at 8 pm",
+        "desc": "It starts raining in Mumbai: everyone orders in and riders ping more often: 1.1 lakh a second for 15 minutes from 8 pm. Offers may take up to two minutes.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 110000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.9,
+            "p99Ms": 500
+          },
+          {
+            "kind": "completes",
+            "op": "order",
+            "withinSec": 120
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. Offers may take up to ten minutes; no order may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 75000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "completes",
+            "op": "order",
+            "withinSec": 600
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the busiest database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 75000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "order",
+            "availability": 95,
+            "p99Ms": 3000
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (25,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 25000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 29300
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        },
+        {
+          "id": "push",
+          "type": "external",
+          "x": 1440,
+          "y": 360,
+          "name": "Push provider",
+          "config": {
+            "preset": "push",
+            "latencyMs": 200,
+            "limitRps": 10000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "locked": [
+      "push"
+    ],
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": -80,
+          "config": {}
+        },
+        {
+          "id": "lb2",
+          "type": "lb",
+          "x": 240,
+          "y": 80,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": -160,
+          "name": "Ping API A",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 33,
+            "zones": 3
+          }
+        },
+        {
+          "id": "app2",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Ping API B",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 33,
+            "zones": 3
+          }
+        },
+        {
+          "id": "ord",
+          "type": "server",
+          "x": 480,
+          "y": 200,
+          "name": "Order API",
+          "config": {
+            "size": "m5.large",
+            "count": 3,
+            "zones": 3
+          }
+        },
+        {
+          "id": "map",
+          "type": "cache",
+          "x": 720,
+          "y": -80,
+          "name": "Rider map",
+          "config": {
+            "size": "cache.m5.large",
+            "nodes": 7,
+            "replica": true,
+            "ttlSec": 300,
+            "structures": [
+              {
+                "name": "riders",
+                "fields": [
+                  {
+                    "name": "rider_id",
+                    "type": "string"
+                  },
+                  {
+                    "name": "location",
+                    "type": "geo"
+                  },
+                  {
+                    "name": "status",
+                    "type": "string"
+                  },
+                  {
+                    "name": "updated_at",
+                    "type": "time"
+                  }
+                ],
+                "key": [
+                  "rider_id"
+                ],
+                "kind": "geo"
+              }
+            ]
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 720,
+          "y": 200,
+          "name": "Orders",
+          "config": {
+            "engine": "postgres",
+            "size": "db.m5.xlarge",
+            "multiAz": true,
+            "schema": {
+              "tables": [
+                {
+                  "name": "orders",
+                  "fields": [
+                    {
+                      "name": "order_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "restaurant_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "rider_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    }
+                  ],
+                  "key": [
+                    "order_id"
+                  ]
+                }
+              ]
+            },
+            "shards": 2
+          }
+        },
+        {
+          "id": "q",
+          "type": "queue",
+          "x": 720,
+          "y": 360,
+          "name": "To match",
+          "config": {}
+        },
+        {
+          "id": "w",
+          "type": "server",
+          "x": 960,
+          "y": 360,
+          "name": "Matchers",
+          "config": {
+            "size": "t3.medium",
+            "count": 9,
+            "zones": 2
+          }
+        },
+        {
+          "id": "push",
+          "type": "external",
+          "x": 1440,
+          "y": 360,
+          "name": "Push provider",
+          "config": {
+            "preset": "push",
+            "latencyMs": 200,
+            "limitRps": 10000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "clients",
+          "to": "lb2"
+        },
+        {
+          "from": "lb",
+          "to": "app",
+          "carries": [
+            "ping"
+          ]
+        },
+        {
+          "from": "lb2",
+          "to": "app",
+          "carries": [
+            "ping"
+          ]
+        },
+        {
+          "from": "lb",
+          "to": "app2",
+          "carries": [
+            "ping"
+          ]
+        },
+        {
+          "from": "lb2",
+          "to": "app2",
+          "carries": [
+            "ping"
+          ]
+        },
+        {
+          "from": "lb",
+          "to": "ord",
+          "carries": [
+            "order"
+          ]
+        },
+        {
+          "from": "app",
+          "to": "map"
+        },
+        {
+          "from": "app2",
+          "to": "map"
+        },
+        {
+          "from": "ord",
+          "to": "db"
+        },
+        {
+          "from": "ord",
+          "to": "q"
+        },
+        {
+          "from": "q",
+          "to": "w"
+        },
+        {
+          "from": "w",
+          "to": "map"
+        },
+        {
+          "from": "w",
+          "to": "db"
+        },
+        {
+          "from": "w",
+          "to": "push"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "Riders without a position",
+        "why": "The riders map keeps no position, so a ping has nowhere to go and no one can find the nearest free rider.",
+        "fails": "api-ping",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": -160,
+            "name": "Ping API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Ping API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "ord",
+            "type": "server",
+            "x": 480,
+            "y": 200,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "map",
+            "type": "cache",
+            "x": 720,
+            "y": -80,
+            "name": "Rider map",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 7,
+              "replica": true,
+              "ttlSec": 300,
+              "structures": [
+                {
+                  "name": "riders",
+                  "kind": "kv",
+                  "fields": [
+                    {
+                      "name": "rider_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "rider_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 200,
+            "name": "Orders",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rider_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 360,
+            "name": "To match",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 360,
+            "name": "Matchers",
+            "config": {
+              "size": "t3.medium",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1440,
+            "y": 360,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 10000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "ord",
+            "carries": [
+              "order"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "map"
+          },
+          {
+            "from": "app2",
+            "to": "map"
+          },
+          {
+            "from": "ord",
+            "to": "db"
+          },
+          {
+            "from": "ord",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "map"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Positions in the database",
+        "why": "75,000 position updates a second go to a database on disk, one by one: far more than it takes.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": -160,
+            "name": "Ping API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Ping API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "ord",
+            "type": "server",
+            "x": 480,
+            "y": 200,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 200,
+            "name": "Orders",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "riders",
+                    "fields": [
+                      {
+                        "name": "rider_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "location",
+                        "type": "geo"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "rider_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "location"
+                        ],
+                        "kind": "geo"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rider_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 360,
+            "name": "To match",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 360,
+            "name": "Matchers",
+            "config": {
+              "size": "t3.medium",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1440,
+            "y": 360,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 10000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "ord",
+            "carries": [
+              "order"
+            ]
+          },
+          {
+            "from": "ord",
+            "to": "db"
+          },
+          {
+            "from": "ord",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Matching inside the request",
+        "why": "The restaurant's request waits while riders are searched and the push provider answers: at dinner it is too slow.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": -160,
+            "name": "Ping API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Ping API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "ord",
+            "type": "server",
+            "x": 480,
+            "y": 200,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "map",
+            "type": "cache",
+            "x": 720,
+            "y": -80,
+            "name": "Rider map",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 7,
+              "replica": true,
+              "ttlSec": 300,
+              "structures": [
+                {
+                  "name": "riders",
+                  "kind": "geo",
+                  "fields": [
+                    {
+                      "name": "rider_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "location",
+                      "type": "geo"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "rider_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 200,
+            "name": "Orders",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rider_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1440,
+            "y": 360,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 10000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "ord",
+            "carries": [
+              "order"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "map"
+          },
+          {
+            "from": "app2",
+            "to": "map"
+          },
+          {
+            "from": "ord",
+            "to": "db"
+          },
+          {
+            "from": "ord",
+            "to": "push"
+          },
+          {
+            "from": "ord",
+            "to": "map"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every API server is in one zone: when it goes dark, riders vanish from the map.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": -160,
+            "name": "Ping API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 1
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Ping API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 1
+            }
+          },
+          {
+            "id": "ord",
+            "type": "server",
+            "x": 480,
+            "y": 200,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 3,
+              "zones": 1
+            }
+          },
+          {
+            "id": "map",
+            "type": "cache",
+            "x": 720,
+            "y": -80,
+            "name": "Rider map",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 7,
+              "replica": true,
+              "ttlSec": 300,
+              "structures": [
+                {
+                  "name": "riders",
+                  "kind": "geo",
+                  "fields": [
+                    {
+                      "name": "rider_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "location",
+                      "type": "geo"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "rider_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 200,
+            "name": "Orders",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rider_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 360,
+            "name": "To match",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 360,
+            "name": "Matchers",
+            "config": {
+              "size": "t3.medium",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1440,
+            "y": 360,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 10000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "ord",
+            "carries": [
+              "order"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "map"
+          },
+          {
+            "from": "app2",
+            "to": "map"
+          },
+          {
+            "from": "ord",
+            "to": "db"
+          },
+          {
+            "from": "ord",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "map"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "No standby: when it crashes, orders can't be saved for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": -160,
+            "name": "Ping API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Ping API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "ord",
+            "type": "server",
+            "x": 480,
+            "y": 200,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "map",
+            "type": "cache",
+            "x": 720,
+            "y": -80,
+            "name": "Rider map",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 7,
+              "replica": true,
+              "ttlSec": 300,
+              "structures": [
+                {
+                  "name": "riders",
+                  "kind": "geo",
+                  "fields": [
+                    {
+                      "name": "rider_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "location",
+                      "type": "geo"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "rider_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 200,
+            "name": "Orders",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": false,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rider_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 360,
+            "name": "To match",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 360,
+            "name": "Matchers",
+            "config": {
+              "size": "t3.medium",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1440,
+            "y": 360,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 10000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "ord",
+            "carries": [
+              "order"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "map"
+          },
+          {
+            "from": "app2",
+            "to": "map"
+          },
+          {
+            "from": "ord",
+            "to": "db"
+          },
+          {
+            "from": "ord",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "map"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": -160,
+            "name": "Ping API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Ping API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "ord",
+            "type": "server",
+            "x": 480,
+            "y": 200,
+            "name": "Order API",
+            "config": {
+              "size": "m5.large",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "map",
+            "type": "cache",
+            "x": 720,
+            "y": -80,
+            "name": "Rider map",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 10,
+              "replica": true,
+              "ttlSec": 300,
+              "structures": [
+                {
+                  "name": "riders",
+                  "kind": "geo",
+                  "fields": [
+                    {
+                      "name": "rider_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "location",
+                      "type": "geo"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "rider_id"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 200,
+            "name": "Orders",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "orders",
+                    "fields": [
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "rider_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "order_id"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 360,
+            "name": "To match",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 360,
+            "name": "Matchers",
+            "config": {
+              "size": "t3.medium",
+              "count": 20,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1440,
+            "y": 360,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 10000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb2",
+            "to": "app2",
+            "carries": [
+              "ping"
+            ]
+          },
+          {
+            "from": "lb",
+            "to": "ord",
+            "carries": [
+              "order"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "map"
+          },
+          {
+            "from": "app2",
+            "to": "map"
+          },
+          {
+            "from": "ord",
+            "to": "db"
+          },
+          {
+            "from": "ord",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "map"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "ttl:map",
+      "engine:db:dynamodb",
+      "engine:db:cassandra",
+      "half:db:shards",
+      "smaller:db",
+      "engine:db:mongodb"
+    ],
+    "mutantsAllowedWhy": {
+      "ttl:map": "Positions kept in a structure of the cache are its data, not copies: how long copies are kept changes nothing here.",
+      "engine:db:dynamodb": "DynamoDB saves an order and offers it only if no rider has it yet just as well.",
+      "engine:db:cassandra": "Cassandra offers an order only if no rider has it yet with a lightweight transaction: fine at this rate.",
+      "half:db:shards": "With about a third spare capacity, the orders database still takes the busiest hour on half the shards.",
+      "smaller:db": "With about a third spare capacity, the orders database still takes the busiest hour one size smaller.",
+      "engine:db:mongodb": "MongoDB saves an order and offers it only if no rider has it yet just as well, at this rate."
+    },
+    "rubric": {
+      "fr": [
+        {
+          "label": "Track each rider's location and status",
+          "keys": [
+            "location",
+            "gps",
+            "ping",
+            "where each rider",
+            "track"
+          ]
+        },
+        {
+          "label": "Choose a rider for a new order and offer it",
+          "keys": [
+            "offer",
+            "assign",
+            "choose a rider",
+            "pick a rider",
+            "allocat",
+            "match"
+          ]
+        },
+        {
+          "label": "If declined or no answer, offer the next rider",
+          "keys": [
+            "decline",
+            "reject",
+            "next rider",
+            "timeout",
+            "time out",
+            "no answer",
+            "no response",
+            "reassign"
+          ]
+        },
+        {
+          "label": "Arrive when the food is ready",
+          "keys": [
+            "ready",
+            "prep time",
+            "preparation time",
+            "cooking time",
+            "food is ready",
+            "just in time"
+          ]
+        },
+        {
+          "label": "Never offer a rider two orders at once",
+          "keys": [
+            "two orders",
+            "double assign",
+            "double-assign",
+            "double booking",
+            "never assign twice",
+            "only one order",
+            "one order at a time",
+            "lock"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          50,
+          1000
+        ],
+        "consistency": "strong",
+        "readsPerWrite": [
+          0.1,
+          5
+        ]
+      },
+      "est": [
+        {
+          "id": "pings",
+          "label": "Location pings a second at dinner",
+          "unit": "/s",
+          "answer": 75000,
+          "tol": 3,
+          "how": "3 lakh riders ÷ 4 s"
+        },
+        {
+          "id": "orders",
+          "label": "Orders a second at peak",
+          "unit": "/s",
+          "answer": 350,
+          "tol": 3,
+          "how": "a quarter of 1 crore in 2 hours"
+        },
+        {
+          "id": "mem",
+          "label": "Latest locations in memory",
+          "unit": "MB",
+          "answer": 30,
+          "tol": 3,
+          "how": "3 lakh × 100 bytes"
+        }
+      ],
+      "api": [
+        {
+          "label": "Rider location ping",
+          "method": "POST|PUT",
+          "path": "^/(api/)?(v\\d+/)?riders/[^/]+/location"
+        },
+        {
+          "label": "Accept an offer",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?offers/[^/]+/accept"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "pings-2",
+          "q": "Riders send their location every 4 seconds. Where does it go?",
+          "options": [
+            "A new row in the main database for every single ping that arrives",
+            "An in-memory geo index with only the latest position",
+            "Kept on the rider's phone until an order needs it"
+          ],
+          "answer": 1,
+          "why": "75,000 pings a second would bury the main database, and asking phones on demand is slow. Matching only needs where each rider is now; the trail goes to cheap storage for later."
+        },
+        {
+          "id": "offer-2",
+          "q": "How do you choose a rider for a new order?",
+          "options": [
+            "Offer it to every free rider nearby; the first to accept wins",
+            "Give it to the free rider who has waited longest in the city",
+            "Look at the nearest few free riders and offer to one at a time"
+          ],
+          "answer": 2,
+          "why": "A few nearby candidates keep the search small, and one offer at a time, with a timeout, avoids several riders racing for the same order. The longest-waiting rider may be across the city."
+        },
+        {
+          "id": "double-2",
+          "q": "A rider must never get two orders at once. How?",
+          "options": [
+            "Mark the rider as offered in one atomic step",
+            "Check the rider is free, then assign the order",
+            "Let the rider app decline an order if they're busy"
+          ],
+          "answer": 0,
+          "why": "Between a separate check and assign, a second order can claim the same rider. An atomic \"offer only if free\" means exactly one order can claim each rider; relying on the app to decline still sends two offers."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "Riders, orders and offers. Which rule protects a rider from two orders at once?"
+      },
+      {
+        "step": "estimates",
+        "x": "Pings dominate: riders ÷ seconds between pings. The data itself is tiny."
+      },
+      {
+        "step": "api",
+        "x": "POST a location from the rider app; offers are pushed to the rider; POST accept (409 if it expired)."
+      },
+      {
+        "step": "design",
+        "x": "75,000 pings a second must never touch a disk one by one. Keep the latest locations in memory (a Cache)."
+      },
+      {
+        "step": "design",
+        "x": "Keep the latest positions in a geo index in memory (a cache with a geo structure); queue the orders, and let matchers find the nearest free rider and offer it to one rider only."
+      },
+      {
+        "step": "design",
+        "x": "Rain makes everything busier at once: size for it before 8 pm, keep API servers in three zones and matchers in two, and a Multi-AZ database for orders."
+      }
+    ]
+  }
+}

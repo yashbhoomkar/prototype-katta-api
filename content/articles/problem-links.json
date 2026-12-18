@@ -1,0 +1,14 @@
+{
+  "challenge/first-rush": null,
+  "challenge/flash-sale": null,
+  "challenge/lost-orders": null,
+  "challenge/monday-sync": null,
+  "challenge/one-server": null,
+  "challenge/read-heavy": null,
+  "challenge/sms-link": null,
+  "ind-vs-pak": "ind-vs-pak-live-score",
+  "leaderboard": "leaderboard",
+  "menu-search": "restaurant-search",
+  "url-shortener": "url-shortener",
+  "ticket-booking": "ticket-booking"
+}

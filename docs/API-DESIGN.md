@@ -50,8 +50,8 @@ From tech.katta.cc and the owner (2026-12-15):
 |---|---|---|
 | `GET /health` | `{ status, articles, release }` | exists |
 | `GET /site` | Site config and counts | exists |
-| `GET /articles` | `{ articles: [{ slug, type, series, title, dek, updated, readingMinutes }] }` | exists |
-| `GET /articles/:slug` | `{ article }` | exists |
+| `GET /articles` | `{ articles: [{ section, slug, group, no, tag, access, date, updated, title, dek, readingMinutes, fig? }], groups, problemLinks }` | exists; tech.katta.cc's format (2026-12-18) |
+| `GET /articles/:slug` | `{ article }`; a paid article is a `locked` preview for a signed-out reader when sign-in is required | exists |
 | `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated, submissions, acceptance }] }` | exists; `number` added; **built**: `submissions` (judged final verdicts, the judge's own failures left out) and `acceptance` (accepted over submissions, 0-100 with one decimal, `null` before the first submission). One batched read of the `problemStats` counters for the whole list, never a query per row |
 | `GET /problems/:slug` | `{ problem, nav, links, submissions, acceptance }` (3.1.1) | exists; `nav` and `links` new (#49); `submissions` and `acceptance` as in the list, from one lookup by slug |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |

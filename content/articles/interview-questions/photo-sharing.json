@@ -1,0 +1,2336 @@
+{
+  "section": "interview-questions",
+  "slug": "photo-sharing",
+  "group": "medium",
+  "no": "QUESTION // 06",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design photo sharing",
+  "dek": "Zotato Snaps lets diners post photos of what they ate. Each one shows on their profile and on the restaurant's page within seconds, loads fast on a 4G phone, and survives a dish going viral.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Post a photo with a caption, tagged with the restaurant and dish.",
+        "See a person's photos, and a restaurant's photos, newest first, page by page.",
+        "Like a photo and see how many people liked it.",
+        "Delete your own photo; it disappears everywhere.",
+        "Out of scope here: the home feed of people you follow (that's the News feed question, 07), comments, and video."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Speed",
+          "A grid of photos loads in about a second on a 4G phone"
+        ],
+        [
+          "Freshness",
+          "A new photo shows on the restaurant's page within a few seconds"
+        ],
+        [
+          "Durability",
+          "A posted photo is never lost"
+        ],
+        [
+          "Scale",
+          "1 crore daily users, 20 lakh new photos a day"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Uploads: 20 lakh a day ÷ 86,400 s ≈ 23 a second, maybe 100 at the dinner peak. Small for the database.",
+        "Bytes in: about 3 MB per original is 6 TB a day, roughly 2 PB a year. Object storage, not a database.",
+        "Views: 1 crore people × 50 photos seen is 50 crore a day, about 6,000 a second and 25,000 at peak. At around 50 KB each (most views are the thumbnail or feed size, not the original) that's about 1.2 GB a second: a CDN's job.",
+        "Details: 20 lakh rows a day × about 500 bytes is 1 GB a day, about 365 GB a year. One large database for a while, sharded later.",
+        "Sizes: a 20 KB thumbnail, a 150 KB feed size and a 500 KB full screen add about 0.7 MB per photo, so storing them costs a quarter of the originals but saves every phone from downloading 3 MB."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Photo: `id`, `owner_id`, `restaurant_id`, `dish`, `caption`, `created_at`, `state` (processing, live, removed), `sizes` (keys in object storage).",
+        "Restaurant photo: `restaurant_id`, `created_at`, `photo_id` (the same photos, listed by restaurant).",
+        "Like: `photo_id`, `user_id`. Like count: `photo_id`, `n`."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "POST /photos   { \"restaurant\": \"r_88\", \"dish\": \"Ghee roast dosa\", \"caption\": \"…\" }\n→ 201 { \"photo\": \"p_7f\", \"upload_url\": \"<signed PUT, 10 min>\" }\n\nPUT <upload_url>            (the image goes straight to object storage)\n\nGET /users/u_12/photos?cursor=…        → 200 { \"photos\": [ { \"id\": \"p_7f\", \"thumb\": \"https://img.zot…/p_7f/320.webp\", … } ], \"cursor\": \"…\" }\nGET /restaurants/r_88/photos?cursor=…  → same shape\nPUT /photos/p_7f/like   DELETE /photos/p_7f/like\nDELETE /photos/p_7f",
+      "say": "Posting a photo creates its record and returns a signed upload URL; the app puts the image straight into object storage. A person's photos and a restaurant's photos are both listed newest first with a cursor, each with links to its sizes on the image CDN. Liking is a put or a delete on the photo's like, and the owner can delete a photo."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "photo-upload",
+      "cap": "The app gets a signed URL and uploads the original straight to object storage. Storage drops a message on a queue; a worker makes three sizes, saves them, and marks the photo live. Phones then fetch the size they need through the CDN, which reads from storage only on a miss."
+    },
+    {
+      "t": "p",
+      "x": "The photo service never touches image bytes. It writes the record (state: processing), hands out the upload URL, and later flips the state to live when the resize worker reports back. Until then the owner sees their own photo with a \"processing\" badge, and nobody else sees it. A queue can deliver the same message twice, so the worker must be safe to run again: it writes each size to a fixed key, and marks the photo live only when every size exists and the content check has passed."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Serving images fast"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "SERVE THE ORIGINAL",
+      "what": "Store the uploaded file and send it to every viewer.",
+      "use": "Nothing to build: one file per photo.",
+      "avoid": "A grid of 12 photos is 36 MB on a phone. Slow, expensive data for the customer, and the servers send every byte.",
+      "ex": "A restaurant page with 12 dish photos takes 30 seconds on patchy 4G.",
+      "like": "Mailing someone a poster when they asked for a postcard."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "SIZES MADE ON UPLOAD",
+      "what": "A worker makes fixed sizes (320, 1080 and 2048 pixels wide) in a modern format, and the app asks for the one it needs.",
+      "use": "A grid of thumbnails is about 250 KB, and the sizes are made once, not on every view.",
+      "avoid": "Served from your own servers, over a gigabyte a second at peak still needs a lot of machines and bandwidth.",
+      "ex": "The restaurant grid uses 320-pixel thumbnails at about 20 KB each.",
+      "like": "A printer making postcards, posters and stamps once, then handing out the right one."
+    },
+    {
+      "t": "type",
+      "name": "Best",
+      "kind": "SIZES BEHIND A CDN",
+      "what": "Put the sizes behind a CDN with a long cache time. Give every version of a photo its own address that is never reused (the photo id and a version in the path), so it can be cached for a year without ever going stale.",
+      "use": "Most views are answered from a server in the viewer's city; storage sees only misses.",
+      "avoid": "Deleting a photo must also remove it from the CDN (a purge), or it lingers in caches for a while.",
+      "ex": "A dosa photo shared in a Bengaluru food group is fetched once from storage and then served from the Bengaluru edge for everyone else.",
+      "like": "A kirana shop stocking the popular items instead of everyone going to the warehouse."
+    },
+    {
+      "t": "h2",
+      "x": "Listing photos by person and by restaurant"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Shard the photo table by owner, so a person's photos are in one place, sorted by `created_at`.",
+        "A restaurant's photos come from many owners, so keep a separate table keyed by `restaurant_id` with `created_at` and `photo_id`, written when a photo goes live.",
+        "Page with a cursor (the last `created_at` and `photo_id` seen), not page numbers: new photos arriving don't shift what comes next.",
+        "The two tables can disagree for a moment. Write the restaurant row from the same event that marks the photo live, and retry until it's there."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "A like count for a viral photo"
+    },
+    {
+      "t": "fig",
+      "id": "like-counter",
+      "cap": "One row taking every like for a viral photo becomes a queue of writers. Split the count over 8 rows: each like adds 1 to a random one, and reading the count adds the 8 up. Each row now takes an eighth of the writes."
+    },
+    {
+      "t": "list",
+      "items": [
+        "A photo shared in a big group can get 50,000 likes in a few minutes, a few hundred writes a second to one row. Each waits for the one before.",
+        "Keep who liked what in the likes table (one row per person, so a double tap doesn't count twice), and the number separately.",
+        "Split the number over a few rows and add them up when reading, or count likes in memory and save the total every few seconds. Show the count from a cache; nobody minds if it's a second behind."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Before a photo goes public"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The resize worker also checks the image: an automated scan for unsafe content, and a person reviews anything it flags.",
+        "Remove location data before making the sizes; people don't always know their phone adds it. Keep originals in a private bucket the CDN can't reach, since they still carry it.",
+        "A deleted photo is marked removed at once, its by-restaurant row deleted, purged from the CDN, and its files deleted after a few days, in case the delete was a mistake."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: object storage for images, a database for details, sizes for different screens, and a CDN.",
+        "Senior: direct upload with signed URLs, a queue and resize workers, the processing state, a second table by restaurant, cursor pages.",
+        "Lead: the hot like count, moderation and privacy (location data), deletion through the CDN, and what happens when resizing falls behind at dinner."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"Resize workers fall behind at dinner.\" The queue absorbs it; the owner sees \"processing\" a little longer. Add workers based on queue length, and make the thumbnail first so the grid can show something.",
+            "\"Upload fails halfway on 4G.\" Large files go up in parts and resume; a photo that never finished stays in processing and is cleaned up after a day.",
+            "\"Same photo uploaded twice?\" Hash the bytes and warn the user; don't silently merge two people's posts.",
+            "\"A new screen size needs a 720-pixel version.\" Make it on first request at the CDN's origin and keep it, instead of reprocessing 2 PB of originals.",
+            "\"How do you shard when one restaurant has a million photos?\" Its rows are just more rows in the by-restaurant table; split that table by restaurant and time if one restaurant gets too big."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "Serving photos is a CDN problem at heart. The IND vs PAK problem shows how much a CDN takes off your servers when everyone wants the same thing at once.",
+      "to": "problems/ind-vs-pak",
+      "go": "Try the IND vs PAK problem"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends what the app does: people look at photos (each about 50 KB, the same ones again and again: a few are very popular), open a restaurant's page (its newest 30 photos), and now and then post a photo: its details go to the API, its bytes straight to storage, and thumbnails are made within five minutes.",
+    "entities": {
+      "photos": {
+        "rows": 730000000,
+        "rowBytes": 300,
+        "growthPerDay": 2000000,
+        "fields": {
+          "photo_id": "string",
+          "user_id": "string",
+          "restaurant_id": "string",
+          "dish": "string",
+          "caption": "text",
+          "created_at": "time"
+        },
+        "sample": [
+          {
+            "photo_id": "p1",
+            "user_id": "u1",
+            "restaurant_id": "r_88",
+            "dish": "Ghee roast dosa",
+            "caption": "Crispy!",
+            "created_at": "2026-11-07T13:00:00Z"
+          },
+          {
+            "photo_id": "p2",
+            "user_id": "u2",
+            "restaurant_id": "r_88",
+            "dish": "Filter coffee",
+            "caption": "Perfect",
+            "created_at": "2026-11-07T14:00:00Z"
+          }
+        ]
+      },
+      "images": {
+        "rows": 730000000,
+        "rowBytes": 50000,
+        "growthPerDay": 2000000,
+        "fields": {
+          "photo_id": "string",
+          "bytes": "blob"
+        },
+        "sample": [
+          {
+            "photo_id": "p1",
+            "bytes": "<bytes>"
+          },
+          {
+            "photo_id": "p2",
+            "bytes": "<bytes>"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "bytes": [
+        "file",
+        "image",
+        "data",
+        "content",
+        "blob"
+      ],
+      "restaurant_id": [
+        "restaurant",
+        "place_id"
+      ],
+      "caption": [
+        "text",
+        "description"
+      ]
+    },
+    "operations": [
+      {
+        "id": "view",
+        "name": "View a photo",
+        "kind": "read",
+        "share": 0.8,
+        "sample": true,
+        "request": {
+          "method": "GET",
+          "path": "/v1/photos/p1"
+        },
+        "bytesOut": 50000,
+        "cacheable": {
+          "ttlSec": 86400
+        },
+        "keys": {
+          "entity": "images",
+          "skew": "zipf",
+          "active": 2000000
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "blob",
+            "mode": "get",
+            "entity": "images",
+            "key": {
+              "photo_id": "p1"
+            },
+            "field": "bytes",
+            "bytes": 50000
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "photo_id": "p1",
+            "found": "$s1.ok"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      },
+      {
+        "id": "page",
+        "name": "Open a restaurant's photos",
+        "kind": "read",
+        "share": 0.17,
+        "request": {
+          "method": "GET",
+          "path": "/v1/restaurants/r_88/photos"
+        },
+        "bytesOut": 6000,
+        "keys": {
+          "entity": "photos",
+          "skew": "zipf",
+          "active": 200000
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "query",
+            "entity": "photos",
+            "where": {
+              "restaurant_id": "r_88"
+            },
+            "order": {
+              "field": "created_at",
+              "desc": true
+            },
+            "limit": 30,
+            "matches": 2000,
+            "fields": [
+              "photo_id",
+              "dish",
+              "caption",
+              "created_at"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "photos": "$s1"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      },
+      {
+        "id": "post",
+        "name": "Post a photo",
+        "kind": "write",
+        "share": 0.015,
+        "request": {
+          "method": "POST",
+          "path": "/v1/photos",
+          "body": {
+            "restaurant_id": "r_88",
+            "dish": "Ghee roast dosa",
+            "caption": "Worth the wait"
+          }
+        },
+        "bytesOut": 300,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "photos",
+            "values": {
+              "photo_id": "p77",
+              "user_id": "u1",
+              "restaurant_id": "r_88",
+              "dish": "Ghee roast dosa",
+              "caption": "Worth the wait",
+              "created_at": "2026-11-07T20:05:00Z"
+            }
+          },
+          {
+            "id": "s2",
+            "op": "compute",
+            "cpuMs": 200,
+            "timing": "defer",
+            "withinSec": 300,
+            "label": "Making the thumbnails"
+          }
+        ],
+        "respond": {
+          "status": 201,
+          "body": {
+            "photo_id": "$s1.photo_id",
+            "upload_url": "https://storage…/p77?signature=…"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        },
+        "durable": true
+      },
+      {
+        "id": "upload",
+        "name": "Upload the image",
+        "kind": "write",
+        "share": 0.015,
+        "request": {
+          "method": "PUT",
+          "path": "/photos/p77.jpg"
+        },
+        "bytesOut": 100,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "blob",
+            "mode": "put",
+            "entity": "images",
+            "key": {
+              "photo_id": "p77"
+            },
+            "field": "bytes",
+            "bytes": 2000000
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {}
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 2000
+        },
+        "durable": true
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-post",
+        "name": "Post a photo",
+        "desc": "A diner posts a dosa photo at Thindi Mane. The API records the photo's details and hands back a signed upload link; the image itself goes straight to object storage, never through your servers.",
+        "sample": true,
+        "op": "post"
+      },
+      {
+        "id": "api-view",
+        "name": "View a photo",
+        "desc": "A follower opens photo p1: the image comes from object storage (and, after the first view, from the CDN).",
+        "sample": true,
+        "op": "view"
+      },
+      {
+        "id": "api-page",
+        "name": "Open Thindi Mane's photos",
+        "desc": "The newest 30 photos of restaurant r_88, newest first.",
+        "op": "page"
+      },
+      {
+        "id": "api-upload",
+        "name": "Upload the image",
+        "desc": "The phone sends the image's bytes straight to object storage with the signed link.",
+        "op": "upload"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "6,000 requests a second: photo grids and restaurant pages.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 6000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The dinner peak",
+        "desc": "25,000 requests a second at 8 pm.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 25000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "A celebrity posts",
+        "desc": "At 8:10 pm a film star posts a dosa photo: photo views triple for 15 minutes.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 25000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "spike",
+            "op": "view",
+            "factor": 3,
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "view"
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. Things may slow down; posts may not be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 25000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "completes",
+            "op": "post",
+            "withinSec": 900
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 25000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (6,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 6000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 75000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "cdn",
+          "type": "cdn",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 480,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 720,
+          "y": 0,
+          "name": "Photo API",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 4,
+            "zones": 3
+          }
+        },
+        {
+          "id": "cache",
+          "type": "cache",
+          "x": 960,
+          "y": 0,
+          "name": "Page cache",
+          "config": {
+            "size": "cache.t3.medium",
+            "nodes": 1,
+            "ttlSec": 60,
+            "replica": true
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 1200,
+          "y": 0,
+          "name": "Photo details",
+          "config": {
+            "engine": "postgres",
+            "size": "db.m5.xlarge",
+            "multiAz": true,
+            "schema": {
+              "tables": [
+                {
+                  "name": "photos",
+                  "fields": [
+                    {
+                      "name": "photo_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "user_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "restaurant_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "dish",
+                      "type": "string"
+                    },
+                    {
+                      "name": "caption",
+                      "type": "text"
+                    },
+                    {
+                      "name": "created_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "photo_id"
+                  ],
+                  "indexes": [
+                    {
+                      "fields": [
+                        "restaurant_id",
+                        "created_at"
+                      ],
+                      "kind": "btree"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "s3",
+          "type": "database",
+          "x": 480,
+          "y": -200,
+          "name": "Images",
+          "config": {
+            "engine": "s3",
+            "schema": {
+              "tables": [
+                {
+                  "name": "images",
+                  "fields": [
+                    {
+                      "name": "photo_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "bytes",
+                      "type": "blob"
+                    }
+                  ],
+                  "key": [
+                    "photo_id"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "q",
+          "type": "queue",
+          "x": 960,
+          "y": 200,
+          "name": "Photos to resize",
+          "config": {}
+        },
+        {
+          "id": "w",
+          "type": "server",
+          "x": 1200,
+          "y": 200,
+          "name": "Thumbnail workers",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 5,
+            "zones": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "cdn"
+        },
+        {
+          "from": "cdn",
+          "to": "lb"
+        },
+        {
+          "from": "cdn",
+          "to": "s3"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "cache"
+        },
+        {
+          "from": "cache",
+          "to": "db"
+        },
+        {
+          "from": "app",
+          "to": "q"
+        },
+        {
+          "from": "q",
+          "to": "w"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "Photos in a database table",
+        "why": "The image bytes go into the rows of a table: a database is not built for big files.",
+        "fails": "api-view",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Photo API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 960,
+            "y": 0,
+            "name": "Page cache",
+            "config": {
+              "size": "cache.t3.medium",
+              "nodes": 1,
+              "ttlSec": 60,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Photo details",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "photos",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "dish",
+                        "type": "string"
+                      },
+                      {
+                        "name": "caption",
+                        "type": "text"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "restaurant_id",
+                          "created_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "images",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "bytes",
+                        "type": "blob"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 200,
+            "name": "Photos to resize",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 200,
+            "name": "Thumbnail workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 4,
+              "zones": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          }
+        ]
+      },
+      {
+        "name": "No CDN",
+        "why": "Every view reaches object storage: when a celebrity posts, it gets more requests a second than it takes.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Photo API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 960,
+            "y": 0,
+            "name": "Page cache",
+            "config": {
+              "size": "cache.t3.medium",
+              "nodes": 1,
+              "ttlSec": 60,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Photo details",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "photos",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "dish",
+                        "type": "string"
+                      },
+                      {
+                        "name": "caption",
+                        "type": "text"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "restaurant_id",
+                          "created_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "s3",
+            "type": "database",
+            "x": 480,
+            "y": -200,
+            "name": "Images",
+            "config": {
+              "engine": "s3",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "images",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "bytes",
+                        "type": "blob"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 200,
+            "name": "Photos to resize",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 200,
+            "name": "Thumbnail workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 4,
+              "zones": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "s3"
+          }
+        ]
+      },
+      {
+        "name": "No cache",
+        "why": "Every restaurant page reads the database: at the peak, more than it can take.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Photo API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Photo details",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "photos",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "dish",
+                        "type": "string"
+                      },
+                      {
+                        "name": "caption",
+                        "type": "text"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "restaurant_id",
+                          "created_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "s3",
+            "type": "database",
+            "x": 480,
+            "y": -200,
+            "name": "Images",
+            "config": {
+              "engine": "s3",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "images",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "bytes",
+                        "type": "blob"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 200,
+            "name": "Photos to resize",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 200,
+            "name": "Thumbnail workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 4,
+              "zones": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "cdn",
+            "to": "s3"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Thumbnails while you wait",
+        "why": "The API makes the thumbnails before answering, so posting is slow and the API servers run out.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Photo API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 960,
+            "y": 0,
+            "name": "Page cache",
+            "config": {
+              "size": "cache.t3.medium",
+              "nodes": 1,
+              "ttlSec": 60,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Photo details",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "photos",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "dish",
+                        "type": "string"
+                      },
+                      {
+                        "name": "caption",
+                        "type": "text"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "restaurant_id",
+                          "created_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "s3",
+            "type": "database",
+            "x": 480,
+            "y": -200,
+            "name": "Images",
+            "config": {
+              "engine": "s3",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "images",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "bytes",
+                        "type": "blob"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "cdn",
+            "to": "s3"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every API server is in one zone: when it goes dark, pages don't open.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Photo API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 1
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 960,
+            "y": 0,
+            "name": "Page cache",
+            "config": {
+              "size": "cache.t3.medium",
+              "nodes": 1,
+              "ttlSec": 60,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Photo details",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "photos",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "dish",
+                        "type": "string"
+                      },
+                      {
+                        "name": "caption",
+                        "type": "text"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "restaurant_id",
+                          "created_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "s3",
+            "type": "database",
+            "x": 480,
+            "y": -200,
+            "name": "Images",
+            "config": {
+              "engine": "s3",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "images",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "bytes",
+                        "type": "blob"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 200,
+            "name": "Photos to resize",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 200,
+            "name": "Thumbnail workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 4,
+              "zones": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "cdn",
+            "to": "s3"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "The database has no standby: when it crashes, pages and posts fail for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Photo API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 960,
+            "y": 0,
+            "name": "Page cache",
+            "config": {
+              "size": "cache.t3.medium",
+              "nodes": 1,
+              "ttlSec": 60,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Photo details",
+            "config": {
+              "engine": "postgres",
+              "size": "db.m5.xlarge",
+              "multiAz": false,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "photos",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "dish",
+                        "type": "string"
+                      },
+                      {
+                        "name": "caption",
+                        "type": "text"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "restaurant_id",
+                          "created_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "s3",
+            "type": "database",
+            "x": 480,
+            "y": -200,
+            "name": "Images",
+            "config": {
+              "engine": "s3",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "images",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "bytes",
+                        "type": "blob"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 200,
+            "name": "Photos to resize",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 200,
+            "name": "Thumbnail workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 4,
+              "zones": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "cdn",
+            "to": "s3"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Photo API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 16,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 960,
+            "y": 0,
+            "name": "Page cache",
+            "config": {
+              "size": "cache.r5.large",
+              "nodes": 4,
+              "ttlSec": 60,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1200,
+            "y": 0,
+            "name": "Photo details",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "photos",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "restaurant_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "dish",
+                        "type": "string"
+                      },
+                      {
+                        "name": "caption",
+                        "type": "text"
+                      },
+                      {
+                        "name": "created_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "restaurant_id",
+                          "created_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          },
+          {
+            "id": "s3",
+            "type": "database",
+            "x": 480,
+            "y": -200,
+            "name": "Images",
+            "config": {
+              "engine": "s3",
+              "schema": {
+                "tables": [
+                  {
+                    "name": "images",
+                    "fields": [
+                      {
+                        "name": "photo_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "bytes",
+                        "type": "blob"
+                      }
+                    ],
+                    "key": [
+                      "photo_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 200,
+            "name": "Photos to resize",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 200,
+            "name": "Thumbnail workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 8,
+              "zones": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "cdn",
+            "to": "s3"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "ttl:cache",
+      "engine:db:dynamodb"
+    ],
+    "mutantsAllowedWhy": {
+      "ttl:cache": "How long a page stays cached only changes how soon a new photo shows; no test asks for that.",
+      "engine:db:dynamodb": "DynamoDB is an equally good store for photo details, keyed by photo with an index by restaurant."
+    },
+    "rubric": {
+      "fr": [
+        {
+          "label": "Post a photo with a caption, restaurant and dish",
+          "keys": [
+            "post a photo",
+            "post photo",
+            "upload",
+            "share a photo",
+            "share photo",
+            "add a photo",
+            "caption"
+          ]
+        },
+        {
+          "label": "See a person's or a restaurant's photos, newest first",
+          "keys": [
+            "newest",
+            "profile",
+            "restaurant's photos",
+            "restaurant page",
+            "grid",
+            "gallery",
+            "list photos",
+            "person's photos",
+            "all photos of",
+            "photos of a restaurant",
+            "photos of a person",
+            "latest first",
+            "recent first",
+            "their photos"
+          ]
+        },
+        {
+          "label": "Like a photo and see the count",
+          "keys": [
+            "like"
+          ]
+        },
+        {
+          "label": "Delete my photo everywhere",
+          "keys": [
+            "delete",
+            "remove",
+            "take down"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          100,
+          1000
+        ],
+        "consistency": "eventual",
+        "readsPerWrite": [
+          50,
+          1000
+        ]
+      },
+      "est": [
+        {
+          "id": "uploads",
+          "label": "Uploads a second at peak",
+          "unit": "/s",
+          "answer": 100,
+          "tol": 3,
+          "how": "20 lakh a day ÷ 86,400 ≈ 23; ~4× at peak"
+        },
+        {
+          "id": "views",
+          "label": "Photo views a second at peak",
+          "unit": "/s",
+          "answer": 25000,
+          "tol": 3,
+          "how": "1 crore × 50 photos ÷ 86,400 ≈ 6,000; ~4× at peak"
+        },
+        {
+          "id": "bytes",
+          "label": "New originals a day",
+          "unit": "TB",
+          "answer": 6,
+          "tol": 3,
+          "how": "20 lakh × 3 MB"
+        }
+      ],
+      "api": [
+        {
+          "label": "Create a photo (get an upload URL)",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?photos/?$"
+        },
+        {
+          "label": "A person's or restaurant's photos",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(users|restaurants)/[^/]+/photos"
+        },
+        {
+          "label": "Like a photo",
+          "method": "PUT|POST",
+          "path": "^/(api/)?(v\\d+/)?photos/[^/]+/like"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "upload-2",
+          "q": "How does a phone upload a photo?",
+          "options": [
+            "Send the bytes to the API servers, which store them",
+            "Get a signed link from the API, send bytes straight to storage",
+            "Send the bytes to the API servers, which save them in the database"
+          ],
+          "answer": 1,
+          "why": "Big uploads through app servers tie them up for seconds each, and image bytes in database rows make it huge and slow. A signed link lets object storage take the bytes while the API handles only the small details."
+        },
+        {
+          "id": "sizes-2",
+          "q": "Phones on slow networks need small images. When are smaller sizes made?",
+          "options": [
+            "Resized on every view, to the size the phone asks for",
+            "On the phone, after it downloads the full photo",
+            "A few sizes, once, in the background after upload"
+          ],
+          "answer": 2,
+          "why": "Resizing once is cheap; resizing on every view repeats the work crores of times, and shrinking on the phone wastes its data on the full 3 MB first."
+        },
+        {
+          "id": "serve-2",
+          "q": "Who serves photos to viewers?",
+          "options": [
+            "A CDN in front of object storage",
+            "The app servers, reading from object storage on each view",
+            "Object storage directly, with a public link per photo"
+          ],
+          "answer": 0,
+          "why": "Popular photos are viewed again and again from all over India; a CDN answers from servers near the viewer. Serving from app servers wastes them, and object storage alone is slower and costs more per view."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "Posting, viewing, liking and deleting. Which of these happens thousands of times more than the others?"
+      },
+      {
+        "step": "estimates",
+        "x": "Views × image size gives bytes a second. Is that a job for your servers?"
+      },
+      {
+        "step": "api",
+        "x": "Creating a photo returns a signed upload URL; the image goes straight to object storage."
+      },
+      {
+        "step": "design",
+        "x": "Images never change once made. Serve them from a CDN: 95% never reach you."
+      },
+      {
+        "step": "design",
+        "x": "What still reaches your servers (page data) reads the same rows again and again: a Cache in front of the database."
+      },
+      {
+        "step": "design",
+        "x": "A celebrity post triples photo views for 15 minutes. With a CDN in front, object storage and your servers see only the few misses."
+      }
+    ]
+  }
+}

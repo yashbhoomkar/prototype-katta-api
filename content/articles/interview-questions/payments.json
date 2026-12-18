@@ -1,0 +1,3022 @@
+{
+  "section": "interview-questions",
+  "slug": "payments",
+  "group": "medium",
+  "no": "QUESTION // 12",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design a payment system",
+  "dek": "A customer pays ₹480 for an order by UPI or card, through a payment gateway. Charge them exactly once, never tell them \"failed\" when the money actually went, and keep books that match the bank's to the paisa.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Pay for an order by UPI or card; the order is confirmed only when the payment has succeeded.",
+        "Never charge a customer twice for one order, whatever they tap or the network does.",
+        "Refunds, full or part, when an order is cancelled or something is missing.",
+        "Books that say exactly who owes whom, and match the gateway's reports.",
+        "Out of scope here: paying restaurants and riders (payouts), wallets, and fraud scoring, which we'll note where it plugs in."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Correctness",
+          "No double charges; every rupee in the ledger matches the gateway"
+        ],
+        [
+          "Clarity",
+          "The customer always sees one of paid, failed, or \"checking, don't pay again\""
+        ],
+        [
+          "Availability",
+          "Checkout works even if one gateway is down (a second gateway)"
+        ],
+        [
+          "Scale",
+          "1 crore orders a day, about 500 payments a second at dinner"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "1 crore orders a day is about 115 payments a second on average; dinner is about four times that, so plan for 500.",
+        "That's small for a database. The hard parts are correctness and talking to slow outside systems, not volume.",
+        "Each payment adds 2 to 4 ledger entries, so 2 to 4 crore rows a day, about 10 GB a day at 300 bytes a row. Keep it all; books are kept for years.",
+        "UPI approvals usually take seconds, but a few percent take longer or time out. At 500 a second, that's several unknown payments every second that need to be settled."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Payment: `id`, `order_id`, `idempotency_key`, `amount` (in paise, an integer), `method`, `gateway`, `gateway_ref`, `status` (created, pending, succeeded, failed, unknown, refunded), `updated_at`.",
+        "Ledger entry: `id`, `payment_id`, `account` (customer, Zotato's gateway receivable, restaurant payable…), `debit` or `credit`, `amount`, `at`. Entries for one movement always balance.",
+        "Refund: `id`, `payment_id`, `amount`, `status`, `gateway_ref`.",
+        "Webhook log: every message from the gateway, as received, with its signature check result."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "POST /payments        Idempotency-Key: order_91\n                      { \"order\": \"#91\", \"method\": \"upi\" }        → 201 { \"id\": \"pay_3\", \"status\": \"pending\", \"redirect\": \"upi://…\" }\nGET  /payments/pay_3  → 200 { \"status\": \"unknown\", \"say\": \"Checking with your bank. Don't pay again.\" }\nPOST /payments/pay_3/refunds  Idempotency-Key: rf_91_1   { \"amount\": 12000 }   → 202",
+      "say": "Create a payment for an order (the same key returns the same payment). Ask its status. Ask for a refund, also with a key."
+    },
+    {
+      "t": "p",
+      "x": "The amount comes from the order service, never from the app. An app can be changed to send ₹1."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "pay-flow",
+      "cap": "The payment service creates the payment, with the order as its key, and hands the app to the gateway. The gateway's result comes back as a signed webhook; it's recorded in the ledger and passed to the order service. The app asks us whether it's paid, not the gateway."
+    },
+    {
+      "t": "p",
+      "x": "Only the payment service talks to gateways. Everything else asks it. That keeps one place that knows the truth about each payment, and one place to add a second gateway."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Never twice"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "DISABLE THE PAY BUTTON",
+      "what": "Grey out the button after the first tap and hope for the best.",
+      "use": "Stops the simplest double tap.",
+      "avoid": "It does nothing for a retry after a network error, a second phone, or the app being reopened. Each of those creates a new charge.",
+      "ex": "Ananya's 4G drops after she approves in her UPI app. The app retries, a second request shows up in her UPI app, she approves it thinking the first failed, and pays ₹960.",
+      "like": "Telling a cashier \"I've already paid\" with no receipt."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "ONE PAYMENT PER ORDER ATTEMPT, BY KEY",
+      "what": "The idempotency key is the order (and attempt number). Creating a payment with a key that exists returns the existing payment. Send your order id to the gateway as its merchant reference (and an idempotency key where the gateway offers one), and look it up there before any retry.",
+      "use": "Any number of retries, from any device, lead to one payment and at most one charge.",
+      "avoid": "A real second attempt (the first failed) needs a new attempt number, and only after the first is known to have failed.",
+      "ex": "The retry for order #91 finds pay_3, already pending, and simply shows its status.",
+      "like": "A token number at the counter: asking again just gets you the same token."
+    },
+    {
+      "t": "h2",
+      "x": "Unknown is not failed"
+    },
+    {
+      "t": "fig",
+      "id": "pay-states",
+      "cap": "Created, pending while the person approves in their UPI app, then succeeded or failed. A timeout makes it unknown: keep asking the gateway until it settles. Never show \"failed\" for an unknown payment, or the person pays again."
+    },
+    {
+      "t": "list",
+      "items": [
+        "When the gateway doesn't answer in time, mark the payment unknown and tell the person \"Checking with your bank. Don't pay again.\"",
+        "Settle it two ways: the gateway's webhook, and your own status checks every few seconds, then minutes. Whichever arrives first wins; the second is a no-op.",
+        "A success that arrives late, after the order was already cancelled, is refunded automatically. That's normal, not a bug."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Books that balance"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Never keep a balance you change in place. Record each movement as ledger entries that are only added: a ₹480 debit to \"gateway owes Zotato\" and a matching ₹480 credit to order #91's account. A refund is new entries the other way, not an edit.",
+        "Entries for one movement always balance: debits equal credits. A daily check that the whole ledger balances catches bugs early.",
+        "Store amounts as whole paise, never as decimals, so ₹480.10 never turns into ₹480.0999.",
+        "Reconcile every day: the gateway's settlement report lists what it collected, its fee and GST, and what it paid into Zotato's bank. Match it to the ledger, payment by payment. Mismatches go to a queue for a person."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Webhooks and safety"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Check the signature on every webhook, and look the payment up by its gateway reference, never trust the amount in the message alone.",
+        "Webhooks come late, twice and out of order. Save each one, answer quickly, and process it from the saved copy; moving from succeeded back to pending is ignored.",
+        "Never see or store card numbers: the gateway's page or SDK collects them and a saved card is kept as a network token, as RBI's card-on-file rules require. That keeps most of PCI DSS off your servers.",
+        "A second gateway: if one is failing, new payments go to the other. A payment always stays with the gateway it started on."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: a payment service in front of a gateway, payment statuses, webhooks, refunds.",
+        "Senior: idempotency keys end to end, unknown versus failed, late successes, server-side amounts, an append-only ledger.",
+        "Lead: double-entry books and daily reconciliation, webhook signatures and ordering, a second gateway, paise not decimals, where fraud checks and payouts plug in."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"Pay restaurants every day?\" A payout job that reads the ledger's restaurant payable balances, sends transfers with their own idempotency keys, and records them as entries.",
+            "\"Part refunds?\" A refund with an amount, never more than what's left of the payment, checked in the same transaction that records it.",
+            "\"The ledger table gets huge?\" It's append-only, so split by month; old months are read-only and easy to archive.",
+            "\"Fraud?\" A risk check before creating the payment (new device, many failed attempts, unusual amount) that can ask for extra verification.",
+            "\"How do you test it?\" A fake gateway that times out, answers twice, sends webhooks out of order and lies in its reports; then check the ledger and reconciliation catch every case."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "Like a payment, a saved order is a promise: it must not vanish when a part crashes. The lost-orders challenge practises keeping that promise.",
+      "to": "problems/challenge/lost-orders",
+      "go": "Try the lost-orders challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends payments and the app's retries from the phones (60 : 40), and the payment provider sends one webhook for every payment it confirms. A confirmed payment must never be lost, and no one may be charged twice.",
+    "entities": {
+      "payments": {
+        "rows": 10000000000,
+        "rowBytes": 300,
+        "growthPerDay": 30000000,
+        "fields": {
+          "payment_id": "string",
+          "order_id": "string",
+          "idempotency_key": "string",
+          "amount": "int",
+          "status": "string"
+        },
+        "sample": [
+          {
+            "payment_id": "pay_1",
+            "order_id": "o77",
+            "idempotency_key": "o77",
+            "amount": 48000,
+            "status": "succeeded"
+          },
+          {
+            "payment_id": "pay_3",
+            "order_id": "o90",
+            "idempotency_key": "o90",
+            "amount": 32000,
+            "status": "pending"
+          }
+        ]
+      },
+      "ledger_entries": {
+        "rows": 30000000000,
+        "rowBytes": 150,
+        "growthPerDay": 90000000,
+        "fields": {
+          "entry_id": "string",
+          "payment_id": "string",
+          "account": "string",
+          "debit": "int",
+          "credit": "int",
+          "at": "time"
+        },
+        "sample": [
+          {
+            "entry_id": "le_0",
+            "payment_id": "pay_1",
+            "account": "gateway_receivable",
+            "debit": 48000,
+            "credit": 0,
+            "at": "2026-11-07T19:02:00Z"
+          },
+          {
+            "entry_id": "le_00",
+            "payment_id": "pay_1",
+            "account": "order:o77",
+            "debit": 0,
+            "credit": 48000,
+            "at": "2026-11-07T19:02:00Z"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "idempotency_key": [
+        "idem_key",
+        "request_id",
+        "dedupe_key",
+        "idempotency"
+      ],
+      "amount": [
+        "value",
+        "paise",
+        "amount_paise"
+      ],
+      "entry_id": [
+        "id",
+        "ledger_id"
+      ],
+      "account": [
+        "account_id",
+        "ledger_account"
+      ],
+      "debit": [
+        "dr",
+        "debit_paise"
+      ],
+      "credit": [
+        "cr",
+        "credit_paise"
+      ]
+    },
+    "operations": [
+      {
+        "id": "pay",
+        "name": "Pay for an order",
+        "kind": "write",
+        "share": 0.6,
+        "sample": true,
+        "request": {
+          "method": "POST",
+          "path": "/v1/payments",
+          "body": {
+            "order_id": "o91",
+            "method": "upi",
+            "idempotency_key": "o91"
+          }
+        },
+        "bytesOut": 300,
+        "keys": {
+          "entity": "payments",
+          "skew": "uniform"
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "payments",
+            "values": {
+              "payment_id": "pay_2",
+              "order_id": "o91",
+              "idempotency_key": "o91",
+              "amount": 48000,
+              "status": "pending"
+            },
+            "unique": [
+              "idempotency_key"
+            ]
+          },
+          {
+            "id": "s2",
+            "op": "call",
+            "preset": "payments",
+            "label": "Asking the payment provider to collect",
+            "timing": "defer",
+            "withinSec": 120
+          }
+        ],
+        "respond": {
+          "status": 201,
+          "body": {
+            "payment_id": "pay_2",
+            "status": "pending",
+            "amount": 48000
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 500
+        },
+        "durable": true,
+        "effect": "once",
+        "idempotencyField": "idempotency_key"
+      },
+      {
+        "id": "retry",
+        "name": "The app retries",
+        "kind": "read",
+        "share": 0.4,
+        "request": {
+          "method": "POST",
+          "path": "/v1/payments",
+          "body": {
+            "order_id": "o77",
+            "method": "upi",
+            "idempotency_key": "o77"
+          }
+        },
+        "bytesOut": 200,
+        "keys": {
+          "entity": "payments",
+          "skew": "uniform"
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "get",
+            "entity": "payments",
+            "by": {
+              "idempotency_key": "o77"
+            },
+            "fields": [
+              "payment_id",
+              "status"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "payment_id": "$s1.payment_id",
+            "status": "$s1.status"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        },
+        "consistency": "strong"
+      },
+      {
+        "id": "paid",
+        "name": "The provider confirms a payment",
+        "kind": "write",
+        "source": "external",
+        "preset": "payments",
+        "share": 0.6,
+        "request": {
+          "method": "POST",
+          "path": "/v1/webhooks/gateway",
+          "body": {
+            "payment_id": "pay_3",
+            "status": "succeeded"
+          }
+        },
+        "bytesOut": 100,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "tx",
+            "steps": [
+              {
+                "id": "a",
+                "op": "update",
+                "entity": "payments",
+                "by": {
+                  "payment_id": "pay_3"
+                },
+                "set": {
+                  "status": "succeeded"
+                },
+                "cond": {
+                  "status": {
+                    "eq": "pending"
+                  }
+                }
+              },
+              {
+                "id": "b",
+                "op": "put",
+                "entity": "ledger_entries",
+                "values": {
+                  "entry_id": "le_1",
+                  "payment_id": "pay_3",
+                  "account": "gateway_receivable",
+                  "debit": 32000,
+                  "credit": 0,
+                  "at": "2026-11-07T20:41:00Z"
+                }
+              },
+              {
+                "id": "c",
+                "op": "put",
+                "entity": "ledger_entries",
+                "values": {
+                  "entry_id": "le_2",
+                  "payment_id": "pay_3",
+                  "account": "order:o90",
+                  "debit": 0,
+                  "credit": 32000,
+                  "at": "2026-11-07T20:41:00Z"
+                }
+              }
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "recorded": "$s1.ok"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 1000
+        },
+        "durable": true,
+        "effect": "once"
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-pay",
+        "name": "Pay ₹480 for order #91",
+        "desc": "The app asks to pay for order #91 by UPI. The payment is created once, keyed by the order, with the amount taken from the order (48,000 paise), never from the app.",
+        "sample": true,
+        "op": "pay"
+      },
+      {
+        "id": "api-retry",
+        "name": "The app retries",
+        "desc": "A timeout makes the app send order #77's payment again: it finds the first payment by its key and returns it, instead of charging a second time.",
+        "sample": true,
+        "op": "retry"
+      },
+      {
+        "id": "api-paid",
+        "name": "The gateway says it's paid",
+        "desc": "The gateway's signed webhook says pay_3 (₹320) succeeded. In one transaction the payment is marked paid and two ledger entries are added that balance; nothing is edited in place.",
+        "op": "paid"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "300 requests a second from the phones, and the provider's webhooks.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 300,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The dinner peak",
+        "desc": "1,000 requests a second at 8 pm. Nothing may be charged twice or lost.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 1000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "noDuplicates"
+          },
+          {
+            "kind": "atomic"
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "The Diwali sale",
+        "desc": "At 8 pm a sale starts: 3,000 requests a second for 15 minutes.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 3000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "pay",
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "provider-down",
+        "name": "The payment provider goes down",
+        "desc": "At 8:10 pm the provider stops answering for 10 minutes. Customers can still pay; the charges go through when it is back.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 1000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "externalDown",
+            "preset": "payments",
+            "minutes": 10
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "pay",
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          {
+            "kind": "completes",
+            "op": "pay",
+            "withinSec": 900
+          }
+        ]
+      },
+      {
+        "id": "provider-slow",
+        "name": "The payment provider slows down",
+        "desc": "At 8:10 pm the payment provider takes ten times as long to answer, for 15 minutes. Paying must stay fast; collecting may wait and catch up within 30 minutes.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 1000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "slow",
+            "type": "external",
+            "preset": "payments",
+            "factor": 10,
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes",
+            "op": "pay",
+            "withinSec": 1800
+          }
+        ]
+      },
+      {
+        "id": "card-testing",
+        "name": "A card-testing bot",
+        "desc": "At 8:10 pm a bot tries stolen cards: one client sends four times the normal traffic for 15 minutes. Real customers must still be able to pay.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 1000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "abuse",
+            "factor": 4,
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. Payments may slow down; none may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 1000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "pay",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "completes",
+            "op": "pay",
+            "withinSec": 600
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 1000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "op": "pay",
+            "availability": 95,
+            "p99Ms": 3000
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (300 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 300,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 16000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        },
+        {
+          "id": "psp",
+          "type": "external",
+          "x": 0,
+          "y": 240,
+          "name": "Payment provider",
+          "config": {
+            "preset": "payments",
+            "latencyMs": 400,
+            "limitRps": 5000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "locked": [
+      "psp"
+    ],
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "gw",
+          "type": "apigw",
+          "x": 240,
+          "y": -160,
+          "name": "API gateway",
+          "config": {
+            "rateLimit": "perClient",
+            "perClientRps": 20
+          }
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Payments service",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 4,
+            "zones": 3
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 720,
+          "y": 0,
+          "name": "Payments DB",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "shards": 4,
+            "schema": {
+              "tables": [
+                {
+                  "name": "payments",
+                  "fields": [
+                    {
+                      "name": "payment_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "order_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "idempotency_key",
+                      "type": "string"
+                    },
+                    {
+                      "name": "amount",
+                      "type": "int"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    }
+                  ],
+                  "key": [
+                    "payment_id"
+                  ],
+                  "indexes": [
+                    {
+                      "fields": [
+                        "idempotency_key"
+                      ],
+                      "kind": "unique"
+                    }
+                  ]
+                },
+                {
+                  "name": "ledger_entries",
+                  "fields": [
+                    {
+                      "name": "entry_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "payment_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "account",
+                      "type": "string"
+                    },
+                    {
+                      "name": "debit",
+                      "type": "int"
+                    },
+                    {
+                      "name": "credit",
+                      "type": "int"
+                    },
+                    {
+                      "name": "at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "entry_id"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "q",
+          "type": "queue",
+          "x": 720,
+          "y": 240,
+          "name": "Charges to make",
+          "config": {}
+        },
+        {
+          "id": "w",
+          "type": "server",
+          "x": 960,
+          "y": 240,
+          "name": "Charge workers",
+          "config": {
+            "size": "m5.large",
+            "count": 4,
+            "zones": 2
+          }
+        },
+        {
+          "id": "psp",
+          "type": "external",
+          "x": 0,
+          "y": 240,
+          "name": "Payment provider",
+          "config": {
+            "preset": "payments",
+            "latencyMs": 400,
+            "limitRps": 5000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "db"
+        },
+        {
+          "from": "app",
+          "to": "q"
+        },
+        {
+          "from": "q",
+          "to": "w"
+        },
+        {
+          "from": "w",
+          "to": "psp"
+        },
+        {
+          "from": "psp",
+          "to": "lb"
+        },
+        {
+          "from": "clients",
+          "to": "gw"
+        },
+        {
+          "from": "gw",
+          "to": "lb"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "No unique key on the request",
+        "why": "Nothing stops a second payment for the same request.",
+        "fails": "api-pay",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          }
+        ]
+      },
+      {
+        "name": "The ledger in another database",
+        "why": "The payment and its ledger entries land in two databases: no transaction spans them.",
+        "fails": "api-paid",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "ledger",
+            "type": "database",
+            "x": 720,
+            "y": -240,
+            "name": "Ledger DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          },
+          {
+            "from": "app",
+            "to": "ledger"
+          }
+        ]
+      },
+      {
+        "name": "Webhooks never arrive",
+        "why": "Nothing connects the provider to the Service, so no payment is ever confirmed.",
+        "fails": "api-paid",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          }
+        ]
+      },
+      {
+        "name": "The customer waits for the provider",
+        "why": "The Service calls the provider before answering: when the provider is down, nobody can pay.",
+        "fails": "provider-down",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          },
+          {
+            "from": "app",
+            "to": "psp"
+          }
+        ]
+      },
+      {
+        "name": "Sized for the average only",
+        "why": "One database shard is enough for the evening, not for the Diwali sale.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every Service is in one zone: when it goes dark, nothing answers.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 1
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "The database has no standby: when it crashes, payments stop for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": false,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          }
+        ]
+      },
+      {
+        "name": "Write-back cache in front of the ledger",
+        "why": "The cache confirms payments and writes them later: a crash loses money the customers already paid.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 600,
+            "y": -160,
+            "name": "Cache",
+            "config": {
+              "size": "cache.m5.large",
+              "writePolicy": "back",
+              "replica": true
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          },
+          {
+            "from": "app",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "No limit per client",
+        "why": "The gateway lets one client send as much as it likes: a bot's four-times traffic fills the servers and real customers' payments fail.",
+        "fails": "card-testing",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "gw",
+            "type": "apigw",
+            "x": 240,
+            "y": -160,
+            "name": "API gateway",
+            "config": {
+              "rateLimit": "off",
+              "perClientRps": 20
+            }
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 3,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "m5.large",
+              "count": 4,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          },
+          {
+            "from": "clients",
+            "to": "gw"
+          },
+          {
+            "from": "gw",
+            "to": "lb"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Payments service",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 12,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Payments DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 8,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "payments",
+                    "fields": [
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "order_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "idempotency_key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "amount",
+                        "type": "int"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      }
+                    ],
+                    "key": [
+                      "payment_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "idempotency_key"
+                        ],
+                        "kind": "unique"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "ledger_entries",
+                    "fields": [
+                      {
+                        "name": "entry_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "payment_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "account",
+                        "type": "string"
+                      },
+                      {
+                        "name": "debit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "credit",
+                        "type": "int"
+                      },
+                      {
+                        "name": "at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "entry_id"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 240,
+            "name": "Charges to make",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 240,
+            "name": "Charge workers",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "psp",
+            "type": "external",
+            "x": 0,
+            "y": 240,
+            "name": "Payment provider",
+            "config": {
+              "preset": "payments",
+              "latencyMs": 400,
+              "limitRps": 5000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "psp"
+          },
+          {
+            "from": "psp",
+            "to": "lb"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [],
+    "mutantsAllowedWhy": {},
+    "rubric": {
+      "fr": [
+        {
+          "label": "Pay by UPI or card; confirm the order only when paid",
+          "keys": [
+            "upi",
+            "card",
+            "pay for",
+            "checkout",
+            "payment"
+          ]
+        },
+        {
+          "label": "Never charge twice (idempotency)",
+          "keys": [
+            "twice",
+            "double",
+            "idempoten",
+            "duplicate",
+            "exactly once",
+            "only once",
+            "never charges",
+            "never charge",
+            "charged again",
+            "charges the customer again",
+            "charge again",
+            "retry is safe",
+            "safe to retry"
+          ]
+        },
+        {
+          "label": "Refunds, full or part",
+          "keys": [
+            "refund",
+            "money goes back",
+            "money back",
+            "return the money",
+            "give back",
+            "reverse"
+          ]
+        },
+        {
+          "label": "A ledger that matches the gateway",
+          "keys": [
+            "ledger",
+            "reconcil",
+            "books",
+            "accounting",
+            "double entry",
+            "double-entry"
+          ]
+        },
+        {
+          "label": "Handle unknown / timed-out payments",
+          "keys": [
+            "unknown",
+            "pending",
+            "timeout",
+            "time out",
+            "timed out",
+            "checking",
+            "no response"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.95,
+          99.999
+        ],
+        "p99": [
+          100,
+          2000
+        ],
+        "consistency": "strong",
+        "readsPerWrite": [
+          0.5,
+          5
+        ]
+      },
+      "est": [
+        {
+          "id": "avg",
+          "label": "Payments a second on average",
+          "unit": "/s",
+          "answer": 115,
+          "tol": 3,
+          "how": "1 crore a day ÷ 86,400"
+        },
+        {
+          "id": "peak",
+          "label": "Payments a second at dinner",
+          "unit": "/s",
+          "answer": 500,
+          "tol": 3,
+          "how": "about 4× the average"
+        },
+        {
+          "id": "ledger",
+          "label": "New ledger data a day",
+          "unit": "GB",
+          "answer": 10,
+          "tol": 3,
+          "how": "2–4 crore rows × 300 bytes"
+        }
+      ],
+      "api": [
+        {
+          "label": "Create a payment (with an idempotency key)",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?payments/?$"
+        },
+        {
+          "label": "Payment status",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?payments/[^/]+"
+        },
+        {
+          "label": "Refund",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?(payments/[^/]+/)?refunds?"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "idem-2",
+          "q": "The app retries \"Pay ₹480\" after a timeout. How do you not charge twice?",
+          "options": [
+            "Check whether the customer paid this amount in the last minute",
+            "An idempotency key per order: a repeat returns the first payment",
+            "Let it charge, then refund the duplicate in the nightly check"
+          ],
+          "answer": 1,
+          "why": "Timeouts don't say whether the payment went through, so clients must retry; the key makes the retry return the original result. Matching on amount and time blocks real second orders, and refunding later still charges the customer twice."
+        },
+        {
+          "id": "ledger-2",
+          "q": "How is money recorded?",
+          "options": [
+            "A balance column per account, updated in place",
+            "A status column on the payment row, updated as it changes",
+            "Double entry: a debit and a credit, only ever added"
+          ],
+          "answer": 2,
+          "why": "An append-only ledger keeps the full history, and its entries always balance, so totals can be checked and explained. A balance changed in place loses how it got there."
+        },
+        {
+          "id": "recon-2",
+          "q": "Your records and the gateway's report disagree at the end of the day. What do you do?",
+          "options": [
+            "Reconcile: match the report and add correcting entries",
+            "Trust your own records: they were written first",
+            "Overwrite your own records with the gateway's numbers"
+          ],
+          "answer": 0,
+          "why": "The gateway has the final word on money that moved, but blindly overwriting hides your own bugs. Daily reconciliation finds each gap, and corrections are new entries, so history stays intact."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "Money: what must never happen twice, and what must never be lost?"
+      },
+      {
+        "step": "estimates",
+        "x": "Volume is small (hundreds a second). The hard part is correctness, but work out the ledger growth too."
+      },
+      {
+        "step": "api",
+        "x": "POST /payments with an Idempotency-Key header, the amount taken from the order, never from the app."
+      },
+      {
+        "step": "design",
+        "x": "Most queries here are writes, so a cache helps little. Size the database for the writes."
+      },
+      {
+        "step": "design",
+        "x": "If you do add a cache, keep it write-through: a write-back cache that crashes loses payments it had already confirmed."
+      },
+      {
+        "step": "design",
+        "x": "Spread the Service over two or three zones and give the database a Multi-AZ standby. Don't make the customer wait for the provider: save the payment, answer, and charge from a queue; unknown payments get settled by a background check, never by charging again."
+      }
+    ]
+  }
+}

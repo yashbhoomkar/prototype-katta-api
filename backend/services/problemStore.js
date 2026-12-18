@@ -26,7 +26,7 @@ const loadProblems = (dir, articleStore) => {
         // a missing article is skipped, not thrown on: checkCrossRefs reports it with the other dangling links ("Link check failed"), so it is listed once and with them
         articles: related.articles.flatMap((s) => {
           const a = articleStore.bySlug.get(s)
-          return a ? [{ slug: a.slug, type: a.type, title: a.title }] : []
+          return a ? [{ slug: a.slug, section: a.section, title: a.title }] : []
         }),
         // related.problems was checked in the problem load, so every slug is in bySlug
         problems: (related.problems || []).map((s) => problemCard(bySlug.get(s))),

@@ -11,25 +11,36 @@ const sessionCookieOptions = (secure) => ({ httpOnly: true, sameSite: 'lax', sec
 
 // the secret is injected so tests and prod can use different keys
 // secure must match sign-in so the re-set cookie replaces the original instead of sitting beside it
-const createRequireAuth = (sessionSecret, secure = false) => {
+// WHY one resolver behind two middlewares: "who is signed in" must be decided the same way whether the route insists (requireAuth) or only
+// wants to know (optionalAuth), so a rule fixed in one (expiry, deleted user, cookie renewal) can never be missed in the other
+const createResolver = (sessionSecret, secure) => {
   const sessions = createSessionService(sessionSecret)
 
-  return async (req, res, next) => {
+  // returns the user, or null when the request is signed out; a database failure throws (our fault, not a signed-out reader)
+  return async (req, res) => {
     const token = req.cookies && req.cookies[COOKIE_NAME]
     // no cookie means signed out (sign-in is optional, so this is a normal case)
-    if (!token) return res.status(401).json({ error: 'Signed out' })
+    if (!token) return null
+    const session = await sessions.findSession(token)
+    // unknown, expired or signed-out sessions all look the same to the client: signed out
+    if (!session) return null
+    const user = await User.findById(session.userId)
+    // a session for a deleted user must not grant access
+    if (!user) return null
+    // the cookie's maxAge was fixed at sign-in, so when the row is extended the cookie is re-set (same token) or the browser would drop it at day 30
+    if (await sessions.renewIfDue(session)) {
+      res.cookie(COOKIE_NAME, token, { ...sessionCookieOptions(secure), maxAge: session.expiresAt.getTime() - Date.now() })
+    }
+    return user
+  }
+}
 
+const createRequireAuth = (sessionSecret, secure = false) => {
+  const resolve = createResolver(sessionSecret, secure)
+  return async (req, res, next) => {
     try {
-      const session = await sessions.findSession(token)
-      // unknown, expired or signed-out sessions all look the same to the client: signed out
-      if (!session) return res.status(401).json({ error: 'Signed out' })
-      const user = await User.findById(session.userId)
-      // a session for a deleted user must not grant access
+      const user = await resolve(req, res)
       if (!user) return res.status(401).json({ error: 'Signed out' })
-      // the cookie's maxAge was fixed at sign-in, so when the row is extended the cookie is re-set (same token) or the browser would drop it at day 30
-      if (await sessions.renewIfDue(session)) {
-        res.cookie(COOKIE_NAME, token, { ...sessionCookieOptions(secure), maxAge: session.expiresAt.getTime() - Date.now() })
-      }
       req.user = user
       next()
     } catch (err) {
@@ -39,4 +50,19 @@ const createRequireAuth = (sessionSecret, secure = false) => {
   }
 }
 
-module.exports = { createRequireAuth, COOKIE_NAME, sessionCookieOptions }
+// like requireAuth but never refuses: it sets req.user for a signed-in request and leaves it unset otherwise
+// WHY: the article route serves every reader, and only chooses how much of a paid article to send (the full text or the preview)
+const createOptionalAuth = (sessionSecret, secure = false) => {
+  const resolve = createResolver(sessionSecret, secure)
+  return async (req, res, next) => {
+    try {
+      const user = await resolve(req, res)
+      if (user) req.user = user
+      next()
+    } catch (err) {
+      next(err)
+    }
+  }
+}
+
+module.exports = { createRequireAuth, createOptionalAuth, COOKIE_NAME, sessionCookieOptions }

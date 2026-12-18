@@ -1,0 +1,2173 @@
+{
+  "section": "interview-questions",
+  "slug": "notifications",
+  "group": "medium",
+  "no": "QUESTION // 11",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design a notification service",
+  "dek": "Zotato sends login OTPs, \"your order is on the way\" updates and a Diwali offer to 5 crore people, by push, SMS and email. Build one service that sends them all, where an OTP is never stuck behind a promotion and nobody gets the same message twice.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Send by push, SMS and email, from one API, using templates in several languages.",
+        "Three kinds of message: OTPs (seconds matter), order updates (within a few seconds), promotions (within the hour is fine).",
+        "Respect each person's choices: opt-outs, quiet hours, a cap on promotions.",
+        "Know what happened to each message: sent, delivered, failed, and why.",
+        "Out of scope here: choosing who gets a campaign (the marketing team's tool), and in-app inboxes."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Speed",
+          "OTPs out in under 2 seconds, order updates in under 5, even during a promotion"
+        ],
+        [
+          "No duplicates",
+          "A retried request never sends the same message twice"
+        ],
+        [
+          "Reliability",
+          "One provider down doesn't stop OTPs"
+        ],
+        [
+          "Scale",
+          "6 crore order updates and 20 lakh OTPs a day, plus promotions to 5 crore people at once"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Order updates: 1 crore orders a day × about 6 updates each is 6 crore a day, about 700 a second on average and 2,000 at dinner.",
+        "OTPs: 20 lakh a day is about 23 a second. Tiny, but each one has a person waiting.",
+        "A Diwali promotion to 5 crore people. Sent over an hour, that's about 14,000 a second, seven times the dinner peak of order updates, all of it waiting in the bulk lane.",
+        "SMS costs money per message and providers limit how fast you may send; push is free but needs a valid token per device. Both shape the design."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Event: `id` (from the caller), `user_id`, `template`, `data`, `priority`, `collapse_key` (optional, e.g. the order id).",
+        "Preferences: per person, channels allowed, quiet hours, language, promotion cap.",
+        "Device: `user_id`, `push_token`, `platform`, `last_seen`.",
+        "Delivery: `event_id`, `channel`, `provider`, `status`, `attempts`, `error`."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "POST /notify   { \"id\": \"ev_7\", \"user\": \"u_42\", \"template\": \"order_on_the_way\",\n                \"data\": { \"order\": \"#91\", \"rider\": \"Imran\" }, \"priority\": \"normal\", \"collapse_key\": \"order_91\" }\n               → 202 { \"id\": \"ev_7\" }\nGET  /notify/ev_7  → 200 { \"push\": \"delivered\", \"sms\": \"skipped (push delivered)\" }",
+      "say": "Send one event and get its id back at once; the service picks channels and sends. Ask later what happened to it."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "notify-flow",
+      "cap": "Services send events to the notification API. It checks each person's preferences, then puts each message in the lane for its priority. Channel workers take urgent first and send through push, SMS and email providers."
+    },
+    {
+      "t": "p",
+      "x": "The API answers as soon as the event is checked and queued. Everything slow (providers, retries) happens behind the lanes, so a slow SMS provider never slows the order service that asked for the message."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Lanes, so the OTP doesn't wait"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "ONE QUEUE FOR EVERYTHING",
+      "what": "Every message goes on one queue, and workers send them in order.",
+      "use": "Simple, and fine until the first big promotion.",
+      "avoid": "At 8 pm marketing queues 5 crore Diwali messages. An OTP queued a second later waits behind all of them, and the customer can't log in for an hour.",
+      "ex": "Ananya taps \"Send OTP\" three times during the Diwali blast. Three OTPs arrive 50 minutes later, all expired.",
+      "like": "A single billing counter: you hold one bottle of water, and the person ahead is buying for a whole wedding."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "A LANE PER PRIORITY",
+      "what": "Separate queues for urgent, normal and bulk, each with its own workers or a strict rule that workers take urgent first. The bulk lane is drained at a set rate so it can't swamp providers.",
+      "use": "OTPs and order updates go out in seconds whatever marketing is doing.",
+      "avoid": "The bulk lane can wait a long time; that's acceptable for promotions, and the rate is a setting, not an accident.",
+      "ex": "The Diwali blast drains over an hour; Ananya's OTP goes into the empty urgent lane and arrives in 2 seconds.",
+      "like": "An express counter for a few items, open no matter how long the main queue is."
+    },
+    {
+      "t": "fig",
+      "id": "lanes",
+      "cap": "The bulk lane holds 5 crore promotions, drained over about an hour. An OTP arrives in the middle of it, goes into the empty urgent lane and is sent in about 2 seconds."
+    },
+    {
+      "t": "h2",
+      "x": "Never twice, and never out of date"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The caller gives each event an id. If the order service retries after a timeout, the API sees the id, finds it already queued, and does nothing new.",
+        "Channel workers record each event and channel as they send, and skip any already marked sent. A crash between sending and recording can still send one duplicate; providers are at-least-once too, so we cut duplicates down rather than promise none. Push providers also take a collapse key and show only the newest message for it.",
+        "Order updates replace each other: if \"rider assigned\" is still waiting when \"on the way\" arrives with the same collapse key, send only \"on the way\". Nobody needs both."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Respecting people"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Check opt-outs and quiet hours before queuing, so little waits in a lane only to be dropped. Bulk messages wait longer, so the bulk worker checks again just before sending.",
+        "Promotions don't go out late at night, and promotional SMS must follow India's rules (TRAI's DLT: registered sender ids and templates, and the national do-not-disturb list).",
+        "Cap promotions per person per week, so one person isn't hit by five campaigns in a day.",
+        "Pick channels in order: push first (free, instant); SMS only for what must reach someone without the app, like OTPs."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When parts fail"
+    },
+    {
+      "t": "list",
+      "items": [
+        "An SMS provider is slow or down: after a few failures, switch OTPs to a second provider. Keep two from the start.",
+        "A provider rejects a push token as no longer valid: delete it, so the next message isn't wasted on it.",
+        "Temporary errors: retry with growing waits and a little randomness. After a few tries, park the message for a look instead of retrying for ever.",
+        "The notification service itself is down: callers keep their events (an outbox on their side) and send them when it's back. OTPs are re-requested by the person anyway."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: one API in front of the providers, a queue, templates, preferences, retries.",
+        "Senior: priority lanes and the promotion numbers, ids against duplicates, collapse keys, quiet hours and opt-outs before queuing.",
+        "Lead: provider failover, rate limits from providers, delivery tracking and dead tokens, the rules for promotional SMS in India."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"Send at the best time for each person?\" Store a send-after time with each bulk message; the bulk worker skips messages that aren't due.",
+            "\"How do you know a push was read?\" The app reports opens; providers only report delivery to the device, sometimes not even that.",
+            "\"A template has a mistake and 10 lakh are queued?\" A switch to pause a campaign's messages in the bulk lane, checked by workers before sending.",
+            "\"Several devices?\" Send push to each active device; collapse keys stop the same update stacking up on each.",
+            "\"How do you test it?\" Fake providers that fail, slow down and return bad tokens, then check that OTPs still meet their target during a promotion."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "A promotion blast is a burst a queue can hold, if what's behind it drains at a steady rate. The Monday sync challenge is the same idea.",
+      "to": "problems/challenge/monday-sync",
+      "go": "Try the Monday sync challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends notifications from the company's other services: OTPs by SMS (a person is waiting), order updates by push, and a few status checks. At 8 pm a promotion goes to 5 crore phones. Every notification is recorded first, then sent by the SMS or push provider just after.",
+    "entities": {
+      "notifications": {
+        "rows": 10000000000,
+        "rowBytes": 400,
+        "growthPerDay": 60000000,
+        "fields": {
+          "notification_id": "string",
+          "user_id": "string",
+          "channel": "string",
+          "body": "text",
+          "status": "string",
+          "sent_at": "time"
+        },
+        "sample": [
+          {
+            "notification_id": "n0",
+            "user_id": "u2",
+            "channel": "push",
+            "body": "Your order is on its way",
+            "status": "sent",
+            "sent_at": "2026-11-10T19:58:00Z"
+          },
+          {
+            "notification_id": "n7",
+            "user_id": "u3",
+            "channel": "sms",
+            "body": "OTP 1100",
+            "status": "sent",
+            "sent_at": "2026-11-10T19:59:00Z"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "body": [
+        "text",
+        "message",
+        "content"
+      ],
+      "channel": [
+        "type",
+        "via",
+        "medium"
+      ]
+    },
+    "operations": [
+      {
+        "id": "otp",
+        "name": "Send an OTP by SMS",
+        "kind": "write",
+        "share": 0.25,
+        "sample": true,
+        "request": {
+          "method": "POST",
+          "path": "/v1/notifications",
+          "body": {
+            "notification_id": "n1",
+            "user_id": "u1",
+            "channel": "sms",
+            "body": "OTP 4821"
+          }
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "notifications",
+            "unique": [
+              "notification_id"
+            ],
+            "values": {
+              "notification_id": "n1",
+              "user_id": "u1",
+              "channel": "sms",
+              "body": "OTP 4821",
+              "status": "queued",
+              "sent_at": null
+            }
+          },
+          {
+            "id": "s2",
+            "op": "call",
+            "preset": "sms",
+            "label": "Sending the SMS",
+            "timing": "defer",
+            "withinSec": 60
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "notification_id": "$s1.notification_id",
+            "status": "$s1.status"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 500
+        },
+        "durable": true,
+        "effect": "once",
+        "idempotencyField": "notification_id"
+      },
+      {
+        "id": "push",
+        "name": "Send a push notification",
+        "kind": "write",
+        "share": 0.7,
+        "request": {
+          "method": "POST",
+          "path": "/v1/notifications",
+          "body": {
+            "notification_id": "n2",
+            "user_id": "u1",
+            "channel": "push",
+            "body": "Your biryani is out for delivery"
+          }
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "notifications",
+            "unique": [
+              "notification_id"
+            ],
+            "values": {
+              "notification_id": "n2",
+              "user_id": "u1",
+              "channel": "push",
+              "body": "Your biryani is out for delivery",
+              "status": "queued",
+              "sent_at": null
+            }
+          },
+          {
+            "id": "s2",
+            "op": "call",
+            "preset": "push",
+            "label": "Sending the push",
+            "timing": "defer",
+            "withinSec": 1800
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "notification_id": "$s1.notification_id",
+            "status": "$s1.status"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 500
+        },
+        "durable": true,
+        "effect": "once",
+        "idempotencyField": "notification_id"
+      },
+      {
+        "id": "status",
+        "name": "What happened to a notification",
+        "kind": "read",
+        "share": 0.05,
+        "request": {
+          "method": "GET",
+          "path": "/v1/notifications/n7"
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "get",
+            "entity": "notifications",
+            "by": {
+              "notification_id": "n7"
+            },
+            "fields": [
+              "status",
+              "sent_at"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "status": "$s1.status",
+            "sent_at": "$s1.sent_at"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-otp",
+        "name": "An OTP by SMS",
+        "desc": "An OTP for u1 is recorded and queued; the response comes back at once and the SMS goes out just after.",
+        "sample": true,
+        "op": "otp"
+      },
+      {
+        "id": "api-push",
+        "name": "An order update by push",
+        "desc": "An order update for u1 is recorded and queued for the push provider.",
+        "op": "push"
+      },
+      {
+        "id": "api-status",
+        "name": "What happened to n7",
+        "desc": "The caller asks what happened to notification n7.",
+        "op": "status"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "700 notifications a second: order updates and OTPs.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 700,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The dinner peak",
+        "desc": "2,000 a second for an hour from 8 pm. Nothing may be sent twice or lost.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 2000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "noDuplicates"
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "promo",
+        "name": "A promotion to 5 crore people",
+        "desc": "At 8 pm marketing sends a promotion: 14,000 notifications a second for 15 minutes. OTPs still have to arrive within a minute; the promotion may take up to 15 minutes. The push provider takes at most 8,000 a second.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 14000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          {
+            "kind": "completes",
+            "op": "otp",
+            "withinSec": 60
+          },
+          {
+            "kind": "completes",
+            "op": "push",
+            "withinSec": 900
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "sms-down",
+        "name": "The SMS provider goes down",
+        "desc": "At 8:10 pm the SMS provider stops answering for 10 minutes. The OTPs wait and go out when it is back; nothing else slows down.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 2000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "externalDown",
+            "preset": "sms",
+            "minutes": 10
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes",
+            "op": "otp",
+            "withinSec": 900
+          },
+          {
+            "kind": "completes",
+            "op": "push",
+            "withinSec": 120
+          }
+        ]
+      },
+      {
+        "id": "sms-slow",
+        "name": "The SMS provider slows down",
+        "desc": "At 8:10 pm the SMS provider takes five times as long to answer, for 15 minutes. OTPs may wait; pushes must not.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 2000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "slow",
+            "type": "external",
+            "preset": "sms",
+            "factor": 5,
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes",
+            "op": "otp",
+            "withinSec": 1800
+          },
+          {
+            "kind": "completes",
+            "op": "push",
+            "withinSec": 120
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. Notifications may slow down; none may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 2000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "completes",
+            "withinSec": 600
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 2000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (700 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 700,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 21000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        },
+        {
+          "id": "sms",
+          "type": "external",
+          "x": 1200,
+          "y": -160,
+          "name": "SMS provider",
+          "config": {
+            "preset": "sms",
+            "latencyMs": 800,
+            "limitRps": 6000,
+            "errorPct": 1,
+            "pricePerCall": 0
+          }
+        },
+        {
+          "id": "pushp",
+          "type": "external",
+          "x": 1200,
+          "y": 160,
+          "name": "Push provider",
+          "config": {
+            "preset": "push",
+            "latencyMs": 200,
+            "limitRps": 8000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "locked": [
+      "sms",
+      "pushp"
+    ],
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Notification API",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 8,
+            "zones": 2
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 720,
+          "y": 160,
+          "name": "Notifications DB",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "shards": 4,
+            "schema": {
+              "tables": [
+                {
+                  "name": "notifications",
+                  "fields": [
+                    {
+                      "name": "notification_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "user_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "channel",
+                      "type": "string"
+                    },
+                    {
+                      "name": "body",
+                      "type": "text"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "sent_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "notification_id"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "qo",
+          "type": "queue",
+          "x": 720,
+          "y": -160,
+          "name": "OTPs to send",
+          "config": {}
+        },
+        {
+          "id": "qp",
+          "type": "queue",
+          "x": 720,
+          "y": 0,
+          "name": "Pushes to send",
+          "config": {}
+        },
+        {
+          "id": "wo",
+          "type": "server",
+          "x": 960,
+          "y": -160,
+          "name": "OTP senders",
+          "config": {
+            "size": "m5.large",
+            "count": 15,
+            "zones": 2,
+            "timeoutMs": 3000
+          }
+        },
+        {
+          "id": "wp",
+          "type": "server",
+          "x": 960,
+          "y": 0,
+          "name": "Push senders",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 6,
+            "zones": 2
+          }
+        },
+        {
+          "id": "sms",
+          "type": "external",
+          "x": 1200,
+          "y": -160,
+          "name": "SMS provider",
+          "config": {
+            "preset": "sms",
+            "latencyMs": 800,
+            "limitRps": 6000,
+            "errorPct": 1,
+            "pricePerCall": 0
+          }
+        },
+        {
+          "id": "pushp",
+          "type": "external",
+          "x": 1200,
+          "y": 160,
+          "name": "Push provider",
+          "config": {
+            "preset": "push",
+            "latencyMs": 200,
+            "limitRps": 8000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "db"
+        },
+        {
+          "from": "app",
+          "to": "qo",
+          "carries": [
+            "otp"
+          ]
+        },
+        {
+          "from": "app",
+          "to": "qp",
+          "carries": [
+            "push"
+          ]
+        },
+        {
+          "from": "qo",
+          "to": "wo"
+        },
+        {
+          "from": "qp",
+          "to": "wp"
+        },
+        {
+          "from": "wo",
+          "to": "sms"
+        },
+        {
+          "from": "wp",
+          "to": "pushp"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "Notifications without an id",
+        "why": "The table is keyed by the user, so a retried request can't be recognised and a notification can't be found.",
+        "fails": "api-otp",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Notification API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 160,
+            "name": "Notifications DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "notifications",
+                    "fields": [
+                      {
+                        "name": "notification_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "channel",
+                        "type": "string"
+                      },
+                      {
+                        "name": "body",
+                        "type": "text"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "sent_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "user_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "qo",
+            "type": "queue",
+            "x": 720,
+            "y": -160,
+            "name": "OTPs to send",
+            "config": {}
+          },
+          {
+            "id": "qp",
+            "type": "queue",
+            "x": 720,
+            "y": 0,
+            "name": "Pushes to send",
+            "config": {}
+          },
+          {
+            "id": "wo",
+            "type": "server",
+            "x": 960,
+            "y": -160,
+            "name": "OTP senders",
+            "config": {
+              "size": "m5.large",
+              "count": 20,
+              "zones": 2,
+              "timeoutMs": 3000
+            }
+          },
+          {
+            "id": "wp",
+            "type": "server",
+            "x": 960,
+            "y": 0,
+            "name": "Push senders",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "sms",
+            "type": "external",
+            "x": 1200,
+            "y": -160,
+            "name": "SMS provider",
+            "config": {
+              "preset": "sms",
+              "latencyMs": 800,
+              "limitRps": 6000,
+              "errorPct": 1,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "pushp",
+            "type": "external",
+            "x": 1200,
+            "y": 160,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 8000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "qo",
+            "carries": [
+              "otp"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "qp",
+            "carries": [
+              "push"
+            ]
+          },
+          {
+            "from": "qo",
+            "to": "wo"
+          },
+          {
+            "from": "qp",
+            "to": "wp"
+          },
+          {
+            "from": "wo",
+            "to": "sms"
+          },
+          {
+            "from": "wp",
+            "to": "pushp"
+          }
+        ]
+      },
+      {
+        "name": "No queue",
+        "why": "The API calls the providers before answering: a promotion makes everyone wait, and a provider outage fails the calls.",
+        "fails": "promo",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Notification API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 160,
+            "name": "Notifications DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "notifications",
+                    "fields": [
+                      {
+                        "name": "notification_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "channel",
+                        "type": "string"
+                      },
+                      {
+                        "name": "body",
+                        "type": "text"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "sent_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "notification_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sms",
+            "type": "external",
+            "x": 1200,
+            "y": -160,
+            "name": "SMS provider",
+            "config": {
+              "preset": "sms",
+              "latencyMs": 800,
+              "limitRps": 6000,
+              "errorPct": 1,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "pushp",
+            "type": "external",
+            "x": 1200,
+            "y": 160,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 8000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "sms"
+          },
+          {
+            "from": "app",
+            "to": "pushp"
+          }
+        ]
+      },
+      {
+        "name": "One queue for everything",
+        "why": "OTPs wait behind the promotion in the same queue.",
+        "fails": "promo",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Notification API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 160,
+            "name": "Notifications DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "notifications",
+                    "fields": [
+                      {
+                        "name": "notification_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "channel",
+                        "type": "string"
+                      },
+                      {
+                        "name": "body",
+                        "type": "text"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "sent_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "notification_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "qo",
+            "type": "queue",
+            "x": 720,
+            "y": -160,
+            "name": "OTPs to send",
+            "config": {}
+          },
+          {
+            "id": "wo",
+            "type": "server",
+            "x": 960,
+            "y": -160,
+            "name": "Senders",
+            "config": {
+              "size": "m5.large",
+              "count": 20,
+              "zones": 2,
+              "timeoutMs": 3000
+            }
+          },
+          {
+            "id": "sms",
+            "type": "external",
+            "x": 1200,
+            "y": -160,
+            "name": "SMS provider",
+            "config": {
+              "preset": "sms",
+              "latencyMs": 800,
+              "limitRps": 6000,
+              "errorPct": 1,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "pushp",
+            "type": "external",
+            "x": 1200,
+            "y": 160,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 8000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "qo"
+          },
+          {
+            "from": "qo",
+            "to": "wo"
+          },
+          {
+            "from": "wo",
+            "to": "sms"
+          },
+          {
+            "from": "wo",
+            "to": "pushp"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every API server is in one zone: when it goes dark, nothing answers.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Notification API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 8,
+              "zones": 1
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 160,
+            "name": "Notifications DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "notifications",
+                    "fields": [
+                      {
+                        "name": "notification_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "channel",
+                        "type": "string"
+                      },
+                      {
+                        "name": "body",
+                        "type": "text"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "sent_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "notification_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "qo",
+            "type": "queue",
+            "x": 720,
+            "y": -160,
+            "name": "OTPs to send",
+            "config": {}
+          },
+          {
+            "id": "qp",
+            "type": "queue",
+            "x": 720,
+            "y": 0,
+            "name": "Pushes to send",
+            "config": {}
+          },
+          {
+            "id": "wo",
+            "type": "server",
+            "x": 960,
+            "y": -160,
+            "name": "OTP senders",
+            "config": {
+              "size": "m5.large",
+              "count": 20,
+              "zones": 2,
+              "timeoutMs": 3000
+            }
+          },
+          {
+            "id": "wp",
+            "type": "server",
+            "x": 960,
+            "y": 0,
+            "name": "Push senders",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "sms",
+            "type": "external",
+            "x": 1200,
+            "y": -160,
+            "name": "SMS provider",
+            "config": {
+              "preset": "sms",
+              "latencyMs": 800,
+              "limitRps": 6000,
+              "errorPct": 1,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "pushp",
+            "type": "external",
+            "x": 1200,
+            "y": 160,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 8000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "qo",
+            "carries": [
+              "otp"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "qp",
+            "carries": [
+              "push"
+            ]
+          },
+          {
+            "from": "qo",
+            "to": "wo"
+          },
+          {
+            "from": "qp",
+            "to": "wp"
+          },
+          {
+            "from": "wo",
+            "to": "sms"
+          },
+          {
+            "from": "wp",
+            "to": "pushp"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "The database has no standby: when it crashes, notifications can't be recorded for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Notification API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 8,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 160,
+            "name": "Notifications DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": false,
+              "shards": 4,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "notifications",
+                    "fields": [
+                      {
+                        "name": "notification_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "channel",
+                        "type": "string"
+                      },
+                      {
+                        "name": "body",
+                        "type": "text"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "sent_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "notification_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "qo",
+            "type": "queue",
+            "x": 720,
+            "y": -160,
+            "name": "OTPs to send",
+            "config": {}
+          },
+          {
+            "id": "qp",
+            "type": "queue",
+            "x": 720,
+            "y": 0,
+            "name": "Pushes to send",
+            "config": {}
+          },
+          {
+            "id": "wo",
+            "type": "server",
+            "x": 960,
+            "y": -160,
+            "name": "OTP senders",
+            "config": {
+              "size": "m5.large",
+              "count": 20,
+              "zones": 2,
+              "timeoutMs": 3000
+            }
+          },
+          {
+            "id": "wp",
+            "type": "server",
+            "x": 960,
+            "y": 0,
+            "name": "Push senders",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "sms",
+            "type": "external",
+            "x": 1200,
+            "y": -160,
+            "name": "SMS provider",
+            "config": {
+              "preset": "sms",
+              "latencyMs": 800,
+              "limitRps": 6000,
+              "errorPct": 1,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "pushp",
+            "type": "external",
+            "x": 1200,
+            "y": 160,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 8000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "qo",
+            "carries": [
+              "otp"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "qp",
+            "carries": [
+              "push"
+            ]
+          },
+          {
+            "from": "qo",
+            "to": "wo"
+          },
+          {
+            "from": "qp",
+            "to": "wp"
+          },
+          {
+            "from": "wo",
+            "to": "sms"
+          },
+          {
+            "from": "wp",
+            "to": "pushp"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Notification API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 160,
+            "name": "Notifications DB",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 8,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "notifications",
+                    "fields": [
+                      {
+                        "name": "notification_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "user_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "channel",
+                        "type": "string"
+                      },
+                      {
+                        "name": "body",
+                        "type": "text"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "sent_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "notification_id"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          },
+          {
+            "id": "qo",
+            "type": "queue",
+            "x": 720,
+            "y": -160,
+            "name": "OTPs to send",
+            "config": {}
+          },
+          {
+            "id": "qp",
+            "type": "queue",
+            "x": 720,
+            "y": 0,
+            "name": "Pushes to send",
+            "config": {}
+          },
+          {
+            "id": "wo",
+            "type": "server",
+            "x": 960,
+            "y": -160,
+            "name": "OTP senders",
+            "config": {
+              "size": "m5.large",
+              "count": 20,
+              "zones": 2,
+              "timeoutMs": 3000
+            }
+          },
+          {
+            "id": "wp",
+            "type": "server",
+            "x": 960,
+            "y": 0,
+            "name": "Push senders",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 20,
+              "zones": 2
+            }
+          },
+          {
+            "id": "sms",
+            "type": "external",
+            "x": 1200,
+            "y": -160,
+            "name": "SMS provider",
+            "config": {
+              "preset": "sms",
+              "latencyMs": 800,
+              "limitRps": 6000,
+              "errorPct": 1,
+              "pricePerCall": 0
+            }
+          },
+          {
+            "id": "pushp",
+            "type": "external",
+            "x": 1200,
+            "y": 160,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 8000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "qo",
+            "carries": [
+              "otp"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "qp",
+            "carries": [
+              "push"
+            ]
+          },
+          {
+            "from": "qo",
+            "to": "wo"
+          },
+          {
+            "from": "qp",
+            "to": "wp"
+          },
+          {
+            "from": "wo",
+            "to": "sms"
+          },
+          {
+            "from": "wp",
+            "to": "pushp"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "engine:db:dynamodb",
+      "engine:db:cassandra"
+    ],
+    "mutantsAllowedWhy": {
+      "engine:db:dynamodb": "DynamoDB is an equally good store for delivery records.",
+      "engine:db:cassandra": "Cassandra is an equally good store for delivery records."
+    },
+    "rubric": {
+      "fr": [
+        {
+          "label": "Send by push, SMS and email from one API",
+          "keys": [
+            "push",
+            "sms",
+            "email",
+            "channel"
+          ]
+        },
+        {
+          "label": "Templates in several languages",
+          "keys": [
+            "template",
+            "language",
+            "locali",
+            "translat"
+          ]
+        },
+        {
+          "label": "Priorities: OTPs first, promotions can wait",
+          "keys": [
+            "priority",
+            "priorit",
+            "otp",
+            "urgent",
+            "promotions can wait",
+            "marketing can wait"
+          ]
+        },
+        {
+          "label": "Respect opt-outs, quiet hours and caps",
+          "keys": [
+            "opt-out",
+            "opt out",
+            "opted out",
+            "unsubscrib",
+            "quiet hour",
+            "do not disturb",
+            "dnd",
+            "preference",
+            "frequency cap",
+            "cap on"
+          ]
+        },
+        {
+          "label": "Track status: sent, delivered, failed",
+          "keys": [
+            "delivery status",
+            "message status",
+            "delivered",
+            "delivery report",
+            "track",
+            "failed",
+            "bounce"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          100,
+          2000
+        ],
+        "consistency": "eventual",
+        "readsPerWrite": [
+          0.5,
+          10
+        ]
+      },
+      "est": [
+        {
+          "id": "orders",
+          "label": "Order updates a second at dinner",
+          "unit": "/s",
+          "answer": 2000,
+          "tol": 3,
+          "how": "1 crore orders × 6 updates ÷ 86,400 ≈ 700; ~3× at dinner"
+        },
+        {
+          "id": "otp",
+          "label": "OTPs a second",
+          "unit": "/s",
+          "answer": 23,
+          "tol": 3,
+          "how": "20 lakh a day ÷ 86,400"
+        },
+        {
+          "id": "promo",
+          "label": "Promotion rate (5 crore in an hour)",
+          "unit": "/s",
+          "answer": 14000,
+          "tol": 3,
+          "how": "5 crore ÷ 3,600 s"
+        }
+      ],
+      "api": [
+        {
+          "label": "Send a notification",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?(notify|notifications|messages|send)/?$"
+        },
+        {
+          "label": "Check its status",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(notify|notifications|messages)/[^/]+"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "provider-2",
+          "q": "The SMS provider is down for 10 minutes. What happens?",
+          "options": [
+            "The send fails, and the calling service has to retry it later",
+            "Retry with growing gaps, then switch to a second provider",
+            "Send the same message by email instead, straight away"
+          ],
+          "answer": 1,
+          "why": "Outside providers do fail. The queue holds the messages, retries space out, and a second provider keeps OTPs flowing. Pushing retries onto every caller spreads the problem; an email OTP arrives where nobody is looking."
+        },
+        {
+          "id": "dupes-2",
+          "q": "A retry might send the same OTP twice. How do you stop that?",
+          "options": [
+            "Never retry a send that might have gone through",
+            "Wait a minute before every retry, so the first can finish",
+            "Each notification has an id; senders skip ids already sent"
+          ],
+          "answer": 2,
+          "why": "Retries are needed, so sending must be safe to repeat: an id makes the second attempt a no-op. Never retrying loses messages, and waiting only makes duplicates rarer, not impossible."
+        },
+        {
+          "id": "priority-2",
+          "q": "A Diwali promotion to 5 crore people and login OTPs go out together. Which first?",
+          "options": [
+            "Separate queues: OTPs and order updates first",
+            "One queue, first come first served",
+            "One queue, with OTPs sent by a second worker pool"
+          ],
+          "answer": 0,
+          "why": "An OTP stuck behind 5 crore promotions is useless. Separate queues keep urgent messages moving whatever the backlog; a second worker pool on one queue still has to wait behind the promotion."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "An OTP with a person waiting and a promotion to 5 crore people go through the same service. How do you keep one from delaying the other?"
+      },
+      {
+        "step": "estimates",
+        "x": "Order updates, OTPs and a promotion: three very different rates. The promotion is 7× dinner."
+      },
+      {
+        "step": "api",
+        "x": "One POST with a caller-made id (so a retry doesn't send twice), a template and a priority; it returns 202. A GET shows what happened."
+      },
+      {
+        "step": "design",
+        "x": "Accept fast, send later: a Queue between the API servers and the sending workers."
+      },
+      {
+        "step": "design",
+        "x": "Workers sized for a steady rate drain the promotion over the following minutes; the queue holds it meanwhile."
+      },
+      {
+        "step": "design",
+        "x": "Spread the API servers and the workers over two zones and give the database a Multi-AZ standby. Give OTPs their own queue and workers, so a promotion never sits in front of them."
+      }
+    ]
+  }
+}
