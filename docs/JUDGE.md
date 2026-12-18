@@ -845,7 +845,7 @@ What was built in step 4 (`backend/models/Submission.js`, `backend/services/{jud
 ### 8.8 The two problems' judge files (step 5)
 
 `content/judges/order-status-updates.json` and `content/judges/restaurant-search.json`, with their calibration (§8.4) in `backend/test/judgeCalibration.test.js`
-and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1, and for the fourth `pasteBin.js`, §8.8.2; test code, never served). What was decided, because the problem pages
+and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1, and for the fourth `pasteBin.js`, §8.8.2, and for the fifth `rateLimiter.js`, §8.8.3; test code, never served). What was decided, because the problem pages
 say what to build but not what to call:
 
 - **Traffic is a teaching number, and the page says the same one (owner, 2026-12-18).** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000, and each page states
@@ -913,6 +913,29 @@ the URL shortener's shape with a different lesson: **the size of an item** (10 K
   `one-small-open-server` (Doesn't Scale on `peak`), `ids-from-a-tiny-space` (Wrong Answer on `ids-never-repeat`), `ids-counted-in-a-python-variable` (Runtime Error on `two-pastes-stay-apart`: both copies hand out the same id),
   `pastes-only-in-the-cache` (Wrong Answer on `open-after-the-cache-is-emptied`), `long-paste-cut-short` (Wrong Answer on `a-long-paste-comes-back-whole`) and `missing-open-wiring` (Wiring Error).
   The generic `restart` and `cacheFlush` tests have no wrong design of their own and say so in `UNGUARDED_GENERIC`, for the same reasons as the URL shortener's.
+
+#### 8.8.3 rate-limiter (the fifth problem)
+
+`content/problems/rate-limiter.json`, `content/judges/rate-limiter.json`, `backend/test/calibration/rateLimiter.js`. **Easy**: the owner's statement for tech.katta.cc (Zotato's public API, 100 calls a minute per user)
+is kept, and it is the first problem with **no cache to size**: every check is a write, so the lesson is a **partitioned store** and how many nodes the peak needs. The owner's "a route must end at a database, not at
+a cache" is graded by a test the judge already derives, not by a change to the judge core. The page's `_why` lists every figure that changed from the owner's file. The figures and why:
+
+- **Peak 12,000 requests a second, 99.5 % of them checks** (11,940 `check`, 60 `get_usage`). The owner's peak is kept; his 20 to 50 dashboard reads a second became 60 because the judge splits the peak by a share and 0.5 % is the nearest round one.
+  A check is one read and one write of the user's row (`get`, then `insert` or `update`), so the store sees 11,940 of each. One SQL shard takes 1,000 writes a second (the owner's 10,000 is the old lab's figure), so with `caps.shards 4` a SQL design
+  is 4,000 and fails `peak` at any size.
+- **Latency 100 ms to check** (the owner's p99), **200 ms for the dashboard's read** (not the owner's: he gives none), **headroom 2 x**. A check is about 40 ms with no queueing; 100 ms fails a design whose servers are 85 % busy at the peak.
+- **The rush is 2 x, not the generic 3 x** (`generic.scale.rush`): 3 x the peak is 35,820 checks a second, which at 500 a server needs more servers than two zones of the 60-instance cap give, at a latency under 100 ms, whatever the design.
+  2 x is the page's own headroom, so the rush-hour test asks for the latency the page promises at 2 x. The reference (40 checking servers in each zone, 6 storage nodes) is about 60 % busy there.
+- **Not modelled, so not graded:** how many copies a write waits for (`rf`, `w`), so the owner's "write to all copies: Unavailable" wrong design has no counterpart; the budget (no price per part, §12), so his "huge cluster: Over Budget" has none either; and his 99.9 % and 99 % availability
+  (the one-down, zone-down and chaos tests stand for them). `check` is not `idempotent`: every call counts, so a retried check is a second call by design.
+- **Cache-only counters are caught by the generic cache-flush test.** The caps leave a cache usable, since the SDK lets one hold a counter with a time to live, but a design whose counts live only in a cache loses them when it is emptied: the derived `generic-flush-first-call-is-counted`
+  runs the scenario with the cache flushed before its last read and gets 0 for a count of 2. That is the rule "the route ends at a database" made testable without a new kind of test.
+- **Scenarios.** Visible: `first-call-is-counted`, `the-101st-call-is-refused` (the 100th is allowed, a refused call still counts), `users-are-counted-apart`, `the-count-starts-again-next-minute` (advances 2 minutes, so the next call is in another minute whatever second the run started at) and `no-calls-no-usage`.
+  Hidden: `forty-users-stay-apart` (a shared counter), `a-blocked-user-is-let-in-next-minute` (120 calls, then the next minute) and `usage-is-zero-after-the-minute-passes` (the dashboard must not show last minute's count).
+- **Calibration.** The reference (two zones, 40 checking servers and 2 usage servers in each, one wide-column cluster of 6 nodes, no cache) is Accepted with no hint and holds 3 x on Submit (3.34 x on Run). Wrong designs and their verdicts: `sql-counters` (Doesn't Scale on `peak`, also at the caps),
+  `counters-only-in-a-cache` (Wrong Answer on `generic-flush-first-call-is-counted`), `counts-kept-in-a-python-variable` (Wrong Answer on `first-call-is-counted`: the other copy has its own dict), `too-few-servers` and `tight-servers` (Doesn't Scale on `peak`, the second by latency),
+  `too-few-storage-nodes` (Doesn't Scale on `rush-hour`), `one-usage-server` (Not Fault Tolerant on `one-down`), `all-servers-in-one-zone` (Not Fault Tolerant on `zone-down`), `limit-is-99` (Wrong Answer on `the-101st-call-is-refused`), `counts-never-restart` (Wrong Answer on `the-count-starts-again-next-minute`),
+  `users-share-sixteen-counters`, `blocked-user-stays-blocked` and `usage-ignores-the-minute` (Wrong Answer on each hidden test) and `missing-usage-wiring` (Wiring Error). The generic `restart` test has no wrong design of its own and says so in `UNGUARDED_GENERIC`, for the same reason as the URL shortener's.
 
 ### 8.9 Generic tests
 
