@@ -848,8 +848,9 @@ What was built in step 4 (`backend/models/Submission.js`, `backend/services/{jud
 and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`; test code, never served). What was decided, because the problem pages
 say what to build but not what to call:
 
-- **Traffic is a teaching number, not the page's.** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000 (the page says 20 thousand): a server is
-  rated 500 requests a second, so the page's figure would need more instances per part than the caps allow while teaching nothing more. The caps are
+- **Traffic is a teaching number, and the page says the same one (owner, 2026-12-18).** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000, and each page states
+  that peak, the latency targets and the 2 x headroom (`problemJudgeFigures.test.js` keeps them equal). The page once said 20 thousand: a server is
+  rated 500 requests a second, so that figure would need more instances per part than the caps allow while teaching nothing more. The caps are
   chosen with the wrong designs (below) so that the reference fits with room and the mistakes that are wrong by size still fail at the caps.
 - **order-status-updates** (customer app, courier app): `place_order` (idempotent on `idempotency_key`), `update_status` (one step forward only, a repeat is a no-op),
   `get_status` (cacheable) and `get_history`; the one outside service is `push`, one notification per change, so a handler that is delivered the same message twice

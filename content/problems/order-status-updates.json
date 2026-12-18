@@ -4,15 +4,28 @@
   "number": 1,
   "title": "Design Uber Eats order status updates",
   "difficulty": "easy",
-  "topics": ["real-time", "notifications"],
+  "topics": [
+    "real-time",
+    "notifications"
+  ],
   "updated": "2026-12-13",
-  "related": { "articles": ["caching"], "problems": ["restaurant-search"] },
+  "related": {
+    "articles": [
+      "caching"
+    ],
+    "problems": [
+      "restaurant-search"
+    ]
+  },
   "sections": [
     {
       "id": "brief",
       "title": "Brief",
       "blocks": [
-        { "t": "p", "x": "After a customer places an Uber Eats order, the app shows its status as it moves from placed to preparing, picked up and delivered. Design the system that pushes these updates to the customer." }
+        {
+          "t": "p",
+          "x": "After a customer places an Uber Eats order, the app shows its status as it moves from placed to preparing, picked up and delivered. Design the system that pushes these updates to the customer."
+        }
       ]
     },
     {
@@ -22,7 +35,7 @@
         {
           "t": "list",
           "items": [
-            "Show the current status within 2 seconds of a change",
+            "Show the current status within 200 ms of a request, and show a change at once, not after a cache expires",
             "Show the full status history of an order",
             "Keep working when the customer briefly loses connection"
           ]
@@ -36,9 +49,41 @@
         {
           "t": "numbers",
           "items": [
-            { "label": "Active orders at peak", "value": "1 million", "note": "Every one of them has a customer watching." },
-            { "label": "Status changes per order", "value": "about 5", "note": "Placed, preparing, picked up, on the way, delivered." },
-            { "label": "Cost of one push notification", "value": "about $0.0001", "note": "Sending every update as a push adds up at this scale." }
+            {
+              "label": "Peak traffic",
+              "value": "1,000 requests a second",
+              "note": "About 690 read the current status, 250 read the history, 40 are status changes and 20 are new orders."
+            },
+            {
+              "label": "Read latency",
+              "value": "200 ms",
+              "note": "For the current status and for the history."
+            },
+            {
+              "label": "Write latency",
+              "value": "500 ms",
+              "note": "For placing an order and for a status change."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 2,000 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Active orders at peak",
+              "value": "500 thousand",
+              "note": "Every one of them has a customer watching."
+            },
+            {
+              "label": "Statuses per order",
+              "value": "5",
+              "note": "Placed, preparing, picked up, on the way, delivered, in that order. A step cannot be skipped."
+            },
+            {
+              "label": "Cost of one push notification",
+              "value": "about $0.0001",
+              "note": "Sending every update as a push adds up at this scale."
+            }
           ]
         }
       ]

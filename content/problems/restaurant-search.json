@@ -35,7 +35,7 @@
         {
           "t": "list",
           "items": [
-            "Return results in under 300 ms at the 95th percentile",
+            "Return results within 300 ms",
             "Only show restaurants that are open and deliver to the customer address",
             "Rank by text match, distance and estimated delivery time"
           ]
@@ -60,9 +60,29 @@
               "note": "About 100 per restaurant."
             },
             {
-              "label": "Peak search traffic",
-              "value": "20 thousand requests a second",
-              "note": "At dinner time."
+              "label": "Peak traffic",
+              "value": "4,000 requests a second",
+              "note": "At dinner time. About 3,900 are searches, 80 are restaurants updating their listing and 20 open or close a restaurant."
+            },
+            {
+              "label": "Search latency",
+              "value": "300 ms",
+              "note": "For a search."
+            },
+            {
+              "label": "Listing latency",
+              "value": "2 seconds",
+              "note": "For a restaurant listing itself, with its menu."
+            },
+            {
+              "label": "Open or close latency",
+              "value": "1 second",
+              "note": "For a restaurant opening or closing."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 8,000 requests a second, and keep working when any one part fails."
             },
             {
               "label": "Menu change to searchable",
