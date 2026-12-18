@@ -1,0 +1,126 @@
+{
+  "_why": [
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/010-ind-vs-pak-live-score.json): the slug, the title, the difficulty (hard), the topics (cdn, read spike, replicas), the Zotato story (the last over of IND vs PAK, three crore fans, one in twelve on the live-score screen refreshing every 5 seconds, a scorer who updates once a ball), the rules (a score at most 5 seconds old, a handful of matches that almost every read asks for, an origin that survives the spike including when its cache restarts mid-over, the median read instant, no update lost) and his latency target (250 ms) are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Number: 12, the next free place in this site's list (the owner's source file is number 10 in its own list).",
+    "Peak traffic: the page says 12,500 requests a second (12,499 score reads and 1 update), not the owner's 5 lakh reads and 1 update a second, which is 40 times that. A server is rated 500 requests a second and a design may have at most 60 of a kind, so his last over (1,000 servers at full load) could be served by no design here, and the judge's CDN passes requests through without credit, so every request reaches a server. 12,500 is also what makes the store matter: a design with no cache sends 12,499 reads a second to one shard and its replica, which answer 10,000. His last over is the judge's peak (1 x), so the page has no separate rush row; his toss (50,000 reads a second, where the budget is checked) is not tested. The page and the judge must state one peak (problemJudgeFigures.test.js).",
+    "Added to the requirements, because a test has to be able to check them: a match nobody has scored yet is not_found (he does not say); the score is text such as IND 187/4 (19.2) and comes with the time it was updated (his table has match_id, score and updated_at); an update replaces the old score and answers with the score as it is now.",
+    "Left out, because the judge has no way to grade them: the budget of ₹3.8 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it his 'big origin: Over Budget' wrong design and his toss test; the CDN itself (it is drawn, but the judge passes requests through it, so 'no cdn: Overloaded' has no counterpart: the cache behind the servers is what is graded, and a design without a CDN is not told it is wrong); the median read under 10 ms (one latency target a function: only his 250 ms 99th percentile is graded); how many copies a write waits for (his sync=true: the judge does not model a replica that is behind, so 'no update lost' is graded by the cache-emptied and restart tests and by the replica every part needs to survive losing a unit); his 99.9 % availability (the failure and chaos tests stand for it).",
+    "Verdicts that differ from his: 'cdn minute ttl: Wrong Answer' is the same, on the 5-second scenario, with the cache's lifetime. 'thin origin: Overloaded' is Doesn't Scale on the peak test (the thin-origin wrong design: his 4 large servers are here 12 + 12 small ones). 'primary only: Unavailable' is Not Fault Tolerant on the cache-restart test (the misses-read-the-primary-only wrong design). 'no cdn: Overloaded' is the no-cache wrong design (Doesn't Scale on the peak test): with no cache every read reaches the store. The new ones are the mistakes a score is exposed to: an update that is ignored once a match has a score, one cache key for every match, a score stamped with the time of the read, a missing score that is remembered, an update that keeps the old time and scores kept only in the cache or in a variable.",
+    "Related articles: caching (the cache's lifetime and a restart that empties it). Related problems: image-serving (a CDN and a cache in front of the store), the leaderboard (a few lists read by a thousand fans, a cache lifetime that is the page's freshness) and ticket booking (a 2-second map and a cache that restarts at the rush). The prototype has no article on CDNs, which the owner links."
+  ],
+  "format": 1,
+  "slug": "ind-vs-pak-live-score",
+  "number": 12,
+  "title": "Design the IND vs PAK live score",
+  "difficulty": "hard",
+  "topics": [
+    "cdn",
+    "read-spike",
+    "replicas"
+  ],
+  "updated": "2026-12-18",
+  "related": {
+    "articles": [
+      "caching"
+    ],
+    "problems": [
+      "image-serving",
+      "leaderboard",
+      "ticket-booking"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "IND vs PAK, **last over**. Three crore fans have the Zotato app open, and about one in twelve of them is on the **live-score screen**, which refreshes every 5 seconds: 25 lakh phones. The scorer **updates** the score once a ball."
+        },
+        {
+          "t": "p",
+          "x": "Design the score service. There are only a handful of matches, so almost every read asks for the same few scores. A score may be at most **5 seconds** old: fans watching on TV notice anything slower."
+        },
+        {
+          "t": "p",
+          "x": "The spike is extreme and the origin must survive it, **including when its cache restarts mid-over**. The median read must be instant, and no score update may be lost."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Get the score of a match: its match id, the **score** (text such as `IND 187/4 (19.2)`) and **when it was updated**. A match nobody has scored yet is `not_found`.",
+            "Update the score: the scorer sets a match's score, once a ball. The new score **replaces** the old one, and the update answers with the score as it is now, with its time.",
+            "A score may be at most **5 seconds old**: an update shows to every fan within 5 seconds, and a score that is not found yet shows as soon as it exists.",
+            "No score update is **ever lost**: the scores are kept in a database, not only in a cache, so they are still there when a cache restarts.",
+            "The spike must be survived: the last over's reads keep being answered when **a cache node restarts** in the middle of it.",
+            "The design must keep working when any one part fails, and when a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Matches and fans",
+              "value": "A handful of matches, 3 crore fans",
+              "note": "Almost every read asks for the same few scores."
+            },
+            {
+              "label": "Freshness",
+              "value": "5 seconds",
+              "note": "The most a score may be out of date, from the update to the screen. Every copy on the way (a CDN, a cache) adds its own lifetime to it."
+            },
+            {
+              "label": "Peak traffic",
+              "value": "12,500 requests a second",
+              "note": "About 12,499 score reads and 1 update, in the last over. The owner's real last over is 5 lakh reads a second, which is 40 times this: a server is rated 500 requests a second and a design may have at most 60 of a kind, so the judge sends a scaled-down spike. The shape is the owner's: nearly all reads, one update a second."
+            },
+            {
+              "label": "Score latency",
+              "value": "250 ms",
+              "note": "For reading and for updating a score, even at the peak. The owner also wants the median read under 10 ms; the judge has one target a function, so only the 250 ms (his 99th percentile) is graded."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 25,000 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Budget",
+              "value": "₹3.8 lakh a month",
+              "note": "Not graded yet: the judge does not price parts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "About 12,500 reads a second ask for a handful of scores. Where can most of them be answered before they reach the database?",
+            "A copy may be as old as its lifetime. What cache lifetime keeps a score within 5 seconds, and what does a short lifetime cost the database when only ten scores are asked for?",
+            "The scorer updates a match once a ball. Does the update have to clear the cache for fans to see it within 5 seconds, or can the cache's lifetime do that on its own?",
+            "If a cache node restarts in the middle of the last over, where do the reads it was answering go? How many reads a second does one database copy answer, and which copies may be read?",
+            "A fan asks for a match that has no score yet. Should the next fan's read of it be remembered?"
+          ]
+        }
+      ]
+    }
+  ]
+}
