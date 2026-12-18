@@ -288,7 +288,7 @@ test('problem routes', async (t) => {
     assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
     const { problems } = await res.json()
     assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search'])
-    assert.deepStrictEqual(Object.keys(problems[0]).sort(), ['difficulty', 'number', 'slug', 'title', 'topics', 'updated'])
+    assert.deepStrictEqual(Object.keys(problems[0]).sort(), ['acceptance', 'difficulty', 'number', 'slug', 'submissions', 'title', 'topics', 'updated'])
   })
 
   // the frontend lists one difficulty at a time

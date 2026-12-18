@@ -4,6 +4,7 @@ const crypto = require('node:crypto')
 const Submission = require('../models/Submission')
 const { toStored, judgeErrorStored } = require('./submissionResult')
 const { tickSolvedIfFirst } = require('./accepted')
+const { recordFinal } = require('./finalStats')
 const { callRunner } = require('./runnerClient')
 const { BACKSTOP_MS } = require('../judge/core/constants')
 
@@ -55,6 +56,9 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
       result: stored.result, ...(stored.ms !== null && { ms: stored.ms }), ...(stored.score && { score: stored.score }), ...(judgeVersion !== undefined && { judgeVersion }),
     }
     const res = await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: set, $unset: { pending: '', ...HAND_OVER } })
+    // WHY here and only on modifiedCount 1: this attempt-guarded write is the one place a row can end, so counting after it (and never for a stale answer, which
+    // matches nothing) is what makes the problem and heat-map counters exactly once per submission, even when the runner's answer is retried
+    if (res.modifiedCount === 1) await recordFinal(row, stored.verdict, log)
     return res.modifiedCount === 1
   }
 
@@ -76,6 +80,8 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     const requeued = await Submission.updateOne({ ...match, attempts: { $lt: MAX_ATTEMPTS - 1 } }, { $set: { status: 'queued' }, $inc: { attempts: 1 }, $unset: HAND_OVER })
     if (requeued.modifiedCount === 1) return 'requeued'
     const ended = await Submission.updateOne({ ...match, attempts: { $gte: MAX_ATTEMPTS - 1 } }, judgeErrorUpdate(row, 'attempts'))
+    // a Judge Error is a final verdict too: it shows on the heat map (the reader did submit) though it never touches a problem's rate; counted only by the write that ended the row
+    if (ended.modifiedCount === 1) await recordFinal(row, 'Judge Error', log)
     return ended.modifiedCount === 1 ? 'judge_error' : 'ignored'
   }
 
@@ -197,7 +203,8 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   // them (they are few: at most one per instance), then one conditional write each.
   const sweep = async () => {
     const t = new Date(now())
-    const expired = await Submission.find({ status: 'running', leaseUntil: { $lt: t } }, { problem: 1, attempt: 1 }).lean()
+    // userId and createdAt are read too because a row that ends as Judge Error here is counted, and the counters are keyed by them
+    const expired = await Submission.find({ status: 'running', leaseUntil: { $lt: t } }, { problem: 1, attempt: 1, userId: 1, createdAt: 1 }).lean()
     for (const row of expired) await fail(row, { expiredBefore: t })
     if (expired.length) await kick()
     return expired.length
@@ -210,9 +217,11 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     const earlier = { status: 'running', handedBy: { $ne: processId } }
     const back = await Submission.updateMany({ ...earlier, restarts: { $lt: MAX_RESTARTS - 1 } }, { $set: { status: 'queued' }, $inc: { restarts: 1 }, $unset: HAND_OVER })
     // what is left of the earlier rows has restarted twice already; it is a handful at most (one per instance), so one write each is fine
-    const spent = await Submission.find({ ...earlier, restarts: { $gte: MAX_RESTARTS - 1 } }, { problem: 1, attempt: 1 }).lean()
+    const spent = await Submission.find({ ...earlier, restarts: { $gte: MAX_RESTARTS - 1 } }, { problem: 1, attempt: 1, userId: 1, createdAt: 1 }).lean()
     for (const row of spent) {
-      await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, judgeErrorUpdate(row, 'restarts'))
+      const ended = await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, judgeErrorUpdate(row, 'restarts'))
+      // counted only if this write ended the row, like every other end
+      if (ended.modifiedCount === 1) await recordFinal(row, 'Judge Error', log)
     }
     return back.modifiedCount + spent.length
   }

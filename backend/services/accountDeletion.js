@@ -4,6 +4,7 @@ const Session = require('../models/Session')
 const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
 const Submission = require('../models/Submission')
+const UserActivity = require('../models/UserActivity')
 const PendingDeletion = require('../models/PendingDeletion')
 
 // one deleter per collection that stores user data, so a new collection (sessions, progress, submissions) is one line here
@@ -22,6 +23,8 @@ const deleters = [
   { commit: false, deleteFor: (ids) => Progress.deleteMany({ userId: { $in: ids } }) },
   // the submissions hold the reader's code and canvas, so they go too (JUDGE.md 9.2); this also empties the judge queue of their work, since the queue is these rows
   { commit: false, deleteFor: (ids) => Submission.deleteMany({ userId: { $in: ids } }) },
+  // the heat map's per-slot counters are the reader's activity history, so they go too; the per-problem totals (ProblemStat) are anonymous sums with no user in them and stay
+  { commit: false, deleteFor: (ids) => UserActivity.deleteMany({ userId: { $in: ids } }) },
 ]
 // WHY a hook: a run already in flight on a runner belongs to a reader who no longer exists; the queue (services/judgeQueue.js) registers itself here so the runner is freed
 // at once and not after its 30 s (JUDGE.md 9.2). Kept as a list so this file does not import the queue (the queue imports this file); a hook that throws is only logged,
