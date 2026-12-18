@@ -1,0 +1,1924 @@
+{
+  "section": "interview-questions",
+  "slug": "dating-swipes",
+  "group": "medium",
+  "no": "QUESTION // 08",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design dating app swipes",
+  "dek": "Zotato Date shows people nearby who'd like to go out for dinner, one card at a time. Swipe right for yes, left for no; when two people both say yes, it's a match and both phones buzz at once. Build it for 50 lakh people swiping every evening.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Show a stack of profiles near me that fit my preferences (age range, distance), one at a time.",
+        "Swipe left or right. When two people have both swiped right, create a match and tell both within a second or two.",
+        "Don't show a profile I've already swiped on.",
+        "Out of scope here: chat after the match, photo upload (see the photo-sharing question), and ranking by activity or who's likely to swipe back, which we'll note where it plugs in."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Speed",
+          "The next card appears instantly; a swipe is acknowledged in under 100 ms"
+        ],
+        [
+          "Correctness",
+          "Two yeses always make exactly one match, never zero and never two"
+        ],
+        [
+          "Freshness",
+          "A new profile can show up in decks within minutes, not seconds"
+        ],
+        [
+          "Scale",
+          "50 lakh people a day, 100 swipes each, a big share of them between 8 and 11 pm"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Swipes: 50 lakh people × 100 is 50 crore a day. That averages about 5,800 a second. About 40% of it comes in the three evening hours, about 18,500 a second, so plan for 20,000.",
+        "Each swipe is small: two user ids, a yes or no and a time, about 24 bytes. 50 crore a day is about 12 GB a day, over 4 TB a year. Split it across machines by pair from the start.",
+        "Decks: 200 profile ids × 8 bytes is 1.6 KB a person. For 50 lakh daily users that's 8 GB, which fits in memory on a small Redis cluster.",
+        "Seen filter: remembering 10,000 profiles with a 1% error needs about 12 KB per person. Store it with the person and load it when building their deck. A person who swipes 100 times a day fills 10,000 profiles in about 100 days, so give the filter a growth plan: rebuild it larger from the pair rows (the history) when it nears full, or keep a filter per time window and drop the oldest.",
+        "Matches are few by comparison: if a third of swipes are right and one right swipe in fifty completes a match, that's about 33 lakh matches a day, around 120 a second at the busiest. The push queue is never busy."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Profile: `id`, `name`, `age`, `photos`, `area` (a map cell, never exact coordinates), `preferences`, `last_active`.",
+        "Pair: `low_id`, `high_id` (the two user ids, smaller first), `low_says`, `high_says` (yes, no or not yet), `matched_at`.",
+        "Deck: per person, a list of profile ids to show next, in memory.",
+        "Match: `pair`, `created_at`. One per pair, ever."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "GET  /deck?count=20          → 200 { \"profiles\": [ { \"id\": \"u_42\", \"name\": \"…\", \"km\": 3 }, … ] }\nPUT  /swipes/u_42            { \"says\": \"yes\" }   → 200 { \"match\": false }\n                                                → 200 { \"match\": true, \"with\": \"u_42\" }",
+      "say": "Get the next profiles a few at a time. Record a swipe on a person; the answer says whether it made a match."
+    },
+    {
+      "t": "p",
+      "x": "The swipe is a PUT on the person you swiped: sending it twice (a retry on a bad network) changes nothing the second time."
+    },
+    {
+      "t": "p",
+      "x": "The matches list is read the same way as the deck:"
+    },
+    {
+      "t": "code",
+      "label": "Matches",
+      "x": "GET /matches   → 200 { \"matches\": [ { \"with\": \"u_42\", \"since\": \"2026-11-20\" }, … ] }",
+      "say": "Get my matches: the people who said yes to me after I said yes to them."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "swipe-flow",
+      "cap": "Swiping updates the pair's row; when both have said yes, a message goes on a queue and both phones get a push. Browsing reads the next profiles from a deck in Redis, which a deck builder refills from profiles near you, minus the ones you've seen."
+    },
+    {
+      "t": "p",
+      "x": "The two halves have different shapes. Swipes are many small writes that must be exactly right. Decks are reads that must be instant but can be a few minutes stale. Keeping them apart lets each be built for its job."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Spotting a match without missing one"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "WRITE, THEN CHECK",
+      "what": "Store each swipe as its own record (who, whom, yes or no). After saving a yes, look up whether the other person has said yes to you.",
+      "use": "Simple, and right almost all the time.",
+      "avoid": "Two people swipe right on each other in the same instant. Each saves, then checks before the other's save is visible, and each sees 'no'. The match is lost, and they never see each other again.",
+      "ex": "Ananya and Rohit are both on the app at 9 pm and swipe on each other within a few milliseconds. Neither gets a match.",
+      "like": "Two friends each texting 'shall we meet?' and each reading the other's silence as a no."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "ONE ROW PER PAIR",
+      "what": "Keep one row for each pair, keyed by the two ids with the smaller first. A swipe sets its own side and reads the other side in one atomic update. The update that makes the second yes also sets `matched_at`, but only if it's still empty; that one creates the match. A resent swipe finds it set and creates nothing new.",
+      "use": "Both swipes go to the same row, so one of them always lands second and sees the other. Exactly one match, without locks across machines.",
+      "avoid": "Rows exist only for pairs where someone swiped, but that's hundreds of crores of rows within weeks. Split them across database machines by the pair key.",
+      "ex": "Ananya's update finds Rohit's side empty and stops. Rohit's update, a moment later on the same row, finds her yes and creates the match.",
+      "like": "One shared sheet per pair of friends. Each ticks their own box and looks at the other box while holding the pen."
+    },
+    {
+      "t": "fig",
+      "id": "pair-row",
+      "cap": "Ananya and Rohit swipe right at the same moment. Both updates go to the same row and read the other side in the same step: hers finds no answer from him yet and stops, his sees 'yes' and creates the match. Exactly one of them makes it."
+    },
+    {
+      "t": "p",
+      "x": "Most databases can do this. In SQL, one `INSERT … ON CONFLICT DO UPDATE … RETURNING`, because the row may not exist yet. In Redis, a short script that sets one field and reads the other. Either way, the update and the read happen together. Both updates must go to the one primary that owns the row: if replicas or two regions accept writes for the same row, both can still read 'not yet'."
+    },
+    {
+      "t": "h2",
+      "x": "Decks that are ready before you are"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Finding candidates means 'people near this point, of these ages, who'd like someone like me'. That's a geo query (see the restaurants-near-me question): look up your map cell and its neighbours.",
+        "Do it in the background, not on each swipe. Build a deck of about 200, filter out anyone in your seen filter, rank them, and keep the list in Redis.",
+        "When fewer than 50 are left, queue a refill. The phone fetches 20 at a time, so it always has the next card ready.",
+        "Anyone who hasn't opened the app in a while gets their deck built when they come back, not every evening.",
+        "Ranking (who is active, who is likely to swipe back) plugs in at deck-building time. The deck is still the list the phone reads."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Not showing someone twice"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Keeping every past swipe in memory for every person is too much. A Bloom filter answers 'have I seen this id?' in about 12 KB for 10,000 profiles.",
+        "It never says 'no' for someone you've seen. It sometimes says 'yes' for someone you haven't, and that person is skipped. A missed card is harmless; a repeated one annoys.",
+        "Each swipe adds the id to the swiper's filter. The full swipe history stays in the pair rows; if a filter is lost, rebuild it from them."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Privacy"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Nobody learns about a left swipe, or that they were swiped at all, unless it's a match (or you choose to show 'people who liked you').",
+        "Store areas, not coordinates, and show rounded distances (\"about 3 km\"). Otherwise someone could work out where a person lives by measuring from a few places.",
+        "Blocking someone removes them from each other's decks and stops a match, even an old one, from showing."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When parts fail"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Swipe service slow or down: the phone keeps swipes and sends them later. They're PUTs, so a resend is safe.",
+        "Deck cache lost: rebuild decks for people as they open the app. The first cards are a little slower for a while.",
+        "Push service down: matches are already saved, and the queue holds the pushes. People see the match the next time they open the app."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: the two paths (decks and swipes), a table of swipes, a match check, a cache of profiles to show.",
+        "Senior: the race that loses a match and the one-row-per-pair fix, precomputed decks, the seen filter, the evening numbers.",
+        "Lead: splitting pair rows, rebuilding filters and decks after loss, privacy (no exact locations, nothing about left swipes), where ranking plugs in."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"Someone very popular gets lakhs of right swipes.\" Each yes is a different pair row, so there's no single hot row. Their decks don't change either.",
+            "\"Can someone undo a swipe?\" Allow it for a few seconds before it's sent, on the phone. Once a match exists, undoing means unmatching, which is a different action.",
+            "\"Show 'people who liked you'?\" Read pair rows where the other side said yes and you haven't answered. That needs an index on the pair rows by person.",
+            "\"Travel to another city?\" Build the deck from the new area. The seen filter still applies.",
+            "\"How do you test the match logic?\" Fire both swipes of many pairs at once, in both orders, and check that every pair with two yeses has exactly one match."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "Swipes pile up in the evening, like dinner orders. The lunch and dinner rush challenge is practice for sizing servers for a daily peak.",
+      "to": "problems/challenge/first-rush",
+      "go": "Try the lunch and dinner rush challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends swipes and match lists. A swipe sets one side of the pair's row (the pair is stored once, by its two ids in order) and answers at once with whether it made a match; about one swipe in ten does on these test nights (far more than the usual one in 150 in the numbers above, so that the push provider's limit comes into play), and then both phones are told by the push provider (which takes 2,000 a second) within a minute. A resent swipe must change nothing.",
+    "entities": {
+      "pairs": {
+        "rows": 10000000000,
+        "rowBytes": 80,
+        "growthPerDay": 300000000,
+        "fields": {
+          "low_id": "string",
+          "high_id": "string",
+          "low_says": "string",
+          "high_says": "string",
+          "matched_at": "time"
+        },
+        "sample": [
+          {
+            "low_id": "u1",
+            "high_id": "u2",
+            "low_says": null,
+            "high_says": "yes",
+            "matched_at": null
+          },
+          {
+            "low_id": "u1",
+            "high_id": "u3",
+            "low_says": "yes",
+            "high_says": "yes",
+            "matched_at": "2026-11-06T20:00:00Z"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "low_id": [
+        "user_a",
+        "a_id",
+        "first_id"
+      ],
+      "high_id": [
+        "user_b",
+        "b_id",
+        "second_id"
+      ],
+      "low_says": [
+        "a_says",
+        "a_liked",
+        "low_liked"
+      ],
+      "high_says": [
+        "b_says",
+        "b_liked",
+        "high_liked"
+      ]
+    },
+    "operations": [
+      {
+        "id": "swipe",
+        "name": "Swipe right on someone who already liked you",
+        "kind": "write",
+        "share": 0.9,
+        "sample": true,
+        "request": {
+          "method": "PUT",
+          "path": "/v1/swipes/u2",
+          "body": {
+            "from": "u1",
+            "says": "yes"
+          }
+        },
+        "bytesOut": 100,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "update",
+            "entity": "pairs",
+            "by": {
+              "low_id": "u1",
+              "high_id": "u2"
+            },
+            "set": {
+              "low_says": "yes"
+            },
+            "fields": [
+              "high_says"
+            ],
+            "label": "Setting u1's side and reading u2's"
+          },
+          {
+            "id": "s2",
+            "op": "call",
+            "preset": "push",
+            "times": 0.1,
+            "timing": "defer",
+            "withinSec": 60,
+            "label": "Telling both phones about the match"
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "match": "$s1.high_says",
+            "with": "u2"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        },
+        "durable": true,
+        "effect": "once",
+        "idempotencyField": "low_id"
+      },
+      {
+        "id": "matches",
+        "name": "My matches",
+        "kind": "read",
+        "share": 0.1,
+        "request": {
+          "method": "GET",
+          "path": "/v1/matches?user=u1"
+        },
+        "bytesOut": 2000,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "query",
+            "entity": "pairs",
+            "where": {
+              "low_id": "u1"
+            },
+            "order": {
+              "field": "matched_at",
+              "desc": true
+            },
+            "limit": 50,
+            "matches": 5000,
+            "fields": [
+              "high_id",
+              "matched_at"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "matches": "$s1"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 300
+        }
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-swipe",
+        "name": "Swipe right on someone who already liked you",
+        "desc": "u1 says yes to u2, who said yes to u1 earlier. The swipe sets u1's side of their pair row and reads u2's side in the same transaction, so the reply says it's a match.",
+        "sample": true,
+        "op": "swipe"
+      },
+      {
+        "id": "api-matches",
+        "name": "My matches",
+        "desc": "u1 opens their matches, newest first.",
+        "op": "matches"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "6,000 swipes a second at 3 pm.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 6000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The evening peak",
+        "desc": "20,000 swipes a second at 9 pm. A swipe must answer at once, match or not.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 20000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "noDuplicates"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "Valentine's evening",
+        "desc": "At 8 pm on 14 February: 40,000 swipes a second for 15 minutes. Every swipe still answers at once.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 40000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.9,
+            "p99Ms": 600
+          },
+          {
+            "kind": "completes",
+            "op": "swipe",
+            "withinSec": 1800
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. Swipes may slow down; none may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 20000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "completes",
+            "op": "swipe",
+            "withinSec": 600
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the busiest database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 20000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (6,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 6000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 45000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        },
+        {
+          "id": "push",
+          "type": "external",
+          "x": 1200,
+          "y": 200,
+          "name": "Push provider",
+          "config": {
+            "preset": "push",
+            "latencyMs": 200,
+            "limitRps": 2000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "locked": [
+      "push"
+    ],
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "name": "Swipe API",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 26,
+            "zones": 3
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 720,
+          "y": 0,
+          "name": "Pairs",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "shards": 14,
+            "schema": {
+              "tables": [
+                {
+                  "name": "pairs",
+                  "fields": [
+                    {
+                      "name": "low_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "high_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "low_says",
+                      "type": "string"
+                    },
+                    {
+                      "name": "high_says",
+                      "type": "string"
+                    },
+                    {
+                      "name": "matched_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "low_id",
+                    "high_id"
+                  ],
+                  "indexes": [
+                    {
+                      "fields": [
+                        "low_id",
+                        "matched_at"
+                      ],
+                      "kind": "btree"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "q",
+          "type": "queue",
+          "x": 720,
+          "y": 200,
+          "name": "Match alerts",
+          "config": {}
+        },
+        {
+          "id": "w",
+          "type": "server",
+          "x": 960,
+          "y": 200,
+          "name": "Alert senders",
+          "config": {
+            "size": "m5.large",
+            "count": 10,
+            "zones": 2
+          }
+        },
+        {
+          "id": "push",
+          "type": "external",
+          "x": 1200,
+          "y": 200,
+          "name": "Push provider",
+          "config": {
+            "preset": "push",
+            "latencyMs": 200,
+            "limitRps": 2000,
+            "errorPct": 0.5,
+            "pricePerCall": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "db"
+        },
+        {
+          "from": "app",
+          "to": "q"
+        },
+        {
+          "from": "q",
+          "to": "w"
+        },
+        {
+          "from": "w",
+          "to": "push"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "One row per swipe, not per pair",
+        "why": "The table is keyed by who swiped, so the other side of the pair is somewhere else and the swipe can't tell if it matched.",
+        "fails": "api-swipe",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Swipe API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 24,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Pairs",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 12,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "pairs",
+                    "fields": [
+                      {
+                        "name": "low_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "low_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "matched_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "low_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "low_id",
+                          "matched_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 200,
+            "name": "Match alerts",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 200,
+            "name": "Alert senders",
+            "config": {
+              "size": "m5.large",
+              "count": 10,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1200,
+            "y": 200,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 2000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Matches without an index",
+        "why": "Listing a user's matches reads and sorts every pair they ever swiped on: at the evening peak that is more than the databases take.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Swipe API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 24,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Pairs",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 12,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "pairs",
+                    "fields": [
+                      {
+                        "name": "low_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "low_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "matched_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "low_id",
+                      "high_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 200,
+            "name": "Match alerts",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 200,
+            "name": "Alert senders",
+            "config": {
+              "size": "m5.large",
+              "count": 10,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1200,
+            "y": 200,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 2000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Alerts sent inside the swipe",
+        "why": "The swipe waits for the push provider; on Valentine's evening the provider's limit is reached and swipes fail.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Swipe API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 24,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Pairs",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 12,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "pairs",
+                    "fields": [
+                      {
+                        "name": "low_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "low_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "matched_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "low_id",
+                      "high_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "low_id",
+                          "matched_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1200,
+            "y": 200,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 2000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Too few pair databases",
+        "why": "Six databases hold the pairs: Valentine's evening doubles the swipes, more than they take.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Swipe API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 24,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Pairs",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 6,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "pairs",
+                    "fields": [
+                      {
+                        "name": "low_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "low_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "matched_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "low_id",
+                      "high_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "low_id",
+                          "matched_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 200,
+            "name": "Match alerts",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 200,
+            "name": "Alert senders",
+            "config": {
+              "size": "m5.large",
+              "count": 10,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1200,
+            "y": 200,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 2000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every swipe server is in one zone: when it goes dark, swiping stops.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Swipe API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 24,
+              "zones": 1
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Pairs",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 12,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "pairs",
+                    "fields": [
+                      {
+                        "name": "low_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "low_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "matched_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "low_id",
+                      "high_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "low_id",
+                          "matched_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 200,
+            "name": "Match alerts",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 200,
+            "name": "Alert senders",
+            "config": {
+              "size": "m5.large",
+              "count": 10,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1200,
+            "y": 200,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 2000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "No standby: when a pair database crashes, its pairs are gone for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Swipe API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 24,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Pairs",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": false,
+              "shards": 12,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "pairs",
+                    "fields": [
+                      {
+                        "name": "low_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "low_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "matched_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "low_id",
+                      "high_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "low_id",
+                          "matched_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 200,
+            "name": "Match alerts",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 200,
+            "name": "Alert senders",
+            "config": {
+              "size": "m5.large",
+              "count": 10,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1200,
+            "y": 200,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 2000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 480,
+            "y": 0,
+            "name": "Swipe API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 720,
+            "y": 0,
+            "name": "Pairs",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 24,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "pairs",
+                    "fields": [
+                      {
+                        "name": "low_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "low_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "high_says",
+                        "type": "string"
+                      },
+                      {
+                        "name": "matched_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "low_id",
+                      "high_id"
+                    ],
+                    "indexes": [
+                      {
+                        "fields": [
+                          "low_id",
+                          "matched_at"
+                        ],
+                        "kind": "btree"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 720,
+            "y": 200,
+            "name": "Match alerts",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 960,
+            "y": 200,
+            "name": "Alert senders",
+            "config": {
+              "size": "m5.large",
+              "count": 30,
+              "zones": 2
+            }
+          },
+          {
+            "id": "push",
+            "type": "external",
+            "x": 1200,
+            "y": 200,
+            "name": "Push provider",
+            "config": {
+              "preset": "push",
+              "latencyMs": 200,
+              "limitRps": 2000,
+              "errorPct": 0.5,
+              "pricePerCall": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "push"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [],
+    "mutantsAllowedWhy": {},
+    "rubric": {
+      "fr": [
+        {
+          "label": "A stack of nearby profiles that fit my preferences",
+          "keys": [
+            "profile",
+            "deck",
+            "stack",
+            "nearby",
+            "near me",
+            "preference",
+            "candidates",
+            "people near"
+          ]
+        },
+        {
+          "label": "Swipe left or right",
+          "keys": [
+            "swipe",
+            "like or pass",
+            "right or left",
+            "left or right",
+            "yes or no",
+            "like and pass"
+          ]
+        },
+        {
+          "label": "Two right swipes make a match; tell both",
+          "keys": [
+            "match"
+          ]
+        },
+        {
+          "label": "Never show a profile I already swiped",
+          "keys": [
+            "already",
+            "seen",
+            "again",
+            "repeat",
+            "twice",
+            "same profile",
+            "same person"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          50,
+          300
+        ],
+        "consistency": "eventual",
+        "readsPerWrite": [
+          0.5,
+          10
+        ]
+      },
+      "est": [
+        {
+          "id": "swipes",
+          "label": "Swipes a second at peak",
+          "unit": "/s",
+          "answer": 20000,
+          "tol": 3,
+          "how": "50 lakh × 100 ÷ 86,400 ≈ 5,800; 40% in 3 evening hours ≈ 18,500"
+        },
+        {
+          "id": "storage",
+          "label": "Swipe data a day",
+          "unit": "GB",
+          "answer": 12,
+          "tol": 3,
+          "how": "50 crore × ~24 bytes"
+        },
+        {
+          "id": "deck",
+          "label": "All decks in memory",
+          "unit": "GB",
+          "answer": 8,
+          "tol": 3,
+          "how": "50 lakh people × 1.6 KB"
+        }
+      ],
+      "api": [
+        {
+          "label": "Get my deck",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(deck|profiles|recommendations|cards)"
+        },
+        {
+          "label": "Swipe",
+          "method": "PUT|POST",
+          "path": "^/(api/)?(v\\d+/)?swipes?"
+        },
+        {
+          "label": "My matches",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?matches"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "match-2",
+          "q": "Two people say yes to each other at the same moment. How do you make exactly one match?",
+          "options": [
+            "Store each swipe as its own row, then check whether the other said yes",
+            "One row per pair: a swipe sets its side and reads the other in one step",
+            "Scan new yeses every few minutes and create matches from them"
+          ],
+          "answer": 1,
+          "why": "With a row per swipe, two swipes in the same instant can each check before the other is saved, and the match is lost. One row per pair, updated atomically, means one of them always lands second and sees the other: exactly one match. A scan every few minutes is slow."
+        },
+        {
+          "id": "async-2",
+          "q": "What does the swipe call do before it answers?",
+          "options": [
+            "Put the swipe on a queue and answer \"got it\"; match later",
+            "Update the pair row, then wait until both phones are told",
+            "Update the pair row and answer whether it made a match"
+          ],
+          "answer": 2,
+          "why": "The pair update is one quick step, so the swipe can answer with the match at once. Queuing the swipe delays the match the user should see; waiting for the push to both phones makes every swipe slow. The alerts go through a queue after the answer."
+        },
+        {
+          "id": "deck-2",
+          "q": "How do you choose who to show next?",
+          "options": [
+            "A ready stack of nearby candidates per person, refilled later",
+            "Search nearby users who fit my preferences on every swipe",
+            "Show profiles in the order people signed up, filtered by distance"
+          ],
+          "answer": 0,
+          "why": "Each swipe should only take the next card. Building the stack ahead of time keeps search work off the swipe path; searching per swipe is slow at 20,000 swipes a second, and sign-up order isn't what people want."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "Exactly one match when both say yes, never zero, never two. Which requirement protects that?"
+      },
+      {
+        "step": "estimates",
+        "x": "Swipes are tiny but many: 50 crore a day, 40% of them in three evening hours."
+      },
+      {
+        "step": "api",
+        "x": "Get a deck; a swipe on a person (PUT, so a resend is safe) answers with whether it made a match; list matches."
+      },
+      {
+        "step": "design",
+        "x": "20,000 swipes a second is more than one database: split the pair rows over several by the first id of the pair, so both swipes of a pair land on the same row."
+      },
+      {
+        "step": "design",
+        "x": "The swipe itself must answer at once with match or not. Telling both phones can wait: put a Queue between the swipe servers and the workers that send match alerts."
+      },
+      {
+        "step": "design",
+        "x": "On Valentine's evening swipes double: size the swipe servers and pair databases for it before 8 pm; the alert queue absorbs the burst of matches."
+      }
+    ]
+  }
+}

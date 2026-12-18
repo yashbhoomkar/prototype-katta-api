@@ -1,0 +1,1833 @@
+{
+  "section": "interview-questions",
+  "slug": "key-value-store",
+  "group": "medium",
+  "no": "QUESTION // 17",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "6 Nov 2026",
+  "title": "Design a distributed key-value store",
+  "dek": "Zotato keeps carts, sessions and app settings for 20 crore accounts: about a terabyte of small values, read lakhs of times a second. Build a store that spreads them over many machines, keeps three copies, and keeps working when a machine dies.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "get(key), put(key, value), delete(key). Values are small, up to a few KB.",
+        "Keep working when a machine, or a whole zone, is down.",
+        "Grow by adding machines, without stopping or moving most of the data.",
+        "Out of scope here: queries by anything other than the key, and transactions across keys."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Speed",
+          "Reads and writes in a few milliseconds"
+        ],
+        [
+          "Durability",
+          "A confirmed write survives any one machine dying"
+        ],
+        [
+          "Availability",
+          "Keeps answering with one zone of three down"
+        ],
+        [
+          "Scale",
+          "20 crore accounts, about 1 TB, 2 lakh reads and 20,000 writes a second"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Data: 20 crore accounts × about 5 KB of carts, sessions and settings is 1 TB. With three copies, 3 TB.",
+        "If each machine holds about 250 GB comfortably, that's 12 machines; run 15 to 20 so each has room to grow and to take a dead neighbour's share.",
+        "Reads: 2 lakh a second across 15 machines is 4 lakh copy-reads with R = 2, about 27,000 each, fine for keys that are mostly in memory.",
+        "Writes: 20,000 a second, each sent to three copies, is 60,000 copy-writes a second across the cluster, about 4,000 per machine."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Value: `key`, `value` (bytes), `version` (a version vector: one counter per machine that wrote it, so two writes made apart, say on both sides of a network split, show up as concurrent; both are kept and the reader, here the cart service, merges them), `deleted` (a marker, so a delete isn't undone by an old copy).",
+        "Ring: which machines own which slices of the hash range, shared by every node and client library."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "GET    /kv/cart:u_42          → 200 { \"values\": [\"…\"], \"context\": \"vv:a3.b1\" }   (two values when writes were concurrent)\nPUT    /kv/cart:u_42          { \"value\": \"…\", \"context\": \"vv:a3.b1\" }   → 200 { \"context\": \"vv:a4.b1\" }\nDELETE /kv/cart:u_42          → 204",
+      "say": "Read a key: you get its value, or both values if two writes were concurrent, and a context token (the version vector). Write it, passing back the context you read. Delete it. A conditional write on an integer version is the follow-up, for keys that need a single decider."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "ring",
+      "cap": "Machines and keys are hashed onto a ring. cart:u_42 lands between A and B, so it's stored on the next three machines clockwise: B, C and D. When E joins, it takes over only the slice next to it."
+    },
+    {
+      "t": "p",
+      "x": "Any machine can take a request: it works out the key's owners from the ring and talks to them. Clients can also do this themselves and go straight to an owner, saving a hop."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Where a key lives"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "HASH MOD THE NUMBER OF MACHINES",
+      "what": "Machine = hash(key) mod N.",
+      "use": "Even spread, one line of code.",
+      "avoid": "Go from 15 machines to 16 and almost every key's machine changes. Adding one machine means moving nearly the whole terabyte.",
+      "ex": "Adding a machine before Diwali sends 94% of carts to new homes, while customers are shopping.",
+      "like": "Renumbering every house in the street because one new house was built."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "CONSISTENT HASHING WITH VIRTUAL NODES",
+      "what": "Hash machines onto a ring of values, many times each (virtual nodes). A key belongs to the next three different machines clockwise from its hash, skipping extra points of a machine already picked.",
+      "use": "Adding a machine moves only about 1/N of the keys, taken a little from every machine; losing one spreads its load over everyone.",
+      "avoid": "Every node and client needs the same ring. Keep it in a small consensus-backed store (the ZooKeeper article shows how a small ensemble agrees on one value) and cache it.",
+      "ex": "Going from 15 to 16 machines moves about 6% of keys, a little from each of the 15.",
+      "like": "A new house gets a number between its neighbours; nobody else's address changes."
+    },
+    {
+      "t": "h2",
+      "x": "Three copies that agree enough"
+    },
+    {
+      "t": "fig",
+      "id": "quorum",
+      "cap": "A write waits for two of three copies; C was slow and missed it. A read asks two, B and C: B has version 8, so 8 is returned and C is repaired. With 2 + 2 > 3, every read overlaps the write."
+    },
+    {
+      "t": "list",
+      "items": [
+        "N copies, W to confirm a write, R to answer a read. With N = 3, W = 2, R = 2, reads see the latest confirmed write.",
+        "Choose by need: carts use W = 2, R = 2; a \"last seen\" timestamp could use W = 1, R = 1 for speed, accepting a stale read now and then.",
+        "Put the three copies in three different zones, so losing a zone loses one copy, not two.",
+        "Two writers at once: by default both writes are kept (their version vectors show they were concurrent) and the reader merges them, as the cart service does. A key that must have exactly one winner needs a single decider, a leader per slice, and then a conditional write, \"only if still version 8\" (see follow-ups)."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "When machines fail"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Machines tell each other who is up (gossip, or heartbeats to a coordinator). A machine that misses several is treated as down.",
+        "While a copy's owner is down, another machine takes its writes and hands them over when it's back. Until then, a read of two owners can miss that write, so 2 + 2 > 3 only holds if a write counts only owners' confirmations.",
+        "Copies drift (a missed write, a disk error). A background job compares copies range by range, using a tree of hashes of each range (a Merkle tree) so only differing ranges are sent, and fixes them.",
+        "A dead machine for good: its slices are copied from the surviving copies to new owners, from many machines at once."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "On one machine"
+    },
+    {
+      "t": "list",
+      "items": [
+        "A write is appended to a log on disk (flushed before confirming, so a crash loses nothing), then put in an in-memory table.",
+        "When the in-memory table fills, it's written out as a sorted file. Reads check memory, then the newest files first; a small filter per file skips files that can't have the key.",
+        "Files are merged in the background (compaction), dropping old versions and deleted keys after a while. This shape is called an LSM tree."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: get/put by key, partitioning across machines, copies for safety, a cache-like in-memory read path.",
+        "Senior: consistent hashing and virtual nodes, N/W/R and what they buy, versions and conditional writes, zones.",
+        "Lead: failure detection and handing writes over, repairing drift, adding and removing machines live, the LSM write and read path."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"One key gets very hot?\" Cache it in front, or for counters split it into several keys and add them up (see the like counter in the photo-sharing question).",
+            "\"Why not just use a database?\" For this shape of data, a key-value store scales out more simply; a relational database is better when you need queries and transactions.",
+            "\"Deletes come back to life?\" That's why deletes are written as markers with a version and only cleaned up after every copy has seen them.",
+            "\"Strong consistency for some keys?\" Use a leader per slice chosen by consensus, and send those keys' reads and writes to it, at the cost of some speed.",
+            "\"How do you test it?\" Kill machines and cut network links during load, then check that every confirmed write can still be read, with the right version."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "A confirmed write must survive a crash. The lost-orders challenge is about exactly that promise.",
+      "to": "problems/challenge/lost-orders",
+      "go": "Try the lost-orders challenge"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends gets and puts of values by key, 90% gets. A few keys are read far more than others (sessions and carts of people online). The tests send a slice of the full load (60,000 a second at the evening peak, against the article's 2.2 lakh), so the numbers on the canvas stay small; the full cluster is the same design with more nodes.",
+    "entities": {
+      "items": {
+        "rows": 10000000000,
+        "rowBytes": 200,
+        "growthPerDay": 20000000,
+        "fields": {
+          "key": "string",
+          "value": "json",
+          "version": "int",
+          "updated_at": "time"
+        },
+        "sample": [
+          {
+            "key": "user:42",
+            "value": {
+              "name": "Asha"
+            },
+            "version": 3,
+            "updated_at": "2026-11-06T10:00:00Z"
+          },
+          {
+            "key": "cart:9",
+            "value": {
+              "items": 2
+            },
+            "version": 1,
+            "updated_at": "2026-11-07T10:00:00Z"
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "key": [
+        "k",
+        "item_key",
+        "kv_key"
+      ],
+      "value": [
+        "val",
+        "data",
+        "blob_value"
+      ]
+    },
+    "operations": [
+      {
+        "id": "get",
+        "name": "Get a value",
+        "kind": "read",
+        "share": 0.9,
+        "sample": true,
+        "request": {
+          "method": "GET",
+          "path": "/v1/kv/user:42"
+        },
+        "bytesOut": 300,
+        "keys": {
+          "entity": "items",
+          "skew": "zipf",
+          "active": 100000000
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "get",
+            "entity": "items",
+            "by": {
+              "key": "user:42"
+            },
+            "fields": [
+              "value",
+              "version"
+            ]
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "value": "$s1.value",
+            "version": "$s1.version"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 250
+        }
+      },
+      {
+        "id": "put",
+        "name": "Put a value",
+        "kind": "write",
+        "share": 0.1,
+        "request": {
+          "method": "PUT",
+          "path": "/v1/kv/cart:9",
+          "body": {
+            "value": {
+              "items": 2
+            }
+          }
+        },
+        "bytesOut": 200,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "put",
+            "entity": "items",
+            "values": {
+              "key": "cart:9",
+              "value": {
+                "items": 2
+              },
+              "version": 1,
+              "updated_at": "2026-11-07T10:00:00Z"
+            }
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "key": "cart:9",
+            "version": "$s1.version"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 250
+        },
+        "durable": true
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-get",
+        "name": "Get a value",
+        "desc": "A client reads the value stored under a key.",
+        "sample": true,
+        "op": "get"
+      },
+      {
+        "id": "api-put",
+        "name": "Put a value",
+        "desc": "A client stores a value under a key.",
+        "op": "put"
+      },
+      {
+        "id": "normal",
+        "name": "A normal afternoon",
+        "desc": "20,000 gets and puts a second.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 20000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The evening peak",
+        "desc": "60,000 a second at 8 pm: carts and sessions.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 60000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "The Diwali sale",
+        "desc": "At 8 pm a sale doubles cart activity: 1.2 lakh a second for 15 minutes.",
+        "hours": 3,
+        "startHour": 19,
+        "traffic": {
+          "rps": 120000,
+          "pattern": "sale"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.9,
+            "p99Ms": 500
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 8:10 pm one availability zone is lost for 15 minutes. No confirmed write may be lost.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 60000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the busiest database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30.",
+        "hours": 1,
+        "startHour": 20,
+        "traffic": {
+          "rps": 60000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (20,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 20000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 44000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb1",
+          "type": "lb",
+          "x": 240,
+          "y": -80,
+          "config": {}
+        },
+        {
+          "id": "lb2",
+          "type": "lb",
+          "x": 240,
+          "y": 80,
+          "config": {}
+        },
+        {
+          "id": "app1",
+          "type": "server",
+          "x": 480,
+          "y": -80,
+          "name": "KV API A",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 40,
+            "zones": 3
+          }
+        },
+        {
+          "id": "app2",
+          "type": "server",
+          "x": 480,
+          "y": 80,
+          "name": "KV API B",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 36,
+            "zones": 3
+          }
+        },
+        {
+          "id": "cache",
+          "type": "cache",
+          "x": 720,
+          "y": 0,
+          "name": "Hot keys",
+          "config": {
+            "size": "cache.m5.large",
+            "nodes": 4,
+            "ttlSec": 300,
+            "replica": true
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 960,
+          "y": 0,
+          "name": "Storage nodes",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "shards": 6,
+            "schema": {
+              "tables": [
+                {
+                  "name": "items",
+                  "fields": [
+                    {
+                      "name": "key",
+                      "type": "string"
+                    },
+                    {
+                      "name": "value",
+                      "type": "json"
+                    },
+                    {
+                      "name": "version",
+                      "type": "int"
+                    },
+                    {
+                      "name": "updated_at",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "key"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb1"
+        },
+        {
+          "from": "clients",
+          "to": "lb2"
+        },
+        {
+          "from": "lb1",
+          "to": "app1"
+        },
+        {
+          "from": "lb1",
+          "to": "app2"
+        },
+        {
+          "from": "lb2",
+          "to": "app1"
+        },
+        {
+          "from": "lb2",
+          "to": "app2"
+        },
+        {
+          "from": "app1",
+          "to": "cache"
+        },
+        {
+          "from": "app2",
+          "to": "cache"
+        },
+        {
+          "from": "cache",
+          "to": "db"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "Values found by scanning",
+        "why": "The table is keyed by time, so a get by key reads every row.",
+        "fails": "api-get",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb1",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app1",
+            "type": "server",
+            "x": 480,
+            "y": -80,
+            "name": "KV API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 80,
+            "name": "KV API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Hot keys",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 300,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Storage nodes",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 6,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "items",
+                    "fields": [
+                      {
+                        "name": "key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "json"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "updated_at"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb1"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb1",
+            "to": "app1"
+          },
+          {
+            "from": "lb1",
+            "to": "app2"
+          },
+          {
+            "from": "lb2",
+            "to": "app1"
+          },
+          {
+            "from": "lb2",
+            "to": "app2"
+          },
+          {
+            "from": "app1",
+            "to": "cache"
+          },
+          {
+            "from": "app2",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "No cache",
+        "why": "Every get reaches the storage nodes: at the peak more than they take.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb1",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app1",
+            "type": "server",
+            "x": 480,
+            "y": -80,
+            "name": "KV API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 80,
+            "name": "KV API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Storage nodes",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 6,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "items",
+                    "fields": [
+                      {
+                        "name": "key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "json"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "key"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb1"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb1",
+            "to": "app1"
+          },
+          {
+            "from": "lb1",
+            "to": "app2"
+          },
+          {
+            "from": "lb2",
+            "to": "app1"
+          },
+          {
+            "from": "lb2",
+            "to": "app2"
+          },
+          {
+            "from": "app1",
+            "to": "db"
+          },
+          {
+            "from": "app2",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One storage node",
+        "why": "All the keys on one database: the writes and the misses of the sale are more than it takes.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb1",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app1",
+            "type": "server",
+            "x": 480,
+            "y": -80,
+            "name": "KV API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 80,
+            "name": "KV API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Hot keys",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 300,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Storage nodes",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "items",
+                    "fields": [
+                      {
+                        "name": "key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "json"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "key"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb1"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb1",
+            "to": "app1"
+          },
+          {
+            "from": "lb1",
+            "to": "app2"
+          },
+          {
+            "from": "lb2",
+            "to": "app1"
+          },
+          {
+            "from": "lb2",
+            "to": "app2"
+          },
+          {
+            "from": "app1",
+            "to": "cache"
+          },
+          {
+            "from": "app2",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One load balancer",
+        "why": "All 1.2 lakh calls a second of the sale go through one load balancer, which takes 1 lakh.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb1",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "app1",
+            "type": "server",
+            "x": 480,
+            "y": -80,
+            "name": "KV API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 80,
+            "name": "KV API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Hot keys",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 300,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Storage nodes",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 6,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "items",
+                    "fields": [
+                      {
+                        "name": "key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "json"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "key"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb1"
+          },
+          {
+            "from": "lb1",
+            "to": "app1"
+          },
+          {
+            "from": "lb1",
+            "to": "app2"
+          },
+          {
+            "from": "app1",
+            "to": "cache"
+          },
+          {
+            "from": "app2",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every API server is in one zone: when it goes dark, nothing answers.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb1",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app1",
+            "type": "server",
+            "x": 480,
+            "y": -80,
+            "name": "KV API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 1
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 80,
+            "name": "KV API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 1
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Hot keys",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 300,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Storage nodes",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 6,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "items",
+                    "fields": [
+                      {
+                        "name": "key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "json"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "key"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb1"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb1",
+            "to": "app1"
+          },
+          {
+            "from": "lb1",
+            "to": "app2"
+          },
+          {
+            "from": "lb2",
+            "to": "app1"
+          },
+          {
+            "from": "lb2",
+            "to": "app2"
+          },
+          {
+            "from": "app1",
+            "to": "cache"
+          },
+          {
+            "from": "app2",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "The storage nodes have no standby: when one crashes, its keys are gone for 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb1",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app1",
+            "type": "server",
+            "x": 480,
+            "y": -80,
+            "name": "KV API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 80,
+            "name": "KV API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 30,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Hot keys",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 3,
+              "ttlSec": 300,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Storage nodes",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": false,
+              "shards": 6,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "items",
+                    "fields": [
+                      {
+                        "name": "key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "json"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "key"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb1"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb1",
+            "to": "app1"
+          },
+          {
+            "from": "lb1",
+            "to": "app2"
+          },
+          {
+            "from": "lb2",
+            "to": "app1"
+          },
+          {
+            "from": "lb2",
+            "to": "app2"
+          },
+          {
+            "from": "app1",
+            "to": "cache"
+          },
+          {
+            "from": "app2",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb1",
+            "type": "lb",
+            "x": 240,
+            "y": -80,
+            "config": {}
+          },
+          {
+            "id": "lb2",
+            "type": "lb",
+            "x": 240,
+            "y": 80,
+            "config": {}
+          },
+          {
+            "id": "app1",
+            "type": "server",
+            "x": 480,
+            "y": -80,
+            "name": "KV API A",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "app2",
+            "type": "server",
+            "x": 480,
+            "y": 80,
+            "name": "KV API B",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 50,
+              "zones": 3
+            }
+          },
+          {
+            "id": "cache",
+            "type": "cache",
+            "x": 720,
+            "y": 0,
+            "name": "Hot keys",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 8,
+              "ttlSec": 300,
+              "replica": true
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 960,
+            "y": 0,
+            "name": "Storage nodes",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 12,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "items",
+                    "fields": [
+                      {
+                        "name": "key",
+                        "type": "string"
+                      },
+                      {
+                        "name": "value",
+                        "type": "json"
+                      },
+                      {
+                        "name": "version",
+                        "type": "int"
+                      },
+                      {
+                        "name": "updated_at",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "key"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 1
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "lb1"
+          },
+          {
+            "from": "clients",
+            "to": "lb2"
+          },
+          {
+            "from": "lb1",
+            "to": "app1"
+          },
+          {
+            "from": "lb1",
+            "to": "app2"
+          },
+          {
+            "from": "lb2",
+            "to": "app1"
+          },
+          {
+            "from": "lb2",
+            "to": "app2"
+          },
+          {
+            "from": "app1",
+            "to": "cache"
+          },
+          {
+            "from": "app2",
+            "to": "cache"
+          },
+          {
+            "from": "cache",
+            "to": "db"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "ttl:cache",
+      "onezone:cache",
+      "onezone:app1",
+      "onezone:app2"
+    ],
+    "mutantsAllowedWhy": {
+      "ttl:cache": "How long an item stays cached only changes how soon a change shows; no test asks for that.",
+      "onezone:cache": "Six storage nodes can take every read for the 15 minutes the cache is gone: the replica only saves warming it up again.",
+      "onezone:app1": "The API group has a third more instances than the busiest test needs, so the zone test still passes with them in one zone.",
+      "onezone:app2": "The API group has a third more instances than the busiest test needs, so the zone test still passes with them in one zone."
+    },
+    "rubric": {
+      "fr": [
+        {
+          "label": "get, put and delete by key",
+          "keys": [
+            "get(",
+            "get ",
+            "put(",
+            "put ",
+            "delete",
+            "read and write by key",
+            "lookup by key",
+            "by key",
+            "key-value",
+            "key value",
+            "read, write",
+            "read and write",
+            "remove a value",
+            "value by its key",
+            "by its key"
+          ]
+        },
+        {
+          "label": "Keep working when a machine or zone is down",
+          "keys": [
+            "down",
+            "failure",
+            "fails",
+            "fault",
+            "replica",
+            "copies",
+            "available",
+            "survive",
+            "zone"
+          ]
+        },
+        {
+          "label": "Grow by adding machines without moving most data",
+          "keys": [
+            "add machine",
+            "adding machine",
+            "add node",
+            "adding node",
+            "consistent hash",
+            "scale out",
+            "scale horizontally",
+            "rebalanc",
+            "grow",
+            "partition"
+          ]
+        },
+        {
+          "label": "Versions to resolve conflicting writes",
+          "keys": [
+            "version",
+            "conflict",
+            "vector",
+            "last write",
+            "concurrent write"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          5,
+          200
+        ],
+        "consistency": "eventual",
+        "readsPerWrite": [
+          3,
+          30
+        ]
+      },
+      "est": [
+        {
+          "id": "data",
+          "label": "Total data (one copy)",
+          "unit": "TB",
+          "answer": 1,
+          "tol": 3,
+          "how": "20 crore accounts × 5 KB"
+        },
+        {
+          "id": "machines",
+          "label": "Machines to hold three copies",
+          "unit": "machines",
+          "answer": 12,
+          "tol": 3,
+          "how": "3 TB ÷ 250 GB each"
+        },
+        {
+          "id": "copywrites",
+          "label": "Copy-writes a second",
+          "unit": "/s",
+          "answer": 60000,
+          "tol": 3,
+          "how": "20,000 writes × 3 copies"
+        }
+      ],
+      "api": [
+        {
+          "label": "Get a key",
+          "method": "GET",
+          "path": "^/(api/)?(v\\d+/)?(kv|keys|store)/[^/]+"
+        },
+        {
+          "label": "Put a key",
+          "method": "PUT|POST",
+          "path": "^/(api/)?(v\\d+/)?(kv|keys|store)/[^/]+"
+        },
+        {
+          "label": "Delete a key",
+          "method": "DELETE",
+          "path": "^/(api/)?(v\\d+/)?(kv|keys|store)/[^/]+"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "place-2",
+          "q": "How do you decide which machine holds a key?",
+          "options": [
+            "The key's hash modulo the number of machines",
+            "Consistent hashing: a ring of virtual nodes",
+            "One central table that lists every key's machine",
+            "A random machine, then ask all of them on reads"
+          ],
+          "answer": 1,
+          "why": "With modulo N, adding one machine moves almost every key; on a ring only the keys next to the new machine move. A central table is a bottleneck and a single point of failure, and asking every machine doesn't scale."
+        },
+        {
+          "id": "quorum-2",
+          "q": "Each key is kept on 3 machines. How many must answer a write and a read so the read sees the write?",
+          "options": [
+            "1 for writes and 1 for reads",
+            "3 for writes and 1 for reads",
+            "2 for writes and 2 for reads"
+          ],
+          "answer": 2,
+          "why": "When W + R is more than N, every read overlaps at least one copy that has the latest write. W = 2, R = 2 keeps working with one machine down; W = 3 fails writes whenever any copy is down, and 1 + 1 can read a stale copy."
+        },
+        {
+          "id": "conflict-2",
+          "q": "Two clients wrote the same key on both sides of a network split. What then?",
+          "options": [
+            "Keep both versions; the reader merges them",
+            "Keep the write with the later server clock",
+            "Refuse every write until the split is over"
+          ],
+          "answer": 0,
+          "why": "Clocks on different machines disagree, so \"last write wins\" can throw away the newer write without anyone knowing. Version vectors show the two writes were concurrent and keep both; refusing writes gives up availability."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "A machine dies, a zone dies, you add machines. What must still be true each time?"
+      },
+      {
+        "step": "estimates",
+        "x": "Data size × 3 copies ÷ what one machine holds gives the machine count."
+      },
+      {
+        "step": "api",
+        "x": "GET, PUT (with an optional expected version), DELETE on a key."
+      },
+      {
+        "step": "design",
+        "x": "Hot keys answered from memory: a cache in front of the storage nodes takes most reads, because a few keys are read far more than the rest."
+      },
+      {
+        "step": "design",
+        "x": "60,000 a second is more than one storage node: several databases share the keys (the ring)."
+      },
+      {
+        "step": "design",
+        "x": "Copies in other zones (Multi-AZ) so a confirmed write survives a dead machine."
+      }
+    ],
+    "referenceNote": "The canvas has no leaderless ring, so the storage nodes are drawn as six shards of one engine behind a cache. Read that box as the article's ring of six nodes with three copies each: the article's design uses version vectors and tunable N, W and R, which the canvas does not model."
+  }
+}

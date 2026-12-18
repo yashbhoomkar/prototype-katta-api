@@ -2,7 +2,7 @@
 
 An Express backend (Net Ninja "MERN Stack Tutorial" layout) that serves system design articles and handles Google sign-in.
 
-The site is free for now: there is no free/paid logic. Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces (a canvas, the code files and a written answer) and their progress ticks, their Submits (which are also the judge queue) and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
+The site is free for now: with sign-in off every article is whole; with `SIGNIN_REQUIRED` a `paid` article is a preview for a signed-out reader (tech.katta.cc's rule). Articles are JSON files in git, loaded into memory at startup (no article database). MongoDB stores users, sessions, each reader's problem workspaces (a canvas, the code files and a written answer) and their progress ticks, their Submits (which are also the judge queue) and pending-deletion notes (a user id and a time, kept about a day after an account is deleted so a retry can finish the cleanup).
 
 ## Layout
 
@@ -16,7 +16,7 @@ The site is free for now: there is no free/paid logic. Articles are JSON files i
 | `backend/services/` | `contentStore.js` is the generic file loader; `articleStore.js` and `problemStore.js` use it; `componentStore.js` and `siteStore.js` load their single files (`componentStore.js` also builds the components lookup, id to block spec); `simulator.js` is the pure traffic simulator behind `POST /v1/simulate` (no Express or Mongoose, so the browser can reuse it; its capacity, busy, status and single-point-of-failure rules live in `judge/core/simModel.js`, shared with the judge's scale stage); `judgeStore.js` loads the judge files; `judgeQueue.js` is the judge queue (hands `submissions` rows to the judge-runner instances, the lease watchdog, results), `runnerClient.js` its Unix-socket client, `submissionResult.js` the redaction of a result before it is stored, `accepted.js` the Accepted marks; `crossRefs.js` checks links between the two |
 | `backend/judge/` | The judge: `core/` is plain JS shared by the browser and the server (compile, wiring, correctness, trace and scale stages, verdict; see `docs/JUDGE.md`: the scale stage is `profiles.js`, `scale.js`, `scaleTests.js`, `review.js` and `scaleStage.js`, and a result of a design that passed correctness carries `scale: { estimate, bands, tests, score }`; `judgeDesign` needs the full components lookup), `runner/` runs it on the server |
 | `backend/test/` | `node:test` tests (in-memory MongoDB, no real database) |
-| `content/articles/<type>/<slug>.json` | The articles |
+| `content/articles/<section>/<slug>.json` | The articles: tech.katta.cc's 69 articles in its own format (`concepts`, `components`, `interview-questions`, `real-systems`). Beside the folders: `index.json` (the reading order), `groups.json` (the group names per section), `example.json` (the made-up Zotato system the articles explain ideas with) and `problem-links.json` (the problems and challenges the articles name, mapped to this site's problems) |
 | `content/problems/<slug>.json` | The problems |
 | `content/judges/<slug>.json` | The judge file of a problem (tests, contract, templates; validated at startup, `docs/JUDGE.md` 8). `backend/test/judgeCalibration.test.js` judges each against a reference design and wrong designs in `backend/test/calibration/` |
 | `content/site.json` | Site name, tagline, nav and example disclaimer (validated at startup) |
@@ -62,12 +62,12 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 
 | Route | Result |
 | --- | --- |
-| `GET /v1/site` | `200` the site config `{name,tagline,nav,example,updated}` plus `counts` `{articles:{total,byType},problems:{total,byDifficulty}}` computed at startup. Always public; `ETag`/`304`. |
-| `GET /v1/articles` | `200` `{"articles":[{slug,type,series,title,dek,updated,readingMinutes}]}` sorted by `series`. Optional `?type=concept\|component\|design\|real-system`; an unknown type is `400`. |
-| `GET /v1/articles/:slug` | `200` `{"article":{...full article, readingMinutes}}`, or `404` `{"error":"Article not found"}` |
+| `GET /v1/site` | `200` the site config `{name,tagline,nav,example,updated}` plus `counts` `{articles:{total,bySection},problems:{total,byDifficulty}}` computed at startup. Always public; `ETag`/`304`. |
+| `GET /v1/articles` | `200` `{"articles":[{section,slug,group,no,tag,access,date,updated,title,dek,readingMinutes,fig?}],"problemLinks":{<tech.katta.cc problem or challenge>:<this site's problem slug or null>}}` in the reading order of `index.json`. Optional `?section=concepts\|components\|interview-questions\|real-systems`; an unknown section is `400`. Always public (headers only). |
+| `GET /v1/articles/:slug` | `200` `{"article":{...the file, example, updated, readingMinutes}}` (the `practice` answers are never served), or `404` `{"error":"Article not found"}`. When sign-in is required (`SIGNIN_REQUIRED`), a signed-out reader gets a paid article as a preview `{...header, body:[first two paragraphs], headings, locked:true}`; `free` articles and signed-in readers get the whole. |
 | `GET /v1/problems` | `200` `{"problems":[{slug,number,title,difficulty,topics,updated}]}` (header fields only), sorted by `number`. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
 | `GET /v1/problems/:slug/judge` | `200` `{"judge":{...}}`: the public part of the problem's judge file (contract, types, templates, visible tests with steps, hidden tests as `{id,title}` only), or `404` `{"error":"Problem not found"}` for an unknown problem and for one with no judge. Public, `ETag`/`304`. |
-| `GET /v1/problems/:slug` | `200` `{"problem":{...full problem, number},"nav":{prev,next},"links":{articles,problems}}`, or `404` `{"error":"Problem not found"}`. `nav.prev` / `nav.next` are the neighbours in `number` order, each `{slug,number,title,difficulty}` or `null` at either end (the top bar's arrows). `links.articles` is `related.articles` as `[{slug,type,title}]`, `links.problems` is `related.problems` as `[{slug,number,title,difficulty}]` (`[]` when none), both in the order the file lists them. All three are built once at startup. Public, `ETag`/`304`. |
+| `GET /v1/problems/:slug` | `200` `{"problem":{...full problem, number},"nav":{prev,next},"links":{articles,problems}}`, or `404` `{"error":"Problem not found"}`. `nav.prev` / `nav.next` are the neighbours in `number` order, each `{slug,number,title,difficulty}` or `null` at either end (the top bar's arrows). `links.articles` is `related.articles` as `[{slug,section,title}]`, `links.problems` is `related.problems` as `[{slug,number,title,difficulty}]` (`[]` when none), both in the order the file lists them. All three are built once at startup. Public, `ETag`/`304`. |
 | `POST /v1/auth/google` | Body `{credential,termsAccepted}`. `200` `{user:{id,email,name,picture}}` and sets the `tk_session` cookie. `400` bad or missing credential or a wrong `termsAccepted` (`terms_required`), `401` failed verification or unverified email. Needs an `Origin` equal to `FRONTEND_ORIGIN`, else `403` `{"error":"bad_origin"}`. |
 | `GET /v1/auth/config` | `200` `{enabled:true,provider:'google',clientId,signinRequired,termsVersion}`. Public (a Google client ID is public by design), `Cache-Control: public, max-age=300`. |
 | `GET /v1/auth/me` | `200` `{user}`, or `401` `{"error":"Signed out"}` |
@@ -106,17 +106,12 @@ Everything under `/v1/me` is personal: responses are `Cache-Control: no-store`, 
 
 ## Adding an article
 
-1. Create `content/articles/<type>/<slug>.json`. The folder must equal `type` (`concept`, `component`, `design`, `real-system`) and the file name must equal `slug` (`^[a-z0-9][a-z0-9-]{0,63}$`).
-2. Use this shape (see `content/articles/concept/caching.json`):
+Articles are tech.katta.cc's, adopted as is: copy the file from `tech-katta-api/content/articles/<section>/<slug>.json`.
 
-```
-{ "slug","type","series" ("04.01"),"title","dek","updated" (YYYY-MM-DD),"scenario",
-  "sections":[{"heading","blocks":[...]}], "onTheCloud":[{"need","aws","gcp","azure","note"}],
-  "takeaways":[3..5 strings], "related":{"before":[slugs],"next":[slugs]}, "sources":[{"title","url"}] }
-```
-
-   Block `t` is one of: `p`, `h3`, `list`, `code`, `figure`, `table`, `numbers`, `pitfall`, `options`, `lab`, each with its own fields (the text field is `x` in `p`, `h3`, `code` and `pitfall`; the shapes are in `backend/models/blocks.js`). `sources[].url` must be `https://`; figure `src` must be `/...` or `https://`. Every `related` slug must be an existing article.
-3. Restart the server. A bad article stops startup with every problem listed, so broken content is never served. `readingMinutes` (words / 230, rounded up, minimum 1), the JSON body and the ETag are computed once at load.
+1. The folder must equal `section` (`concepts`, `components`, `interview-questions`, `real-systems`) and the file name must equal `slug`.
+2. The shape is `{ section, slug, group, no, tag, access ("free"|"paid"), date ("9 Nov 2026"), title, dek, body[] }`, optionally `sources` (`[{label,url}]`, https) and `practice` (kept in the file, never served). `group` must be a group id of that section in `groups.json`.
+3. Block `t` is one of `h2`, `h3`, `p`, `list`, `example`, `type`, `analogy`, `code`, `fig`, `table`, `more`, `lab` (the fields are in `backend/models/Article.js`). A `fig` names a figure drawn by the frontend (`id`), and a `lab` card's `to` must have an entry in `problem-links.json`.
+4. Add `<section>/<slug>` to `index.json` at the place it should be read, restart the server. A bad article stops startup with every problem listed. `readingMinutes` (words of the body / 230, at least 3, as tech.katta.cc counts), the JSON body, the preview and the ETags are computed once at load.
 
 ## Adding a problem
 

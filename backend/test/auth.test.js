@@ -146,18 +146,22 @@ test('missing or bad credential is 400', async () => {
 })
 
 // gating is opt-in, covers private caching and that non-article routes (health) stay open
-test('SIGNIN_REQUIRED gates the articles', async () => {
+// (tech.katta.cc's rule: the list is public, a free article is whole, a paid one is a preview until sign-in)
+test('SIGNIN_REQUIRED gates the paid articles', async () => {
   const open = await serve()
   assert.strictEqual((await fetch(`${open}/v1/articles`)).status, 200)
+  assert.strictEqual((await (await fetch(`${open}/v1/articles/caching`)).json()).article.locked, undefined)
 
   const gated = await serve({ signinRequired: true })
-  assert.strictEqual((await fetch(`${gated}/v1/articles`)).status, 401)
-  assert.strictEqual((await fetch(`${gated}/v1/articles/caching`)).status, 401)
+  assert.strictEqual((await fetch(`${gated}/v1/articles`)).status, 200)
+  assert.strictEqual((await (await fetch(`${gated}/v1/articles/caching`)).json()).article.locked, true)
+  assert.strictEqual((await (await fetch(`${gated}/v1/articles/url-shortener`)).json()).article.locked, undefined)
   assert.strictEqual((await fetch(`${gated}/health`)).status, 200)
 
   const cookie = cookieOf(await signIn(gated, 'good'))
   const res = await fetch(`${gated}/v1/articles/caching`, { headers: { Cookie: cookie } })
   assert.strictEqual(res.status, 200)
+  assert.strictEqual((await res.json()).article.locked, undefined)
   assert.match(res.headers.get('cache-control'), /^private/)
   assert.strictEqual((await fetch(`${gated}/v1/articles`, { headers: { Cookie: cookie } })).status, 200)
 })
@@ -360,8 +364,8 @@ test('the error handler hides the message of a non-exposed error', async () => {
   }
 })
 
-// WHY: when sign-in is required, a revalidation without a cookie must still be 401, never a 304 that confirms the content
-test('304 on /articles/:slug works with a session and is 401 without one when sign-in is required', async () => {
+// WHY: when sign-in is required, a revalidation without a cookie must never be a 304 that confirms the full text: the preview has its own tag
+test('304 on /articles/:slug works with a session and gives a visitor the preview when sign-in is required', async () => {
   const gated = await serve({ signinRequired: true })
   const cookie = cookieOf(await signIn(gated, 'good'))
   const first = await fetch(`${gated}/v1/articles/caching`, { headers: { Cookie: cookie } })
@@ -370,7 +374,9 @@ test('304 on /articles/:slug works with a session and is 401 without one when si
   assert.strictEqual(second.status, 304)
   assert.match(second.headers.get('cache-control'), /^private/)
   const anon = await fetch(`${gated}/v1/articles/caching`, { headers: { 'If-None-Match': etag } })
-  assert.strictEqual(anon.status, 401)
+  assert.strictEqual(anon.status, 200)
+  assert.notStrictEqual(anon.headers.get('etag'), etag)
+  assert.strictEqual((await anon.json()).article.locked, true)
 })
 
 // WHY: two tabs signing in for the first time race on the insert; one gets a duplicate-key error and must be retried, not shown a 500

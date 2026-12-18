@@ -47,7 +47,7 @@ test('GET /site returns the config with counts and public cache headers', async 
   assert.strictEqual(body.name, 'Tech Katta')
   assert.strictEqual(body.example.name, 'Uber Eats')
   assert.deepStrictEqual(body.nav.map((n) => n.label), ['Articles', 'Problems'])
-  assert.deepStrictEqual(Object.keys(body.counts.articles.byType).sort(), ['component', 'concept', 'design', 'real-system'])
+  assert.deepStrictEqual(Object.keys(body.counts.articles.bySection).sort(), ['components', 'concepts', 'interview-questions', 'real-systems'])
   assert.deepStrictEqual(Object.keys(body.counts.problems.byDifficulty).sort(), ['easy', 'hard', 'medium'])
 })
 
@@ -56,10 +56,10 @@ test('counts match the stores', async () => {
   const body = await (await fetch(`${await serve()}/v1/site`)).json()
   const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0)
   assert.strictEqual(body.counts.articles.total, articles.list.length)
-  assert.strictEqual(sum(body.counts.articles.byType), articles.list.length)
+  assert.strictEqual(sum(body.counts.articles.bySection), articles.list.length)
   assert.strictEqual(body.counts.problems.total, problems.list.length)
   assert.strictEqual(sum(body.counts.problems.byDifficulty), problems.list.length)
-  assert.strictEqual(body.counts.articles.byType.concept, articles.list.filter((a) => a.data.type === 'concept').length)
+  assert.strictEqual(body.counts.articles.bySection.concepts, articles.list.filter((a) => a.data.section === 'concepts').length)
 })
 
 // 304 on a matching ETag saves the frontend re-downloading config it already has

@@ -20,7 +20,7 @@ const load = (dir) => loadProblems(dir, realArticleStore)
 // related is reset because the committed file links to its sibling problem, which the one-file temp dirs below don't have; each test then
 // states the links it cares about, so a failure is about the rule under test and not a leftover dangling link
 const sample = { ...JSON.parse(fs.readFileSync(path.join(realProblems, 'restaurant-search.json'), 'utf8')), related: { articles: ['caching'] } }
-const article = JSON.parse(fs.readFileSync(path.join(realArticles, 'concept', 'caching.json'), 'utf8'))
+const article = JSON.parse(fs.readFileSync(path.join(realArticles, 'concepts', 'caching.json'), 'utf8'))
 
 // writes { 'x.json': obj } into a temp dir and returns it
 const makeDir = (files) => {
@@ -195,7 +195,7 @@ test('links resolve articles and problems in file order', () => {
   })
   const { links } = JSON.parse(load(dir).bySlug.get('a').json)
   const caching = realArticleStore.bySlug.get('caching')
-  assert.deepStrictEqual(links.articles, [{ slug: 'caching', type: caching.type, title: caching.title }])
+  assert.deepStrictEqual(links.articles, [{ slug: 'caching', section: caching.section, title: caching.title }])
   assert.deepStrictEqual(links.problems.map((p) => p.slug), ['c', 'b'])
   assert.deepStrictEqual(links.problems[0], { slug: 'c', number: 3, title: 'Title c', difficulty: 'medium' })
 })
@@ -239,25 +239,33 @@ test('a second format would use its own required sections', () => {
 
 // the links between the two stores can only be checked with both loaded
 test('cross-store links', async (t) => {
-  const articles = loadArticles(makeDir({ 'concept/caching.json': article }))
-  const withLab = (problem) => ({
-    ...article,
-    sections: [{ heading: 'Lab', blocks: [{ t: 'lab', problem, x: 'Try it' }] }],
-  })
+  // a one-article store built from the real files, with the real index files so the loader's own checks pass
+  const miniArticles = (art, links = {}) => {
+    const dir = makeDir({
+      'concepts/caching.json': art,
+      'index.json': { articles: ['concepts/caching'] },
+      'groups.json': JSON.parse(fs.readFileSync(path.join(realArticles, 'groups.json'), 'utf8')),
+      'example.json': JSON.parse(fs.readFileSync(path.join(realArticles, 'example.json'), 'utf8')),
+      'problem-links.json': links,
+    })
+    return loadArticles(dir)
+  }
+  const articles = miniArticles(article)
+  const withLab = (to) => ({ ...article, body: [{ t: 'lab', to, x: 'Try it' }] })
 
   await t.test('related article missing fails', () => {
     const problems = load(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['ghost'] } }) }))
     assert.throws(() => checkCrossRefs(articles, problems), /related\.articles slug "ghost"/)
   })
 
-  await t.test('lab block pointing at a missing problem fails', () => {
-    const labbed = loadArticles(makeDir({ 'concept/caching.json': withLab('ghost') }))
+  await t.test('a problem-links entry pointing at a missing problem fails', () => {
+    const labbed = miniArticles(withLab('problems/ghost'), { ghost: 'ghost' })
     const problems = load(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['caching'] } }) }))
-    assert.throws(() => checkCrossRefs(labbed, problems), /lab problem "ghost"/)
+    assert.throws(() => checkCrossRefs(labbed, problems), /"ghost" maps to "ghost", which is not a problem/)
   })
 
-  await t.test('valid links pass', () => {
-    const labbed = loadArticles(makeDir({ 'concept/caching.json': withLab('restaurant-search') }))
+  await t.test('valid links pass, and null means no equivalent here', () => {
+    const labbed = miniArticles(withLab('problems/restaurant-search'), { 'restaurant-search': 'restaurant-search', 'challenge/x': null })
     const problems = load(makeDir({ 'restaurant-search.json': withChange({ related: { articles: ['caching'] } }) }))
     checkCrossRefs(labbed, problems)
   })

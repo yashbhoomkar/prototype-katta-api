@@ -3,7 +3,7 @@ const express = require('express')
 const cors = require('cors')
 const cookieParser = require('cookie-parser')
 const logger = require('./middleware/logger')
-const { createRequireAuth, sessionCookieOptions } = require('./middleware/requireAuth')
+const { createRequireAuth, createOptionalAuth, sessionCookieOptions } = require('./middleware/requireAuth')
 const createArticleRoutes = require('./routes/articles')
 const createProblemRoutes = require('./routes/problems')
 const createAuthRoutes = require('./routes/auth')
@@ -72,7 +72,8 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   v1.use('/me', createMeRoutes({
     cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, submissionQueue, submitLimits, now,
   }, requireAuth))
-  v1.use('/articles', createArticleRoutes(store, signinRequired ? [requireAuth] : []))
+  // paid articles are previews for a signed-out reader only when sign-in is required; free ones are always whole
+  v1.use('/articles', createArticleRoutes(store, signinRequired ? createOptionalAuth(sessionSecret, secureCookie) : null))
   // problems are always public: the site is free, so reading never needs sign-in
   v1.use('/problems', createProblemRoutes(problemStore, judgeStore, problemStats))
   app.use('/v1', v1)

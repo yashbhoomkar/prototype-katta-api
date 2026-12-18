@@ -1,0 +1,2050 @@
+{
+  "section": "interview-questions",
+  "slug": "ticket-booking",
+  "group": "medium",
+  "no": "QUESTION // 05",
+  "tag": "MEDIUM",
+  "access": "paid",
+  "date": "5 Nov 2026",
+  "title": "Design match ticket booking",
+  "dek": "Zotato Live opens sales for India vs Pakistan at noon: 1 lakh seats, 50 lakh people. Let them in without falling over, never sell a seat twice, and be fair to the people who aren't bots.",
+  "body": [
+    {
+      "t": "example"
+    },
+    {
+      "t": "h2",
+      "x": "1. Requirements"
+    },
+    {
+      "t": "list",
+      "items": [
+        "See the stands and how many seats are left in each block.",
+        "Pick a block and how many seats (up to 4); get seats together, held while you pay.",
+        "Pay and get a ticket with a QR code; scan it at the gate.",
+        "Join a line when sales open and see your place in it.",
+        "Out of scope here: resale between fans, dynamic pricing, and season passes."
+      ]
+    },
+    {
+      "t": "table",
+      "label": "Qualities to aim for",
+      "head": [
+        "Quality",
+        "Target"
+      ],
+      "rows": [
+        [
+          "Correctness",
+          "A seat is sold once, never twice"
+        ],
+        [
+          "Fairness",
+          "Arriving a second early doesn't beat everyone else; bots don't win on speed"
+        ],
+        [
+          "Availability",
+          "The line keeps working even if booking slows down; nobody sees an error page at 12:00"
+        ],
+        [
+          "Scale",
+          "1 lakh seats, 50 lakh people in the first minutes"
+        ]
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "2. The numbers that matter"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Orders: 1 lakh seats at about 3 per order is roughly 30,000 orders. The whole sale is small.",
+        "Crowd: 50 lakh people refreshing every few seconds is over 10 lakh requests a second at 12:00. No booking system should see that.",
+        "Shopping: picking seats and paying takes about 3 minutes. To keep 20,000 people shopping at once, admit 20,000 every 3 minutes, about 110 a second.",
+        "So the seats are gone in about 5 minutes of admissions, and 49 lakh people need a fast, honest \"sold out\".",
+        "Writes: 30,000 orders × 3 seats over 5 minutes is about 300 seat updates a second. One database handles that; the risk is everyone fighting over the same rows, not the volume."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "3. Entities and API"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Event: `id`, `venue`, `sale_opens_at`, `limit_per_account`.",
+        "Seat: `event_id`, `seat_id` (block, row, number), `state` (available, held, sold), `order_id`, `hold_until`.",
+        "Order: `id`, `account_id`, `seats`, `state`, `amount`. Ticket: `order_id`, `seat_id`, a signed QR code, `scanned_at`.",
+        "Line token: `event_id`, `account_id`, `position` (empty until the draw at 12:00), `admitted_at`, signed by the server."
+      ]
+    },
+    {
+      "t": "code",
+      "label": "API",
+      "x": "POST /events/e_indpak/line            → 200 { \"token\": \"…\", \"position\": null, \"draw_at\": \"12:00\" }   (a position is drawn at noon; joining after noon gives the next place at the back)\nGET  /events/e_indpak/line/me         → 200 { \"position\": 412, \"wait_min\": 3 } or { \"admitted\": true }\n\nGET  /events/e_indpak/blocks          → 200 { \"blocks\": [ { \"id\": \"N2\", \"left\": 214, \"price\": 2500 }, … ] }\nPOST /events/e_indpak/holds   { \"block\": \"N2\", \"count\": 3 }    (needs an admitted token)\n→ 201 { \"order\": \"o_55\", \"seats\": [\"N2-14-7\", \"N2-14-8\", \"N2-14-9\"], \"hold_until\": \"12:13:05\" }\n→ 409 { \"left\": 1 }\n\nPOST /orders/o_55/paid    (from the payment provider)  → tickets issued",
+      "say": "Join the line for an event and get a signed token (your position is drawn at noon); poll it for your position and until you're admitted. Admitted shoppers see how many seats are left per block, then ask to hold a number of seats in a block. The server picks seats together and holds them for 10 minutes, or answers 409 if there aren't enough. The payment provider confirms payment, and the tickets are issued."
+    },
+    {
+      "t": "h2",
+      "x": "4. High-level design"
+    },
+    {
+      "t": "fig",
+      "id": "waiting-room",
+      "cap": "50 lakh people join the line before noon and get random places. The waiting room admits about 110 a second, only as fast as booking can serve, so about 20,000 shop at once. Each holds seats, pays, and gets a ticket; everyone else sees their place, then \"sold out\" when the seats are gone."
+    },
+    {
+      "t": "p",
+      "x": "The waiting room is the only part that meets the whole crowd, so make it cheap: a static page from a CDN, a signed token, and a small service that answers \"where am I in the line?\" from memory. Booking sits behind it and only ever sees admitted shoppers. If booking slows down, lower the admit rate; the line just moves slower."
+    },
+    {
+      "t": "h2",
+      "x": "5. Deep dives"
+    },
+    {
+      "t": "h2",
+      "x": "Never selling a seat twice"
+    },
+    {
+      "t": "type",
+      "name": "First try",
+      "kind": "READ, THEN WRITE",
+      "what": "Show the seat as free, let the customer pick it, then mark it sold when they pay.",
+      "use": "Simple, and fine for a small theatre on a quiet day.",
+      "avoid": "Hundreds of people see seat N2-14-7 free at the same moment, pick it, and pay. Everyone but one gets a refund and an angry message.",
+      "ex": "At 12:00:10, 300 people tap the same front-row seat behind the bowler's arm.",
+      "like": "Selling tickets from a chart nobody updates until the end of the day."
+    },
+    {
+      "t": "type",
+      "name": "Better",
+      "kind": "LOCK THE ROW WHILE THEY PAY",
+      "what": "Lock the seat rows in the database from choosing until payment finishes.",
+      "use": "Nobody else can take the seats in the meantime.",
+      "avoid": "Payment takes a minute or more. Locks held that long block everyone else touching those rows, and a closed app leaves them locked until a timeout.",
+      "ex": "One customer goes to find a card; three others wait on the same block's rows.",
+      "like": "Keeping the till open while a customer runs to the ATM."
+    },
+    {
+      "t": "type",
+      "name": "Best",
+      "kind": "HOLD WITH AN EXPIRY",
+      "what": "In one short transaction, move every requested seat from available (or held but expired) to held, with `hold_until` 10 minutes ahead. If fewer rows changed than seats asked for, roll back. Payment changes held to sold, only if the hold is still yours and not expired.",
+      "use": "Exactly one buyer wins each seat, no lock lasts more than a few milliseconds, and seats from people who walk away come back by themselves.",
+      "avoid": "Expired holds must be ignored everywhere, so every query checks `hold_until`, and a sweeper resets them so the counts stay right.",
+      "ex": "Three seats asked, three rows changed: held till 12:13:05. Two changed: someone took one first; roll back and try the next 3 seats together in the block. Only when none are left, show \"only 2 left together\".",
+      "like": "A coat-check ticket: the coat is yours while the ticket is valid, then it goes back on the rack."
+    },
+    {
+      "t": "fig",
+      "id": "seat-states",
+      "cap": "A seat is available, held or sold. A hold moves it to held for 10 minutes; payment moves it to sold; no payment by the deadline puts it back. Every move is one conditional update, so two buyers can't both win."
+    },
+    {
+      "t": "h2",
+      "x": "Fewer fights over the same seats"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Let customers choose a block and a count, and pick the seats for them. Thousands choosing \"the best seat\" by hand all collide; assigning from the block spreads them out. Pick candidate seats with `FOR UPDATE SKIP LOCKED`, so buyers who arrive together take different seats instead of failing each other.",
+        "One match's 1 lakh seats are a small table, so storage is no reason to shard; the noon rush of holds is. Two shards give those writes room, and each block of seats stays together on one shard. Spread events across databases, and keep each event's seats together.",
+        "Show seats left per block from a cache refreshed every second or so. It's always a little behind; the hold is the truth."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "A fair line"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Open the line 30 minutes before sales. Everyone who joins by 12:00 gets a random position; people who join later go to the back in order. Being fast doesn't help, so bots refreshing at 11:59:59 gain nothing.",
+        "The token is signed and tied to the account, so it can't be forged or shared, and one account has one place.",
+        "Booking accepts only a signed admission token that expires after about 15 minutes. A call without one is refused, so nobody skips the line by calling the API directly.",
+        "Admit by what's left, not by the clock: when every seat is sold or held, stop admitting and tell everyone still in line it's sold out, with an option to wait for seats from holds that expire.",
+        "Show an honest position and a rough wait."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "Bots and touts"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Verified phone number per account, and at most 4 tickets per account per match.",
+        "A challenge at line entry if the device or address looks automated; rate limits per account and per device.",
+        "Name on the ticket and ID checked at the gate for big matches, so bulk-bought tickets are hard to resell."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "At the gate"
+    },
+    {
+      "t": "list",
+      "items": [
+        "The QR code is signed by the server, so a scanner can tell a real ticket from a made-up one without asking anyone.",
+        "Each gate keeps the list of tickets already scanned for its stands and syncs with the others every few seconds. A stadium's network is busy on match day, so gates must work through short outages.",
+        "A second scan of the same ticket is flagged; a person decides, not the scanner."
+      ]
+    },
+    {
+      "t": "h2",
+      "x": "What's expected at each level"
+    },
+    {
+      "t": "list",
+      "items": [
+        "Junior / mid: seat states, holding before payment, and a way to stop two people buying one seat.",
+        "Senior: holds with expiry in one conditional update, the crowd numbers leading to a waiting room, a cached seat map, per-account limits.",
+        "Lead: fairness (random order before opening), setting the admit rate from booking's capacity, assigning seats to cut contention, and gates that work offline."
+      ]
+    },
+    {
+      "t": "more",
+      "label": "Follow-ups an interviewer may ask",
+      "body": [
+        {
+          "t": "list",
+          "items": [
+            "\"Payment arrives after the hold expired and the seats were resold.\" Refund at once and say so; the webhook must be safe to receive twice.",
+            "\"The customer taps Pay twice, or the app retries.\" Each payment carries the order's idempotency key, so the provider charges once and the hold is confirmed once.",
+            "\"The waiting room service dies.\" Positions are in signed tokens and the admitted-up-to number is saved, so a restarted service carries on as people poll; admitted tokens keep working.",
+            "\"Two matches go on sale at the same minute.\" Separate lines and separate admit rates; each event's seats are in their own table or database.",
+            "\"Why not just add servers?\" The crowd is 50 times the seats. More servers serve more people a \"sold out\" faster; they don't make more seats.",
+            "\"How would you test it?\" Replay 1,000 holds for the same 10 seats at once and check exactly 10 are held, then let them expire and check the counts return."
+          ]
+        }
+      ]
+    },
+    {
+      "t": "lab",
+      "x": "The same match night from the other side: 3.5 crore people watching the stream. See how a CDN, and servers started before the toss, keep up when everyone arrives at once.",
+      "to": "problems/ind-vs-pak",
+      "go": "Try the IND vs PAK problem"
+    }
+  ],
+  "practice": {
+    "v": 2,
+    "brief": "Each test sends the crowd's requests: almost all of them are people in the line refreshing the waiting room or the \"sold out\" page, which is the same for everyone and may be five seconds old; one in two hundred is someone admitted from the line holding a seat. A hold is answered at once; the article treats it as one short transaction, but the tests only ask that it is done within a few minutes (half an hour when sales open at noon), a looser limit that keeps the canvas small; two people must never hold the same seat, and no accepted hold may be lost.",
+    "entities": {
+      "seats": {
+        "rows": 10000000,
+        "rowBytes": 100,
+        "growthPerDay": 0,
+        "fields": {
+          "show_id": "string",
+          "seat_id": "string",
+          "status": "string",
+          "held_by": "string",
+          "hold_until": "time"
+        },
+        "sample": [
+          {
+            "show_id": "indpak",
+            "seat_id": "N2-14-7",
+            "status": "free",
+            "held_by": null,
+            "hold_until": null
+          },
+          {
+            "show_id": "indpak",
+            "seat_id": "N2-14-8",
+            "status": "held",
+            "held_by": "u7",
+            "hold_until": "2026-11-07T10:08:00Z"
+          }
+        ]
+      },
+      "shows": {
+        "rows": 1000,
+        "rowBytes": 200,
+        "growthPerDay": 10,
+        "fields": {
+          "show_id": "string",
+          "status": "string",
+          "seats_left": "int"
+        },
+        "sample": [
+          {
+            "show_id": "indpak",
+            "status": "on sale",
+            "seats_left": 21400
+          },
+          {
+            "show_id": "ausvseng",
+            "status": "sold out",
+            "seats_left": 0
+          }
+        ]
+      }
+    },
+    "aliases": {
+      "status": [
+        "state",
+        "seat_status"
+      ],
+      "held_by": [
+        "user_id",
+        "holder",
+        "held_for"
+      ]
+    },
+    "operations": [
+      {
+        "id": "room",
+        "name": "The waiting room",
+        "kind": "read",
+        "share": 0.995,
+        "sample": true,
+        "request": {
+          "method": "GET",
+          "path": "/v1/events/indpak/room"
+        },
+        "bytesOut": 3000,
+        "cacheable": {
+          "ttlSec": 5
+        },
+        "keys": {
+          "entity": "shows",
+          "skew": "zipf",
+          "active": 20
+        },
+        "steps": [
+          {
+            "id": "s1",
+            "op": "get",
+            "entity": "shows",
+            "by": {
+              "show_id": "indpak"
+            },
+            "fields": [
+              "status",
+              "seats_left"
+            ],
+            "label": "On sale or sold out?"
+          }
+        ],
+        "respond": {
+          "status": 200,
+          "body": {
+            "status": "$s1.status"
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 500
+        },
+        "consistency": {
+          "maxStalenessSec": 5
+        }
+      },
+      {
+        "id": "hold",
+        "name": "Hold seat N2-14-7",
+        "kind": "write",
+        "share": 0.005,
+        "sample": true,
+        "request": {
+          "method": "POST",
+          "path": "/v1/events/indpak/holds",
+          "body": {
+            "seat_id": "N2-14-7",
+            "user_id": "u1"
+          }
+        },
+        "bytesOut": 100,
+        "steps": [
+          {
+            "id": "s1",
+            "op": "update",
+            "entity": "seats",
+            "by": {
+              "show_id": "indpak",
+              "seat_id": "N2-14-7"
+            },
+            "set": {
+              "status": "held",
+              "held_by": "u1",
+              "hold_until": "2026-11-07T10:10:00Z"
+            },
+            "cond": {
+              "status": {
+                "eq": "free"
+              }
+            },
+            "timing": "defer",
+            "withinSec": 300,
+            "label": "Holding the seat, if it is still free"
+          }
+        ],
+        "respond": {
+          "status": 202,
+          "body": {
+            "seat_id": "N2-14-7",
+            "accepted": true
+          }
+        },
+        "slo": {
+          "availability": 99.9,
+          "p99Ms": 500
+        },
+        "durable": true,
+        "effect": "once",
+        "idempotencyField": "seat_id"
+      }
+    ],
+    "tests": [
+      {
+        "id": "api-room",
+        "name": "The waiting room",
+        "desc": "Someone in the line refreshes the waiting room for IND vs PAK.",
+        "sample": true,
+        "op": "room"
+      },
+      {
+        "id": "api-hold",
+        "name": "Hold seat N2-14-7",
+        "desc": "u1, admitted from the line, holds a free seat for 10 minutes; only one person can get it.",
+        "sample": true,
+        "op": "hold"
+      },
+      {
+        "id": "normal",
+        "name": "The day before",
+        "desc": "5,000 requests a second: people checking the stands and the sale time.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 15,
+        "traffic": {
+          "rps": 5000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          }
+        ]
+      },
+      {
+        "id": "peak",
+        "name": "The line forms",
+        "desc": "2 lakh requests a second for an hour from 11 am: people in the line refreshing their place before sales open.",
+        "sample": true,
+        "hours": 1,
+        "startHour": 11,
+        "traffic": {
+          "rps": 200000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "completes"
+          },
+          {
+            "kind": "noCrash"
+          },
+          {
+            "kind": "atomic"
+          },
+          {
+            "kind": "noDuplicates"
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "spike",
+        "name": "Sales open at noon",
+        "desc": "For 15 minutes from 12:00, 10 lakh requests a second: everyone joins the line and refreshes. Only a few thousand a second can actually book. Holds may wait up to half an hour; none may be lost.",
+        "hours": 3,
+        "startHour": 11,
+        "traffic": {
+          "rps": 1000000,
+          "pattern": "noon"
+        },
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 99.9,
+            "p99Ms": 1000
+          },
+          {
+            "kind": "completes",
+            "op": "hold",
+            "withinSec": 1800
+          },
+          {
+            "kind": "noCrash"
+          }
+        ]
+      },
+      {
+        "id": "zone",
+        "name": "A zone goes dark",
+        "desc": "At 11:10 am, with the line forming, one availability zone is lost for 15 minutes. Pages may slow down; holds may wait up to ten minutes and none may be lost.",
+        "hours": 1,
+        "startHour": 11,
+        "traffic": {
+          "rps": 200000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "zoneDown",
+            "minutes": 15
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "completes",
+            "op": "hold",
+            "withinSec": 600
+          },
+          {
+            "kind": "noLostWrites"
+          }
+        ]
+      },
+      {
+        "id": "db-failover",
+        "name": "The database fails",
+        "desc": "At the peak the busiest database crashes. With a standby in another zone it fails over in 2 minutes; without one it is down for 30. Holds may wait; none may be lost.",
+        "hours": 1,
+        "startHour": 11,
+        "traffic": {
+          "rps": 200000,
+          "pattern": "steady"
+        },
+        "faults": [
+          {
+            "minute": 10,
+            "kind": "crash",
+            "type": "database"
+          }
+        ],
+        "checks": [
+          {
+            "kind": "slo",
+            "availability": 95,
+            "p99Ms": 3000
+          },
+          {
+            "kind": "completes",
+            "op": "hold",
+            "withinSec": 900
+          }
+        ]
+      },
+      {
+        "id": "budget",
+        "name": "A sensible bill",
+        "desc": "A whole day at the normal rate (5,000 a second), storage and data transfer included. Paying for far more than the traffic needs fails.",
+        "hours": 24,
+        "startHour": 0,
+        "traffic": {
+          "rps": 5000,
+          "pattern": "steady"
+        },
+        "checks": [
+          {
+            "kind": "slo"
+          },
+          {
+            "kind": "cost",
+            "max": 24000
+          }
+        ]
+      }
+    ],
+    "start": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 480,
+          "y": 0,
+          "config": {
+            "size": "m5.large",
+            "count": 2
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        }
+      ]
+    },
+    "reference": {
+      "nodes": [
+        {
+          "id": "clients",
+          "type": "client",
+          "x": 0,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "cdn",
+          "type": "cdn",
+          "x": 240,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "lb",
+          "type": "lb",
+          "x": 480,
+          "y": 0,
+          "config": {}
+        },
+        {
+          "id": "app",
+          "type": "server",
+          "x": 720,
+          "y": 0,
+          "name": "Booking API",
+          "config": {
+            "size": "c5.2xlarge",
+            "count": 9,
+            "zones": 3
+          }
+        },
+        {
+          "id": "q",
+          "type": "queue",
+          "x": 960,
+          "y": 0,
+          "name": "Holds",
+          "config": {}
+        },
+        {
+          "id": "w",
+          "type": "server",
+          "x": 1200,
+          "y": 0,
+          "name": "Seat holders",
+          "config": {
+            "size": "m5.xlarge",
+            "count": 4,
+            "zones": 2
+          }
+        },
+        {
+          "id": "db",
+          "type": "database",
+          "x": 1440,
+          "y": 0,
+          "name": "Seats",
+          "config": {
+            "engine": "postgres",
+            "size": "db.r5.2xlarge",
+            "multiAz": true,
+            "shards": 2,
+            "schema": {
+              "tables": [
+                {
+                  "name": "seats",
+                  "fields": [
+                    {
+                      "name": "show_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "seat_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "held_by",
+                      "type": "string"
+                    },
+                    {
+                      "name": "hold_until",
+                      "type": "time"
+                    }
+                  ],
+                  "key": [
+                    "show_id",
+                    "seat_id"
+                  ]
+                },
+                {
+                  "name": "shows",
+                  "fields": [
+                    {
+                      "name": "show_id",
+                      "type": "string"
+                    },
+                    {
+                      "name": "status",
+                      "type": "string"
+                    },
+                    {
+                      "name": "seats_left",
+                      "type": "int"
+                    }
+                  ],
+                  "key": [
+                    "show_id"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "clients",
+          "to": "cdn"
+        },
+        {
+          "from": "cdn",
+          "to": "lb"
+        },
+        {
+          "from": "lb",
+          "to": "app"
+        },
+        {
+          "from": "app",
+          "to": "db",
+          "carries": [
+            "room"
+          ]
+        },
+        {
+          "from": "app",
+          "to": "q"
+        },
+        {
+          "from": "q",
+          "to": "w"
+        },
+        {
+          "from": "w",
+          "to": "db"
+        }
+      ]
+    },
+    "wrong": [
+      {
+        "name": "No CDN",
+        "why": "Every refresh of the waiting room reaches your servers: 2 lakh a second while the line forms.",
+        "fails": "peak",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 12,
+              "zones": 3
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 0,
+            "name": "Holds",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 0,
+            "name": "Seat holders",
+            "config": {
+              "size": "m5.large",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Seats",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "seats",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seat_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "held_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "hold_until",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "show_id",
+                      "seat_id"
+                    ]
+                  },
+                  {
+                    "name": "shows",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seats_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db",
+            "carries": [
+              "room"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          },
+          {
+            "from": "clients",
+            "to": "lb"
+          }
+        ]
+      },
+      {
+        "name": "Holds straight to the database",
+        "why": "At noon 5,000 holds a second go straight to the database, far more than it takes.",
+        "fails": "spike",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 12,
+              "zones": 3
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Seats",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "seats",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seat_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "held_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "hold_until",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "show_id",
+                      "seat_id"
+                    ]
+                  },
+                  {
+                    "name": "shows",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seats_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Seats keyed by show",
+        "why": "The seats table is keyed by the show alone: holding one seat reads every seat of the show.",
+        "fails": "api-hold",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 12,
+              "zones": 3
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 0,
+            "name": "Holds",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 0,
+            "name": "Seat holders",
+            "config": {
+              "size": "m5.large",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Seats",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "seats",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seat_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "held_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "hold_until",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  },
+                  {
+                    "name": "shows",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seats_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db",
+            "carries": [
+              "room"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Holds saved by a write-back cache",
+        "why": "The seat holders write to a cache that saves to the database later: when it fails, holds people were told about are gone.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 12,
+              "zones": 3
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 0,
+            "name": "Holds",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 0,
+            "name": "Seat holders",
+            "config": {
+              "size": "m5.large",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Seats",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "seats",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seat_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "held_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "hold_until",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "show_id",
+                      "seat_id"
+                    ]
+                  },
+                  {
+                    "name": "shows",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seats_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "hc",
+            "type": "cache",
+            "x": 1320,
+            "y": 160,
+            "name": "Seat cache",
+            "config": {
+              "size": "cache.m5.large",
+              "nodes": 1,
+              "replica": true,
+              "ttlSec": 600,
+              "writePolicy": "back"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db",
+            "carries": [
+              "room"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "hc"
+          },
+          {
+            "from": "hc",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "One zone",
+        "why": "Every API server is in one zone: when it goes dark, nothing answers.",
+        "fails": "zone",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 12,
+              "zones": 1
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 0,
+            "name": "Holds",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 0,
+            "name": "Seat holders",
+            "config": {
+              "size": "m5.large",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Seats",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "seats",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seat_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "held_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "hold_until",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "show_id",
+                      "seat_id"
+                    ]
+                  },
+                  {
+                    "name": "shows",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seats_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db",
+            "carries": [
+              "room"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Single-zone database",
+        "why": "No standby: when it crashes, holds wait 30 minutes.",
+        "fails": "db-failover",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 12,
+              "zones": 3
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 0,
+            "name": "Holds",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 0,
+            "name": "Seat holders",
+            "config": {
+              "size": "m5.large",
+              "count": 6,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Seats",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": false,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "seats",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seat_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "held_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "hold_until",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "show_id",
+                      "seat_id"
+                    ]
+                  },
+                  {
+                    "name": "shows",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seats_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db",
+            "carries": [
+              "room"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          }
+        ]
+      },
+      {
+        "name": "Biggest everything",
+        "why": "It passes every test, at several times the bill it needs.",
+        "fails": "budget",
+        "nodes": [
+          {
+            "id": "clients",
+            "type": "client",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "cdn",
+            "type": "cdn",
+            "x": 240,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "lb",
+            "type": "lb",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "app",
+            "type": "server",
+            "x": 720,
+            "y": 0,
+            "name": "Booking API",
+            "config": {
+              "size": "c5.2xlarge",
+              "count": 40,
+              "zones": 3
+            }
+          },
+          {
+            "id": "q",
+            "type": "queue",
+            "x": 960,
+            "y": 0,
+            "name": "Holds",
+            "config": {}
+          },
+          {
+            "id": "w",
+            "type": "server",
+            "x": 1200,
+            "y": 0,
+            "name": "Seat holders",
+            "config": {
+              "size": "m5.large",
+              "count": 12,
+              "zones": 2
+            }
+          },
+          {
+            "id": "db",
+            "type": "database",
+            "x": 1440,
+            "y": 0,
+            "name": "Seats",
+            "config": {
+              "engine": "postgres",
+              "size": "db.r5.2xlarge",
+              "multiAz": true,
+              "shards": 1,
+              "schema": {
+                "tables": [
+                  {
+                    "name": "seats",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seat_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "held_by",
+                        "type": "string"
+                      },
+                      {
+                        "name": "hold_until",
+                        "type": "time"
+                      }
+                    ],
+                    "key": [
+                      "show_id",
+                      "seat_id"
+                    ]
+                  },
+                  {
+                    "name": "shows",
+                    "fields": [
+                      {
+                        "name": "show_id",
+                        "type": "string"
+                      },
+                      {
+                        "name": "status",
+                        "type": "string"
+                      },
+                      {
+                        "name": "seats_left",
+                        "type": "int"
+                      }
+                    ],
+                    "key": [
+                      "show_id"
+                    ]
+                  }
+                ]
+              },
+              "replicas": 2
+            }
+          }
+        ],
+        "edges": [
+          {
+            "from": "clients",
+            "to": "cdn"
+          },
+          {
+            "from": "cdn",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db",
+            "carries": [
+              "room"
+            ]
+          },
+          {
+            "from": "app",
+            "to": "q"
+          },
+          {
+            "from": "q",
+            "to": "w"
+          },
+          {
+            "from": "w",
+            "to": "db"
+          }
+        ]
+      }
+    ],
+    "mutantsAllowed": [
+      "engine:db:dynamodb",
+      "engine:db:cassandra"
+    ],
+    "mutantsAllowedWhy": {
+      "engine:db:dynamodb": "DynamoDB has conditional writes: holding a seat only if it is free works the same.",
+      "engine:db:cassandra": "Cassandra holds a seat only if it is free with a lightweight transaction: as good for 5,000 holds a second."
+    },
+    "rubric": {
+      "fr": [
+        {
+          "label": "See the stands and seats left",
+          "keys": [
+            "seat map",
+            "seats left",
+            "available seats",
+            "seat",
+            "stand"
+          ]
+        },
+        {
+          "label": "Hold seats together while paying",
+          "keys": [
+            "hold",
+            "reserve",
+            "reservation",
+            "block the seats",
+            "keep my seats",
+            "keep the seats",
+            "keep seats",
+            "for a few minutes",
+            "lock the seats",
+            "lock seats"
+          ]
+        },
+        {
+          "label": "Pay and get a ticket (QR)",
+          "keys": [
+            "ticket",
+            "qr",
+            "pay"
+          ]
+        },
+        {
+          "label": "A fair line (waiting room) when sales open",
+          "keys": [
+            "queue",
+            "waiting room",
+            "line",
+            "fair",
+            "lottery"
+          ]
+        },
+        {
+          "label": "A seat is sold only once",
+          "keys": [
+            "sold once",
+            "only once",
+            "double",
+            "oversell",
+            "over-sell",
+            "twice",
+            "double booking",
+            "never sell"
+          ]
+        }
+      ],
+      "nfr": {
+        "availability": [
+          99.9,
+          99.999
+        ],
+        "p99": [
+          100,
+          1000
+        ],
+        "consistency": "strong",
+        "readsPerWrite": [
+          10,
+          10000
+        ]
+      },
+      "est": [
+        {
+          "id": "crowd",
+          "label": "Requests a second when sales open",
+          "unit": "/s",
+          "answer": 1000000,
+          "tol": 3,
+          "how": "50 lakh people refreshing every few seconds"
+        },
+        {
+          "id": "admit",
+          "label": "People admitted a second",
+          "unit": "/s",
+          "answer": 110,
+          "tol": 3,
+          "how": "20,000 shopping at once, 3 minutes each"
+        },
+        {
+          "id": "orders",
+          "label": "Orders in the whole sale",
+          "unit": "orders",
+          "answer": 30000,
+          "tol": 3,
+          "how": "1 lakh seats ÷ ~3 seats an order"
+        }
+      ],
+      "api": [
+        {
+          "label": "Join the line",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?(events/[^/]+/)?(line|queue|waiting)"
+        },
+        {
+          "label": "Hold seats",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?(events/[^/]+/)?(holds|reservations|seats|bookings)"
+        },
+        {
+          "label": "Pay / confirm an order",
+          "method": "POST",
+          "path": "^/(api/)?(v\\d+/)?(events/[^/]+/)?(orders|bookings|holds)/[^/]+/(pay|paid|payment|confirm|checkout)"
+        }
+      ],
+      "decisions": [
+        {
+          "id": "line-2",
+          "q": "50 lakh people arrive at 12:00 for 1 lakh seats. What do they hit?",
+          "options": [
+            "The booking service itself, with extra servers added for the day",
+            "A waiting room that admits people at the rate booking can take",
+            "A rate limit that turns away anyone over the limit"
+          ],
+          "answer": 1,
+          "why": "Booking can only confirm so many seats a second, whatever the servers. A waiting room is fair and keeps it from falling over; a rate limit turns people away at random, and bots retry fastest."
+        },
+        {
+          "id": "hold-2",
+          "q": "How is a seat kept while someone pays?",
+          "options": [
+            "Not held: whoever finishes paying first gets it",
+            "Held until the person closes the app, or until the sale is over",
+            "Held with an expiry in one atomic step, released if unpaid"
+          ],
+          "answer": 2,
+          "why": "Holding atomically means two people can't pick the same seat, and the expiry returns seats from abandoned payments. Not holding means paying for a seat that's gone; holding without expiry locks seats forever."
+        },
+        {
+          "id": "once-2",
+          "q": "What finally stops the same seat being sold twice?",
+          "options": [
+            "The database: a unique (show, seat) rule or a conditional update",
+            "The app greys out a seat as soon as anyone selects it",
+            "A check that the seat is still free just before the payment starts"
+          ],
+          "answer": 0,
+          "why": "The database itself refuses the second sale, so no bug or race elsewhere can double-sell a seat. A greyed-out seat and a check before payment can both be beaten by two people at the same instant."
+        }
+      ]
+    },
+    "hints": [
+      {
+        "step": "requirements",
+        "x": "The sale is small (30,000 orders); the crowd is huge (50 lakh people). Which requirements protect each?"
+      },
+      {
+        "step": "estimates",
+        "x": "How many people can actually be shopping at once if a purchase takes 3 minutes? That, not the crowd, is your booking load."
+      },
+      {
+        "step": "api",
+        "x": "Join a line (get a signed token), check your place, hold seats with an admitted token, then pay."
+      },
+      {
+        "step": "design",
+        "x": "Most requests are people refreshing a waiting page or a \"sold out\" page. Who can answer those without your servers?"
+      },
+      {
+        "step": "design",
+        "x": "Put a CDN in front: 99% of the crowd is answered at the edge, so 10 lakh a second becomes 10,000 at your servers."
+      },
+      {
+        "step": "design",
+        "x": "Booking can only go so fast. A Queue between the API servers and the booking workers is the line: it admits people at the rate the database can take."
+      },
+      {
+        "step": "design",
+        "x": "Never sell a seat twice and never lose a hold: hold a seat only if it is still free, write it to a Multi-AZ database (not a cache that saves later), and keep API servers and seat holders in more than one zone."
+      }
+    ]
+  }
+}

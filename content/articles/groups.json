@@ -1,0 +1,60 @@
+{
+  "components": [
+    [
+      "tools",
+      "Tools by name",
+      "The technologies interviewers expect you to know: what each does well, how it works inside, and where it breaks."
+    ]
+  ],
+  "concepts": [
+    [
+      "core",
+      "Core concepts",
+      "The ideas every design rests on: networking, APIs, data models, caching, sharding, consistent hashing, CAP, indexing and the numbers to know."
+    ],
+    [
+      "patterns",
+      "Recurring patterns",
+      "Problems that come up in many designs, and the usual ways to solve them."
+    ],
+    [
+      "specialised",
+      "Specialised data",
+      "Where ordinary tables and indexes stop: places on a map, meanings, time series, huge counts and streams of changes."
+    ]
+  ],
+  "interview-questions": [
+    [
+      "start",
+      "Start here",
+      "Seven guides: what the interview tests, how to prepare, how to answer, and the concepts, technologies, patterns and questions, each on one page."
+    ],
+    [
+      "easy",
+      "Easy",
+      "Good first questions: one main flow, a clear bottleneck."
+    ],
+    [
+      "medium",
+      "Medium",
+      "The common interview level: several flows and a real trade-off or two."
+    ],
+    [
+      "hard",
+      "Hard",
+      "Scale, money or real-time constraints that shape the whole design."
+    ],
+    [
+      "practice",
+      "Practice",
+      "Shorter questions to try on your own with the method."
+    ]
+  ],
+  "real-systems": [
+    [
+      "case-studies",
+      "Case studies",
+      "Six hard problems that real engineering teams solved in production, retold in plain words: what broke, what they built, and what to take into an interview."
+    ]
+  ]
+}
