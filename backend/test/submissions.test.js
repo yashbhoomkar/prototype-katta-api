@@ -91,10 +91,10 @@ const gate = () => {
 }
 
 // a server with a queue on a fake runner; queue.stop() runs when the test ends so no timer or hand-over outlives it
-const start = async (t, { runner = fakeRunner(), limits, queueOptions, judges = judgeStore } = {}) => {
+const start = async (t, { runner = fakeRunner(), limits, queueOptions, judges = judgeStore, solutionStore } = {}) => {
   const queue = createJudgeQueue({ instances: ['sock-1'], judgeStore: judges, lookup: componentStore.lookup, runner, failedRetryMs: 0, busyRetryMs: 20, log: () => {}, ...queueOptions })
   t.after(() => queue.stop())
-  const url = await serveApp(servers, { judgeStore: judges, submissionQueue: queue, submitLimits: limits })
+  const url = await serveApp(servers, { judgeStore: judges, solutionStore, submissionQueue: queue, submitLimits: limits })
   return { url, queue, runner }
 }
 // the three routes as a page calls them
@@ -1099,6 +1099,22 @@ const submitFromSolution = async (url, cookie, fromSolution = true) => {
 }
 const activityDay = async (url, cookie) => (await call(url, 'GET', '/activity', { cookie })).json()
 const profile = async (url, cookie) => (await call(url, 'GET', '/profile-stats', { cookie })).json()
+
+// Intent: the server marks a submission equal to the served solution as solution-assisted even when the page sent no flag (the page's flag is browser-only), and a changed design is not
+test('a submission equal to the served solution is stored as fromSolution without the flag; an edited one is not', async (t) => {
+  const solutionStore = { bySlug: new Map([[SLUG, { data: { canvas: d.canvas(), files: d.files() } }]]) }
+  const { url } = await start(t, { solutionStore })
+  const cookie = await signIn(url, 'good-solsame')
+  const user = await userOf('good-solsame')
+  await submit(url, cookie, body())
+  assert.equal((await Submission.findOne({ userId: user._id })).fromSolution, true)
+  await Submission.deleteMany({ userId: user._id })
+  const edited = d.files()
+  const first = Object.keys(edited.files)[0]
+  edited.files[first] += '\n# mine'
+  await submit(url, cookie, body({ files: edited }))
+  assert.equal((await Submission.findOne({ userId: user._id })).fromSolution, false)
+})
 
 // Intent: the flag is the reader's honesty mark, so a wrong kind of value is a page bug and is refused instead of quietly stored as "no"; absent means no
 test('Submit takes fromSolution as a boolean (absent is false), stores it as sent, and refuses any other kind of value', async (t) => {

@@ -16,7 +16,7 @@ const PENDING_RETRY_AFTER = 5
 
 // judgeStore: the loaded judge files (a problem without one cannot be submitted); queue: services/judgeQueue.js; lookup: the components lookup the canvas validator needs;
 // limits: { perMinute, perDay } per reader, injectable so a test needs no 11 submissions; now: injectable clock for the same reason
-const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWaiting = MAX_WAITING, now = Date.now }) => {
+const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, limits, maxWaiting = MAX_WAITING, now = Date.now }) => {
   // WHY counters here and not middleware: they count only a submission that was really inserted (JUDGE.md 6.1, 13), so a retried, pending or refused request never
   // uses up a reader's quota; the handler checks first and records after the insert
   const perMinute = createQuota({ limit: limits.perMinute, windowMs: MINUTE_MS, now })
@@ -58,6 +58,22 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
     if (oldest) await Submission.deleteOne({ _id: oldest._id })
   }
 
+  // WHY the server decides too: the page's flag lives only in the browser (a sign-out or another device loses it), but the server holds the solution, so a submission whose
+  // canvas and files equal the served solution's is solution-assisted whatever the page said; compared as canonical text, so key order and defaults do not matter
+  // WHY cached per slug: the solution never changes while the server runs
+  const solutionText = new Map()
+  const matchesSolution = (slug, canvasText, filesText) => {
+    const entry = solutionStore && solutionStore.bySlug.get(slug)
+    if (!entry) return false
+    if (!solutionText.has(slug)) {
+      const c = validateCanvas(entry.data.canvas, lookup)
+      const f = validateFiles(entry.data.files)
+      solutionText.set(slug, c.error || f.error ? null : { canvas: c.text, files: f.text })
+    }
+    const want = solutionText.get(slug)
+    return Boolean(want) && want.canvas === canvasText && want.files === filesText
+  }
+
   // The order of checks is the one of JUDGE.md 6.1: a known clientId first (a retry must get the id it can poll), then the one-pending check, then the waiting count,
   // then the rate limits; the body is checked before any of them past the clientId, so a bad body never costs quota and a retry never re-validates
   const postSubmission = async (req, res) => {
@@ -93,7 +109,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
 
     let row
     try {
-      row = await Submission.create({ userId, problem: slug, clientId: client, status: 'queued', pending: true, canvas: checkedCanvas.text, files: checkedFiles.text, fromSolution, createdAt: new Date(now()) })
+      row = await Submission.create({ userId, problem: slug, clientId: client, status: 'queued', pending: true, canvas: checkedCanvas.text, files: checkedFiles.text, fromSolution: fromSolution || matchesSolution(slug, checkedCanvas.text, checkedFiles.text), createdAt: new Date(now()) })
     } catch (err) {
       if (!err || err.code !== 11000) throw err
       // which unique index lost tells what happened: (userId, clientId) means a retry of this very request raced the first one; userId alone is the pending index
