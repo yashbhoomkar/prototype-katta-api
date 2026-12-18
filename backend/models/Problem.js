@@ -54,6 +54,9 @@ const validateProblem = (obj, file) => {
     }
   }
 
+  // `_why` is the author's note on why the figures are what they are (JSON has no comments); the problem store drops it before serving, so only its shape is checked here
+  if (obj._why !== undefined && !(isText(obj._why) || (Array.isArray(obj._why) && obj._why.length > 0 && obj._why.every(isText)))) fail('_why must be a non-empty string or an array of them')
+
   // a problem with no sections has nothing to show
   if (!Array.isArray(obj.sections) || obj.sections.length === 0) {
     fail('sections must be a non-empty array')

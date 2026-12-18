@@ -23,7 +23,8 @@ const TITLE_MAX = 120
 const GENERIC_ID_PREFIX = 'generic-'
 // shares are floating point (0.70 + 0.10 + 0.20 is not exactly 1), so the sum is compared with a tolerance (JUDGE.md 8.1)
 const SHARE_TOLERANCE = 1e-9
-const TOP_KEYS = ['format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'topics', 'generic', 'caps', 'templates', 'correctness', 'scale']
+// `_why` is the one place a judge file says why its figures and scenarios are what they are (JSON has no comments); it is never served (publicJudge lists its fields)
+const TOP_KEYS = ['_why', 'format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'topics', 'generic', 'caps', 'templates', 'correctness', 'scale']
 const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds', 'idempotent']
 const CAP_KEYS = ['instances', 'maxInstances', 'replicas', 'shards', 'nodes', 'partitions']
 const TEMPLATE_KINDS = ['service', 'schema', 'cache', 'topic', 'schedule']
@@ -368,6 +369,10 @@ const validateJudge = (obj, file) => {
   const fail = (path, msg) => errors.push(`${file}: ${path} ${msg}`)
   if (!isObject(obj)) return [`${file}: must be a JSON object`]
   for (const key of Object.keys(obj)) if (!TOP_KEYS.includes(key)) fail(key, 'is not a known field')
+
+  // Why checked and not just allowed: a note that is not text, or an empty one, is a note nobody wrote; and a hidden test's reason may name what it guards,
+  // so the file must say nothing here that publicJudge would carry out (it copies fields by name, so `_why` never leaves the server)
+  if (obj._why !== undefined && (!isObject(obj._why) || !Object.values(obj._why).every(isText))) fail('_why', 'must be an object of non-empty strings, one reason per figure or test')
 
   const name = file.replace(/\.json$/, '')
   if (!isSlug(obj.slug)) fail('slug', 'must match ^[a-z0-9][a-z0-9-]{0,63}$')

@@ -845,7 +845,7 @@ What was built in step 4 (`backend/models/Submission.js`, `backend/services/{jud
 ### 8.8 The two problems' judge files (step 5)
 
 `content/judges/order-status-updates.json` and `content/judges/restaurant-search.json`, with their calibration (§8.4) in `backend/test/judgeCalibration.test.js`
-and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`; test code, never served). What was decided, because the problem pages
+and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1; test code, never served). What was decided, because the problem pages
 say what to build but not what to call:
 
 - **Traffic is a teaching number, and the page says the same one (owner, 2026-12-18).** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000, and each page states
@@ -868,6 +868,29 @@ say what to build but not what to call:
   marked `atCaps` also with every setting raised to the caps. Every hidden correctness test is failed by some wrong design, or is listed in the design file's
   `UNGUARDED` with the reason, so a new hidden test without one is a decision.
 - **Not covered:** the browser build (Run in a Web Worker) is the same core and is exercised by the frontend step; here Run is the Node build.
+
+#### 8.8.1 url-shortener (the third problem)
+
+`content/problems/url-shortener.json`, `content/judges/url-shortener.json`, `backend/test/calibration/urlShortener.js`. **Easy**: the owner's statement for tech.katta.cc
+(Zotato's promo SMS) is kept as it is, and the problem is two calls, one read-heavy and one write, with one idea each (a cache in front of a keyed table, and a replica);
+it has no queue, no outside service and no search. The page's `_why` says which of the owner's figures changed. The figures and why:
+
+- **Peak 4,000 requests a second, 99 % of them opens** (3,960 `open_link`, 40 `create_link`: the owner's 100 to 1). The owner's page said 2,500. The generic rush-hour test is 3 x the peak,
+  and one SQL primary with the one replica `caps.replicas 1` allows reads 10,000 a second, so a design with **no cache** sends 11,880 reads a second and fails `rush-hour`. At 2,500 the same
+  design would pass every test, and the problem would no longer teach the cache. `caps.replicas` stays 1 for the same reason (2 replicas read 15,000 and let it through), and 1 is
+  all fault tolerance needs: with the replica gone the primary still reads 5,000, above the 3,960 opens that reach it when the cache is empty.
+- **Latency 100 ms to open, 200 ms to create** (the owner's), **headroom 2 x**, the default. **Cache**: `hitRatio` 0.95, `workingSet` 1,000,000 (the owner's hot links) and `ttlFullSeconds` 3,600
+  (the owner's hour of freshness), so the reference's cache (3,600 s, 1,000,000 items) earns the full ratio and a smaller or shorter-lived one earns less.
+- **Scenarios.** Visible: `create-then-open`, `unknown-code-is-not-found` (404), `custom-alias`, `alias-taken-is-refused` (409) and `link-expires` (410). Hidden: `codes-never-repeat` (40 creates, each must open to its
+  own URL), `expired-link-is-gone-even-when-cached`, `alias-taken-keeps-the-first-link` and `open-after-the-cache-is-emptied` (the redirect after a miss). `create_link` is `idempotent` (a marketing tool retries);
+  there is no topic, so the duplicate-delivery test is not derived. Click counts are left out: the owner's statement has no write per open, and one would put 3,960 writes a second on the store.
+- **Calibration.** The reference (two zones, 18 redirect servers in each and 2 link servers in each, one SQL database with a replica, a two-node cache) is Accepted with no hint and holds 3 x on Submit (4.5 x on Run). Wrong designs and their
+  verdicts: `aliases-in-a-python-set` (Runtime Error on `alias-taken-is-refused`: the other copy writes the same key), `alias-overwrites-the-first-link` (Wrong Answer), `codes-from-a-tiny-space` (Wrong Answer on
+  `codes-never-repeat`), `expiry-ignored-on-a-cached-link` (Wrong Answer), `no-idempotency-check` (Wrong Answer, generic retry), `links-only-in-the-cache` (Wrong Answer), `no-cache`
+  (Doesn't Scale on `rush-hour`, also at the caps), `one-database-no-replica` (Not Fault Tolerant on `one-down`), `one-small-redirect-server` (Doesn't Scale on `peak`) and `missing-redirect-wiring` (Wiring Error).
+  The generic `restart` and `cacheFlush` tests have no wrong design of their own (the first is caught earlier by two copies, the second by the problem's own hidden test), and say so in `UNGUARDED_GENERIC`.
+- **`_why`.** JSON has no comments, so a judge file may carry a top-level `_why` object (one reason per figure or scenario id). It is validated as text, never served (`publicJudge` copies fields by name),
+  and a problem file's `_why` is dropped by the problem store before it is served.
 
 ### 8.9 Generic tests
 

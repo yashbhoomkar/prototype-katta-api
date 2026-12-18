@@ -18,7 +18,7 @@ const problemStore = loadProblems(path.join(contentRoot, 'problems'), articleSto
 // the real files, loaded the way the server loads them (a bad one stops here, naming the field)
 const judgeStore = loadJudges(path.join(contentRoot, 'judges'), problemStore)
 
-const PROBLEMS = [require('./calibration/orderStatus'), require('./calibration/restaurantSearch')]
+const PROBLEMS = [require('./calibration/orderStatus'), require('./calibration/restaurantSearch'), require('./calibration/urlShortener')]
 
 // the full judge file of a problem: a fresh copy, so no test can change another's
 const judgeOf = (slug) => structuredClone(judgeStore.bySlug.get(slug).data)
@@ -33,7 +33,7 @@ const canvasOf = (p, w) => {
   return c
 }
 
-// Intent: the two problems the site ships both have a judge (so Submit works on the real site), no more and no fewer
+// Intent: every problem the site ships has a judge (so Submit works on the real site), no more and no fewer
 test('every problem of the site has a judge file', () => {
   assert.deepEqual([...judgeStore.bySlug.keys()].sort(), [...problemStore.bySlug.keys()].sort())
   assert.deepEqual(PROBLEMS.map((p) => p.slug).sort(), [...judgeStore.bySlug.keys()].sort(), 'each judge file has calibration designs')

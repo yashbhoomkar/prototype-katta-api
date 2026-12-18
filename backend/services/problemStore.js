@@ -16,7 +16,9 @@ const loadProblems = (dir, articleStore) => {
     validate: validateProblem,
     // numbers are unique across the set and similar-problem slugs must exist in it, which no single file can show, so both are checked once all files are read
     check: (problems) => [...validateProblemNumbers(problems), ...validateProblemRelated(problems)],
-    build: (problem, { index, items, bySlug }) => {
+    build: (full, { index, items, bySlug }) => {
+      // the author's `_why` note is for whoever edits the file, so it is left out of what readers are served
+      const { _why, ...problem } = full
       const { slug, number, title, difficulty, topics, updated, related } = problem
       // prev/next follow the sorted order the list uses, with null at either end so the top bar can grey its arrow
       const nav = { prev: index > 0 ? problemCard(items[index - 1]) : null, next: index < items.length - 1 ? problemCard(items[index + 1]) : null }

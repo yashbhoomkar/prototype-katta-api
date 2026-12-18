@@ -100,6 +100,8 @@ const failures = {
     'other.json': numbered('other', 3),
   },
   'related.problems names a missing problem': { 'restaurant-search.json': withChange({ related: { articles: [], problems: ['ghost'] } }) },
+  '_why is not text': { 'restaurant-search.json': withChange({ _why: 5 }) },
+  '_why is an empty list': { 'restaurant-search.json': withChange({ _why: [] }) },
   'invalid JSON': { 'restaurant-search.json': '{ nope' },
   'stray non-JSON file': { 'restaurant-search.json': sample, 'notes.txt': 'hi' },
 }
@@ -287,7 +289,7 @@ test('problem routes', async (t) => {
     assert.strictEqual(res.status, 200)
     assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
     const { problems } = await res.json()
-    assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search'])
+    assert.deepStrictEqual(problems.map((p) => p.slug), ['order-status-updates', 'restaurant-search', 'url-shortener'])
     assert.deepStrictEqual(Object.keys(problems[0]).sort(), ['acceptance', 'difficulty', 'number', 'slug', 'submissions', 'title', 'topics', 'updated'])
   })
 
@@ -321,6 +323,14 @@ test('problem routes', async (t) => {
     // the detail is the file as-is, so the number is there for the page title
     assert.strictEqual(problem.number, 1)
     assert.deepStrictEqual(problem.sections.map((s) => s.id), ['brief', 'requirements', 'constraints'])
+  })
+
+  // the url-shortener file carries a `_why` note for its editors; readers must be served the problem without it, or the page would show an author's working
+  await t.test('the author note _why is in the file but not in what is served', async () => {
+    const { problem } = await (await fetch(`${url}/v1/problems/url-shortener`)).json()
+    assert.strictEqual(problem.slug, 'url-shortener')
+    assert.ok(!('_why' in problem))
+    assert.ok(JSON.parse(fs.readFileSync(path.join(realProblems, 'url-shortener.json'), 'utf8'))._why.length > 0)
   })
 
   // the left panel and top bar come from this one call; checked against the list so it holds whatever problems the content has
