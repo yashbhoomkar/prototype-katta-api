@@ -11,6 +11,8 @@ const User = require('../models/User')
 const Progress = require('../models/Progress')
 const Submission = require('../models/Submission')
 const Workspace = require('../models/Workspace')
+const ProblemStat = require('../models/ProblemStat')
+const UserActivity = require('../models/UserActivity')
 const { loadJudges } = require('../services/judgeStore')
 const { createJudgeQueue } = require('../services/judgeQueue')
 const { onAccountDeleted } = require('../services/accountDeletion')
@@ -801,6 +803,8 @@ test('deleting the account deletes its submissions, frees the runner, and a late
   const bob = await User.create({ googleSub: 'bob', email: 'bob@example.com' })
   const finishedRow = (userId) => ({ userId, problem: SLUG, clientId: uuid(), status: 'done', canvas: '{}', files: '{}', verdict: 'Accepted', finishedAt: new Date(), createdAt: new Date(1) })
   await Submission.create([finishedRow(bob._id), finishedRow(ada._id)])
+  await UserActivity.create([{ userId: bob._id, slot: new Date(0), submissions: 1, accepted: 1 }, { userId: ada._id, slot: new Date(0), submissions: 1, accepted: 1 }])
+  await ProblemStat.create({ slug: SLUG, submissions: 2, accepted: 2 })
   const { submission } = await (await submit(url, cookie)).json()
   await until(async () => (await Submission.findById(submission.id).lean()).status === 'running', 'the run to start')
   const res = await call(url, 'DELETE', '', { cookie, body: { confirm: 'delete my account' } })
@@ -810,6 +814,10 @@ test('deleting the account deletes its submissions, frees the runner, and a late
   assert.equal(aborted, true, 'the runner was told the reader is gone')
   assert.equal(await Progress.countDocuments({ userId: ada._id }), 0)
   assert.equal(await Workspace.countDocuments({ userId: ada._id }), 0)
+  // the reader's activity counters go with the account, another reader's stay, and the anonymous per-problem totals are not user data
+  assert.equal(await UserActivity.countDocuments({ userId: ada._id }), 0)
+  assert.equal(await UserActivity.countDocuments({ userId: bob._id }), 1)
+  assert.equal(await ProblemStat.countDocuments({ slug: SLUG }), 1)
 })
 
 // Intent: a Submit that passed sign-in just before the account was deleted does not leave a row behind
@@ -917,4 +925,118 @@ test('createQuota: check never counts, record does, and the window resets', () =
   assert.equal(q.check('a'), 0, 'a new window')
   q.record('a')
   assert.equal(q.check('a'), 0)
+})
+
+// ---- the counters behind the acceptance column and the heat map (services/finalStats.js) ----
+
+// the reader's counters summed over every slot, so a test states totals and not which 15-minute slot the clock put them in
+const activityTotals = async (userId) => {
+  const [t] = await UserActivity.aggregate([{ $match: { userId } }, { $group: { _id: null, submissions: { $sum: '$submissions' }, accepted: { $sum: '$accepted' }, unjudged: { $sum: '$unjudged' } } }])
+  return t ? { submissions: t.submissions, accepted: t.accepted, unjudged: t.unjudged } : { submissions: 0, accepted: 0, unjudged: 0 }
+}
+const problemTotals = async (slug = SLUG) => {
+  const s = await ProblemStat.findOne({ slug }).lean()
+  return s ? { submissions: s.submissions, accepted: s.accepted } : null
+}
+
+// Intent: each final verdict bumps both counters exactly once, and an Accepted bumps accepted too; nothing counts before the verdict is final
+test('a final verdict counts once on the problem and on the reader, and a running submission counts nothing', async (t) => {
+  const g = gate()
+  let n = 0
+  const runner = fakeRunner((req) => {
+    n += 1
+    return n === 1 ? { status: 'done', attempt: req.attempt, result: { verdict: 'Wrong Answer', stage: 'run', message: null, passed: 2, total: 5, hiddenPassed: false, results: [], hints: [] } } : g.wait.then(() => ({ status: 'done', attempt: req.attempt, result: acceptedResult() }))
+  })
+  const { url } = await start(t, { runner })
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  const first = await (await submit(url, cookie)).json()
+  await finished(url, cookie, first.submission.id)
+  assert.deepEqual(await problemTotals(), { submissions: 1, accepted: 0 })
+  assert.deepEqual(await activityTotals(ada._id), { submissions: 1, accepted: 0, unjudged: 0 })
+  // the second is held on the runner: running is not final, so nothing moves yet
+  const second = await (await submit(url, cookie)).json()
+  await until(() => runner.calls.length === 2, 'the second hand-over')
+  assert.deepEqual(await problemTotals(), { submissions: 1, accepted: 0 })
+  g.open()
+  await finished(url, cookie, second.submission.id)
+  assert.deepEqual(await problemTotals(), { submissions: 2, accepted: 1 })
+  assert.deepEqual(await activityTotals(ada._id), { submissions: 2, accepted: 1, unjudged: 0 })
+})
+
+// Intent: a client retry of the same Submit (same clientId), before or after the verdict, is the same row, so it can never count twice
+test('retrying a Submit with the same clientId does not count it twice', async (t) => {
+  const { url } = await start(t)
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  const b = body()
+  const { submission } = await (await submit(url, cookie, b)).json()
+  await finished(url, cookie, submission.id)
+  await submit(url, cookie, b)
+  await submit(url, cookie, b)
+  await new Promise((r) => setTimeout(r, 60))
+  assert.deepEqual(await problemTotals(), { submissions: 1, accepted: 1 })
+  assert.deepEqual(await activityTotals(ada._id), { submissions: 1, accepted: 1, unjudged: 0 })
+})
+
+// Intent: a stale answer of an older hand-over matches nothing, so it must not count either; only the answer that really ends the row does
+test('a late result of an older attempt counts nothing', async (t) => {
+  const g = gate()
+  const runner = fakeRunner((req, n) => (n === 1 ? g.wait.then(() => ({ status: 'done', attempt: req.attempt, result: acceptedResult() })) : new Promise(() => {})))
+  const { url, queue } = await start(t, { runner, queueOptions: { instances: ['s1', 's2'] } })
+  const cookie = await signIn(url)
+  const { submission } = await (await submit(url, cookie)).json()
+  await until(() => runner.calls.length === 1, 'the first hand-over')
+  await Submission.updateOne({ _id: submission.id }, { $set: { leaseUntil: new Date(Date.now() - 1) } })
+  await queue.sweep()
+  await until(() => runner.calls.length === 2, 'the second hand-over')
+  g.open()
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(await problemTotals(), null)
+  assert.equal(await UserActivity.countDocuments({}), 0)
+})
+
+// Intent: the judge failing is a final verdict the reader sees (so it is on the heat map) but says nothing about their design, so it never moves a problem's rate or the reader's
+test('Judge Error and Judge Timeout show on the map but not in any rate', async (t) => {
+  const failing = fakeRunner(() => { throw new Error('connect ECONNREFUSED') })
+  const { url } = await start(t, { runner: failing })
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  const { submission } = await (await submit(url, cookie)).json()
+  await finished(url, cookie, submission.id)
+  assert.deepEqual(await activityTotals(ada._id), { submissions: 1, accepted: 0, unjudged: 1 })
+  assert.equal(await problemTotals(), null)
+  // a Judge Timeout from the runner is stored as that verdict and treated the same
+  const timeout = await start(t, { runner: verdictRunner('Judge Timeout') })
+  const cookie2 = await signIn(timeout.url, 'good-bob')
+  const bob = await userOf('good-bob')
+  const second = await (await submit(timeout.url, cookie2)).json()
+  await finished(timeout.url, cookie2, second.submission.id)
+  assert.deepEqual(await activityTotals(bob._id), { submissions: 1, accepted: 0, unjudged: 1 })
+  assert.equal(await problemTotals(), null)
+})
+
+// Intent: the watchdog's Judge Error (a runner that never answers) is a final verdict too and counts once, even if the watchdog sees the row twice
+test('the watchdog ending a row as Judge Error counts it once', async (t) => {
+  const { queue } = await start(t, { runner: fakeRunner(() => new Promise(() => {})) })
+  const a = await User.create({ googleSub: 'wd', email: 'wd@example.com' })
+  const running = { userId: a._id, problem: SLUG, clientId: uuid(), status: 'running', pending: true, attempt: 'x', attempts: 1, handedBy: 'other', leaseUntil: new Date(Date.now() - 1000), canvas: '{}', files: '{}', createdAt: new Date() }
+  await Submission.create(running)
+  assert.equal(await queue.sweep(), 1)
+  assert.equal(await queue.sweep(), 0)
+  assert.deepEqual(await activityTotals(a._id), { submissions: 1, accepted: 0, unjudged: 1 })
+})
+
+// Intent: a failure of the counters must never fail or undo the verdict the reader is waiting for; it is logged by error name only
+test('a failing counter write is logged by name and the verdict still lands', async (t) => {
+  const { recordFinal } = require('../services/finalStats')
+  const lines = []
+  const original = UserActivity.updateOne
+  UserActivity.updateOne = () => Promise.reject(Object.assign(new Error('secret detail'), { name: 'MongoServerError' }))
+  try {
+    await recordFinal({ userId: new (require('mongoose').Types.ObjectId)(), problem: SLUG, createdAt: new Date() }, 'Accepted', (m) => lines.push(m))
+  } finally {
+    UserActivity.updateOne = original
+  }
+  assert.deepEqual(lines, ['Recording submission stats failed: MongoServerError'])
 })

@@ -1,14 +1,13 @@
 // controller: the profile page's two reads for the signed-in reader: the submission heat map and the solved/acceptance summary
 const Submission = require('../models/Submission')
 const Progress = require('../models/Progress')
+const UserActivity = require('../models/UserActivity')
 const { parseTimeZone, dateInZone, windowFor, queryRange, streaks } = require('../services/activity')
 
 // how many recent accepted submissions the page lists (LeetCode's "Recent AC")
 const RECENT_LIMIT = 10
 // MongoDB's code for "unrecognized time zone identifier": a name the Node ICU knows and the database does not is the reader's 400, not our 500
 const BAD_TIME_ZONE = 40485
-// WHY these two are left out of the acceptance rate: the judge failing or timing out is not the reader's wrong answer, so it must not lower their rate
-const NOT_THE_READERS = new Set(['Judge Timeout', 'Judge Error'])
 
 // problemStore is the loaded content: it gives the titles and difficulties and the totals the solved counts are shown against; now is the injectable clock the tests use
 const createProfileController = ({ problemStore, now = Date.now }) => {
@@ -17,8 +16,9 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
   for (const p of problemStore.list) totals[p.difficulty] += 1
 
   // GET /me/activity?year=YYYY&tz=Area/City: submissions per day, with the totals the heat map's header shows
-  // ONE aggregation does all the counting (group by day in the reader's zone), so the cost does not grow with the number of days; the index (userId, createdAt, verdict) answers it without reading the rows
-  // (which carry canvases and files of up to 640 KB each)
+  // ONE aggregation does all the counting (group by day in the reader's zone) over the reader's 15-minute counters (models/UserActivity.js), not their submission rows:
+  // the rows are trimmed to 50 per problem, so counting them read low for heavy readers, and the counters are exact in any zone because every offset is a whole number of
+  // 15 minutes; the (userId, slot) index serves the range, and the cost is the counter rows (tiny), not the rows with canvases and files of up to 640 KB each
   const getActivity = async (req, res) => {
     const tz = parseTimeZone(req.query.tz)
     if (!tz) return res.status(400).json({ error: 'tz must be an IANA time zone name like Asia/Kolkata' })
@@ -28,13 +28,14 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
     const { gte, lt } = queryRange(window)
     let rows
     try {
-      rows = await Submission.aggregate([
-        { $match: { userId: req.user._id, createdAt: { $gte: gte, $lt: lt } } },
+      rows = await UserActivity.aggregate([
+        { $match: { userId: req.user._id, slot: { $gte: gte, $lt: lt } } },
         { $group: {
-          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } },
-          submissions: { $sum: 1 },
-          // verdict is only set on a finished row, so a queued or running row counts as a submission but not yet as accepted
-          accepted: { $sum: { $cond: [{ $eq: ['$verdict', 'Accepted'] }, 1, 0] } },
+          // the slot's start decides the day: a slot never straddles midnight in any real zone, so each counter lands wholly in one local day
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$slot', timezone: tz } },
+          // counters exist only for finished submissions, so a queued or running one shows on the map when its verdict lands
+          submissions: { $sum: '$submissions' },
+          accepted: { $sum: '$accepted' },
         } },
         { $sort: { _id: 1 } },
       ])
@@ -60,32 +61,32 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
   }
 
   // GET /me/profile-stats: the user card, solved against totals by difficulty, the acceptance rate and the last accepted submissions
-  // three reads, started together (the user row is already loaded by the sign-in guard): the reader's problem ticks, ONE grouped count of their submissions by verdict and problem
-  // (covered by the (userId, verdict, problem, finishedAt) index, so no row is read), and the newest accepted rows
+  // four reads, started together (the user row is already loaded by the sign-in guard): the reader's problem ticks, ONE grouped count of their kept submissions by verdict and problem
+  // (covered by the (userId, verdict, problem, finishedAt) index, so no row is read), the newest accepted rows, and the acceptance totals from the counters
+  // WHY the rate comes from the counters and not the rows: the rows are trimmed to 50 per problem, so a heavy reader's rate was computed from a sample; the counters hold every finished submission.
+  // The solved and attempting sets still come from the kept rows plus the ticks, which is exact: an Accepted ticks the problem solved, and a trimmed row never removes the tick
   const getProfileStats = async (req, res) => {
     const userId = req.user._id
-    const [ticks, groups, recentRows] = await Promise.all([
+    const [ticks, groups, recentRows, totalsRows] = await Promise.all([
       Progress.find({ userId, kind: 'problem' }, { _id: 0, slug: 1, status: 1 }).lean(),
       Submission.aggregate([{ $match: { userId } }, { $group: { _id: { verdict: '$verdict', problem: '$problem' }, n: { $sum: 1 } } }]),
       // newest first by the (userId, createdAt, verdict) index, stopping after ten, so a reader with thousands of submissions still reads ten rows
       Submission.find({ userId, verdict: 'Accepted' }, { problem: 1, createdAt: 1, finishedAt: 1 }).sort({ createdAt: -1 }).limit(RECENT_LIMIT).lean(),
+      UserActivity.aggregate([{ $match: { userId } }, { $group: { _id: null, submissions: { $sum: '$submissions' }, accepted: { $sum: '$accepted' }, unjudged: { $sum: '$unjudged' } } }]),
     ])
+    // WHY the judge's own failures are taken out of the rate: they are not the reader's wrong answers (see models/UserActivity.js)
+    const t = totalsRows[0] || { submissions: 0, accepted: 0, unjudged: 0 }
+    const counted = t.submissions - t.unjudged
+    const accepted = t.accepted
 
     const known = (slug) => problemStore.bySlug.has(slug)
     // "solved" is an Accepted submission or the reader's own solved tick (API-DESIGN 3.4: Accepted marks solved on its own, and the tick is still the reader's word)
     // a slug removed from the content is skipped so the counts can never exceed the totals
     const solved = new Set()
     const touched = new Set()
-    let accepted = 0
-    let counted = 0
-    for (const { _id: { verdict, problem }, n } of groups) {
+    for (const { _id: { verdict, problem } } of groups) {
       if (known(problem)) touched.add(problem)
       if (verdict === 'Accepted' && known(problem)) solved.add(problem)
-      // the rate counts every finished row of the reader's, including removed problems', because those submissions did happen
-      if (verdict && !NOT_THE_READERS.has(verdict)) {
-        counted += n
-        if (verdict === 'Accepted') accepted += n
-      }
     }
     for (const { slug, status } of ticks) {
       if (!known(slug)) continue
@@ -101,6 +102,7 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
       solved: { all: { solved: solved.size, total: problemStore.list.length }, easy: band('easy'), medium: band('medium'), hard: band('hard') },
       // problems the reader has worked on (ticked attempted, or submitted) and not solved: LeetCode's "Attempting"
       attempting: [...touched].filter((s) => !solved.has(s)).length,
+      // the rate counts every finished submission of the reader's, including removed problems', because those submissions did happen
       // rate is null (not 0) before any finished submission, so the page can say "no submissions yet" instead of a misleading 0%
       acceptance: { accepted, submissions: counted, rate: counted ? Math.round((accepted / counted) * 1000) / 1000 : null },
       // a removed problem has no title to show, so it is skipped (the list may then be shorter than ten)

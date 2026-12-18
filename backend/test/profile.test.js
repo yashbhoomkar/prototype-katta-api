@@ -6,7 +6,9 @@ const mongoose = require('mongoose')
 const Submission = require('../models/Submission')
 const Progress = require('../models/Progress')
 const User = require('../models/User')
-const { parseTimeZone, windowFor, streaks, addDays, queryRange } = require('../services/activity')
+const UserActivity = require('../models/UserActivity')
+const { backfillStats } = require('../services/statsBackfill')
+const { parseTimeZone, windowFor, streaks, addDays } = require('../services/activity')
 const { problemStore, useDatabase, serveApp, signIn, call } = require('./helpers')
 
 const servers = useDatabase()
@@ -26,7 +28,13 @@ const row = (userId, at, extra = {}) => ({
   userId, problem: EASY, clientId: crypto.randomUUID(), status: 'done', canvas: '{}', files: '{}', verdict: 'Wrong Answer',
   createdAt: new Date(at), finishedAt: new Date(Date.parse(at) + 1000), ...extra,
 })
-const seed = (userId, ats, extra) => Submission.insertMany(ats.map((at) => row(userId, at, extra)))
+// WHY the backfill is the seeder: the heat map and the rate read the counters (models/UserActivity.js), and the backfill is the one tool that builds them from rows, so
+// every seeded row is also a test of it; the live write path has its own tests (submissionStats.test.js)
+const settle = async () => backfillStats()
+const seed = async (userId, ats, extra) => {
+  await Submission.insertMany(ats.map((at) => row(userId, at, extra)))
+  await settle()
+}
 
 // ---- the guards ----
 
@@ -50,7 +58,7 @@ test('a reader with no submissions gets the empty shape over the last 365 days',
   })
 })
 
-// Intent: counts per day split submissions and accepted, only the reader's own rows are counted, and a queued row is a submission but not yet an accepted one
+// Intent: counts per day split submissions and accepted, only the reader's own rows are counted, and a queued row is not counted until its verdict is final
 test('days count submissions and accepted per reader, in date order', async () => {
   const url = await serve()
   const cookie = await signIn(url)
@@ -64,12 +72,13 @@ test('days count submissions and accepted per reader, in date order', async () =
     row(ada._id, '2026-12-10T09:00:00Z', { verdict: 'Accepted' }),
     row(bob._id, '2026-12-16T09:00:00Z', { verdict: 'Accepted' }),
   ])
+  await settle()
   const body = await (await activity(url, cookie)).json()
   assert.deepStrictEqual(body.days, [
     { date: '2026-12-10', submissions: 1, accepted: 1 },
-    { date: '2026-12-16', submissions: 3, accepted: 1 },
+    { date: '2026-12-16', submissions: 2, accepted: 1 },
   ])
-  assert.deepStrictEqual(body.totals, { submissions: 4, activeDays: 2, maxStreak: 1, currentStreak: 0 })
+  assert.deepStrictEqual(body.totals, { submissions: 3, activeDays: 2, maxStreak: 1, currentStreak: 0 })
 })
 
 // Intent: a day is the reader's day. The same two instants land on different dates in different zones, and `to` is the reader's today, not the server's
@@ -159,8 +168,9 @@ test('a bad year or time zone is 400', async () => {
   }
 })
 
-// Intent: the cost claim. Counting is one aggregation read from the index alone (no row is fetched, rows hold up to 640 KB), whatever the number of days
-test('activity is one query and the index answers it without reading rows', async () => {
+// Intent: the cost claim. Counting is ONE aggregation over the reader's counters, answered through the (userId, slot) index, and it never touches the submission rows
+// (which hold up to 640 KB each), whatever the number of days
+test('activity is one query over the counters, by index, and never reads submission rows', async () => {
   const url = await serve()
   const cookie = await signIn(url)
   const ada = await userOf()
@@ -172,14 +182,38 @@ test('activity is one query and the index answers it without reading rows', asyn
   } finally {
     mongoose.set('debug', false)
   }
-  assert.deepStrictEqual(ops.filter((o) => o.startsWith('submissions.')), ['submissions.aggregate'])
+  assert.deepStrictEqual(ops.filter((o) => o.startsWith('submissions.')), [])
+  assert.deepStrictEqual(ops.filter((o) => o.startsWith('useractivities.')), ['useractivities.aggregate'])
 
-  const { gte, lt } = queryRange({ from: '2025-12-19', to: '2026-12-18' })
-  const plan = await Submission.aggregate([{ $match: { userId: ada._id, createdAt: { $gte: gte, $lt: lt } } }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, n: { $sum: 1 }, a: { $sum: { $cond: [{ $eq: ['$verdict', 'Accepted'] }, 1, 0] } } } }]).explain()
-  // winningPlan only: explain also lists the plans the planner rejected, which do fetch rows
-  const text = JSON.stringify(plan.queryPlanner.winningPlan.queryPlan)
-  assert.match(text, /"indexName":"userId_1_createdAt_1_verdict_1"/)
-  assert.ok(!text.includes('FETCH') && text.includes('PROJECTION_COVERED'), text.match(/"stage":"[A-Z_]+"/g).join())
+  const plan = await UserActivity.aggregate([{ $match: { userId: ada._id, slot: { $gte: new Date('2025-12-18'), $lt: new Date('2026-12-20') } } }, { $group: { _id: null, n: { $sum: '$submissions' } } }]).explain()
+  // winningPlan only: explain also lists the plans the planner rejected
+  assert.match(JSON.stringify(plan.queryPlanner.winningPlan.queryPlan), /"indexName":"userId_1_slot_1"/)
+})
+
+// Intent: the point of the counters. A heavy reader's rows are trimmed to 50 per problem, but the map and the rate must still count every submission they made
+test('the map and the rate count submissions whose rows were trimmed away', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const ada = await userOf()
+  // 120 finished submissions on one day, 30 of them Accepted, as live counters would hold them; only 50 rows are left in the history
+  await UserActivity.create({ userId: ada._id, slot: new Date('2026-12-17T10:00:00Z'), submissions: 120, accepted: 30, unjudged: 0 })
+  await Submission.insertMany(Array.from({ length: 50 }, (_, i) => row(ada._id, `2026-12-17T10:${String(i).padStart(2, '0')}:00Z`)))
+  const body = await (await activity(url, cookie)).json()
+  assert.deepStrictEqual(body.days, [{ date: '2026-12-17', submissions: 120, accepted: 30 }])
+  assert.deepStrictEqual((await stats(url, cookie)).acceptance, { accepted: 30, submissions: 120, rate: 0.25 })
+})
+
+// Intent: half-hour and 45-minute zones must sum exactly: the slots are 15 minutes, so a day boundary in Kolkata (+5:30) or Kathmandu (+5:45) never splits a slot
+test('slots sum exactly into zones with a 30 or 45 minute offset', async () => {
+  const url = await serve({ now: () => Date.parse('2026-12-18T12:00:00Z') })
+  const cookie = await signIn(url)
+  const ada = await userOf()
+  // Kolkata midnight of 17 Dec is 16 Dec 18:30 UTC; Kathmandu's is 16 Dec 18:15 UTC
+  await seed(ada._id, ['2026-12-16T18:29:00Z', '2026-12-16T18:30:00Z', '2026-12-16T18:14:59Z', '2026-12-16T18:15:00Z'])
+  const days = async (tz) => (await (await activity(url, cookie, `?tz=${tz}`)).json()).days.map((d) => `${d.date}:${d.submissions}`)
+  assert.deepStrictEqual(await days('Asia/Kolkata'), ['2026-12-16:3', '2026-12-17:1'])
+  // 18:14:59 and 18:15:00 are in different slots, so the Kathmandu cut (18:15) is exact
+  assert.deepStrictEqual(await days('Asia/Kathmandu'), ['2026-12-16:1', '2026-12-17:3'])
 })
 
 // ---- the pure date rules ----
@@ -275,6 +309,7 @@ test('acceptance rate leaves out judge failures, unfinished rows and other reade
     row(bob._id, '2026-12-01T10:00:00Z', { verdict: 'Accepted' }),
     row(bob._id, '2026-12-01T10:30:00Z', { verdict: 'Accepted' }),
   ])
+  await settle()
   assert.deepStrictEqual((await stats(url, cookie)).acceptance, { accepted: 1, submissions: 3, rate: 0.333 })
 })
 
@@ -297,8 +332,8 @@ test('recent is the ten newest accepted, with problem title and slug', async () 
   assert.deepStrictEqual([...times].sort((a, b) => b - a), times)
 })
 
-// Intent: the cost claim: the page's whole summary is at most three reads (ticks, one grouped count, the ten newest), however many submissions the reader has
-test('profile-stats makes at most three database reads', async () => {
+// Intent: the cost claim: the page's whole summary is at most four reads (ticks, one grouped count, the ten newest, the counter totals), however many submissions the reader has
+test('profile-stats makes at most four database reads', async () => {
   const url = await serve()
   const cookie = await signIn(url)
   await seed((await userOf())._id, Array.from({ length: 40 }, (_, i) => `2026-12-${String((i % 28) + 1).padStart(2, '0')}T10:00:00Z`), { verdict: 'Accepted' })
@@ -309,5 +344,5 @@ test('profile-stats makes at most three database reads', async () => {
   } finally {
     mongoose.set('debug', false)
   }
-  assert.deepStrictEqual(ops.filter((o) => o.startsWith('submissions.') || o.startsWith('progresses.')).sort(), ['progresses.find', 'submissions.aggregate', 'submissions.find'])
+  assert.deepStrictEqual(ops.filter((o) => o.startsWith('submissions.') || o.startsWith('progresses.') || o.startsWith('useractivities.')).sort(), ['progresses.find', 'submissions.aggregate', 'submissions.find', 'useractivities.aggregate'])
 })

@@ -74,8 +74,8 @@ submissionSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: {
 // the Accepted marks: one indexed query per reader (JUDGE.md 9.2); verdict before problem so "earliest Accepted per problem" reads the index in order
 submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1 })
 
-// the profile's heat map and recent-accepted list (GET /me/activity, /me/profile-stats): a reader's rows in a date range, grouped by day and verdict; verdict last so both read the index alone
-// (a row carries canvases and files of up to 640 KB, so fetching rows to count them would be the cost) and "newest accepted" can walk it backwards and stop after ten
+// the profile's recent-accepted list (GET /me/profile-stats): "newest accepted" walks it backwards and stops after ten, reading the index and ten rows. The heat map no longer uses it:
+// it reads the userActivity counters (models/UserActivity.js), because these rows are trimmed to 50 per problem and would undercount
 submissionSchema.index({ userId: 1, createdAt: 1, verdict: 1 })
 
 module.exports = mongoose.model('Submission', submissionSchema)

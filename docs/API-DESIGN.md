@@ -52,8 +52,8 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /site` | Site config and counts | exists |
 | `GET /articles` | `{ articles: [{ slug, type, series, title, dek, updated, readingMinutes }] }` | exists |
 | `GET /articles/:slug` | `{ article }` | exists |
-| `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated }] }` | exists; add `number` |
-| `GET /problems/:slug` | `{ problem, nav, links }` (3.1.1) | exists; `nav` and `links` new (#49) |
+| `GET /problems` | `{ problems: [{ slug, number, title, difficulty, topics, updated, submissions, acceptance }] }` | exists; `number` added; **built**: `submissions` (judged final verdicts, the judge's own failures left out) and `acceptance` (accepted over submissions, 0-100 with one decimal, `null` before the first submission). One batched read of the `problemStats` counters for the whole list, never a query per row |
+| `GET /problems/:slug` | `{ problem, nav, links, submissions, acceptance }` (3.1.1) | exists; `nav` and `links` new (#49); `submissions` and `acceptance` as in the list, from one lookup by slug |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
 | `POST /simulate` | Runs a canvas: load, latency, flow and issues per part (3.3.3) | new |
 | `GET /problems/:slug/judge` | The problem's contract, file templates and visible tests (`JUDGE.md` §10) | planned |
@@ -312,8 +312,8 @@ It returns:
 | Route | Returns |
 |---|---|
 | `GET /me/stats` | `{ streak: { current, longest, today }, problems: { solved: { easy, medium, hard }, attempted, total }, articles: { read, total }, daily: { done } }` |
-| `GET /me/activity?year=YYYY&tz=Area/City` | **Built** (profile heat map). `{ from, to, days: [{ date: "YYYY-MM-DD", submissions, accepted }], totals: { submissions, activeDays, maxStreak, currentStreak } }`. `year` is a calendar year from 2020 to this year (this year runs to today); without it the window is the 365 days ending today. `tz` is an IANA name, UTC when absent, and decides where each day starts; a bad `year` or `tz` is `400`. `days` lists only days with a submission, in date order, and the page fills the empty cells from `from` to `to`. ONE aggregation (group by day in `tz`) answered from the `(userId, createdAt, verdict)` index without reading rows. It counts every submission row, so a reader's trimmed history (50 per problem) is not counted. `currentStreak` is the run ending today or yesterday and `0` for a past year; streaks are counted inside the window only |
-| `GET /me/profile-stats` | **Built** (profile page). `{ user: { name, picture, joinedAt }, solved: { all, easy, medium, hard }` (each `{ solved, total }`)`, attempting, acceptance: { accepted, submissions, rate }, recent: [{ id, at, problem: { slug, number, title, difficulty } }] }`. Solved is an Accepted submission or a solved tick, once per problem; `rate` is accepted over finished submissions without the judge's own failures, `null` before any; `recent` is the 10 newest Accepted. Three reads in parallel (ticks, one grouped count by verdict and problem, the 10 newest rows), the user row coming from the sign-in guard |
+| `GET /me/activity?year=YYYY&tz=Area/City` | **Built** (profile heat map). `{ from, to, days: [{ date: "YYYY-MM-DD", submissions, accepted }], totals: { submissions, activeDays, maxStreak, currentStreak } }`. `year` is a calendar year from 2020 to this year (this year runs to today); without it the window is the 365 days ending today. `tz` is an IANA name, UTC when absent, and decides where each day starts; a bad `year` or `tz` is `400`. `days` lists only days with a submission, in date order, and the page fills the empty cells from `from` to `to`. ONE aggregation (group by day in `tz`) over the reader's `userActivity` counters through the `(userId, slot)` index; it never reads submission rows. It counts every submission that reached a final verdict (queued and running ones appear when their verdict lands), including the ones whose rows were trimmed away (50 per problem), because the counters are bumped when the verdict is written. `currentStreak` is the run ending today or yesterday and `0` for a past year; streaks are counted inside the window only |
+| `GET /me/profile-stats` | **Built** (profile page). `{ user: { name, picture, joinedAt }, solved: { all, easy, medium, hard }` (each `{ solved, total }`)`, attempting, acceptance: { accepted, submissions, rate }, recent: [{ id, at, problem: { slug, number, title, difficulty } }] }`. Solved is an Accepted submission or a solved tick, once per problem; `rate` is accepted over finished submissions without the judge's own failures, `null` before any; `recent` is the 10 newest Accepted. `acceptance` comes from the `userActivity` counters, so it covers every finished submission, trimmed rows included. Four reads in parallel (ticks, one grouped count of kept rows by verdict and problem for solved and attempting, the 10 newest rows, the counter totals), the user row coming from the sign-in guard |
 | `GET /me/next` | `{ continue: { problem slug and updatedAt } \| null, nextArticle: slug \| null, nextProblem: slug \| null }` |
 | `PATCH /me` | Body `{ timezone }` (IANA, like `Asia/Kolkata`) |
 
@@ -370,12 +370,21 @@ The Dec 13 decision already names `progress`; these are the collections the rout
 | `progress` | user, kind, slug | `userId, kind ("article" \| "problem"), slug, status, at` (the Accepted mark lives in `submissions`, `JUDGE.md` §9.2) | unique `(userId, kind, slug)` |
 | `workspaces` | user, problem | `userId, problem, answer { text, version, updatedAt }, canvas { doc (JSON text), version, updatedAt }, files { doc, version, updatedAt } (with the judge), updatedAt` | unique `(userId, problem)` |
 | `activity` | user, day | `userId, day ("YYYY-MM-DD" in their zone), count` | unique `(userId, day)` |
+| `problemStats` | problem | `slug, submissions, accepted`: judged final verdicts only (Judge Error and Judge Timeout are not counted) | unique `slug` |
+| `userActivity` | user, 15-minute UTC slot | `userId, slot, submissions, accepted, unjudged` (`unjudged` is the part of `submissions` the judge itself failed, kept out of the acceptance rate) | unique `(userId, slot)` |
 | `submissions` | submission (also the judge queue) | see `JUDGE.md` 9.2; built in step 4 (`JUDGE.md` 8.7 lists where it differs) | see `JUDGE.md` 9.2 |
 
 - The streak is kept on the user row and updated in the same request that records the activity, so
   `GET /me/stats` reads one user row and two small counts, not a year of days.
+- **Counters (`problemStats`, `userActivity`).** Written by `services/finalStats.js` right after the attempt-guarded write that ends a submission (`services/judgeQueue.js`):
+  one upsert `$inc` on each, started together, never on Run and never while a row is queued or running. The guard is what makes it exactly once: a client retry
+  (same `clientId`) is the same row, and a stale or repeated runner answer matches nothing, so it counts nothing. A failed bump is logged by error name and the verdict still lands;
+  the loss window is the instant between the two writes. **Time zones:** the slot is 15 minutes because every real zone's offset is a whole number of 15 minutes, so slots sum
+  exactly into any zone's days (daylight saving included) with the same single grouped read; a reader is capped at 100 submissions a day, so a day is at most that many
+  small rows. **Backfill:** `npm run backfill:stats` (in `backend/`) rebuilds both collections from the existing rows with `$max`, so it can run twice, while live, and never
+  lowers a counter that already counts trimmed rows; run it once at rollout, after the deploy.
 - The judge adds a `files` half to `workspaces` and a `submissions` collection (`JUDGE.md` §9).
-- **Account deletion** gets one line each for `progress`, `workspaces`, `activity` and `submissions` in
+- **Account deletion** gets one line each for `progress`, `workspaces`, `activity`, `userActivity` and `submissions` (`problemStats` holds no user, so it stays) in
   `services/accountDeletion.js`.
 
 ## 5. Order of work

@@ -10,6 +10,9 @@ const Workspace = require('../models/Workspace')
 const Progress = require('../models/Progress')
 const PendingDeletion = require('../models/PendingDeletion')
 const Submission = require('../models/Submission')
+const ProblemStat = require('../models/ProblemStat')
+const UserActivity = require('../models/UserActivity')
+const { readProblemStats, readProblemStat } = require('../services/finalStats')
 const { TERMS_VERSION } = require('../config')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
@@ -40,10 +43,10 @@ const useDatabase = () => {
     mongod = await MongoMemoryServer.create()
     await mongoose.connect(mongod.getUri())
     // indexes are built before the first test so the unique-key behaviour (409, one tick per slug, one user per googleSub) is really in force
-    await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init()])
+    await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init()])
   })
   beforeEach(async () => {
-    await Promise.all([Session.deleteMany({}), User.deleteMany({}), Workspace.deleteMany({}), Progress.deleteMany({}), PendingDeletion.deleteMany({}), Submission.deleteMany({})])
+    await Promise.all([Session.deleteMany({}), User.deleteMany({}), Workspace.deleteMany({}), Progress.deleteMany({}), PendingDeletion.deleteMany({}), Submission.deleteMany({}), ProblemStat.deleteMany({}), UserActivity.deleteMany({})])
   })
   after(async () => {
     servers.forEach((s) => s.close())
@@ -56,7 +59,7 @@ const useDatabase = () => {
 // each test gets its own app (own rate-limit memory) on a free port; clientOrigin defaults to ORIGIN so writes can pass the origin check
 const serveApp = async (servers, options = {}) => {
   const app = createApp({
-    store, problemStore, componentStore, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options,
+    store, problemStore, componentStore, problemStats: { readAll: readProblemStats, readOne: readProblemStat }, verifyToken, sessionSecret: 'test-secret', googleClientId: 'client-123.apps.example', clientOrigin: ORIGIN, quiet: true, ...options,
   })
   const server = await new Promise((resolve) => {
     const s = app.listen(0, () => resolve(s))
