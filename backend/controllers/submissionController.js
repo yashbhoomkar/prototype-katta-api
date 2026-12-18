@@ -71,12 +71,14 @@ const createSubmissionController = ({ judgeStore, queue, lookup, limits, maxWait
     const known = await Submission.findOne({ userId, clientId: client }, { problem: 1, status: 1 }).lean()
     if (known) return sameClient(res, known, slug)
 
+    // WHY refused and not coerced: a flag that is "yes" or 1 is a page bug, and storing it as false would quietly turn a solution-assisted solve into a clean one;
+    // WHY before the canvas and files are validated: it is a type check, so a page that sends a bad flag does not cost the server a 640 KB validation first
+    if (typeof fromSolution !== 'boolean') return res.status(400).json({ error: 'fromSolution must be true or false' })
+
     const checkedCanvas = validateCanvas(canvas, lookup)
     if (checkedCanvas.error) return res.status(400).json({ error: checkedCanvas.error })
     const checkedFiles = validateFiles(files)
     if (checkedFiles.error) return res.status(400).json({ error: checkedFiles.error })
-    // WHY refused and not coerced: a flag that is "yes" or 1 is a page bug, and storing it as false would quietly turn a solution-assisted solve into a clean one
-    if (typeof fromSolution !== 'boolean') return res.status(400).json({ error: 'fromSolution must be true or false' })
 
     // fair queue: one submission queued or running per reader; the unique partial index is the guarantee, this read only keeps a refused request from using quota
     if (await Submission.exists({ userId, pending: true })) return pendingRefusal(res)
