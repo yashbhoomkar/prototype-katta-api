@@ -826,6 +826,42 @@ test('deleting the account deletes its submissions, frees the runner, and a late
   assert.equal(await ProblemStat.countDocuments({ slug: SLUG }), 1)
 })
 
+// Intent: a run the account deletion cut off is dropped, not counted as a failed attempt: it is not handed to the runner again and it leaves no counter behind. This is the
+// race the test above still met about one run in ten under load: the cut-off run was put back in the queue (its row was still there while the cleanup ran), handed over
+// once more, ended as a Judge Error and counted in the heat map after the cleanup had already emptied the reader's counters. Here the cleanup of the submissions is held
+// back, which is what a slow database does under load, so the queue always has time to try; the old queue fails this test every time, not one run in ten.
+test('a run cut off by an account deletion is not retried and leaves no counter behind', async (t) => {
+  let calls = 0
+  const g = gate()
+  const registered = gate()
+  const runner = async (socketPath, request, opts) => {
+    calls++
+    opts.register(() => g.open({ status: 'error' }))
+    registered.open()
+    return g.wait
+  }
+  const { url, queue } = await start(t, { runner })
+  onAccountDeleted((userId) => queue.cancelUser(userId))
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  await submit(url, cookie)
+  await registered.wait
+  // the cleanup of the submissions waits until the test lets it go; the other cleanups (the counters among them) run at once, as they do in a real deletion
+  const hold = gate()
+  const realDeleteMany = Submission.deleteMany.bind(Submission)
+  t.mock.method(Submission, 'deleteMany', async (...args) => { await hold.wait; return realDeleteMany(...args) })
+  const deleting = call(url, 'DELETE', '', { cookie, body: { confirm: 'delete my account' } })
+  // a fixed wait is the only way to see that nothing happens: a queue that retried the run would have done it within a few milliseconds (busyRetryMs and failedRetryMs
+  // are 20 and 0 here), and 300 ms is far more than that on any machine
+  await new Promise((r) => setTimeout(r, 300))
+  hold.open()
+  assert.equal((await deleting).status, 204)
+  assert.equal(calls, 1, 'the cut-off run was not handed to the runner again')
+  assert.equal(await Submission.countDocuments({ userId: ada._id }), 0)
+  assert.equal(await UserActivity.countDocuments({ userId: ada._id }), 0, 'a cut-off run counted nothing in the reader\'s heat map')
+  assert.equal(await ProblemStat.countDocuments({ slug: SLUG }), 0, 'and nothing in the problem\'s totals')
+})
+
 // Intent: a Submit that passed sign-in just before the account was deleted does not leave a row behind
 test('a Submit that lands after the account is gone removes its own row and says signed out', async (t) => {
   const { url } = await start(t)
