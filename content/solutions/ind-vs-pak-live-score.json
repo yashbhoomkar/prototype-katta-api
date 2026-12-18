@@ -1,0 +1,162 @@
+{
+  "slug": "ind-vs-pak-live-score",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "fan",
+        "component": "client",
+        "pos": [0, 0, 13],
+        "app": "fan_app"
+      },
+      {
+        "id": "scorer",
+        "component": "client",
+        "pos": [0, 0, 18],
+        "app": "scorer_app"
+      },
+      {
+        "id": "cdn",
+        "component": "cdn",
+        "pos": [10, 0, 15]
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [20, 0, 15]
+      },
+      {
+        "id": "r1",
+        "component": "server",
+        "pos": [30, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 44
+        },
+        "file": "score_service.py"
+      },
+      {
+        "id": "r2",
+        "component": "server",
+        "pos": [30, 0, 20],
+        "parent": "zb",
+        "props": {
+          "instances": 44
+        },
+        "file": "score_service.py"
+      },
+      {
+        "id": "u1",
+        "component": "server",
+        "pos": [30, 0, 9],
+        "parent": "za",
+        "file": "scorer_service.py"
+      },
+      {
+        "id": "u2",
+        "component": "server",
+        "pos": [30, 0, 25],
+        "parent": "zb",
+        "file": "scorer_service.py"
+      },
+      {
+        "id": "db",
+        "component": "sql-database",
+        "pos": [40, 0, 36],
+        "props": {
+          "replicas": 1
+        },
+        "file": "scores_db.py"
+      },
+      {
+        "id": "sc",
+        "component": "cache",
+        "pos": [40, 0, 41],
+        "props": {
+          "nodes": 2
+        },
+        "file": "score_cache.py"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [30, 0, 7],
+        "size": [10, 14]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [30, 0, 23],
+        "size": [10, 14]
+      }
+    ],
+    "edges": [
+      {
+        "from": "fan",
+        "to": "cdn"
+      },
+      {
+        "from": "cdn",
+        "to": "lb"
+      },
+      {
+        "from": "scorer",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "r1"
+      },
+      {
+        "from": "lb",
+        "to": "r2"
+      },
+      {
+        "from": "lb",
+        "to": "u1"
+      },
+      {
+        "from": "lb",
+        "to": "u2"
+      },
+      {
+        "from": "r1",
+        "to": "sc"
+      },
+      {
+        "from": "r2",
+        "to": "sc"
+      },
+      {
+        "from": "r1",
+        "to": "db"
+      },
+      {
+        "from": "r2",
+        "to": "db"
+      },
+      {
+        "from": "u1",
+        "to": "db"
+      },
+      {
+        "from": "u2",
+        "to": "db"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "score_cache.py": "from katta import Cache\n\n# a handful of matches, so 100 entries hold every score; 2 seconds is the most the cache adds to the 5 the page allows\ncache = Cache(ttl_seconds=2, eviction=\"lru\", max_items=100)\n",
+      "score_service.py": "from katta import db, cache, UserError\n\n\ndef get_score(match_id):\n    scores = cache(\"score_cache\")\n    row = scores.get(match_id)\n    if row is None:\n        # a miss: the one store read of a score, by key\n        row = db(\"scores_db\").Scores.get(match_id)\n        if row is None:\n            # a match nobody has scored is not cached: the first score must show as soon as it exists, not when a cached \"nothing\" expires\n            raise UserError(\"not_found\")\n        # no clearing on an update: the score may be 5 seconds old, and the cache's own 2 seconds are what keep it that fresh\n        scores.set(match_id, row)\n    return {\"match_id\": row[\"match_id\"], \"score\": row[\"score\"], \"updated_at\": row[\"updated_at\"]}\n",
+      "scorer_service.py": "from katta import db, now, DuplicateKeyError\n\n\ndef update_score(match_id, score):\n    scores = db(\"scores_db\").Scores\n    row = {\"match_id\": match_id, \"score\": score, \"updated_at\": now()}\n    try:\n        # the first score of a match is an insert, the common case after that is the update below; a try and no read first, so the usual update is one write\n        scores.insert(row)\n    except DuplicateKeyError:\n        # a later score replaces the old one in the same row and carries its own time, so a score always says when it was set\n        scores.update(match_id, score=score, updated_at=row[\"updated_at\"])\n    return row\n",
+      "scores_db.py": "from katta import Table, key\n\n\nclass Scores(Table):\n    # the match is the key: one row per match, replaced by every update, and every read is one lookup by it\n    match_id: str = key()\n    score: str\n    updated_at: float\n"
+    },
+    "notes": {}
+  }
+}

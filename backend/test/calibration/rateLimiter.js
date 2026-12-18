@@ -1,94 +1,29 @@
 // Calibration designs for content/judges/rate-limiter.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'rate-limiter'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: two zones, each with servers of the checking service and of the usage service, one wide-column cluster (the partitioned store of the
-// problem) outside the zones, so every part on a request path survives losing one unit or one whole zone (JUDGE.md 5.5). Checks are 199 x the usage reads, so
-// the two are separate services that grow separately. There is no cache on purpose: the problem's route must end at a database (the page says why).
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('caller', 'client', { app: 'api_caller' }),
-    node('board', 'client', { app: 'dashboard' }),
-    node('lb', 'load-balancer'),
-    node('k1', 'server', { file: 'check_service.py', parent: 'za', props: { instances: 40 } }),
-    node('k2', 'server', { file: 'check_service.py', parent: 'zb', props: { instances: 40 } }),
-    node('u1', 'server', { file: 'usage_service.py', parent: 'za', props: { instances: 2 } }),
-    node('u2', 'server', { file: 'usage_service.py', parent: 'zb', props: { instances: 2 } }),
-    node('kv', 'wide-column-database', { file: 'counters_db.py', props: { nodes: 6 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['caller', 'lb'], ['board', 'lb'], ['lb', 'k1'], ['lb', 'k2'], ['lb', 'u1'], ['lb', 'u2'],
-    ['k1', 'kv'], ['k2', 'kv'], ['u1', 'kv'], ['u2', 'kv'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the checking side: the hot path, one read and one write of the user's own row, the whole count in the store
-const CHECK = `from katta import db, now
-
-LIMIT = 100  # the page's rule: a user may make 100 calls in a minute
-WINDOW_SECONDS = 60  # the counter lives for one minute, so the row says which minute it counts
-
-
-def check(user_id):
-    counters = db("counters_db").Counters
-    window = int(now() // WINDOW_SECONDS)
-    row = counters.get(user_id)
-    if row is None:
-        calls = 1
-        counters.insert({"user_id": user_id, "window": window, "calls": calls})
-    elif row["window"] != window:
-        # a new minute: the old count is dead, so start from one instead of adding to it
-        calls = 1
-        counters.update(user_id, window=window, calls=calls)
-    else:
-        calls = row["calls"] + 1
-        counters.update(user_id, calls=calls)
-    # a refused call still counts, as the page says every check counts; only the answer changes
-    return {"allowed": calls <= LIMIT, "calls": calls}
-`
+const CHECK = SOURCES['check_service.py']
 
 // the dashboard side: reads the same row, and shows zero for a minute that has passed
-const USAGE = `from katta import db, now
+const USAGE = SOURCES['usage_service.py']
 
-WINDOW_SECONDS = 60  # the same minute as the checks, or the dashboard would show a count the limiter has already dropped
-
-
-def get_usage(user_id):
-    row = db("counters_db").Counters.get(user_id)
-    window = int(now() // WINDOW_SECONDS)
-    # a row from an earlier minute is not this minute's usage, even though it is still in the store
-    calls = row["calls"] if row is not None and row["window"] == window else 0
-    return {"user_id": user_id, "calls": calls}
-`
-
-const SCHEMA = `from katta import Table, key
-
-
-class Counters(Table):
-    # the user is the key: every check is one lookup by it, so the cluster can spread users over its nodes
-    user_id: str = key()
-    window: int
-    calls: int
-`
-
-const SOURCES = {
-  'check_service.py': CHECK,
-  'usage_service.py': USAGE,
-  'counters_db.py': SCHEMA,
-}
+const SCHEMA = SOURCES['counters_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'check_service.py': 'service', 'usage_service.py': 'service', 'counters_db.py': 'schema', 'counter_cache.py': 'cache' }
@@ -120,7 +55,6 @@ const CACHE_CHECK = `from katta import cache, now
 
 LIMIT = 100
 
-
 def check(user_id):
     counters = cache("counter_cache")
     window = int(now() // 60)
@@ -130,7 +64,6 @@ def check(user_id):
     return {"allowed": calls <= LIMIT, "calls": calls}
 `
 const CACHE_USAGE = `from katta import cache, now
-
 
 def get_usage(user_id):
     row = cache("counter_cache").get(user_id)
@@ -144,7 +77,6 @@ const MEMORY_CHECK = `from katta import now
 
 LIMIT = 100
 COUNTS = {}
-
 
 def check(user_id):
     window = int(now() // 60)

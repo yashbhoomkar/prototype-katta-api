@@ -703,7 +703,8 @@ a budget test come later (§12); then the score can also show what the design co
 ### 8.4 Calibration (CI, every problem)
 
 Each problem ships a **reference design** (canvas + files) and a few **wrong designs**, each with the verdict and test
-it must get. CI runs the judge on all of them (the old lab's calibration rules, kept):
+it must get. The reference is **content that readers are served** (`content/solutions/<slug>.json`, `GET /problems/:slug/solution`, API-DESIGN 3.1.2) and the calibration tests read it from that file, so
+one copy exists and CI keeps proving that what is served is Accepted; the wrong designs are test code and are never served. CI runs the judge on all of them (the old lab's calibration rules, kept):
 
 - The reference is Accepted with no warning, within the caps, and its stress score is at least `minHeadroom`.
 - Every wrong design that should fail on scale still fails with every setting at its cap.
@@ -845,7 +846,7 @@ What was built in step 4 (`backend/models/Submission.js`, `backend/services/{jud
 ### 8.8 The two problems' judge files (step 5)
 
 `content/judges/order-status-updates.json` and `content/judges/restaurant-search.json`, with their calibration (§8.4) in `backend/test/judgeCalibration.test.js`
-and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1, and for the fourth `pasteBin.js`, §8.8.2, and for the fifth `rateLimiter.js`, §8.8.3, and for the sixth `newsFeed.js`, §8.8.4, and for the seventh `notificationSender.js`, §8.8.5, and for the eighth `imageServing.js`, §8.8.6, and for the ninth `leaderboard.js`, §8.8.7, and for the tenth `ticketBooking.js`, §8.8.8, and for the eleventh `chatMessageStore.js`, §8.8.9, and for the twelfth `indVsPakLiveScore.js`, §8.8.10; test code, never served). What was decided, because the problem pages
+and the designs in `backend/test/calibration/` (`orderStatus.js`, `restaurantSearch.js`, and for the third problem `urlShortener.js`, §8.8.1, and for the fourth `pasteBin.js`, §8.8.2, and for the fifth `rateLimiter.js`, §8.8.3, and for the sixth `newsFeed.js`, §8.8.4, and for the seventh `notificationSender.js`, §8.8.5, and for the eighth `imageServing.js`, §8.8.6, and for the ninth `leaderboard.js`, §8.8.7, and for the tenth `ticketBooking.js`, §8.8.8, and for the eleventh `chatMessageStore.js`, §8.8.9, and for the twelfth `indVsPakLiveScore.js`, §8.8.10; the wrong designs are test code and never served, and the reference of each is read from `content/solutions/<slug>.json`, which readers are served once signed in). What was decided, because the problem pages
 say what to build but not what to call:
 
 - **Traffic is a teaching number, and the page says the same one (owner, 2026-12-18).** `order-status-updates` has `peakRps` 1,000 and `restaurant-search` 4,000, and each page states

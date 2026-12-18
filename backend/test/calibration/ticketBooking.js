@@ -1,105 +1,29 @@
 // Calibration designs for content/judges/ticket-booking.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'ticket-booking'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: two zones, each with servers for the seat map (reads) and for bookings (writes), one SQL database (two shards so the rush's 1,200 bookings
-// a second fit, one replica that serves the map's misses) and one two-node cache of seat maps outside the zones, so every part on a request path survives losing
-// one unit or one whole zone (JUDGE.md 5.5). Map reads are 7 x the bookings, so the two are separate services that grow separately.
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('viewer', 'client', { app: 'map_app' }),
-    node('buyer', 'client', { app: 'buy_app' }),
-    node('lb', 'load-balancer'),
-    node('m1', 'server', { file: 'map_service.py', parent: 'za', props: { instances: 12 } }),
-    node('m2', 'server', { file: 'map_service.py', parent: 'zb', props: { instances: 12 } }),
-    node('b1', 'server', { file: 'booking_service.py', parent: 'za', props: { instances: 4 } }),
-    node('b2', 'server', { file: 'booking_service.py', parent: 'zb', props: { instances: 4 } }),
-    node('db', 'sql-database', { file: 'seats_db.py', props: { shards: 2, replicas: 1 } }),
-    node('mc', 'cache', { file: 'map_cache.py', props: { nodes: 2 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['viewer', 'lb'], ['buyer', 'lb'], ['lb', 'm1'], ['lb', 'm2'], ['lb', 'b1'], ['lb', 'b2'],
-    ['m1', 'mc'], ['m2', 'mc'], ['m1', 'db'], ['m2', 'db'], ['b1', 'db'], ['b2', 'db'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the map side: the hot path. One cache lookup; on a miss the sold seats of the show are read by the index and the map is cached for the cache's 2 seconds
-const MAP_SERVICE = `from katta import db, cache
-
-
-def get_seats(show_id):
-    maps = cache("map_cache")
-    seat_map = maps.get(show_id)
-    if seat_map is None:
-        # a miss: the one store read of a map, by index(show_id); a show nobody has booked gets an empty map, which is cached like any other
-        rows = db("seats_db").Seats.find(show_id=show_id)
-        # sold seats in seat order, so the same sales always give the same map
-        seat_map = {"show_id": show_id, "booked": sorted(r["seat_id"] for r in rows)}
-        # no clearing on a booking: the map may be 2 seconds old, and the booking itself is checked at the database, so a stale map cannot sell a seat twice
-        maps.set(show_id, seat_map)
-    return seat_map
-`
+const MAP_SERVICE = SOURCES['map_service.py']
 
 // the booking side: the database decides who gets a seat, never the cache. insert is refused for a key that exists, which is the check-and-write in one step
-const BOOKING_SERVICE = `from katta import db, new_id, UserError, DuplicateKeyError
+const BOOKING_SERVICE = SOURCES['booking_service.py']
 
-
-def book_seat(show_id, seat_id, fan_id):
-    seats = db("seats_db").Seats
-    booking = {"seat_id": seat_id, "show_id": show_id, "status": "booked", "booking_id": new_id(), "fan_id": fan_id}
-    try:
-        # the seat is the table's key, so the primary refuses a second booking of it however stale the fan's seat map was
-        seats.insert(booking)
-    except DuplicateKeyError:
-        held = seats.get(seat_id)
-        if held["fan_id"] == fan_id:
-            # the same fan retrying (a lost answer): the booking they already hold, not "taken"
-            return {"booking_id": held["booking_id"], "show_id": held["show_id"], "seat_id": seat_id, "fan_id": fan_id}
-        raise UserError("seat_taken")
-    return {"booking_id": booking["booking_id"], "show_id": show_id, "seat_id": seat_id, "fan_id": fan_id}
-
-
-def get_booking(booking_id):
-    row = db("seats_db").Seats.find_one(booking_id=booking_id)
-    if row is None:
-        raise UserError("not_found")
-    return {"booking_id": row["booking_id"], "show_id": row["show_id"], "seat_id": row["seat_id"], "fan_id": row["fan_id"]}
-`
-
-const SCHEMA = `from katta import Table, key, index, unique
-
-
-class Seats(Table):
-    # the seat is the key: a seat can be sold once, and the database is what says so
-    seat_id: str = key()
-    # the seat map is read by show, so the show is indexed: without it every map that misses reads every sold seat
-    show_id: str = index()
-    # a booking id is never repeated, and a ticket is looked up by it
-    booking_id: str = unique()
-    fan_id: str
-    status: str
-`
-
-const SOURCES = {
-  'map_service.py': MAP_SERVICE,
-  'booking_service.py': BOOKING_SERVICE,
-  'seats_db.py': SCHEMA,
-  // 5,000 shows is every seat map there is; 2 seconds is the page's freshness, and the full hit ratio is earned from 2 s up
-  'map_cache.py': 'from katta import Cache\n\n# 5,000 shows, so 5,000 maps; 2 seconds is the most a map may be out of date\ncache = Cache(ttl_seconds=2, eviction="lru", max_items=5_000)\n',
-}
+const SCHEMA = SOURCES['seats_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'map_service.py': 'service', 'booking_service.py': 'service', 'seats_db.py': 'schema', 'map_cache.py': 'cache' }
@@ -130,7 +54,6 @@ const cacheWith = (from, to) => swap(SOURCES['map_cache.py'], from, to)
 const noCache = (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'mc'); c.edges = c.edges.filter((e) => e.to !== 'mc') }
 const NO_CACHE_MAP = `from katta import db
 
-
 def get_seats(show_id):
     rows = db("seats_db").Seats.find(show_id=show_id)
     return {"show_id": show_id, "booked": sorted(r["seat_id"] for r in rows)}
@@ -139,14 +62,12 @@ def get_seats(show_id):
 // the cache-as-the-database mistake: the sold seats and the bookings live only in the cache, so an emptied cache forgets every sale and sells the seat again
 const CACHE_ONLY_MAP = `from katta import cache
 
-
 def get_seats(show_id):
     return {"show_id": show_id, "booked": sorted(cache("map_cache").get("show:" + show_id) or [])}
 `
 const CACHE_ONLY_BOOKING = `from katta import cache, new_id, UserError
 
 FOR_EVER = 10_000_000  # seconds: long enough that nothing expires inside a test
-
 
 def book_seat(show_id, seat_id, fan_id):
     store = cache("map_cache")
@@ -160,7 +81,6 @@ def book_seat(show_id, seat_id, fan_id):
     store.set("booking:" + booking["booking_id"], booking, ttl=FOR_EVER)
     store.set("show:" + show_id, (store.get("show:" + show_id) or []) + [seat_id], ttl=FOR_EVER)
     return booking
-
 
 def get_booking(booking_id):
     booking = cache("map_cache").get("booking:" + booking_id)
@@ -178,10 +98,8 @@ const MEMORY_SERVICE = `from katta import new_id, UserError
 
 SEATS = {}
 
-
 def get_seats(show_id):
     return {"show_id": show_id, "booked": sorted(s for s, b in SEATS.items() if b["show_id"] == show_id)}
-
 
 def book_seat(show_id, seat_id, fan_id):
     held = SEATS.get(seat_id)
@@ -191,7 +109,6 @@ def book_seat(show_id, seat_id, fan_id):
         raise UserError("seat_taken")
     SEATS[seat_id] = {"booking_id": new_id(), "show_id": show_id, "seat_id": seat_id, "fan_id": fan_id}
     return SEATS[seat_id]
-
 
 def get_booking(booking_id):
     for b in SEATS.values():
@@ -208,7 +125,6 @@ const memoryCanvas = (c) => {
 
 // the stale-map mistake: the booking trusts the seat map in the cache, and writes the seat whether or not the database already holds it
 const STALE_BOOKING = `from katta import db, cache, new_id, UserError
-
 
 def book_seat(show_id, seat_id, fan_id):
     seats = db("seats_db").Seats
@@ -229,7 +145,6 @@ const staleCanvas = (c) => { c.edges.push({ from: 'b1', to: 'mc' }, { from: 'b2'
 
 // the last-booking-wins mistake: no check at all, so the second fan's booking replaces the first and one seat is sold twice
 const LAST_WINS_BOOKING = `from katta import db, new_id
-
 
 def book_seat(show_id, seat_id, fan_id):
     seats = db("seats_db").Seats
@@ -258,12 +173,10 @@ const WRITE_THEN_CHECK_BOOKING = swap(BOOKING_SERVICE, `        raise UserError(
 const SCHEMA_ID_NOT_UNIQUE = swap(SCHEMA, 'booking_id: str = unique()', 'booking_id: str = index()')
 const COUNTER_BOOKING = swap(swap(BOOKING_SERVICE, '"booking_id": new_id()', '"booking_id": next_id()'), 'def book_seat', `COUNTER = 0
 
-
 def next_id():
     global COUNTER
     COUNTER += 1
     return "booking-" + str(COUNTER)
-
 
 def book_seat`)
 const TINY_SPACE_BOOKING = swap(swap(BOOKING_SERVICE.replace('from katta import', 'import random\nfrom katta import'), '"booking_id": new_id()', '"booking_id": "booking-" + str(random.randrange(4))'), 'new_id, ', '')

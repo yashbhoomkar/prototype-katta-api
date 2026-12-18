@@ -2,120 +2,26 @@
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs. Test code: nothing here is served.
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'restaurant-search'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: two zones, each with a server of the search service and one of the listing service, a three-node search engine and a two-node
-// results cache outside the zones, so every part on a request path survives losing one unit or one whole zone (JUDGE.md 5.5)
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('app', 'client', { app: 'customer_app' }),
-    node('restaurants', 'client', { app: 'restaurant_app' }),
-    node('lb', 'load-balancer'),
-    node('s1', 'server', { file: 'search_service.py', parent: 'za', props: { instances: 14 } }),
-    node('s2', 'server', { file: 'search_service.py', parent: 'zb', props: { instances: 14 } }),
-    node('l1', 'server', { file: 'listing_service.py', parent: 'za', props: { instances: 2 } }),
-    node('l2', 'server', { file: 'listing_service.py', parent: 'zb', props: { instances: 2 } }),
-    node('index', 'search-engine', { file: 'listings_index.py', props: { nodes: 3 } }),
-    node('rc', 'cache', { file: 'search_cache.py', props: { nodes: 2 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['app', 'lb'], ['restaurants', 'lb'], ['lb', 's1'], ['lb', 's2'], ['lb', 'l1'], ['lb', 'l2'],
-    ['s1', 'index'], ['s2', 'index'], ['s1', 'rc'], ['s2', 'rc'], ['l1', 'index'], ['l2', 'index'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
-const SEARCH = `from katta import db, cache
+const SEARCH = SOURCES['search_service.py']
 
+const LISTING = SOURCES['listing_service.py']
 
-def search(query, area):
-    # capitals and extra spaces must not change the search, so the words are normalised before anything is looked up
-    term = " ".join(query.lower().split())
-    results = cache("search_cache")
-    # the area is part of the key: the same words in another area are another answer (who delivers there differs)
-    cache_key = term + "|" + area
-    hit = results.get(cache_key)
-    if hit is not None:
-        return hit
-    rows = db("listings_index").Listings.find(term=term, area=area, is_open=True) if term else []
-    # one restaurant may match twice (a whole dish and a word of another); it counts once, by its better match
-    best = {}
-    for row in rows:
-        score = 2 if row["kind"] == "dish" else 1
-        if row["restaurant_id"] not in best or score > best[row["restaurant_id"]][0]:
-            best[row["restaurant_id"]] = (score, {"restaurant_id": row["restaurant_id"], "name": row["name"], "eta_minutes": row["eta_minutes"]})
-    # ranking: a whole-dish match first, then the soonest delivery, then the name so equal times keep one order
-    ranked = sorted(best.values(), key=lambda m: (-m[0], m[1]["eta_minutes"], m[1]["name"]))
-    result = {"query": term, "area": area, "results": [m[1] for m in ranked]}
-    # kept for the cache file's TTL only: a menu change reaches the search within that time, which is the problem's "under a minute"
-    results.set(cache_key, result)
-    return result
-`
+const SCHEMA = SOURCES['listings_index.py']
 
-const LISTING = `from katta import db, UserError
-
-
-def list_restaurant(restaurant_id, name, area, eta_minutes, dishes):
-    listings = db("listings_index").Listings
-    old = listings.find(restaurant_id=restaurant_id)
-    # a restaurant that was closed stays closed when its menu changes
-    is_open = old[0]["is_open"] if old else True
-    # everything the restaurant had listed is replaced, so a dish taken off the menu stops matching
-    for row in old:
-        listings.delete(row["id"])
-    rows = {}
-    for dish in dishes:
-        whole = " ".join(dish.lower().split())
-        rows[restaurant_id + "/dish/" + whole] = (whole, "dish")
-        for word in whole.split():
-            rows.setdefault(restaurant_id + "/word/" + word, (word, "word"))
-    for row_id, (term, kind) in rows.items():
-        listings.insert({"id": row_id, "restaurant_id": restaurant_id, "term": term, "kind": kind, "area": area,
-                         "name": name, "eta_minutes": eta_minutes, "is_open": is_open})
-    return {"restaurant_id": restaurant_id, "dishes": len(dishes), "is_open": is_open}
-
-
-def set_open(restaurant_id, is_open):
-    listings = db("listings_index").Listings
-    rows = listings.find(restaurant_id=restaurant_id)
-    if not rows:
-        raise UserError("unknown_restaurant")
-    for row in rows:
-        listings.update(row["id"], is_open=is_open)
-    return {"restaurant_id": restaurant_id, "dishes": len([r for r in rows if r["kind"] == "dish"]), "is_open": is_open}
-`
-
-const SCHEMA = `from katta import Table, key, index
-
-
-class Listings(Table):
-    # one row per thing a customer can type: a whole dish ("pad thai") and each word of it ("pad", "thai")
-    id: str = key()
-    term: str = index()
-    area: str = index()
-    restaurant_id: str = index()
-    kind: str
-    name: str
-    eta_minutes: int
-    is_open: bool
-`
-
-const SOURCES = {
-  'search_service.py': SEARCH,
-  'listing_service.py': LISTING,
-  'listings_index.py': SCHEMA,
-  // 30 s: a menu change must be searchable within a minute, and the search cannot know which cached answers a change touches, so the cache's life is the limit
-  'search_cache.py': 'from katta import Cache\n\n# 30 s: a menu change must be searchable within a minute, and a cached answer cannot be traced back to the menu that made it\ncache = Cache(ttl_seconds=30, eviction="lru", max_items=200_000)\n',
-}
 const KINDS = { 'search_service.py': 'service', 'listing_service.py': 'service', 'listings_index.py': 'schema', 'search_cache.py': 'cache' }
 
 // a fresh files document of the reference with some files replaced or (null) removed, so one wrong design never changes another's

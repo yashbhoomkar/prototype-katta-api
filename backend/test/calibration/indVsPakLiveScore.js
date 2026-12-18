@@ -1,95 +1,29 @@
 // Calibration designs for content/judges/ind-vs-pak-live-score.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'ind-vs-pak-live-score'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: fans reach the score servers through a CDN and a load balancer, the scorer through the load balancer only. Two zones each hold score servers
-// (the read spike, 12,499 a second: 88 servers answer 44,000, 3.5 times the peak) and two servers of the scorer's service (one update a second; two so that no server runs alone, JUDGE.md 5.6); the SQL database (one shard with a replica that serves the
-// cache's misses) and the two-node score cache sit outside the zones, so every part on a request path survives losing one unit or one whole zone (JUDGE.md 5.5).
-// Reads and updates are separate services because they differ by ten thousand to one and grow separately. The CDN is drawn because it is the story, but the judge passes
-// requests through it (JUDGE.md 5.5): what is graded is the cache behind the servers.
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('fan', 'client', { app: 'fan_app' }),
-    node('scorer', 'client', { app: 'scorer_app' }),
-    node('cdn', 'cdn'),
-    node('lb', 'load-balancer'),
-    node('r1', 'server', { file: 'score_service.py', parent: 'za', props: { instances: 44 } }),
-    node('r2', 'server', { file: 'score_service.py', parent: 'zb', props: { instances: 44 } }),
-    node('u1', 'server', { file: 'scorer_service.py', parent: 'za', props: { instances: 2 } }),
-    node('u2', 'server', { file: 'scorer_service.py', parent: 'zb', props: { instances: 2 } }),
-    node('db', 'sql-database', { file: 'scores_db.py', props: { shards: 1, replicas: 1 } }),
-    node('sc', 'cache', { file: 'score_cache.py', props: { nodes: 2 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['fan', 'cdn'], ['cdn', 'lb'], ['scorer', 'lb'], ['lb', 'r1'], ['lb', 'r2'], ['lb', 'u1'], ['lb', 'u2'],
-    ['r1', 'sc'], ['r2', 'sc'], ['r1', 'db'], ['r2', 'db'], ['u1', 'db'], ['u2', 'db'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the read side: the hot path. One cache lookup; the store only on a miss, so ten scores are read from it a few times a second however many fans ask
-const SCORE_SERVICE = `from katta import db, cache, UserError
-
-
-def get_score(match_id):
-    scores = cache("score_cache")
-    row = scores.get(match_id)
-    if row is None:
-        # a miss: the one store read of a score, by key
-        row = db("scores_db").Scores.get(match_id)
-        if row is None:
-            # a match nobody has scored is not cached: the first score must show as soon as it exists, not when a cached "nothing" expires
-            raise UserError("not_found")
-        # no clearing on an update: the score may be 5 seconds old, and the cache's own 2 seconds are what keep it that fresh
-        scores.set(match_id, row)
-    return {"match_id": row["match_id"], "score": row["score"], "updated_at": row["updated_at"]}
-`
+const SCORE_SERVICE = SOURCES['score_service.py']
 
 // the scorer's side: one write a second. The store is written first and only the store: the cache catches up when its entry expires
-const SCORER_SERVICE = `from katta import db, now, DuplicateKeyError
+const SCORER_SERVICE = SOURCES['scorer_service.py']
 
-
-def update_score(match_id, score):
-    scores = db("scores_db").Scores
-    row = {"match_id": match_id, "score": score, "updated_at": now()}
-    try:
-        # the first score of a match is an insert, the common case after that is the update below; a try and no read first, so the usual update is one write
-        scores.insert(row)
-    except DuplicateKeyError:
-        # a later score replaces the old one in the same row and carries its own time, so a score always says when it was set
-        scores.update(match_id, score=score, updated_at=row["updated_at"])
-    return row
-`
-
-const SCHEMA = `from katta import Table, key
-
-
-class Scores(Table):
-    # the match is the key: one row per match, replaced by every update, and every read is one lookup by it
-    match_id: str = key()
-    score: str
-    updated_at: float
-`
-
-const SOURCES = {
-  'score_service.py': SCORE_SERVICE,
-  'scorer_service.py': SCORER_SERVICE,
-  'scores_db.py': SCHEMA,
-  // a handful of matches, so 100 holds every score at once; 2 seconds is the cache's share of the 5 seconds the page allows, and the full hit ratio is earned from 2 s up
-  'score_cache.py': 'from katta import Cache\n\n# a handful of matches, so 100 entries hold every score; 2 seconds is the most the cache adds to the 5 the page allows\ncache = Cache(ttl_seconds=2, eviction="lru", max_items=100)\n',
-}
+const SCHEMA = SOURCES['scores_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'score_service.py': 'service', 'scorer_service.py': 'service', 'scores_db.py': 'schema', 'score_cache.py': 'cache' }
@@ -120,7 +54,6 @@ const cacheWith = (from, to) => swap(SOURCES['score_cache.py'], from, to)
 const noCache = (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'sc'); c.edges = c.edges.filter((e) => e.to !== 'sc') }
 const NO_CACHE_SERVICE = `from katta import db, UserError
 
-
 def get_score(match_id):
     row = db("scores_db").Scores.get(match_id)
     if row is None:
@@ -131,7 +64,6 @@ def get_score(match_id):
 // the cache-as-the-database mistake: the scores live only in the cache, so they are gone when it is emptied and the fans are told the match has none
 const CACHE_ONLY_SERVICE = `from katta import cache, UserError
 
-
 def get_score(match_id):
     row = cache("score_cache").get(match_id)
     if row is None:
@@ -141,7 +73,6 @@ def get_score(match_id):
 const CACHE_ONLY_SCORER = `from katta import cache, now
 
 FOR_EVER = 10_000_000  # seconds: long enough that nothing expires inside a test
-
 
 def update_score(match_id, score):
     row = {"match_id": match_id, "score": score, "updated_at": now()}
@@ -158,13 +89,11 @@ const MEMORY_SERVICE = `from katta import now, UserError
 
 SCORES = {}
 
-
 def get_score(match_id):
     row = SCORES.get(match_id)
     if row is None:
         raise UserError("not_found")
     return row
-
 
 def update_score(match_id, score):
     SCORES[match_id] = {"match_id": match_id, "score": score, "updated_at": now()}
@@ -198,7 +127,6 @@ const STAMPED_AT_READ_SERVICE = swap(SCORE_SERVICE, '"updated_at": row["updated_
 
 // the remembered-miss mistake: a read of a match with no score is cached too, so the first score cannot show until the cached "nothing" expires
 const REMEMBERED_MISS_SERVICE = `from katta import db, cache, UserError
-
 
 def get_score(match_id):
     scores = cache("score_cache")

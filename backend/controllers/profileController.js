@@ -44,8 +44,10 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
       throw err
     }
     // the extra day read on each side of the range (see queryRange) is dropped here; string comparison is date order because the shape is fixed
+    // WHY days with no `submissions` are dropped: a day that only has solution-assisted solves has counters but no submissions, and it must not be an active day or part of a
+    // streak (models/UserActivity.js)
     const days = rows
-      .filter((r) => r._id >= window.from && r._id <= window.to)
+      .filter((r) => r._id >= window.from && r._id <= window.to && r.submissions > 0)
       .map((r) => ({ date: r._id, submissions: r.submissions, accepted: r.accepted }))
     res.status(200).json({
       from: window.from,
@@ -69,9 +71,10 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
     const userId = req.user._id
     const [ticks, groups, recentRows, totalsRows] = await Promise.all([
       Progress.find({ userId, kind: 'problem' }, { _id: 0, slug: 1, status: 1 }).lean(),
-      Submission.aggregate([{ $match: { userId } }, { $group: { _id: { verdict: '$verdict', problem: '$problem' }, n: { $sum: 1 } } }]),
+      // `assisted` is in the group key so an Accepted solved with the solution is told apart from a clean one without reading any row
+      Submission.aggregate([{ $match: { userId } }, { $group: { _id: { verdict: '$verdict', problem: '$problem', assisted: { $eq: ['$solvedWithSolution', true] } }, n: { $sum: 1 } } }]),
       // newest first by the (userId, createdAt, verdict) index, stopping after ten, so a reader with thousands of submissions still reads ten rows
-      Submission.find({ userId, verdict: 'Accepted' }, { problem: 1, createdAt: 1, finishedAt: 1 }).sort({ createdAt: -1 }).limit(RECENT_LIMIT).lean(),
+      Submission.find({ userId, verdict: 'Accepted', solvedWithSolution: { $ne: true } }, { problem: 1, createdAt: 1, finishedAt: 1 }).sort({ createdAt: -1 }).limit(RECENT_LIMIT).lean(),
       UserActivity.aggregate([{ $match: { userId } }, { $group: { _id: null, submissions: { $sum: '$submissions' }, accepted: { $sum: '$accepted' }, unjudged: { $sum: '$unjudged' } } }]),
     ])
     // WHY the judge's own failures are taken out of the rate: they are not the reader's wrong answers (see models/UserActivity.js)
@@ -84,9 +87,10 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
     // a slug removed from the content is skipped so the counts can never exceed the totals
     const solved = new Set()
     const touched = new Set()
-    for (const { _id: { verdict, problem } } of groups) {
+    // WHY a solution-assisted Accepted is "touched" and not "solved": it is not a clean solve, so the problem counts as attempting until the reader solves it cleanly
+    for (const { _id: { verdict, problem, assisted } } of groups) {
       if (known(problem)) touched.add(problem)
-      if (verdict === 'Accepted' && known(problem)) solved.add(problem)
+      if (verdict === 'Accepted' && !assisted && known(problem)) solved.add(problem)
     }
     for (const { slug, status } of ticks) {
       if (!known(slug)) continue

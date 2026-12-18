@@ -17,11 +17,12 @@ const { createRunnerReachability } = require('./services/runnerClient')
 // verifyToken: (credential) => Google payload, or throws
 // meWriteLimit is writes per minute per user under /v1/me; an option so a test can set a small one
 // simulateLimit is runs per minute per IP on POST /v1/simulate (default 60); an option for the same reason
+// solutionStore is the loaded reference solutions (services/solutionStore.js); an option so older tests that build apps without content still work
 // submissionQueue (services/judgeQueue.js) turns Submit on together with judgeStore; submitLimits is { perMinute, perDay } per reader, an option for the same reason
 // now is an injectable clock (default Date.now) for the routes whose answer depends on today's date, so a test pins the day instead of racing midnight
 // problemStats is { readAll, readOne } of services/finalStats.js, the submission counters behind the acceptance column; an option so apps built without a database (older tests) still serve problems
 // trustProxy is Express's `trust proxy` setting (see below)
-const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, submissionQueue, submitLimits, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
+const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
   const app = express()
   // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
   // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
@@ -74,8 +75,8 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   }, requireAuth))
   // paid articles are previews for a signed-out reader only when sign-in is required; free ones are always whole
   v1.use('/articles', createArticleRoutes(store, signinRequired ? createOptionalAuth(sessionSecret, secureCookie) : null))
-  // problems are always public: the site is free, so reading never needs sign-in
-  v1.use('/problems', createProblemRoutes(problemStore, judgeStore, problemStats))
+  // problems are public: the site is free, so reading never needs sign-in; only a problem's solution needs it
+  v1.use('/problems', createProblemRoutes(problemStore, judgeStore, problemStats, solutionStore, requireAuth))
   app.use('/v1', v1)
 
   // anything unmatched gets a JSON 404, so clients never see Express's HTML page

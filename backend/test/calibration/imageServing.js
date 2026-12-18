@@ -1,89 +1,29 @@
 // Calibration designs for content/judges/image-serving.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
 // Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. It is test code: nothing here is served to readers.
+// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
-const { templateFiles } = require('./kit')
+const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
 const SLUG = 'image-serving'
 
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
-// The reference canvas: customers reach the servers through a CDN and a load balancer, restaurants through the load balancer only. Two zones each hold a
-// server of the viewing service and one of the uploading service; the photo cache (two nodes) and the object storage sit outside the zones, so every part on a
-// request path survives losing one unit or one whole zone (JUDGE.md 5.5). Viewing and uploading are separate services because views are 49 x the uploads and the
-// two grow differently. The CDN is drawn because it is the story, but the judge passes requests through it (JUDGE.md 5.5): the cache is what is graded.
-const canvas = () => ({
-  v: 1,
-  nodes: [
-    node('viewer', 'client', { app: 'customer_app' }),
-    node('owner', 'client', { app: 'restaurant_app' }),
-    node('cdn', 'cdn'),
-    node('lb', 'load-balancer'),
-    node('v1', 'server', { file: 'view_service.py', parent: 'za', props: { instances: 24 } }),
-    node('v2', 'server', { file: 'view_service.py', parent: 'zb', props: { instances: 24 } }),
-    node('u1', 'server', { file: 'upload_service.py', parent: 'za', props: { instances: 2 } }),
-    node('u2', 'server', { file: 'upload_service.py', parent: 'zb', props: { instances: 2 } }),
-    node('store', 'object-storage', { file: 'photo_store.py' }),
-    node('pc', 'cache', { file: 'photo_cache.py', props: { nodes: 2 } }),
-  ],
-  groups: [
-    { id: 'za', kind: 'zone', label: 'Zone A', pos: [0, 0, 0], size: [1, 1] },
-    { id: 'zb', kind: 'zone', label: 'Zone B', pos: [0, 0, 0], size: [1, 1] },
-  ],
-  edges: [
-    ['viewer', 'cdn'], ['cdn', 'lb'], ['owner', 'lb'], ['lb', 'v1'], ['lb', 'v2'], ['lb', 'u1'], ['lb', 'u2'],
-    ['v1', 'pc'], ['v2', 'pc'], ['v1', 'store'], ['v2', 'store'], ['u1', 'store'], ['u2', 'store'],
-  ].map(([from, to]) => ({ from, to })),
-})
+// The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
+// Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
+// below are made from the very text readers see, so the two can never drift apart
+const SOLUTION = loadSolution(SLUG)
+const canvas = () => structuredClone(SOLUTION.canvas)
+const SOURCES = SOLUTION.files.files
 
 // the viewing side: the hot path. One cache lookup, the object storage only on a miss.
-const VIEW = `from katta import db, cache, UserError
-
-
-def get_image(image_id):
-    photos = cache("photo_cache")
-    row = photos.get(image_id)
-    if row is None:
-        # a miss: the one object-storage read of a view, then kept for the next customer who opens the same menu page
-        row = db("photo_store").Photos.get(image_id)
-        if row is None:
-            raise UserError("not_found")
-        # a photo never changes, so whatever is cached is never stale and the cache's own lifetime is the only limit
-        photos.set(image_id, row)
-    return {"id": row["id"], "restaurant_id": row["restaurant_id"], "photo": row["photo"]}
-`
+const VIEW = SOURCES['view_service.py']
 
 // the uploading side: one name that has never been used, written once
-const UPLOAD = `from katta import db, new_id
+const UPLOAD = SOURCES['upload_service.py']
 
-
-def upload_image(restaurant_id, photo):
-    # a long name from the generator (48 bits), never the restaurant's id or a short random one: a restaurant uploads many photos, and a repeated name would
-    # silently replace a photo (object storage only puts), which anyone may still hold the name of
-    image_id = new_id()[3:]
-    db("photo_store").Photos.put({"id": image_id, "restaurant_id": restaurant_id, "photo": photo})
-    return {"id": image_id, "restaurant_id": restaurant_id}
-`
-
-const SCHEMA = `from katta import Table, key
-
-
-class Photos(Table):
-    # the name is the key: every view is one lookup by it
-    id: str = key()
-    restaurant_id: str
-    photo: str
-`
-
-const SOURCES = {
-  'view_service.py': VIEW,
-  'upload_service.py': UPLOAD,
-  'photo_store.py': SCHEMA,
-  // 1,000,000 is the hot set (200 GB at 200 KB each) the problem names, so the full hit ratio is earned; 1 hour is the reference lifetime and a photo never changes, so it is never stale
-  'photo_cache.py': 'from katta import Cache\n\n# 1,000,000 holds every hot photo at once; 1 hour is the lifetime the judge needs for the full hit ratio, and a photo never changes so it is never stale\ncache = Cache(ttl_seconds=3600, eviction="lru", max_items=1_000_000)\n',
-}
+const SCHEMA = SOURCES['photo_store.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'view_service.py': 'service', 'upload_service.py': 'service', 'photo_store.py': 'schema', 'photo_cache.py': 'cache' }
@@ -111,7 +51,6 @@ const dropEdge = (c, from, to) => { c.edges = c.edges.filter((e) => !(e.from ===
 // the cache-as-the-store mistake: a photo lives only in the cache, so it is gone when the cache is emptied
 const CACHE_ONLY_VIEW = `from katta import cache, UserError
 
-
 def get_image(image_id):
     row = cache("photo_cache").get(image_id)
     if row is None:
@@ -119,7 +58,6 @@ def get_image(image_id):
     return {"id": row["id"], "restaurant_id": row["restaurant_id"], "photo": row["photo"]}
 `
 const CACHE_ONLY_UPLOAD = `from katta import cache, new_id
-
 
 def upload_image(restaurant_id, photo):
     image_id = new_id()[3:]

@@ -17,7 +17,7 @@ Why this file exists: the deploy is a GitHub Actions workflow, and this explains
 | Service (port 5200) | `prototype-katta-api` |
 
 `api.env` holds `GOOGLE_CLIENT_ID`, `MONGODB_URI`, `SESSION_SECRET`, `FRONTEND_ORIGIN`, `SIGNIN_REQUIRED` (default 0),
-`ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR`, `PROBLEMS_DIR`, `JUDGES_DIR` and `SITE_FILE` (`.../current/articles`, `.../current/problems`, `.../current/judges`, `.../current/site.json`, so a rollback restores all content) and
+`ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR`, `PROBLEMS_DIR`, `JUDGES_DIR`, `SOLUTIONS_DIR` and `SITE_FILE` (`.../current/articles`, `.../current/problems`, `.../current/judges`, `.../current/solutions`, `.../current/site.json`, so a rollback restores all content) and
 `RELEASE_NAME` (shown by `/health`). The old `AI_*` settings are gone; nothing reads them. Of the old `JUDGE_*` settings only `JUDGE_WORKERS` is read again (below), and
 `JUDGE_SOCKET_DIR` is new.
 

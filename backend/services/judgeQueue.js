@@ -53,6 +53,8 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   const finish = async (row, stored, judgeVersion) => {
     const set = {
       status: 'done', verdict: stored.verdict, finishedAt: new Date(now()), passed: stored.passed, total: stored.total, hiddenPassed: stored.hiddenPassed,
+      // decided here, in the one write that ends the row, from the flag stored at Submit (see models/Submission.js)
+      ...(stored.verdict === 'Accepted' && row.fromSolution === true && { solvedWithSolution: true }),
       result: stored.result, ...(stored.ms !== null && { ms: stored.ms }), ...(stored.score && { score: stored.score }), ...(judgeVersion !== undefined && { judgeVersion }),
     }
     const res = await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: set, $unset: { pending: '', ...HAND_OVER } })
@@ -154,7 +156,7 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
       // judge is deterministic, so a hand-over that is lost after the tick is judged again to the same verdict. If the API dies between the two writes the tick is
       // there and the row is run again, which ends the same way.
       if (stored.verdict === 'Accepted' && (await Submission.exists({ _id: row._id, status: 'running', attempt: row.attempt }))) {
-        await tickSolvedIfFirst({ userId: row.userId, problem: row.problem, submissionId: row._id, at: new Date(now()) })
+        await tickSolvedIfFirst({ userId: row.userId, problem: row.problem, submissionId: row._id, at: new Date(now()), fromSolution: row.fromSolution === true })
       }
       await finish(row, stored, entry.data.version)
     } catch (err) {

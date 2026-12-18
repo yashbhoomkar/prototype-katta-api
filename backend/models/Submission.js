@@ -45,6 +45,13 @@ const submissionSchema = new mongoose.Schema({
   // the canonical JSON text of the canvas and of the files document, exactly as the workspace stores them (the keys of files contain dots, which MongoDB refuses as field names)
   canvas: { type: String, required: true },
   files: { type: String, required: true },
+  // true when the reader pressed "Copy to Canvas" on the problem's solution and has not started over since: the page sends it with Submit and it is stored as sent
+  // WHY the server trusts it: it is the reader's own honesty mark, and a reader who hides it only costs themselves the label (nothing is gained by lying about it)
+  fromSolution: { type: Boolean, default: false },
+  // set when the row ends Accepted and fromSolution was true: the solve is real but it is not a clean one, so the counters, the streaks and the Solved tick leave it out
+  // WHY a stored field and not "Accepted and fromSolution" worked out on every read: the reads (profile, marks) filter and group on it, and the counters are written once
+  // at the end of the row, so one decision made there stays the same however the rules of the page change later
+  solvedWithSolution: { type: Boolean },
   verdict: { type: String, enum: VERDICTS },
   finishedAt: { type: Date },
   // visible tests only, so a reader cannot count the hidden ones (JUDGE.md 7.2)

@@ -1,0 +1,160 @@
+{
+  "slug": "ticket-booking",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "viewer",
+        "component": "client",
+        "pos": [0, 0, 13],
+        "app": "map_app"
+      },
+      {
+        "id": "buyer",
+        "component": "client",
+        "pos": [0, 0, 18],
+        "app": "buy_app"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 15]
+      },
+      {
+        "id": "m1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 12
+        },
+        "file": "map_service.py"
+      },
+      {
+        "id": "m2",
+        "component": "server",
+        "pos": [20, 0, 20],
+        "parent": "zb",
+        "props": {
+          "instances": 12
+        },
+        "file": "map_service.py"
+      },
+      {
+        "id": "b1",
+        "component": "server",
+        "pos": [20, 0, 9],
+        "parent": "za",
+        "props": {
+          "instances": 4
+        },
+        "file": "booking_service.py"
+      },
+      {
+        "id": "b2",
+        "component": "server",
+        "pos": [20, 0, 25],
+        "parent": "zb",
+        "props": {
+          "instances": 4
+        },
+        "file": "booking_service.py"
+      },
+      {
+        "id": "db",
+        "component": "sql-database",
+        "pos": [30, 0, 36],
+        "props": {
+          "shards": 2,
+          "replicas": 1
+        },
+        "file": "seats_db.py"
+      },
+      {
+        "id": "mc",
+        "component": "cache",
+        "pos": [30, 0, 41],
+        "props": {
+          "nodes": 2
+        },
+        "file": "map_cache.py"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [20, 0, 7],
+        "size": [10, 14]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [20, 0, 23],
+        "size": [10, 14]
+      }
+    ],
+    "edges": [
+      {
+        "from": "viewer",
+        "to": "lb"
+      },
+      {
+        "from": "buyer",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "m1"
+      },
+      {
+        "from": "lb",
+        "to": "m2"
+      },
+      {
+        "from": "lb",
+        "to": "b1"
+      },
+      {
+        "from": "lb",
+        "to": "b2"
+      },
+      {
+        "from": "m1",
+        "to": "mc"
+      },
+      {
+        "from": "m2",
+        "to": "mc"
+      },
+      {
+        "from": "m1",
+        "to": "db"
+      },
+      {
+        "from": "m2",
+        "to": "db"
+      },
+      {
+        "from": "b1",
+        "to": "db"
+      },
+      {
+        "from": "b2",
+        "to": "db"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "booking_service.py": "from katta import db, new_id, UserError, DuplicateKeyError\n\n\ndef book_seat(show_id, seat_id, fan_id):\n    seats = db(\"seats_db\").Seats\n    booking = {\"seat_id\": seat_id, \"show_id\": show_id, \"status\": \"booked\", \"booking_id\": new_id(), \"fan_id\": fan_id}\n    try:\n        # the seat is the table's key, so the primary refuses a second booking of it however stale the fan's seat map was\n        seats.insert(booking)\n    except DuplicateKeyError:\n        held = seats.get(seat_id)\n        if held[\"fan_id\"] == fan_id:\n            # the same fan retrying (a lost answer): the booking they already hold, not \"taken\"\n            return {\"booking_id\": held[\"booking_id\"], \"show_id\": held[\"show_id\"], \"seat_id\": seat_id, \"fan_id\": fan_id}\n        raise UserError(\"seat_taken\")\n    return {\"booking_id\": booking[\"booking_id\"], \"show_id\": show_id, \"seat_id\": seat_id, \"fan_id\": fan_id}\n\n\ndef get_booking(booking_id):\n    row = db(\"seats_db\").Seats.find_one(booking_id=booking_id)\n    if row is None:\n        raise UserError(\"not_found\")\n    return {\"booking_id\": row[\"booking_id\"], \"show_id\": row[\"show_id\"], \"seat_id\": row[\"seat_id\"], \"fan_id\": row[\"fan_id\"]}\n",
+      "map_cache.py": "from katta import Cache\n\n# 5,000 shows, so 5,000 maps; 2 seconds is the most a map may be out of date\ncache = Cache(ttl_seconds=2, eviction=\"lru\", max_items=5_000)\n",
+      "map_service.py": "from katta import db, cache\n\n\ndef get_seats(show_id):\n    maps = cache(\"map_cache\")\n    seat_map = maps.get(show_id)\n    if seat_map is None:\n        # a miss: the one store read of a map, by index(show_id); a show nobody has booked gets an empty map, which is cached like any other\n        rows = db(\"seats_db\").Seats.find(show_id=show_id)\n        # sold seats in seat order, so the same sales always give the same map\n        seat_map = {\"show_id\": show_id, \"booked\": sorted(r[\"seat_id\"] for r in rows)}\n        # no clearing on a booking: the map may be 2 seconds old, and the booking itself is checked at the database, so a stale map cannot sell a seat twice\n        maps.set(show_id, seat_map)\n    return seat_map\n",
+      "seats_db.py": "from katta import Table, key, index, unique\n\n\nclass Seats(Table):\n    # the seat is the key: a seat can be sold once, and the database is what says so\n    seat_id: str = key()\n    # the seat map is read by show, so the show is indexed: without it every map that misses reads every sold seat\n    show_id: str = index()\n    # a booking id is never repeated, and a ticket is looked up by it\n    booking_id: str = unique()\n    fan_id: str\n    status: str\n"
+    },
+    "notes": {}
+  }
+}

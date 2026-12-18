@@ -1,0 +1,153 @@
+{
+  "slug": "url-shortener",
+  "canvas": {
+    "v": 1,
+    "nodes": [
+      {
+        "id": "phone",
+        "component": "client",
+        "pos": [0, 0, 13],
+        "app": "customer_app"
+      },
+      {
+        "id": "marketing",
+        "component": "client",
+        "pos": [0, 0, 18],
+        "app": "marketing_tool"
+      },
+      {
+        "id": "lb",
+        "component": "load-balancer",
+        "pos": [10, 0, 15]
+      },
+      {
+        "id": "r1",
+        "component": "server",
+        "pos": [20, 0, 4],
+        "parent": "za",
+        "props": {
+          "instances": 18
+        },
+        "file": "redirect_service.py"
+      },
+      {
+        "id": "r2",
+        "component": "server",
+        "pos": [20, 0, 20],
+        "parent": "zb",
+        "props": {
+          "instances": 18
+        },
+        "file": "redirect_service.py"
+      },
+      {
+        "id": "m1",
+        "component": "server",
+        "pos": [20, 0, 9],
+        "parent": "za",
+        "file": "link_service.py"
+      },
+      {
+        "id": "m2",
+        "component": "server",
+        "pos": [20, 0, 25],
+        "parent": "zb",
+        "file": "link_service.py"
+      },
+      {
+        "id": "db",
+        "component": "sql-database",
+        "pos": [30, 0, 36],
+        "props": {
+          "replicas": 1
+        },
+        "file": "links_db.py"
+      },
+      {
+        "id": "lc",
+        "component": "cache",
+        "pos": [30, 0, 41],
+        "props": {
+          "nodes": 2
+        },
+        "file": "link_cache.py"
+      }
+    ],
+    "groups": [
+      {
+        "id": "za",
+        "kind": "zone",
+        "label": "Zone A",
+        "pos": [20, 0, 7],
+        "size": [10, 14]
+      },
+      {
+        "id": "zb",
+        "kind": "zone",
+        "label": "Zone B",
+        "pos": [20, 0, 23],
+        "size": [10, 14]
+      }
+    ],
+    "edges": [
+      {
+        "from": "phone",
+        "to": "lb"
+      },
+      {
+        "from": "marketing",
+        "to": "lb"
+      },
+      {
+        "from": "lb",
+        "to": "r1"
+      },
+      {
+        "from": "lb",
+        "to": "r2"
+      },
+      {
+        "from": "lb",
+        "to": "m1"
+      },
+      {
+        "from": "lb",
+        "to": "m2"
+      },
+      {
+        "from": "r1",
+        "to": "lc"
+      },
+      {
+        "from": "r2",
+        "to": "lc"
+      },
+      {
+        "from": "r1",
+        "to": "db"
+      },
+      {
+        "from": "r2",
+        "to": "db"
+      },
+      {
+        "from": "m1",
+        "to": "db"
+      },
+      {
+        "from": "m2",
+        "to": "db"
+      }
+    ]
+  },
+  "files": {
+    "language": "python",
+    "files": {
+      "link_cache.py": "from katta import Cache\n\n# 1 hour is the most the problem lets a cached link live; 1,000,000 holds the hot links the problem names, so the full hit ratio is earned\ncache = Cache(ttl_seconds=3600, eviction=\"lru\", max_items=1_000_000)\n",
+      "link_service.py": "from katta import db, new_id, now, UserError\n\n\ndef _link(row):\n    return {\"code\": row[\"code\"], \"url\": row[\"url\"]}\n\n\ndef _free_code(links):\n    # ids are random, so a code is checked against the table before it is used; the key makes a clash fail the insert instead of overwriting a link\n    code = new_id()[3:11]\n    while links.get(code) is not None:\n        code = new_id()[3:11]\n    return code\n\n\ndef create_link(url, alias, expires_in_s, idempotency_key):\n    links = db(\"links_db\").Links\n    # a retried create (the marketing tool's connection dropped) must find the link it already made, not make a second one\n    seen = links.find_one(idempotency_key=idempotency_key)\n    if seen:\n        return _link(seen)\n    if alias:\n        # an alias is a code somebody chose: if it is taken, the first link stays and this create is refused\n        if links.get(alias) is not None:\n            raise UserError(\"alias_taken\")\n        code = alias\n    else:\n        code = _free_code(links)\n    links.insert({\"code\": code, \"url\": url, \"expires_at\": now() + expires_in_s if expires_in_s else 0, \"idempotency_key\": idempotency_key})\n    return {\"code\": code, \"url\": url}\n",
+      "links_db.py": "from katta import Table, key, unique\n\n\nclass Links(Table):\n    # the code is the key: every open is one lookup by it, with no second index on the hot path\n    code: str = key()\n    url: str\n    expires_at: int\n    idempotency_key: str = unique()\n",
+      "redirect_service.py": "from katta import db, cache, now, UserError\n\n\ndef open_link(code):\n    links = cache(\"link_cache\")\n    row = links.get(code)\n    if row is None:\n        # a miss: the one database read of an open, then kept for the next customer of the same promo link\n        row = db(\"links_db\").Links.get(code)\n        if row is None:\n            raise UserError(\"not_found\")\n        links.set(code, row)\n    # checked on every open, cached or not: the cache may keep a link for an hour, but an expired link must stop at once\n    if row[\"expires_at\"] and now() >= row[\"expires_at\"]:\n        raise UserError(\"gone\")\n    return {\"code\": code, \"url\": row[\"url\"]}\n"
+    },
+    "notes": {}
+  }
+}

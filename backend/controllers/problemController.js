@@ -11,7 +11,7 @@ const SCOPE = 'public'
 // judgeStore holds the judge files (services/judgeStore.js); without one (older tests build apps without it) no problem has a judge
 // stats is { readAll, readOne } from services/finalStats.js (the submission counters); without it (older tests build apps with no database) every problem reads as
 // no submissions, so the response keeps one shape
-const createProblemController = (store, judgeStore, stats) => {
+const createProblemController = (store, judgeStore, stats, solutionStore) => {
   // an unknown difficulty is a client mistake; say so (400) rather than return an empty list that hides the typo
   // topic is free-form: new topics appear with content, so an unmatched one is just an empty list
   const getProblems = async (req, res) => {
@@ -54,7 +54,19 @@ const createProblemController = (store, judgeStore, stats) => {
     sendCached(req, res, entry.json, entry.etag, SCOPE)
   }
 
-  return { getProblems, getProblem, getJudge }
+  // the reference solution (canvas, files and the write-up slot): signed-in readers only, and never cached
+  // WHY only sign-in is checked here (by the route's guard) and not "has this reader submitted": the page decides when to offer it (a first submission or time spent) and
+  // offers "Show anyway" after a warning, so the server must answer whenever the reader is signed in
+  // WHY no-store: the body is for signed-in readers, so no shared cache or back-button copy may hand it to someone who is signed out
+  // WHY the same 404 for an unknown slug and a problem with no solution yet: to a reader there is nothing to show either way
+  const getSolution = (req, res) => {
+    const entry = solutionStore && solutionStore.bySlug.get(req.params.slug)
+    if (!entry || !store.bySlug.has(req.params.slug)) return res.status(404).json({ error: 'Solution not found' })
+    res.set('Cache-Control', 'no-store')
+    res.status(200).type('application/json').send(entry.json)
+  }
+
+  return { getProblems, getProblem, getJudge, getSolution }
 }
 
 module.exports = { createProblemController }

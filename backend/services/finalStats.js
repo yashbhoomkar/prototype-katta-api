@@ -13,13 +13,17 @@ const NOT_THE_READERS = new Set(['Judge Timeout', 'Judge Error'])
 // WHY never thrown: the row is already finished and the reader's verdict must not depend on a counter; a lost bump is logged by error name only (never the
 // reader's code) and the backfill (scripts/backfill-stats.js) repairs it, because it only ever raises a counter to what the rows show.
 // row needs userId, problem and createdAt (the claimed row has them all); log is injectable so a test can see a failure
+// WHY an Accepted of a design copied from the solution is counted apart: it is not a clean solve, so it must not raise the problem's acceptance rate, light a heat-map day
+// or extend a streak (the streak counts days with `submissions`); it still shows as `assisted`, so nothing the reader did is lost. A failed attempt that was started
+// from the solution is an ordinary attempt and counts as one.
 const recordFinal = async (row, verdict, log = console.error) => {
-  const accepted = verdict === 'Accepted' ? 1 : 0
+  const assisted = verdict === 'Accepted' && row.fromSolution === true
+  const accepted = verdict === 'Accepted' && !assisted ? 1 : 0
   const unjudged = NOT_THE_READERS.has(verdict) ? 1 : 0
   try {
     await Promise.all([
-      UserActivity.updateOne({ userId: row.userId, slot: slotOf(row.createdAt) }, { $inc: { submissions: 1, accepted, unjudged } }, { upsert: true }),
-      unjudged ? null : ProblemStat.updateOne({ slug: row.problem }, { $inc: { submissions: 1, accepted } }, { upsert: true }),
+      UserActivity.updateOne({ userId: row.userId, slot: slotOf(row.createdAt) }, { $inc: assisted ? { assisted: 1 } : { submissions: 1, accepted, unjudged } }, { upsert: true }),
+      unjudged || assisted ? null : ProblemStat.updateOne({ slug: row.problem }, { $inc: { submissions: 1, accepted } }, { upsert: true }),
     ])
   } catch (err) {
     log(`Recording submission stats failed: ${err && err.name}`)
