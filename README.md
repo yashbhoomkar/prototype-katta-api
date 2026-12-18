@@ -63,7 +63,7 @@ Every API route lives under `/v1`; the unprefixed paths return `404` `{"error":"
 | Route | Result |
 | --- | --- |
 | `GET /v1/site` | `200` the site config `{name,tagline,nav,example,updated}` plus `counts` `{articles:{total,bySection},problems:{total,byDifficulty}}` computed at startup. Always public; `ETag`/`304`. |
-| `GET /v1/articles` | `200` `{"articles":[{section,slug,group,no,tag,access,date,updated,title,dek,readingMinutes,fig?}],"groups":{<section>:[[id,label,lead]]},"problemLinks":{...}}` in the reading order of `index.json`. Optional `?section=concepts\|components\|interview-questions\|real-systems`; an unknown section is `400`. Always public (headers only). |
+| `GET /v1/articles` | `200` `{"articles":[{section,slug,group,no,tag,access,date,updated,title,dek,readingMinutes,fig?}],"problemLinks":{<tech.katta.cc problem or challenge>:<this site's problem slug or null>}}` in the reading order of `index.json`. Optional `?section=concepts\|components\|interview-questions\|real-systems`; an unknown section is `400`. Always public (headers only). |
 | `GET /v1/articles/:slug` | `200` `{"article":{...the file, example, updated, readingMinutes}}` (the `practice` answers are never served), or `404` `{"error":"Article not found"}`. When sign-in is required (`SIGNIN_REQUIRED`), a signed-out reader gets a paid article as a preview `{...header, body:[first two paragraphs], headings, locked:true}`; `free` articles and signed-in readers get the whole. |
 | `GET /v1/problems` | `200` `{"problems":[{slug,number,title,difficulty,topics,updated}]}` (header fields only), sorted by `number`. Optional `?difficulty=easy\|medium\|hard` (unknown is `400`) and `?topic=<slug>` (free-form; no match is an empty list). Public, no sign-in. |
 | `GET /v1/problems/:slug/judge` | `200` `{"judge":{...}}`: the public part of the problem's judge file (contract, types, templates, visible tests with steps, hidden tests as `{id,title}` only), or `404` `{"error":"Problem not found"}` for an unknown problem and for one with no judge. Public, `ETag`/`304`. |
@@ -111,7 +111,7 @@ Articles are tech.katta.cc's, adopted as is: copy the file from `tech-katta-api/
 1. The folder must equal `section` (`concepts`, `components`, `interview-questions`, `real-systems`) and the file name must equal `slug`.
 2. The shape is `{ section, slug, group, no, tag, access ("free"|"paid"), date ("9 Nov 2026"), title, dek, body[] }`, optionally `sources` (`[{label,url}]`, https) and `practice` (kept in the file, never served). `group` must be a group id of that section in `groups.json`.
 3. Block `t` is one of `h2`, `h3`, `p`, `list`, `example`, `type`, `analogy`, `code`, `fig`, `table`, `more`, `lab` (the fields are in `backend/models/Article.js`). A `fig` names a figure drawn by the frontend (`id`), and a `lab` card's `to` must have an entry in `problem-links.json`.
-4. Add `<section>/<slug>` to `index.json` at the place it should be read, restart the server. A bad article stops startup with every problem listed. `readingMinutes` (words / 220), the JSON body, the preview and the ETags are computed once at load.
+4. Add `<section>/<slug>` to `index.json` at the place it should be read, restart the server. A bad article stops startup with every problem listed. `readingMinutes` (words of the body / 230, at least 3, as tech.katta.cc counts), the JSON body, the preview and the ETags are computed once at load.
 
 ## Adding a problem
 

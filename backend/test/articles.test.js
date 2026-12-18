@@ -187,11 +187,11 @@ test('article routes', async (t) => {
   t.after(() => server.close())
 
   // pins the public Cache-Control value, since the CDN depends on it
-  await t.test('list has summaries only, with cache headers and the groups', async () => {
+  await t.test('list has summaries only, with cache headers and the problem links', async () => {
     const res = await fetch(`${url}/v1/articles`)
     assert.strictEqual(res.status, 200)
     assert.strictEqual(res.headers.get('cache-control'), 'public, max-age=300, stale-while-revalidate=86400')
-    const { articles, groups: g } = await res.json()
+    const { articles, problemLinks: links } = await res.json()
     assert.strictEqual(articles.length, 69)
     // the index's order: networking-essentials opens the reading path, as on tech.katta.cc
     assert.strictEqual(articles[0].slug, 'networking-essentials')
@@ -200,7 +200,7 @@ test('article routes', async (t) => {
       ['access', 'date', 'dek', 'fig', 'group', 'no', 'readingMinutes', 'section', 'slug', 'tag', 'title', 'updated']
     )
     assert.ok(!('body' in articles[0]))
-    assert.deepStrictEqual(Object.keys(g).sort(), ['components', 'concepts', 'interview-questions', 'real-systems'])
+    assert.strictEqual(links['menu-search'], 'restaurant-search')
   })
 
   // the frontend lists one section per page

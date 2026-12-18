@@ -19,9 +19,8 @@ const createArticleController = (store, gated = false) => {
   const lists = new Map()
   const listFor = (section) => {
     if (!lists.has(section)) {
-      // groups travel with the list so the page can name its groups without a second request (tech.katta.cc keeps them in site.json);
-      // problemLinks too, so a "try it" card and the "Solve it" button resolve without asking for problems one by one
-      const json = JSON.stringify({ articles: summaries(section), groups: store.groups, problemLinks: store.problemLinks })
+      // problemLinks travel with the list so a "try it" card and the "Solve it" button resolve without asking for problems one by one
+      const json = JSON.stringify({ articles: summaries(section), problemLinks: store.problemLinks })
       lists.set(section, { json, etag: etagOf(json) })
     }
     return lists.get(section)

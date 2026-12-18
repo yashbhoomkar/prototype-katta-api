@@ -5,24 +5,11 @@ const { loadContent, etagOf } = require('./contentStore')
 const { validateArticle, validateSet, isoDate } = require('../models/Article')
 const { previewParagraphs, sectionNames } = require('./articlePreview')
 
-// 220 wpm is what tech.katta.cc counts its read times with, so the same article shows the same minutes on both sites
-const WORDS_PER_MINUTE = 220
-// keys whose strings are not prose (block kinds, figure ids, link targets, spoken labels): counting them would lengthen every article
-const NOT_PROSE = new Set(['t', 'id', 'to', 'say', 'lang'])
-
-// reading time counts only prose, so we walk nested blocks instead of counting JSON syntax
-const collectText = (value, out = []) => {
-  if (typeof value === 'string') out.push(value)
-  else if (Array.isArray(value)) value.forEach((v) => collectText(v, out))
-  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) if (!NOT_PROSE.has(k)) collectText(v, out)
-  return out
-}
-
-// rounded with a floor of 1 so even a short article never says 0 minutes
-const countMinutes = (article) => {
-  const words = collectText([article.dek, article.body]).join(' ').split(/\s+/).filter(Boolean).length
-  return Math.max(1, Math.round(words / WORDS_PER_MINUTE))
-}
+// tech.katta.cc's rule, as is: the words of the body's JSON at 230 a minute, never under 3. WHY not a cleverer count: the same article must
+// say the same "N min read" on both sites, and the JSON's own punctuation is a small, steady overcount that the live site already shows
+const WORDS_PER_MINUTE = 230
+const MIN_MINUTES = 3
+const countMinutes = (article) => Math.max(MIN_MINUTES, Math.round(JSON.stringify(article.body || []).split(/\s+/).length / WORDS_PER_MINUTE))
 
 // reads one of the two files that sit beside the article folders; a missing or broken one stops the deploy with its name
 const readJson = (dir, name) => {
@@ -68,7 +55,7 @@ const loadArticles = (dir) => {
     // the reading path is the index's order; slug breaks ties so the order is stable even for a file the index check already rejects
     compare: (a, b) => (position.get(`${a.section}/${a.slug}`) ?? 1e9) - (position.get(`${b.section}/${b.slug}`) ?? 1e9) || a.slug.localeCompare(b.slug),
   })
-  return { ...store, groups, problemLinks }
+  return { ...store, problemLinks }
 }
 
 module.exports = { loadArticles, countMinutes }
