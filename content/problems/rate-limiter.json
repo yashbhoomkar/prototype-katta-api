@@ -1,0 +1,129 @@
+{
+  "_why": [
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/003-rate-limiter.json): the slug, the title, the difficulty (easy), the Zotato story, the requirements (100 calls a minute, every check a write, a dashboard read that may be a minute old, no cache as the answer) and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Number: 5, the next free place in this site's list (the owner's source file is number 3 in its own list).",
+    "Peak traffic: the owner's 12,000 checks a second is kept as the whole peak, 11,940 checks and 60 dashboard reads, because the judge splits the peak by a share and 0.5 % is the nearest round share to the owner's 20 to 50 reads a second (the owner's reads are 'rare'; 60 a second still is). The page and the judge must state one peak (problemJudgeFigures.test.js).",
+    "Latency: the owner's 100 ms at the 99th percentile for a check is kept. The owner gives no latency for the dashboard's read, and the judge needs one, so 200 ms is added (the same as the other problems' writes); a read is a load balancer, a server and one store read, about 40 ms with no queueing.",
+    "Headroom: the owner's tests go to the peak and no further, and the judge's default of 2 x the peak is kept. The judge's rush-hour test is 2 x the peak, not the usual 3 x: 3 x 11,940 checks is 35,820 a second, and at the prototype's 500 calls a second for a server that is more than the 120 servers the caps allow, whatever the design; 2 x is the page's own headroom, so the latency at 2 x is what the page promises.",
+    "Store figures: the owner's 'a SQL primary takes 10,000 writes a second' is the prototype's 1,000 writes a second for one SQL shard (JUDGE.md 7.3), and the owner's 'four nodes serve 20,000 calls a second' is the wide-column cluster's own model (a check is one read and one write of the user's row, 10,000 reads and 20,000 writes a second a node). So the reference is 6 nodes, not the owner's 4, and the SQL mistake still fails at the caps (4 shards, 4,000 writes a second).",
+    "Left out, because the judge has no way to grade them: the owner's 'how many copies a write waits for' (rf and w; the judge does not model a quorum, so the 'write to all copies: Unavailable' wrong design has no counterpart), the 99.9 % and 99 % availability figures (the one-down, zone-down and chaos tests stand for them), the budget of 1.8 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it the 'huge cluster: Over Budget' wrong design.",
+    "The rule that a route must end at a database and not at a cache is kept as a graded rule: a counter kept only in a cache is lost when the cache is emptied, and the judge's own cache-flush test fails such a design (a user's count of 3 comes back as 0). The owner's 'a lost count now and then is fine' is why one node dying does not matter, not why a whole cache may be emptied.",
+    "Added: nothing to the requirements. A check is not marked idempotent: the owner counts every call, so a retried check is a second call by design."
+  ],
+  "format": 1,
+  "slug": "rate-limiter",
+  "number": 5,
+  "title": "Design a rate limiter",
+  "difficulty": "easy",
+  "topics": [
+    "write-heavy",
+    "partitioning",
+    "counters"
+  ],
+  "updated": "2026-12-18",
+  "related": {
+    "articles": [],
+    "problems": [
+      "url-shortener",
+      "paste-bin"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Every call to Zotato's public API first asks one question: has this user made more than **100 calls this minute**? If yes, the call is refused."
+        },
+        {
+          "t": "p",
+          "x": "Design the **rate limiter**. Each check counts the call against the user's counter and answers at once, so **every check is a write**. The partner dashboard also **reads** a user's usage, rarely, and what it shows may be a minute old."
+        },
+        {
+          "t": "p",
+          "x": "One thing this problem leaves out: the route must end at a **database**, not at a cache. The answer API gateways and Redis teach (a counter with `INCR` and `EXPIRE`) can't be written here. The problem teaches the other half of the choice instead: a partitioned store, and how many of its nodes the peak needs."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Check a call for a user: count it, and answer at once whether the user is still within **100 calls a minute**. The 100th call of a minute is allowed and the 101st is refused.",
+            "Every check counts, a refused call too, so the answer also says how many calls the user has made this minute.",
+            "A user's count **starts again each minute**. A user who made 150 calls is counted from zero in the next minute.",
+            "Show a user's calls this minute on the partner dashboard. It is read rarely and may be a minute old. A user with no calls this minute shows zero.",
+            "A check must keep working when a machine dies. A count that is lost now and then is fine: a counter lives only a minute.",
+            "The counts end in a database. A counter kept only in a cache is lost as soon as the cache is emptied."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Users in total",
+              "value": "1 crore",
+              "note": "Each has a counter of about 100 bytes, so about 1 GB in all."
+            },
+            {
+              "label": "Limit",
+              "value": "100 calls a minute",
+              "note": "For each user."
+            },
+            {
+              "label": "Peak traffic",
+              "value": "12,000 requests a second",
+              "note": "About 11,940 checks and 60 dashboard reads. Every check is a read and a write of the user's counter."
+            },
+            {
+              "label": "Check latency",
+              "value": "100 ms",
+              "note": "For a check, even at the peak."
+            },
+            {
+              "label": "Usage latency",
+              "value": "200 ms",
+              "note": "For the dashboard's read."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 24,000 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Budget",
+              "value": "₹1.8 lakh a month",
+              "note": "Not graded yet: the judge does not price parts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Every check is a write, and about 11,900 of them arrive each second. How many writes a second can one SQL database take, and is the peak above it?",
+            "A wide-column cluster spreads users over its nodes. A check is one read and one write of a row: how many nodes does the peak need, and 2 x the peak, with one of them lost?",
+            "How does a check tell this minute's count from last minute's, so an old count is never added to? What does the dashboard show for a count from an earlier minute?",
+            "What happens to a user who made 150 calls when the next minute starts, and what happens to every count if the cache holding them is emptied?"
+          ]
+        }
+      ]
+    }
+  ]
+}
