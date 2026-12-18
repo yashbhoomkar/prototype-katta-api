@@ -1,0 +1,128 @@
+{
+  "_why": [
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/009-chat-message-store.json): the slug, the title, the difficulty (hard), the Zotato story (a delivery partner and a customer chat while an order is on its way; each chat is short but there are crores of them), the four rules (you see your own message at once, an acknowledged message is never lost even when a storage node dies, sending keeps working when one node dies, message ids never repeat), the shape of the load (12,000 sends and 10,000 chat reads a second at dinner time, more than one large SQL primary takes), his latency promise (150 ms) and the 500 crore messages are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Number: 11, the next free place in this site's list (the owner's source file is number 9 in its own list).",
+    "Topics: nosql and read-your-writes are his; quorum is left out, because the judge does not model how many copies a write waits for, and ordering is added, because the page now grades the order of a chat.",
+    "Peak traffic: the page says 7,333 requests a second (about 3,333 chat opens, 4,000 sends and a few lookups), not the owner's 22,000 (10,000 chat opens and 12,000 sends a second). A server is rated 500 requests a second, and the judge also tests 3 x the peak (the generic rush-hour test): his figure at 3 x would be 66,000 requests a second and more servers than the caps allow. His figure is 3 x this one, so the page's dinner row and the judge's rush-hour test send his 10,000 chat opens and 12,000 sends a second. The page and the judge must state one peak (problemJudgeFigures.test.js).",
+    "Added to the requirements, because a test has to be able to check them: opening a chat lists its latest 20 messages, oldest first, in the order they were sent (his 'recent messages' and the order of a conversation, which he does not define), and a chat nobody has written in has an empty list; a send carries a client message id the app makes up, so a retry of a send whose answer was lost (the usual case when a storage node dies mid-send) is the same message and not a second one, and two senders may pick the same client id; a send answers with the message id, the chat, the sender, the text and the time; and a message id opens the message (get_message, a few lookups a second, unknown ids are not_found), which is the only way to check that message ids never repeat.",
+    "Left out, because the judge has no way to grade them: the budget of 3.3 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it his 'big cluster: Over Budget' wrong design; how many copies a write waits for and a read asks (his rf, w and r, so 'one copy each way: Wrong Answer', 'write all read one: Unavailable' and 'write one read all: Data Lost' have no counterpart: the judge does not model a replica that is behind, so a message that is acknowledged is graded by the cache-emptied and restart tests and by the storage node the design may lose); his 99.9 % availability (the one-down, zone-down and node-dies tests stand for it); his 'cdn_ok: false' and his skew (reads of a chat are not cached here: the page needs your own message at once).",
+    "Verdicts that differ from his: 'sql messages: Overloaded' is Doesn't Scale on the peak test (the sql-messages wrong design). 'random ids: Wrong Answer' is Wrong Answer on the message-ids test (ids from a few values, a counter kept in a variable, and numbers that restart in every chat). The new ones are the mistakes the story is about: a cached chat that hides your own message, a chat listed in the wrong order, a retry that saves the message twice or moves it, and a whole chat sent when 20 are asked for.",
+    "Related articles: caching (a chat cached for 30 seconds hides the sender's own message). Related problems: the ticket booking (a read that may be stale, and a write that is checked at the database), the order status updates (history in order, a retry is a no-op) and the news feed (a wide-column store read by key). The prototype has no article on Cassandra or on the CAP theorem, which the owner links."
+  ],
+  "format": 1,
+  "slug": "chat-message-store",
+  "number": 11,
+  "title": "Design a chat message store",
+  "difficulty": "hard",
+  "topics": [
+    "nosql",
+    "read-your-writes",
+    "ordering"
+  ],
+  "updated": "2026-12-18",
+  "related": {
+    "articles": [
+      "caching"
+    ],
+    "problems": [
+      "ticket-booking",
+      "order-status-updates",
+      "news-feed"
+    ]
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Zotato's delivery partners chat with customers while an order is on its way. Each chat is short, but there are **crores of them**."
+        },
+        {
+          "t": "p",
+          "x": "Design the **message store**. A **send** saves one message; opening a chat **reads** its recent messages. Each message belongs to one chat and has an id of its own."
+        },
+        {
+          "t": "p",
+          "x": "Messages pour in at dinner time, more than one large SQL primary can take. The rules are strict: you must see your own message at once, and an acknowledged message is never lost, even when a storage node dies."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Send a message: give the chat, the sender, the text and a **client message id** that the app makes up for this send. Answer with the message: its id, the chat, the sender, the text and the time it was sent. The same sender sending again with the **same client id** (the answer was lost, so the app retried) gets **the same message**, not a second one. Two different senders may pick the same client id.",
+            "Open a chat: its **latest 20 messages, oldest first**, in the order they were sent. A chat nobody has written in has an **empty list**, not an error, and a chat lists only its own messages.",
+            "After sending, you **see your own message at once** when the chat reloads: not a few seconds later, and not only after a cache expires.",
+            "An acknowledged message is **never lost**, even when a storage node dies: the messages are kept in a database, not only in a cache or in a server's memory, so they are still there when the cache restarts or a server does.",
+            "**Message ids never repeat**, across every chat. Get a message: a message id opens the message, and an unknown one is `not_found`.",
+            "Sending and opening a chat **keep working when one storage node dies**, and when a whole zone is lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Chats and messages",
+              "value": "Crores of chats, up to 500 crore messages",
+              "note": "Each chat is short, but a chat is opened by its id and its messages must stay together."
+            },
+            {
+              "label": "Peak traffic",
+              "value": "7,333 requests a second",
+              "note": "About 3,333 chat opens, 4,000 sends and a few lookups. The owner's real peak is 10,000 chat opens and 12,000 sends a second, which is 3 times this one: the judge also sends it (next row)."
+            },
+            {
+              "label": "Dinner rush",
+              "value": "3 x the peak",
+              "note": "About 10,000 chat opens and 12,000 sends a second, more than one large SQL primary takes (about 10,000 writes a second on the owner's lab, 1,000 a shard here). The design must hold it, and keep working when a storage node dies during it."
+            },
+            {
+              "label": "Message latency",
+              "value": "150 ms",
+              "note": "For sending a message, opening a chat and opening a message, even at the dinner rush."
+            },
+            {
+              "label": "Headroom",
+              "value": "2 x the peak",
+              "note": "The design must still hold at 14,666 requests a second, and keep working when any one part fails."
+            },
+            {
+              "label": "Budget",
+              "value": "₹3.3 lakh a month",
+              "note": "Not graded yet: the judge does not price parts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "After you send a message, the very next open of the chat must show it. What happens to the sender if the chat is served from a copy that is 30 seconds old?",
+            "A chat is opened by its chat id, and the messages of one chat must stay together. What does the store need so that opening one chat reads only that chat, and what does it cost when it has nothing?",
+            "Message ids are not in time order here. What do you sort a chat by, and which messages come first when two were sent in the same second?",
+            "A send whose answer was lost is sent again. What in the store can refuse the second copy for you, and what should the retry get back? Does it need to be the sender's client id alone, or the sender and the client id?",
+            "12,000 sends a second at the dinner rush: how many writes a second does one SQL shard take, and how many does one node of a wide-column store take?",
+            "A wide-column store keeps each message on several nodes. A write that waits for every copy stops when one node is down, and a write that waits for one copy loses the message when that node dies. The judge does not count copies, but it does kill a storage node during the rush: how many nodes must the store have so that the rest still hold the load?"
+          ]
+        }
+      ]
+    }
+  ]
+}
