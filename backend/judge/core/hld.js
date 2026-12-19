@@ -136,6 +136,7 @@ const hldProfiles = ({ judge, layout }) => {
   const handlers = []
   const published = new Set()
   const taken = new Map() // server stem -> functions already given to it
+  const servedFor = new Map() // client -> the server stems its functions were given to
   const picks = [] // the hints that say which server each function was judged on
   for (const f of judge.functions || []) {
     const clients = layout.clients.filter((c) => c.app === f.client)
@@ -148,16 +149,21 @@ const hldProfiles = ({ judge, layout }) => {
     // the part that serves the function, among the compute parts the client reaches through load balancers, gateways and CDNs. With no code nothing says
     // which server runs which function, so the judge picks as a reader would mean it: the one that reaches what the function needs (a database for
     // reads and writes, a cache for cached reads, a queue for publishes, an outside service for outside calls), then one no other function took yet
-    // (a design with an upload server and a view server means one each), then canvas order. A hint names the pick whenever there was a choice.
+    // (a design with an upload server and a view server means one each), then canvas order.
+    // Before an unused one, though, a server this client's other calls already went to. A hint names the pick whenever there was a choice.
     const candidates = [...new Set(reachFrom(layout, clients.map((c) => c.id), FRONT).filter((n) => n.role === 'compute' && n.stem).sort((a, b) => a.order - b.order).map((n) => n.stem))]
     if (!candidates.length) {
       problems.push({ code: 'hld_no_server', part: clients[0].id, message: `${label} never reaches a server: draw an arrow from ${nameOf(clients[0])} (through the load balancer or gateway) to the server that handles it` })
       continue
     }
-    const scored = candidates.map((stem, i) => ({ stem, i, fit: fitOf(layout, stem, profile), used: taken.get(stem) || 0 }))
-    scored.sort((a, b) => b.fit - a.fit || a.used - b.used || a.i - b.i)
+    // Why the client's own server comes before an unused one: one app usually talks to one service, so a customer app's calls stay together and only
+    // another app's calls (an owner's uploads, a courier's updates) go to the other server
+    const mine = servedFor.get(f.client) || new Set()
+    const scored = candidates.map((stem, i) => ({ stem, i, fit: fitOf(layout, stem, profile), same: mine.has(stem) ? 1 : 0, used: taken.get(stem) || 0 }))
+    scored.sort((a, b) => b.fit - a.fit || b.same - a.same || a.used - b.used || a.i - b.i)
     const pick = scored[0].stem
     taken.set(pick, (taken.get(pick) || 0) + 1)
+    servedFor.set(f.client, mine.add(pick))
     if (candidates.length > 1) picks.push({ code: 'hld_server_pick', part: layout.byStem.get(pick)[0].id, message: `${label} was judged as handled by ${nameOf(layout.byStem.get(pick)[0])}; once you write code, your services decide` })
     const servers = layout.byStem.get(pick)
     const raw = newRaw(f.name, 'call', pick, f.name)

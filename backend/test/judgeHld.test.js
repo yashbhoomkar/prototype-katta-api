@@ -93,3 +93,13 @@ test('the judge file refuses an HLD profile that is not numbers of the known kin
   assert.ok(errors.some((e) => /hldHandler /.test(e)))
   assert.deepEqual(validateJudge(paste, 'paste-bin.json'), [], 'the real file is still valid')
 })
+
+// Intent: with no code, a client's calls stay on the server its other calls went to, so a customer app's reads don't land on the courier's server
+test('order-status: each call is judged on the server the reference runs it on', () => {
+  const { hldProfiles, hldCanvas } = require('../judge/core/hld')
+  const { buildLayout } = require('../judge/core/parts')
+  const judge = judges.find((j) => j.slug === 'order-status-updates')
+  const layout = buildLayout(hldCanvas(loadSolution(judge.slug).canvas, lookup), lookup)
+  const parts = Object.fromEntries([...hldProfiles({ judge, layout }).raws].map(([k, r]) => [k, r.part]))
+  assert.deepEqual(parts, { get_status: 'customer_service', get_history: 'customer_service', place_order: 'customer_service', update_status: 'courier_service', 'handler:notifier.handle': 'notifier' })
+})
