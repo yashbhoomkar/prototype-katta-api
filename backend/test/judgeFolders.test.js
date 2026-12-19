@@ -43,9 +43,10 @@ const ROUTES_REDIRECT = url.SOURCES['redirect_service.py']
   .replace('UserError("not_found")', 'HTTPException(404, "not_found")')
   .replace('UserError("gone")', 'HTTPException(410, "gone")')
 const ROUTES_LINKS = url.SOURCES['link_service.py']
-  .replace('import db, new_id, now, UserError', 'import db, new_id, now, app, HTTPException')
+  .replace('import db, cache, new_id, now, UserError', 'import db, cache, new_id, now, app, HTTPException')
   .replace('def create_link(url, alias, expires_in_s, idempotency_key):', '@app.post("/links")\ndef make_short_link(idempotency_key, expires_in_s, alias, url):')
-  .replace('UserError("alias_taken")', 'HTTPException(409, "alias_taken")')
+  .replaceAll('UserError("alias_taken")', 'HTTPException(409, "alias_taken")')
+  .replaceAll('UserError("invalid_url")', 'HTTPException(400, "invalid_url")')
 
 // the same two servers with their small functions moved into helper files, imported with one dot
 const CODES = `from katta import new_id
@@ -68,25 +69,12 @@ const EXPIRY = `from katta import now
 def is_expired(row):
     return bool(row["expires_at"]) and now() >= row["expires_at"]
 `
-const HELPER_LINKS = `from katta import db, now, app, HTTPException
-from .codes import link_view, free_code
-
-
-@app.post("/links")
-def make_short_link(idempotency_key, expires_in_s, alias, url):
-    links = db("links_db").Links
-    seen = links.find_one(idempotency_key=idempotency_key)
-    if seen:
-        return link_view(seen)
-    if alias:
-        if links.get(alias) is not None:
-            raise HTTPException(409, "alias_taken")
-        code = alias
-    else:
-        code = free_code(links)
-    links.insert({"code": code, "url": url, "expires_at": now() + expires_in_s if expires_in_s else 0, "idempotency_key": idempotency_key})
-    return {"code": code, "url": url}
-`
+// the same server with its two small functions (the link's view and a free code) moved to codes.py
+const cut = (text, from, to) => text.slice(0, text.indexOf(from)) + text.slice(text.indexOf(to))
+const HELPER_LINKS = cut(cut(ROUTES_LINKS, 'def _link(row)', 'def _is_expired'), 'def _free_code', '@app.post("/links")')
+  .replace('from katta import db, cache, new_id, now, app, HTTPException', 'from katta import db, cache, now, app, HTTPException\nfrom .codes import link_view, free_code')
+  .replace(/\b_link\(/g, 'link_view(')
+  .replace(/\b_free_code\(/g, 'free_code(')
 const HELPER_REDIRECT = `from katta import db, cache, app, HTTPException
 from . import expiry
 
@@ -219,11 +207,12 @@ test('a contract function written in a helper and imported into the entry file d
 
 // ---- helpers and the wiring ----
 
-const CACHE_IN_HELPER = `from katta import cache
+// link_service has arrows to the database and the cache but none to redirect_service, so a call to it is the missing arrow
+const CACHE_IN_HELPER = `from katta import call
 
 
 def peek(code):
-    return cache("link_cache").get(code)
+    return call("redirect_service", "open_link", code)
 `
 // Intent: JUDGE.md 5.2 for a helper: it runs as the part that imported it, so a call it makes needs that part's arrow, found before anything runs, at the helper's own line
 test('a call to a part with no arrow, written in a helper, is a Wiring Error at the helper\'s file and line', async () => {
@@ -233,20 +222,20 @@ test('a call to a part with no arrow, written in a helper, is a Wiring Error at 
   assert.ok(e, JSON.stringify(r.errors))
   assert.equal(e.file, 'link_service/codes.py')
   assert.equal(e.line, 19)
-  assert.equal(e.arrow, 'link_service/routes.py -> link_cache/cache.py')
-  assert.match(e.message, /there is no arrow from the part running link_service\/routes\.py to the part running link_cache\/cache\.py/)
+  assert.equal(e.arrow, 'link_service/routes.py -> redirect_service/routes.py')
+  assert.match(e.message, /there is no arrow from the part running link_service\/routes\.py to the part running redirect_service\/routes\.py/)
 })
 
 // Intent: the same rule at run time, for a name that is only known then: the error names the helper's file and the line of the call in it
 test('a call with a name built at run time, in a helper, breaks the wiring at run time and names the helper', async () => {
-  const sneaky = CODES.replace('def free_code(links):', 'def free_code(links):\n    cache("link_" + "cache").get("x")').replace('from katta import new_id', 'from katta import new_id, cache')
+  const sneaky = CODES.replace('def free_code(links):', 'def free_code(links):\n    call("redirect_" + "service", "open_link", "x")').replace('from katta import new_id', 'from katta import new_id, call')
   const r = await run(withHelpers({ 'link_service/codes.py': sneaky }))
   assert.equal(r.verdict, 'Wiring Error', r.message)
   assert.equal(r.stage, 'wiring')
   const e = r.errors[0]
   assert.equal(e.file, 'link_service/codes.py')
   assert.equal(e.line, 9)
-  assert.equal(e.arrow, 'link_service/routes.py -> link_cache/cache.py')
+  assert.equal(e.arrow, 'link_service/routes.py -> redirect_service/routes.py')
 })
 
 // ---- the sandbox: helpers inside the restricted Python ----
@@ -433,7 +422,7 @@ test('a partial Run of a folder solution (one endpoint a stub, the other written
   const files = withHelpers({ 'redirect_service/routes.py': STUB_REDIRECT, 'redirect_service/expiry.py': null })
   const r = await judgeDesign(await getHost(), { judge: judgeFile(), canvas: canvas(), files, mode: 'run', phase: 'lld', lookup: url.lookup })
   assert.equal(r.verdict, 'Incomplete', r.message || JSON.stringify(r.errors))
-  assert.deepEqual(Object.fromEntries(r.endpoints.map((e) => [e.name, `${e.state} ${e.passed}/${e.total}`])), { open_link: 'not_written 0/4', create_link: 'passed 1/4' })
+  assert.deepEqual(Object.fromEntries(r.endpoints.map((e) => [e.name, `${e.state} ${e.passed}/${e.total}`])), { open_link: 'not_written 0/6', create_link: 'passed 1/6' })
 })
 
 // Intent: a helper of a part that no written code uses does not block a partial Run, as the part's own file does not

@@ -108,7 +108,8 @@
       "idempotent": true,
       "hld": {
         "read": 2,
-        "write": 1
+        "write": 1,
+        "cset": 0.17
       }
     }
   ],

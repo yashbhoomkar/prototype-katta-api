@@ -4,7 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { getHost } = require('./judgeKit')
 const { tryEndpoints } = require('../judge/core')
-const { judgeFile, url, SERVER_REDIRECT, SERVER_LINKS, STUB_REDIRECT } = require('./endpointKit')
+const { judgeFile, url, SERVER_REDIRECT, SERVER_LINKS, LINKS_NO_CACHE, STUB_REDIRECT } = require('./endpointKit')
 
 // a session over the reference written as a server, with some files changed; `edit` changes the canvas
 const session = async (steps, changes = {}, { options, edit } = {}) => {
@@ -98,7 +98,7 @@ test('a request to an endpoint that is not written is a 501, and the written end
   assert.deepEqual(r.steps[0].problems, ['not written yet'])
   assert.equal(r.steps[0].path, '/links/promo')
   assert.equal(r.steps[1].status, 200)
-  const missing = await session([open()], { 'redirect_service.py': null, 'link_cache.py': null })
+  const missing = await session([open()], { 'redirect_service.py': null, 'link_cache.py': null, 'link_service.py': LINKS_NO_CACHE })
   assert.equal(missing.steps[0].status, 501)
 })
 
