@@ -78,6 +78,19 @@ test('a function whose client is not on the canvas, or reaches no server, is a D
   assert.ok(s.errors.some((e) => e.code === 'hld_no_client'), JSON.stringify(s.errors))
 })
 
+// Intent: a problem opens with its callers only, so a Run before anything is drawn must say what the design lacks, never that code failed to compile
+test('a canvas with the callers only, or nothing at all, is a Design Error on every problem', async () => {
+  for (const judge of judges) {
+    const ids = [...new Set(judge.functions.map((f) => f.client))]
+    const callers = ids.map((app, i) => ({ id: `n${i + 1}`, component: 'client', pos: [0, 0, i * 6], app }))
+    for (const nodes of [callers, []]) {
+      const r = await hld(judge, { v: 1, nodes, groups: [], edges: [] }, 'run')
+      assert.equal(r.verdict, 'Design Error', `${judge.slug}: ${r.message}`)
+      assert.equal(r.hld, true)
+    }
+  }
+})
+
 test('an HLD verdict is never Accepted, and a coded reference still is (the two judges stay apart)', async () => {
   const r = await hld(paste, loadSolution('paste-bin').canvas)
   assert.notEqual(r.verdict, 'Accepted')
