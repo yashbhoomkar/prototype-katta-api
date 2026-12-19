@@ -67,7 +67,8 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   // Why a half-coded design with no descriptions still gets the code judge's errors: the reader is writing code, and "x has no file yet" is the next step
   const fileParts = [...layout.nodes.values()].filter((n) => n.kind).length
   const notCoded = cls.errors.filter((e) => e.code === 'described_not_coded' || e.code === 'missing_file')
-  if (cls.described.length || (fileParts > 0 && notCoded.length === fileParts)) {
+  // Why a canvas with no part that takes code counts too: a problem opens with its callers only, and "no server yet" is a mistake in the design, never a Compile Error
+  if (cls.described.length || notCoded.length === fileParts) {
     const toCode = notCoded.map((e) => ({ part: e.part, name: nameOfPart(layout, e.part) }))
     return judgeHld({ judge, canvas, lookup, mode, visible, toCode, hints: cls.hints })
   }
