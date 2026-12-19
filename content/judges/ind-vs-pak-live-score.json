@@ -50,7 +50,12 @@
       "latencyMs": 250,
       "hitRatio": 0.99,
       "workingSet": 10,
-      "ttlFullSeconds": 2
+      "ttlFullSeconds": 2,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "update_score",
@@ -60,9 +65,12 @@
         "score: str"
       ],
       "returns": "Score",
-      "share": 8e-05,
+      "share": 0.00008,
       "latencyMs": 250,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "write": 1.42
+      }
     }
   ],
   "traffic": {

@@ -49,7 +49,12 @@
       "latencyMs": 100,
       "hitRatio": 0.95,
       "workingSet": 1000000,
-      "ttlFullSeconds": 3600
+      "ttlFullSeconds": 3600,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "create_link",
@@ -63,7 +68,11 @@
       "returns": "Link",
       "share": 0.01,
       "latencyMs": 200,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 2,
+        "write": 1
+      }
     }
   ],
   "traffic": {

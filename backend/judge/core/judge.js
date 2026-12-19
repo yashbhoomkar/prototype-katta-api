@@ -9,6 +9,13 @@ const { classifyParts, shapeErrors, wiringErrors } = require('./compile')
 const { buildResult } = require('./verdict')
 const { runScaleStage } = require('./scaleStage')
 const { genericTests } = require('./generic')
+const { judgeHld } = require('./hld')
+
+// a part's name as the reader sees it (its label, else its id)
+const nameOfPart = (layout, id) => {
+  const n = layout.nodes.get(id)
+  return n ? n.label || n.id : id
+}
 
 // "name: type" -> "type" (JUDGE.md 8.1)
 const typeOfParam = (p) => p.slice(p.indexOf(':') + 1).trim()
@@ -26,21 +33,6 @@ const prepareSteps = (steps, functions) =>
     const fn = name !== undefined ? functions.get(name) : null
     return fn ? { ...step, sig: fn.params.map(typeOfParam), returns: fn.returns } : step
   })
-
-// Run's canvas-only result for a design whose parts are not all coded (JUDGE.md 9.1): no code stage at all, and the caller
-// shows the simulator's check of the canvas instead, labelled "Design checked, logic not judged"
-const canvasOnly = (visible, described, errors, hints) => ({
-  verdict: 'Design Checked',
-  stage: 'canvas',
-  message: 'Design checked, logic not judged',
-  passed: 0,
-  total: visible.length,
-  hiddenPassed: false,
-  results: [],
-  hints,
-  described,
-  errors
-})
 
 // Judges one design.
 //   host:    the Python side (core/pyinit.js in the browser and the tests, the runner's worker on the server)
@@ -70,14 +62,14 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   const extra = []
   if (doc.language !== 'python') extra.push({ code: 'language', message: 'the files must be Python (language "python")' })
 
-  // JUDGE.md 5.1: any part described but not coded means no code stage at all. Run shows the canvas-only check; Submit is a
-  // Compile Error naming every such part. Coded parts are never judged on their own while others are missing.
-  if (cls.described.length) {
-    if (mode === 'run') return canvasOnly(visible, cls.described, cls.errors, cls.hints)
-    // Why the message is built from the described errors and not the first error: the first can be another part's missing file, and §5.1 wants every
-    // described part named; `extra` (the language) is an error of the same stage and is kept with the others
-    const named = cls.errors.filter((e) => e.code === 'described_not_coded').map((e) => e.message)
-    return { ...canvasOnly(visible, cls.described, [...cls.errors, ...extra], cls.hints), verdict: 'Compile Error', stage: 'compile', message: named.join('; ') }
+  // JUDGE.md 5.7: a design whose parts are not coded yet is judged on its canvas alone (the HLD judge), in Run and in Submit. That is the case when some
+  // part is described but not coded (5.1: coded parts are never judged on their own while others are missing), or when no part has code at all.
+  // Why a half-coded design with no descriptions still gets the code judge's errors: the reader is writing code, and "x has no file yet" is the next step
+  const fileParts = [...layout.nodes.values()].filter((n) => n.kind).length
+  const notCoded = cls.errors.filter((e) => e.code === 'described_not_coded' || e.code === 'missing_file')
+  if (cls.described.length || (fileParts > 0 && notCoded.length === fileParts)) {
+    const toCode = notCoded.map((e) => ({ part: e.part, name: nameOfPart(layout, e.part) }))
+    return judgeHld({ judge, canvas, lookup, mode, visible, toCode, hints: cls.hints })
   }
 
   // the parts the engine builds a world from: one per file in use (parts running one file are copies of one service), and the problem's outside services
@@ -127,7 +119,7 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   })
   // The scale stages run only when every test passed, so buildResult calls this at the last step and not before (JUDGE.md 7.1); the profiles come from
   // the traces of the scenarios that just ran, so nothing runs twice
-  const scaleStage = () => runScaleStage({ results: r.scenarios, visible, hidden, judge, mode, canvas, layout, lookup })
+  const scaleStage = () => runScaleStage({ results: r.scenarios, visible, hidden, judge, mode, canvas, layout, lookup, onProfiles: options.onProfiles || null })
   return buildResult({ r, mode, visible, hidden, layout, hints: cls.hints, options, scaleStage })
 }
 

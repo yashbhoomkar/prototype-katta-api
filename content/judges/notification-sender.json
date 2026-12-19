@@ -50,7 +50,10 @@
       "returns": "Notification",
       "share": 0.999,
       "latencyMs": 200,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "publish": 1
+      }
     },
     {
       "name": "get_notification",
@@ -60,7 +63,10 @@
       ],
       "returns": "Notification",
       "share": 0.001,
-      "latencyMs": 100
+      "latencyMs": 100,
+      "hld": {
+        "read": 1
+      }
     }
   ],
   "traffic": {
@@ -829,5 +835,11 @@
         "drainWithinS": 22
       }
     }
-  ]
+  ],
+  "hldHandler": {
+    "read": 1,
+    "write": 0.83,
+    "publish": 0.17,
+    "external": 1
+  }
 }

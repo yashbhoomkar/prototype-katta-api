@@ -43,7 +43,12 @@
       "latencyMs": 300,
       "hitRatio": 0.9,
       "workingSet": 100000,
-      "ttlFullSeconds": 30
+      "ttlFullSeconds": 30,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "list_restaurant",
@@ -58,7 +63,11 @@
       "returns": "Listing",
       "share": 0.02,
       "latencyMs": 2000,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 1,
+        "write": 4.21
+      }
     },
     {
       "name": "set_open",
@@ -70,7 +79,11 @@
       "returns": "Listing",
       "share": 0.005,
       "latencyMs": 1000,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 1,
+        "write": 3
+      }
     }
   ],
   "traffic": {

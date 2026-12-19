@@ -24,8 +24,8 @@ const GENERIC_ID_PREFIX = 'generic-'
 // shares are floating point (0.70 + 0.10 + 0.20 is not exactly 1), so the sum is compared with a tolerance (JUDGE.md 8.1)
 const SHARE_TOLERANCE = 1e-9
 // `_why` is the one place a judge file says why its figures and scenarios are what they are (JSON has no comments); it is never served (publicJudge lists its fields)
-const TOP_KEYS = ['_why', 'format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'topics', 'generic', 'caps', 'templates', 'correctness', 'scale']
-const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds', 'idempotent']
+const TOP_KEYS = ['_why', 'format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'topics', 'generic', 'caps', 'templates', 'correctness', 'scale', 'hldHandler']
+const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds', 'idempotent', 'hld']
 const CAP_KEYS = ['instances', 'maxInstances', 'replicas', 'shards', 'nodes', 'partitions']
 const TEMPLATE_KINDS = ['service', 'schema', 'cache', 'topic', 'schedule']
 const FAULTS = ['restart_services', 'flush_caches', 'duplicate_delivery', 'external']
@@ -156,10 +156,23 @@ const checkFunctions = (obj, { types, clientIds, fail }) => {
       if (f.hitRatio !== undefined && !(isNum(f.hitRatio) && f.hitRatio >= 0 && f.hitRatio <= 1)) fail(`${p}.hitRatio`, 'must be a number from 0 to 1')
       if (f.workingSet !== undefined && !isPositiveInt(f.workingSet)) fail(`${p}.workingSet`, 'must be a positive integer')
       if (f.ttlFullSeconds !== undefined && !(isNum(f.ttlFullSeconds) && f.ttlFullSeconds > 0)) fail(`${p}.ttlFullSeconds`, 'must be a positive number')
+      // the HLD judge's profile of the function (JUDGE.md 5.7), generated from the reference by scripts/hld-profiles.js
+      if (f.hld !== undefined) checkHldProfile(f.hld, `${p}.hld`, fail)
     })
     if (Math.abs(total - 1) > SHARE_TOLERANCE) fail('functions', `shares must add up to 1 (they add up to ${total})`)
   }
   return functions
+}
+
+// An HLD profile (JUDGE.md 5.7): the work one call (or one handled message) does, by kind, as the reference solution does it.
+// Why checked: the HLD judge multiplies traffic by these numbers, so a typo (a string, a negative) would silently judge every design wrong
+const HLD_KINDS = ['read', 'write', 'cget', 'cset', 'publish', 'external']
+const checkHldProfile = (h, at, fail) => {
+  if (!isObject(h)) return fail(at, `must be an object of ${HLD_KINDS.join(', ')}`)
+  for (const [k, v] of Object.entries(h)) {
+    if (!HLD_KINDS.includes(k)) fail(`${at}.${k}`, `is not one of ${HLD_KINDS.join(', ')}`)
+    else if (!(isNum(v) && v >= 0)) fail(`${at}.${k}`, 'must be a number of at least 0')
+  }
 }
 
 // The topics the judge file says something about (JUDGE.md 8.9): today only whether they deliver at least once, which switches on the generic duplicate-delivery test.
@@ -368,6 +381,7 @@ const validateJudge = (obj, file) => {
   const errors = []
   const fail = (path, msg) => errors.push(`${file}: ${path} ${msg}`)
   if (!isObject(obj)) return [`${file}: must be a JSON object`]
+  if (obj.hldHandler !== undefined) checkHldProfile(obj.hldHandler, 'hldHandler', fail)
   for (const key of Object.keys(obj)) if (!TOP_KEYS.includes(key)) fail(key, 'is not a known field')
 
   // Why checked and not just allowed: a note that is not text, or an empty one, is a note nobody wrote; and a hidden test's reason may name what it guards,
@@ -530,6 +544,8 @@ const publicJudge = (j) => {
     traffic: j.traffic,
     caps: j.caps,
     externals: j.externals,
+    // the HLD judge runs in the browser too, so Run needs the consumers' profile (functions carry their own `hld`)
+    ...(j.hldHandler && { hldHandler: j.hldHandler }),
     templates: j.templates,
     tests: { visible: visibleTests, hidden: hiddenTests },
   }

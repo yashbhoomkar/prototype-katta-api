@@ -59,7 +59,12 @@
       "latencyMs": 120,
       "hitRatio": 0.99,
       "workingSet": 5000000,
-      "ttlFullSeconds": 3600
+      "ttlFullSeconds": 3600,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "publish_post",
@@ -70,7 +75,12 @@
       ],
       "returns": "Published",
       "share": 0.090909,
-      "latencyMs": 200
+      "latencyMs": 200,
+      "hld": {
+        "read": 1,
+        "write": 1,
+        "cset": 1
+      }
     }
   ],
   "traffic": {

@@ -54,7 +54,12 @@
       "latencyMs": 160,
       "hitRatio": 0.95,
       "workingSet": 1000000,
-      "ttlFullSeconds": 3600
+      "ttlFullSeconds": 3600,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "upload_image",
@@ -65,7 +70,10 @@
       ],
       "returns": "Uploaded",
       "share": 0.02,
-      "latencyMs": 110
+      "latencyMs": 110,
+      "hld": {
+        "write": 1
+      }
     }
   ],
   "traffic": {

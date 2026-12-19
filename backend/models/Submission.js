@@ -5,6 +5,8 @@ const mongoose = require('mongoose')
 const VERDICTS = Object.freeze([
   'Compile Error', 'Wiring Error', 'Runtime Error', 'Wrong Answer', 'Time Limit Exceeded', 'Memory Limit Exceeded',
   "Doesn't Scale", 'Not Fault Tolerant', 'Accepted', 'Judge Timeout', 'Judge Error',
+  // the HLD judge's own (JUDGE.md 5.7): a design with no code passes as Design Accepted, never Accepted, so it is not marked solved
+  'Design Error', 'Design Accepted',
 ])
 
 // JUDGE.md 10: a 63 KB canvas, 200 KB of files and 40 KB of notes (each doubled at worst by JSON escaping, 480 KB with the canvas's own 64 KB) and the rest of the body
