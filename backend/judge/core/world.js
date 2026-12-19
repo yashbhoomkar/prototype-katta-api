@@ -10,6 +10,9 @@ const { SdkError } = require('./errors')
 const { createMock } = require('./mocks')
 const { FIXED_SEED, TRACE_LIMIT } = require('./constants')
 
+// the file a part's code is in, for a message: its entry file (`link_server/routes.py`), or `<name>.py` for a part that did not say
+const fileOfPart = (part) => part.file || `${part.name}.py`
+
 class World {
   // parts: Map name -> { name, kind: service|store|cache|topic|schedule|external, store?, mode?, copies?, mock? }
   constructor(parts) {
@@ -71,18 +74,18 @@ class World {
     if (part.kind === 'store') {
       this.stores.set(part.name, new Store(part.name, part.store, loaded.tables))
     } else if (part.kind === 'cache') {
-      if (loaded.caches.length !== 1) throw new SdkError('SchemaError', `${part.name}.py must have exactly one Cache(...) line (it has ${loaded.caches.length})`)
+      if (loaded.caches.length !== 1) throw new SdkError('SchemaError', `${fileOfPart(part)} must have exactly one Cache(...) line (it has ${loaded.caches.length})`)
       this.caches.set(part.name, new CacheState(part.name, loaded.caches[0], this.clock))
     } else if (part.kind === 'topic') {
-      if (loaded.topics.length !== 1) throw new SdkError('SchemaError', `${part.name}.py must have exactly one Topic(...) line (it has ${loaded.topics.length})`)
+      if (loaded.topics.length !== 1) throw new SdkError('SchemaError', `${fileOfPart(part)} must have exactly one Topic(...) line (it has ${loaded.topics.length})`)
       this.topics.set(part.name, { ...loaded.topics[0], mode: part.mode || 'queue', nextConsumer: 0 })
     } else if (part.kind === 'schedule') {
-      if (loaded.schedules.length !== 1) throw new SdkError('SchemaError', `${part.name}.py must have exactly one Every(...) line (it has ${loaded.schedules.length})`)
+      if (loaded.schedules.length !== 1) throw new SdkError('SchemaError', `${fileOfPart(part)} must have exactly one Every(...) line (it has ${loaded.schedules.length})`)
       const s = loaded.schedules[0]
       // Why checked here: a schedule that names a part that is not a service would crash the supervisor when it fires
       // (there are no copies to pick from); it is the reader's mistake, so it is a setup error naming their file
       const target = this.parts.get(s.service)
-      if (!target || target.kind !== 'service') throw new SdkError('SchemaError', `${part.name}.py: Every(call=(${JSON.stringify(s.service)}, ...)) names ${target ? `a ${target.kind}, not a service` : 'a service that does not exist'}`)
+      if (!target || target.kind !== 'service') throw new SdkError('SchemaError', `${fileOfPart(part)}: Every(call=(${JSON.stringify(s.service)}, ...)) names ${target ? `a ${target.kind}, not a service` : 'a service that does not exist'}`)
       this.schedules.push({ part: part.name, service: s.service, fn: s.fn, every: s.every_seconds, next: this.clock.now() + s.every_seconds })
     } else if (part.kind === 'service') {
       this.functions.set(part.name, new Set(loaded.functions))

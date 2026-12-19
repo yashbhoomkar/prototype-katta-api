@@ -5,6 +5,7 @@
 # names the file and the line. The operating system is the real boundary (JUDGE.md 6.1); this keeps honest code honest
 # and every escape route we learn of becomes a rule and a CI test.
 import ast
+import re
 import string
 import _string
 
@@ -45,8 +46,17 @@ def _attr_problem(attr, ctx, value):
     return None
 
 
+# Why a folder's file name is a plain Python name: the import rules below read it from the source, so only this shape may be a helper's name
+_HELPER_NAME = re.compile(r'[a-z][a-z0-9_]{0,40}\Z')
+
+
 class _Checker(ast.NodeVisitor):
-    def __init__(self):
+    # folder: the folder the file is in (JUDGE.md 3.4), or None for a flat file, which has no folder and so no relative import;
+    # siblings: the stems of the other files of that folder; others: the names of the other parts, which a folder may not import
+    def __init__(self, folder=None, siblings=frozenset(), others=frozenset()):
+        self.folder = folder
+        self.siblings = siblings
+        self.others = others
         self.errors = []
         self.imported = set()
         # the `super` names that are the function of a zero-argument `super()` call; any other use of the name is out
@@ -155,19 +165,62 @@ class _Checker(ast.NodeVisitor):
         for a in node.names:
             if any(part.startswith('__') for part in a.name.split('.')):
                 self.error(node, "the module '" + a.name + "' is not allowed")
+            else:
+                self._absolute(a.name, node)
             if a.asname:
                 self._name_ok(a.asname, node)
 
     def visit_ImportFrom(self, node):
-        if node.level:
-            self.error(node, "relative imports are not allowed")
-        elif node.module and any(part.startswith('__') for part in node.module.split('.')):
-            # `from __future__ import ...` is out by this rule (JUDGE.md 5.1)
+        if node.module and any(part.startswith('__') for part in node.module.split('.')):
+            # `from __future__ import ...` is out by this rule (JUDGE.md 5.1); a helper whose name starts with __ is out by it too
             self.error(node, "the module '" + node.module + "' is not allowed")
+        elif node.level:
+            self._relative(node)
+        elif node.module:
+            self._absolute(node.module, node)
         for a in node.names:
             self._name_ok(a.name, node)
             if a.asname:
                 self._name_ok(a.asname, node)
+
+    def _cannot_import(self, target, node):
+        # Why this one sentence: JUDGE.md 3.4 says the way to another part is an arrow and a call, as on a real network
+        self.error(node, self.folder + " cannot import from " + target + ". Draw an arrow and call it.")
+
+    def _absolute(self, module, node):
+        # Why only in a folder: a flat file keeps the message it always had (the import hook says the module is not allowed); a folder file is taught what to write instead
+        if self.folder is None:
+            return
+        top = module.split('.')[0]
+        if top in self.siblings:
+            self.error(node, "'" + top + "' is a file of this folder, so write it with one dot: from . import " + top)
+        elif top in self.others:
+            self._cannot_import(top, node)
+
+    def _relative(self, node):
+        # JUDGE.md 3.4: one dot means "this folder" and nothing else, so it can never be confused with a module of Python's own
+        if self.folder is None:
+            self.error(node, "relative imports are not allowed")
+            return
+        if node.level > 1:
+            target = (node.module or (node.names[0].name if node.names else '')).split('.')[0]
+            if target and not target.startswith('__'):
+                self._cannot_import(target, node)
+            else:
+                self.error(node, self.folder + " cannot import from outside its own folder. Draw an arrow and call it.")
+            return
+        if any(a.name == '*' for a in node.names):
+            self.error(node, "import * is not allowed from a file of the folder: name what you import")
+            return
+        # `from .codes import x` names one file; `from . import codes, util` names several
+        wanted = [node.module] if node.module else [a.name for a in node.names]
+        for name in wanted:
+            if name.startswith('__'):
+                continue
+            if '.' in name or not _HELPER_NAME.match(name):
+                self.error(node, "'" + name + "' is not the name of a file of this folder (folders inside folders are not allowed)")
+            elif name not in self.siblings:
+                self.error(node, "there is no file " + self.folder + "/" + name + ".py (the import ." + name + " looks for it)")
 
     # ---- attributes ----
 
@@ -250,6 +303,6 @@ class _Checker(ast.NodeVisitor):
             self._annotation(child, in_literal)
 
 
-def check_tree(tree):
+def check_tree(tree, folder=None, siblings=frozenset(), others=frozenset()):
     # returns [(line, col, message), ...] sorted by position, so the first error shown is the first in the file
-    return sorted(_Checker().run(tree))
+    return sorted(_Checker(folder, siblings, others).run(tree))

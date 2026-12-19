@@ -34,7 +34,7 @@ const scanHints = (results) => {
 
 // "a live call that the tests show could be a publish (nothing waits for its result)": every traced call from one part to one function returned nothing,
 // and the call was made at least once. One hint per (caller, callee).
-const publishHints = (results) => {
+const publishHints = (results, fileOf) => {
   const seen = new Map()
   for (const res of results) {
     for (const ev of (res && res.trace) || []) {
@@ -51,7 +51,7 @@ const publishHints = (results) => {
     hints.push({
       code: 'call_could_publish',
       part: s.part,
-      message: `${s.part}.py calls ${s.target} and, in every test, nothing came back from it. If nothing waits for the result, publish an event instead: a slow ${s.target} would then never slow ${s.part}.py down.`
+      message: `${fileOf(s.part)} calls ${s.target} and, in every test, nothing came back from it. If nothing waits for the result, publish an event instead: a slow ${s.target} would then never slow ${fileOf(s.part)} down.`
     })
   }
   return hints
@@ -68,7 +68,7 @@ const cacheHints = (facts) => {
 }
 
 // "a service file serving functions for two different clients with very different traffic (split candidates)": by the problem's traffic shares, per client of the file
-const splitHints = (judge, raws) => {
+const splitHints = (judge, raws, fileOf) => {
   const byPart = new Map()
   for (const f of judge.functions || []) {
     const raw = raws.get(f.name)
@@ -91,14 +91,14 @@ const splitHints = (judge, raws) => {
     hints.push({
       code: 'split_candidate',
       part,
-      message: `${part}.py serves ${big.fns.join(', ')} for the ${bigName} (${pct(big.share)} of the traffic) and ${small.fns.join(', ')} for the ${smallName} (${pct(small.share)} of the traffic). Their load is very different, so they could be two services that scale on their own.`
+      message: `${fileOf(part)} serves ${big.fns.join(', ')} for the ${bigName} (${pct(big.share)} of the traffic) and ${small.fns.join(', ')} for the ${smallName} (${pct(small.share)} of the traffic). Their load is very different, so they could be two services that scale on their own.`
     })
   }
   return hints
 }
 
 // "a handler or a schedule that no scenario triggered": it has no profile, so its load is not counted (JUDGE.md 5.4)
-const neverRanHints = (declared, raws, mode) => {
+const neverRanHints = (declared, raws, mode, fileOf) => {
   const hints = []
   const seen = new Set()
   const note = (kind, service, fn, file) => {
@@ -110,20 +110,21 @@ const neverRanHints = (declared, raws, mode) => {
     const tail = mode === 'run' ? 'never ran in the tests, so its load is not counted' : 'never ran in the visible tests (if no hidden test runs it either, its load is not counted)'
     hints.push({ code: kind === 'handler' ? 'handler_never_ran' : 'schedule_never_ran', part: service, file, message: `${fn} ${tail}` })
   }
-  for (const h of (declared && declared.handlers) || []) note('handler', h.service, h.fn, `${h.service}.py`)
-  for (const s of (declared && declared.schedules) || []) note('schedule', s.service, s.fn, `${s.service}.py`)
+  for (const h of (declared && declared.handlers) || []) note('handler', h.service, h.fn, fileOf(h.service))
+  for (const s of (declared && declared.schedules) || []) note('schedule', s.service, s.fn, fileOf(s.service))
   return hints
 }
 
 // All the hints of JUDGE.md 5.6 that come from the visible scenarios' traces.
 //   results: the visible scenarios' results; facts: profiles.collect(...).caches of them; raws: the visible profiles (Map key -> raw);
 //   declared: what the files declared (World.declared); mode: 'run' | 'submit'
-const reviewHints = ({ results, facts, raws, declared, judge, mode }) => [
+//   fileOf: part name -> the file to show in a message (a part may be a folder, JUDGE.md 3.4); left out, it is `<name>.py` as before
+const reviewHints = ({ results, facts, raws, declared, judge, mode, fileOf = (name) => `${name}.py` }) => [
   ...scanHints(results),
-  ...publishHints(results),
+  ...publishHints(results, fileOf),
   ...cacheHints(facts),
-  ...splitHints(judge, raws),
-  ...neverRanHints(declared, raws, mode)
+  ...splitHints(judge, raws, fileOf),
+  ...neverRanHints(declared, raws, mode, fileOf)
 ]
 
 module.exports = { reviewHints }

@@ -210,6 +210,25 @@ test('Submit returns 202 with an id, and the queue hands the runner the full jud
   assert.equal(request.job.files.language, 'python')
 })
 
+// Intent: a design written as folders (JUDGE.md 3.4) is validated, stored and handed to the runner with its paths as written, and GET gives it back unchanged
+test('a submission with files in folders is stored as sent and handed to the runner with its folder paths', async (t) => {
+  const { url, runner } = await start(t)
+  const cookie = await signIn(url)
+  const canvas = d.canvas()
+  const files = d.files()
+  // every file moves into a folder of its own, and the canvas points at the entry files
+  const moved = Object.fromEntries(Object.keys(files.files).map((name) => [`${name.slice(0, -3)}/main.py`, files.files[name]]))
+  for (const n of canvas.nodes) if (n.file) n.file = `${n.file.slice(0, -3)}/main.py`
+  files.files = moved
+  const res = await submit(url, cookie, body({ canvas, files }))
+  assert.equal(res.status, 202)
+  const { submission } = await res.json()
+  const done = await finished(url, cookie, submission.id)
+  assert.deepEqual(Object.keys(done.files.files).sort(), Object.keys(moved).sort())
+  assert.deepEqual(done.canvas.nodes.filter((n) => n.file).map((n) => n.file).sort(), canvas.nodes.filter((n) => n.file).map((n) => n.file).sort())
+  assert.deepEqual(Object.keys(runner.calls[0].request.job.files.files).sort(), Object.keys(moved).sort())
+})
+
 // Intent: the finished submission is the stored copy: the verdict, the canvas and files as saved, the results and the bands, and never the run time
 test('GET one gives the done submission with the canvas, the files and the result, and never ms', async (t) => {
   const { url } = await start(t)

@@ -75,8 +75,9 @@ def init(bridge):
     sys.setrecursionlimit(400)
 
 
-_files = {}  # 'order_service.py' -> compiled code object
+_files = {}  # 'order_service.py' or 'link_server/routes.py' -> compiled code object
 _parts = {}  # part name -> kind
+_entries = {}  # part name -> the path of its entry file (a part that did not say has '<name>.py')
 
 
 def _set_limit():
@@ -98,8 +99,10 @@ def begin_submission(p):
     _set_limit()
     _files.clear()
     _parts.clear()
+    _entries.clear()
     for part in p.get('parts', []):
         _parts[part['name']] = part['kind']
+        _entries[part['name']] = part.get('file') or part['name'] + '.py'
     # the problem's record types (the `contract` module), made once per submission
     _kviews.CONTRACT_TYPES.clear()
     for name, fields in p.get('types', {}).items():
@@ -126,9 +129,19 @@ def compile_files(p):
     # tree the checker already walked, so each file is parsed once and the compile and wiring stages (JUDGE.md 5.1, 5.2) share it
     errors = []
     info = {}
-    for fname, source in p['files'].items():
+    files = p['files']
+    # Why these sets: a file in a folder (JUDGE.md 3.4) may import the other files of its folder, and nothing of another part; the checker is told which names are which
+    folders = {}
+    for fname in files:
+        if '/' in fname:
+            folders.setdefault(fname.split('/')[0], set()).add(fname.split('/')[1][:-3])
+    others = frozenset((set(_parts) | {f.split('/')[0] if '/' in f else f[:-3] for f in files}) - RESERVED)
+    _kviews.PART_NAMES = others
+    for fname, source in files.items():
+        folder = fname.split('/')[0] if '/' in fname else None
+        # Why every name in the path: a folder called json would be as confusing as a file called json
         stem = fname[:-3] if fname.endswith('.py') else fname
-        if stem in RESERVED:
+        if any(seg in RESERVED for seg in stem.split('/')):
             errors.append({'file': fname, 'line': 1, 'col': 1, 'message': "the file name '" + fname + "' is reserved (it is a name of the harness or of a standard-library module)"})
             continue
         try:
@@ -140,7 +153,7 @@ def compile_files(p):
             errors.append({'file': fname, 'line': 1, 'col': 1, 'message': 'the file cannot be parsed: ' + type(e).__name__})
             continue
         try:
-            found = _kcheck.check_tree(tree)
+            found = _kcheck.check_tree(tree, folder, frozenset(folders.get(folder, ())), others - {folder}) if folder else _kcheck.check_tree(tree)
             facts = None if found else _kinfo.analyse(tree)
         except RecursionError:
             # Why caught: the walks are recursive and the recursion limit is low (see init), so a file nested far deeper
@@ -166,8 +179,9 @@ def compile_files(p):
 # ---- scenarios, modules ----
 
 def _unload(parts=None):
+    # Why the part name is the third piece: a module is user.c<copy>.<part>, and a helper of a folder is user.c<copy>.<part>.<helper>, which goes with its part
     for k in [k for k in sys.modules if k.startswith(MODULE_PREFIX)]:
-        if parts is None or k.rsplit('.', 1)[1] in parts:
+        if parts is None or k.split('.')[2] in parts:
             del sys.modules[k]
 
 
@@ -192,14 +206,67 @@ def unload(p):
     return {}
 
 
+class _NoDeclarations:
+    # Why: a helper may not declare tables, handlers or Cache, Topic and Every lines (JUDGE.md 3.4); the compile stage refuses them, and this refuses any that got
+    # past it (a name hidden behind an alias), at the moment the helper loads, naming the entry file
+    def __init__(self, entry):
+        object.__setattr__(self, '_entry', entry)
+
+    def __getattr__(self, name):
+        raise _ksdk.KattaError("tables, handlers and Cache, Topic and Every lines can only be written in the entry file " + object.__getattribute__(self, '_entry'))
+
+
+def _load_helper(ctx, name):
+    # Loads one helper file of the part's folder for one copy (JUDGE.md 3.4) and returns its view. Why a module of its own for each copy: its names are the copy's own,
+    # so two copies never share a helper's state, and unloading the part drops the helper with it.
+    view = ctx.helpers.get(name)
+    if view is not None:
+        return view
+    path = ctx.part + '/' + name + '.py'
+    if path == ctx.entry:
+        raise ImportError("circular import: " + path + " is the entry file of its folder, so no file of the folder can import it")
+    if path in ctx.loading:
+        raise ImportError("circular import: " + ' imports '.join(ctx.loading + [path]))
+    code = _files.get(path)
+    if code is None:
+        raise ImportError("there is no file " + path + " (the import ." + name + " looks for it)")
+    modname = MODULE_PREFIX + str(ctx.copy) + '.' + ctx.part + '.' + name
+    module = types.ModuleType(modname)
+    d = module.__dict__
+    # the same restricted builtins and guard as the entry file, and the same ctx: its views, its random generator, its part and copy
+    d['__builtins__'] = _kviews.restricted_builtins(ctx)
+    d[GUARD_NAME] = _kviews.guard
+    sys.modules[modname] = module
+    saved = _ksdk._state.current
+    _ksdk._state.current = _NoDeclarations(ctx.entry)
+    ctx.loading.append(path)
+    try:
+        exec(code, d)
+    except BaseException:  # noqa: B902 (a helper that did not load is not kept, whatever stopped it)
+        sys.modules.pop(modname, None)
+        raise
+    finally:
+        ctx.loading.pop()
+        _ksdk._state.current = saved
+    return _kviews.helper_view(ctx, name, module)
+
+
+_kviews.HELPER_LOADER = _load_helper
+
+
 def _load(run):
     part = run['part']
     copy = run['copy']
-    code = _files.get(part + '.py')
+    entry = _entries.get(part, part + '.py')
+    code = _files.get(entry)
     if code is None:
-        raise FileNotFoundError("there is no file " + part + ".py")
+        raise FileNotFoundError("there is no file " + entry)
     modname = MODULE_PREFIX + str(copy) + '.' + part
-    ctx = _kviews.Ctx(part, copy)
+    siblings = frozenset(f.split('/')[1][:-3] for f in _files if f.startswith(part + '/')) if '/' in entry else frozenset()
+    ctx = _kviews.Ctx(part, copy, entry, siblings)
+    # a copy that is loaded again starts clean: no helper of an earlier load of the same copy stays behind
+    for k in [k for k in sys.modules if k.startswith(modname + '.')]:
+        del sys.modules[k]
     module = types.ModuleType(modname)
     d = module.__dict__
     d['__builtins__'] = _kviews.restricted_builtins(ctx)
@@ -208,9 +275,11 @@ def _load(run):
     _kviews.reset_decimal_context()
     load = _ksdk._Load()
     _ksdk._state.current = load
+    ctx.loading.append(entry)
     try:
         exec(code, d)
     finally:
+        ctx.loading.pop()
         _ksdk._state.current = None
     functions = sorted(k for k, v in d.items() if isinstance(v, types.FunctionType) and not k.startswith('_') and v.__module__ == modname)
     return {'functions': functions, 'handlers': load.handlers, 'tables': load.tables, 'caches': load.caches, 'topics': load.topics, 'schedules': load.schedules}

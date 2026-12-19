@@ -93,7 +93,7 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
   for (const [stem, nodes] of layout.byStem) {
     const n = nodes[0]
     if (typeof sources[n.file] !== 'string') continue
-    parts.push({ name: stem, kind: ENGINE_KIND[n.kind], ...(n.kind === 'schema' && { store: n.block }), ...(n.kind === 'topic' && { mode: topicMode(n.block) }) })
+    parts.push({ name: stem, file: n.file, kind: ENGINE_KIND[n.kind], ...(n.kind === 'schema' && { store: n.block }), ...(n.kind === 'topic' && { mode: topicMode(n.block) }) })
   }
   for (const e of judge.externals || []) parts.push({ name: e.name, kind: 'external', mock: e.mock })
 
@@ -120,7 +120,7 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
     }
     compile.errors = blocking
     compile.ok = blocking.length === 0
-    const compileErrors = [...cls.errors, ...extra, ...compile.errors.map((e) => ({ code: 'compile', ...e })), ...shapeErrors(layout, compile.info, judge)]
+    const compileErrors = [...cls.errors, ...extra, ...compile.errors.map((e) => ({ code: 'compile', ...e })), ...shapeErrors(layout, compile.info, judge, sources)]
     if (compileErrors.length) return { stage: 'static', verdict: 'Compile Error', errors: compileErrors }
     const wiring = wiringErrors(layout, compile.info, judge, allow, sources, externals)
     if (wiring.length) return { stage: 'static', verdict: 'Wiring Error', errors: wiring }

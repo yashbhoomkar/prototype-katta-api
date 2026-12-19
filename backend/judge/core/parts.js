@@ -36,7 +36,19 @@ const ENGINE_KIND = { service: 'service', schema: 'store', cache: 'cache', topic
 // how a topic delivers (JUDGE.md 3.3): a queue gives each message to one consumer, the others to every consumer
 const topicMode = (block) => (block === 'queue' ? 'queue' : block === 'event-stream' ? 'stream' : 'pubsub')
 
-const stemOf = (path) => path.slice(0, -3)
+// Why the folder is the part's name: one folder is one machine (JUDGE.md 3.4), so `link_server/routes.py` is the part link_server, and a flat `link_server.py` is the
+// part link_server too; the same name in the code (`call("link_server")`), in the results and on the canvas either way
+const stemOf = (path) => (path.includes('/') ? path.slice(0, path.indexOf('/')) : path.slice(0, -3))
+
+// the folder of a path, or null for a flat file
+const folderOf = (path) => (path.includes('/') ? path.slice(0, path.indexOf('/')) : null)
+
+// The other files of a part's folder: the helpers of its entry file (JUDGE.md 3.4), sorted. A flat file has no folder, so no helpers.
+const helpersOf = (entry, files) => {
+  const folder = typeof entry === 'string' ? folderOf(entry) : null
+  if (folder === null) return []
+  return Object.keys(files).filter((p) => p !== entry && p.startsWith(`${folder}/`)).sort()
+}
 
 // the parts a request may pass through without being a stop of its own (JUDGE.md 5.2: "through proxies only")
 const PROXY_ROLES = new Set(['proxy'])
@@ -44,8 +56,14 @@ const PROXY_ROLES = new Set(['proxy'])
 // misses still reaches the server); only the client check passes edge caches
 const FRONT_ROLES = new Set(['proxy', 'edge-cache'])
 
+// The file a part's name stands for in a message: the entry file of the part, or `<name>.py` when no part has that name (the old way of writing it)
+const fileOf = (layout, name) => {
+  const nodes = layout.byStem.get(name)
+  return nodes && nodes.length && nodes[0].file ? nodes[0].file : `${name}.py`
+}
+
 // Reads the canvas once. Returns:
-//   nodes: id -> { id, label, role, block, kind (file kind or null), stem (file name without .py, or null), app, order }
+//   nodes: id -> { id, label, role, block, kind (file kind or null), stem (the part's name: the file name without .py, or the folder, or null), app, order }
 //   byStem: stem -> [node] (the parts running one file; several only for services)
 //   sinks: [node] (the outside services; which one is "payments" is not drawn, so any sink counts, see makeAllow)
 //   out: id -> [ids] (arrows)
@@ -154,4 +172,4 @@ const clientReaches = (layout, clientNode, stem) => {
   return targets.some((t) => reached.has(t.id))
 }
 
-module.exports = { fileKindOf, ENGINE_KIND, topicMode, stemOf, buildLayout, makeAllow, clientReaches, firstOf }
+module.exports = { fileKindOf, ENGINE_KIND, topicMode, stemOf, folderOf, helpersOf, fileOf, buildLayout, makeAllow, clientReaches, firstOf }

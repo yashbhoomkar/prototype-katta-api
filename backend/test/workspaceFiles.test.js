@@ -123,6 +123,28 @@ test('DELETE on the workspace clears the files half too', async () => {
   assert.deepStrictEqual(await (await get(url, cookie)).json(), { workspace: null })
 })
 
+// Intent: folders (JUDGE.md 3.4) are saved and read back like flat files: sorted by path, byte for byte, with the longest path the rule allows
+test('files in folders are stored sorted by path and read back as saved', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const longest = `${'a'.repeat(41)}/${'b'.repeat(41)}.py`
+  const sent = doc({ 'link_server/routes.py': 'x = 1\n', 'link_db/tables.py': 'y = 2\n', 'link_server/codes.py': 'z = 3\n', 'flat.py': 'w = 4\n', [longest]: 'v = 5\n' })
+  const saved = await (await saveFiles(url, cookie, { files: sent, version: 0 })).json()
+  assert.deepStrictEqual(Object.keys(saved.files.doc.files), ['flat.py', 'link_db/tables.py', 'link_server/codes.py', 'link_server/routes.py', longest].sort())
+  const { workspace } = await (await get(url, cookie)).json()
+  assert.deepStrictEqual(workspace.files.doc.files, saved.files.doc.files)
+  assert.strictEqual(workspace.files.doc.files['link_server/routes.py'], 'x = 1\n')
+})
+
+// Intent: forty files at the longest path and the 200 KB in all still fit the route's body limit, so a folder-heavy save is never refused for its size
+test('40 files with the longest folder paths and 200 KB in all are accepted', async () => {
+  const url = await serve()
+  const cookie = await signIn(url)
+  const files = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`${'f'.repeat(38)}${String(i).padStart(2, '0')}/${'g'.repeat(39)}${String(i).padStart(2, '0')}.py`, 'a'.repeat(5000)]))
+  const res = await saveFiles(url, cookie, { files: doc(files), version: 0 })
+  assert.strictEqual(res.status, 200)
+})
+
 // Intent: a bad request must be a 400 that names what to fix, and must never reach the row
 test('bad bodies are 400 and name the problem, and nothing is stored', async () => {
   const url = await serve()
@@ -137,7 +159,14 @@ test('bad bodies are 400 and name the problem, and nothing is stored', async () 
     ['a language that is not python', { files: { ...doc(), language: 'java' }, version: 0 }, /files\.language must be "python"/],
     ['an unknown field', { files: { ...doc(), extra: 1 }, version: 0 }, /files\.extra is not a known field/],
     ['a path with a capital', { files: doc({ 'Api.py': 'x = 1\n' }), version: 0 }, /path "Api\.py"/],
-    ['a path in a folder', { files: doc({ 'a/b.py': 'x = 1\n' }), version: 0 }, /path "a\/b\.py"/],
+    ['a path two folders deep', { files: doc({ 'a/b/c.py': 'x = 1\n' }), version: 0 }, /path "a\/b\/c\.py"/],
+    ['a path that leaves the folder', { files: doc({ '../a.py': 'x = 1\n' }), version: 0 }, /path "\.\.\/a\.py"/],
+    ['a path inside ..', { files: doc({ 'a/../b.py': 'x = 1\n' }), version: 0 }, /path "a\/\.\.\/b\.py"/],
+    ['a path with a leading slash', { files: doc({ '/a.py': 'x = 1\n' }), version: 0 }, /path "\/a\.py"/],
+    ['a path with an empty folder name', { files: doc({ '/b.py': 'x = 1\n', 'a//b.py': 'x = 1\n' }), version: 0 }, /path "\/b\.py"/],
+    ['a folder with a capital', { files: doc({ 'Link/routes.py': 'x = 1\n' }), version: 0 }, /path "Link\/routes\.py"/],
+    ['a folder name that starts with a digit', { files: doc({ '1a/routes.py': 'x = 1\n' }), version: 0 }, /path "1a\/routes\.py"/],
+    ['a folder and a file with no name', { files: doc({ 'a/.py': 'x = 1\n' }), version: 0 }, /path "a\/\.py"/],
     ['a path that is not .py', { files: doc({ 'a.txt': 'x = 1\n' }), version: 0 }, /path "a\.txt"/],
     ['41 files', { files: doc(many), version: 0 }, /at most 40 files/],
     ['a file of 20 KB and one byte', { files: doc({ 'big.py': 'a'.repeat(20 * 1024 + 1) }), version: 0 }, /files\.files\["big\.py"\] must be at most 20480 bytes/],

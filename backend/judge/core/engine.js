@@ -85,7 +85,7 @@ class Engine {
       linesPerScenario: this.options.linesPerScenario,
       linesPerSubmission: this.options.linesPerSubmission,
       types: contract.types || {},
-      parts: this.partList.filter((p) => p.kind !== 'external').map((p) => ({ name: p.name, kind: p.kind }))
+      parts: this.partList.filter((p) => p.kind !== 'external').map((p) => ({ name: p.name, kind: p.kind, file: p.file }))
     })
     const { result } = await this.host.call('compile', { files })
     return result
