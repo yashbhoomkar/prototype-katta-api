@@ -13,6 +13,8 @@ const GROUP_MARKS = {
   at: { $min: '$finishedAt' },
   cleanAt: { $min: { $cond: [{ $eq: ['$solvedWithSolution', true] }, null, '$finishedAt'] } },
 }
+// the verdicts that pass the design half (JUDGE.md 5.7, 9.2)
+const HLD_VERDICTS = ['Design Accepted', 'Accepted']
 const markOf = (r) => ({ at: r.cleanAt || r.at, assisted: !r.cleanAt })
 
 // returns { at: Map slug -> time, assisted: Set of slugs }, where assisted holds the problems whose every Accepted was solved with the solution, so the page can say
@@ -33,6 +35,26 @@ const acceptedInfo = async (userId, problem) => {
     { $group: { _id: null, ...GROUP_MARKS } },
   ])
   return row ? markOf(row) : { at: null, assisted: false }
+}
+
+// { <slug>: <time of the earliest Design Accepted or Accepted> } for one reader: the HLD mark (the design button's green tick), kept apart from the Accepted marks above
+// WHY Accepted counts too: a reader who got the code Accepted has certainly passed the design, even if they never pressed the design button
+// WHY the same index: the (userId, verdict, problem, finishedAt) prefix covers a $in on verdict, so no row is read
+const hldMarks = async (userId) => {
+  const rows = await Submission.aggregate([
+    { $match: { userId, verdict: { $in: HLD_VERDICTS } } },
+    { $group: { _id: '$problem', at: { $min: '$finishedAt' } } },
+  ])
+  return new Map(rows.map((r) => [r._id, r.at]))
+}
+
+// the same for one problem: the time, or null when the reader has no design pass yet
+const hldAcceptedAt = async (userId, problem) => {
+  const [row] = await Submission.aggregate([
+    { $match: { userId, verdict: { $in: HLD_VERDICTS }, problem } },
+    { $group: { _id: null, at: { $min: '$finishedAt' } } },
+  ])
+  return row ? row.at : null
 }
 
 // WHY only the first Accepted ticks: "Solved" stays the reader's own word (JUDGE.md 9.2), so a reader who unticked a problem is never re-ticked by a later Accepted;
@@ -63,4 +85,4 @@ const tickSolvedIfFirst = async ({ userId, problem, submissionId, at, fromSoluti
   }
 }
 
-module.exports = { acceptedMarks, acceptedInfo, tickSolvedIfFirst }
+module.exports = { acceptedMarks, acceptedInfo, hldMarks, hldAcceptedAt, tickSolvedIfFirst }

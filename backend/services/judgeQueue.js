@@ -104,7 +104,8 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     const canvas = JSON.parse(row.canvas)
     const ids = [...new Set((canvas.nodes || []).map((n) => n.component))]
     const specs = ids.filter((id) => lookup.has(id)).map((id) => { const { propsByKey, ...spec } = lookup.get(id); return [id, spec] })
-    return { mode: 'submit', canvas, files: JSON.parse(row.files), judge: entry.data, lookup: specs }
+    // WHY phase only when the row has one: rows from before the buttons carry none, and the judge then keeps its old guess from the files
+    return { mode: 'submit', canvas, files: JSON.parse(row.files), judge: entry.data, lookup: specs, ...(row.phase && { phase: row.phase }) }
   }
 
   // Runs one claimed row on one runner instance and writes whatever comes back; never throws (a failure here is a failed attempt, not a crash of the API)

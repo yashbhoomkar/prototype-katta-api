@@ -41,12 +41,22 @@ const prepareSteps = (steps, functions) =>
 //   files:   the files document { language, files: { path: text }, notes: { nodeId: text } } (JUDGE.md 9.1)
 //   lookup:  Map component id -> the component (role, block, model, defaults, propsByKey), as services/componentStore.js builds it: the scale stage needs
 //            the simulator's capacity model and defaults too (JUDGE.md 8.6)
+//   phase:   'hld' judges the canvas alone (host may be null, files are ignored), 'lld' always judges the code, undefined keeps the old guess from the files (JUDGE.md 5.7)
 //   options: engine limits, for tests
-// Returns { verdict, stage, message, passed, total, hiddenPassed, results, hints, errors?, failed?, described?, scale?, parts? }:
+// Returns { phase, verdict, stage, message, passed, total, hiddenPassed, results, hints, errors?, failed?, described?, scale?, parts? }:
 //   passed and total count the visible tests only, and hiddenPassed is whether every hidden test passed (false when they did not
 //   run: in Run, or after a visible test failed), so nothing here depends on how many hidden tests there are (JUDGE.md 7.2).
-const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options = {} }) => {
+const judgeDesign = async (host, { judge, canvas, files, mode, phase, lookup, options = {} }) => {
   if (mode !== 'run' && mode !== 'submit') throw new Error('mode must be "run" or "submit"')
+  // Why a throw and not a fallback: a wrong word is a bug in the caller, and guessing would judge something the reader did not ask for (as `mode` does)
+  if (phase !== undefined && phase !== 'hld' && phase !== 'lld') throw new Error('phase must be "hld" or "lld"')
+  // Why every result says which phase was judged: a caller that sent no phase (an old client) still learns whether it got the design judge or the code judge
+  const r = await judgeByPhase(host, { judge, canvas, files, mode, phase, lookup, options })
+  return { ...r, phase: r.hld ? 'hld' : 'lld' }
+}
+
+// The judging itself, apart from judgeDesign's argument checks and the phase it writes on the result.
+const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, options }) => {
   if (mode === 'submit' && !judge.correctness) throw new Error('Submit needs the full judge file (with its hidden tests), not the public one')
   const tests = correctnessOf(judge)
   const visible = tests.filter((t) => t.hidden !== true)
@@ -54,6 +64,9 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   // state in Run and Submit; only hidden ones, which come after, can be pushed over by what earlier ones left (JUDGE.md 5.3)
   // Why the generic tests come after the problem's own hidden ones: the problem's tests name its own rules, so a design that breaks one of them hears about it first (JUDGE.md 8.9)
   const hidden = mode === 'submit' ? [...tests.filter((t) => t.hidden === true), ...genericTests(judge, visible)] : []
+  // Why before anything reads the files: the HLD button judges the design whatever code exists, so the files, the hints about them and the host are never touched,
+  // and no hint or message here asks the reader to write code (toCode stays empty)
+  if (phase === 'hld') return judgeHld({ judge, canvas, lookup, mode, visible, toCode: [], plain: true, hints: [] })
   const doc = files || {}
   const sources = doc.files || {}
   const externals = new Set((judge.externals || []).map((e) => e.name))
@@ -68,7 +81,8 @@ const judgeDesign = async (host, { judge, canvas, files, mode, lookup, options =
   const fileParts = [...layout.nodes.values()].filter((n) => n.kind).length
   const notCoded = cls.errors.filter((e) => e.code === 'described_not_coded' || e.code === 'missing_file')
   // Why a canvas with no part that takes code counts too: a problem opens with its callers only, and "no server yet" is a mistake in the design, never a Compile Error
-  if (cls.described.length || notCoded.length === fileParts) {
+  // Why not in the LLD phase: the reader pressed the code button, so a part with no code is the Compile Error classifyParts already made, never a design verdict
+  if (phase !== 'lld' && (cls.described.length || notCoded.length === fileParts)) {
     const toCode = notCoded.map((e) => ({ part: e.part, name: nameOfPart(layout, e.part) }))
     return judgeHld({ judge, canvas, lookup, mode, visible, toCode, hints: cls.hints })
   }

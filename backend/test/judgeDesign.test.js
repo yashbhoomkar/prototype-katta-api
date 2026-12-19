@@ -14,8 +14,8 @@ const N = d.SOURCES['notifier.py']
 // Runs the reference design with one change: `files` replaces or (null) removes files, `canvas` edits the canvas, `judge` edits the judge file.
 // Why the scale tests are off unless `scaled` is asked for: most of these tests change the canvas to prove one compile or wiring rule, and a design
 // with an arrow missing would otherwise also fail on scale (step 3, judgeScale.test.js), which is not what they are about
-const run = async ({ files, canvas, judge, mode = 'submit', options, notes, scaled = false } = {}) => {
-  const host = await getHost()
+const run = async ({ files, canvas, judge, mode = 'submit', options, notes, scaled = false, phase, noHost = false } = {}) => {
+  const host = noHost ? null : await getHost()
   const c = d.canvas()
   if (canvas) canvas(c)
   const j = d.judge()
@@ -23,7 +23,7 @@ const run = async ({ files, canvas, judge, mode = 'submit', options, notes, scal
   if (judge) judge(j)
   const doc = d.files(files)
   if (notes) doc.notes = notes
-  return judgeDesign(host, { judge: j, canvas: c, files: doc, mode, lookup: d.lookup, options })
+  return judgeDesign(host, { judge: j, canvas: c, files: doc, mode, phase, lookup: d.lookup, options })
 }
 // removes arrows from the reference canvas
 const without = (...pairs) => (c) => {
@@ -191,6 +191,58 @@ test('a part that needs a file and has none is a Compile Error naming the part',
 test('a part that names a file that is not among the files is a Compile Error', async () => {
   const r = await run({ files: { 'menu_cache.py': null } })
   assert.match(ofCode(r, 'missing_file')[0].message, /uses menu_cache.py, which is not one of your files/)
+})
+
+// Intent: JUDGE.md 5.7. `phase` says which button the reader pressed, so the judge no longer guesses from the files.
+// A part left described-not-coded, as the tests above make one
+const describedMc = (c) => { c.nodes.find((n) => n.id === 'mc').file = undefined; c.nodes.find((n) => n.id === 'mc').label = 'Menu cache' }
+
+test("phase 'hld' judges the design even when every part has complete code, and says nothing about writing code", async () => {
+  for (const mode of ['submit', 'run']) {
+    const r = await run({ phase: 'hld', mode })
+    assert.equal(r.phase, 'hld')
+    assert.equal(r.hld, true)
+    assert.ok(['Design Accepted', 'Design Error', "Doesn't Scale", 'Not Fault Tolerant'].includes(r.verdict), r.verdict)
+    assert.deepEqual(r.results, [], 'the code is not run')
+    assert.deepEqual(r.toCode, [], 'no part is "still to code"')
+    assert.doesNotMatch([r.message, ...r.hints.map((h) => h.message)].join(' '), /code/i)
+  }
+})
+
+test("phase 'hld' needs no host: the browser can skip loading Python", async () => {
+  const r = await run({ phase: 'hld', noHost: true, files: { 'order_service.py': null } })
+  assert.equal(r.phase, 'hld')
+  assert.equal(r.hld, true)
+})
+
+test("phase 'lld' on a design that is not coded is a Compile Error, never a design verdict", async () => {
+  for (const mode of ['submit', 'run']) {
+    const r = await run({ phase: 'lld', mode, canvas: describedMc, files: { 'menu_cache.py': null } })
+    assert.equal(r.phase, 'lld')
+    assert.equal(r.verdict, 'Compile Error', mode)
+    assert.notEqual(r.hld, true)
+    assert.ok(codes(r).some((c) => c === 'described_not_coded' || c === 'missing_file'), codes(r).join())
+  }
+})
+
+test("phase 'lld' on a coded design is the code judge, as before", async () => {
+  const r = await run({ phase: 'lld' })
+  assert.equal(r.phase, 'lld')
+  assert.equal(r.verdict, 'Accepted')
+})
+
+test('no phase keeps the old guess from the files, and the result says which phase was judged', async () => {
+  const coded = await run()
+  assert.equal(coded.phase, 'lld')
+  assert.equal(coded.verdict, 'Accepted')
+  // the same setup as the described-not-coded test below: two parts still at their template and a note on a third
+  const described = await run({ canvas: describedMc, files: { 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }, notes: { mc: 'caches the menu' } })
+  assert.equal(described.phase, 'hld')
+  assert.equal(described.hld, true)
+})
+
+test('any other phase throws, as mode does', async () => {
+  for (const phase of ['HLD', 'code', null, 1]) await assert.rejects(run({ phase }), /phase must be "hld" or "lld"/)
 })
 
 // Intent: JUDGE.md 5.7. A design with a part described but not coded gets no code stage at all (coded parts are never judged on their own); the HLD judge

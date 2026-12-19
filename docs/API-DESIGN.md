@@ -311,8 +311,8 @@ It returns:
 
 | Route | Body / returns | Notes |
 |---|---|---|
-| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }`, and with the judge (built) also `accepted: { <slug>: <time> }` | One call gives every tick on every list. `problems` holds ticks only, as today; the Accepted marks are their own map, read from the submissions in one indexed query (`JUDGE.md` §9.2) |
-| `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked; once the judge exists, also `acceptedAt` (or `null`) from the submissions | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
+| `GET /me/progress` | `{ articles: { <slug>: { status, at } }, problems: { <slug>: { status, at } } }`, and with the judge (built) also `accepted: { <slug>: <time> }`, `solvedWithSolution: [<slug>]` and `hldAccepted: { <slug>: <time> }` (earliest `Design Accepted` or `Accepted`) | One call gives every tick on every list. `problems` holds ticks only, as today; the Accepted marks are their own map, read from the submissions in one indexed query (`JUDGE.md` §9.2) |
+| `GET /me/progress/problems/:slug` | `{ status, at }`, or `{ status: null }` if never ticked; once the judge exists, also `acceptedAt` (or `null`) from the submissions, `solvedWithSolution`, and `hldAcceptedAt` (or `null`: the earliest `Design Accepted` or `Accepted`) | The "Solved" tick by the problem's title (LeetCode's `userQuestionStatus`, #49); one indexed read. Unknown problem `404` |
 | `PUT /me/progress/articles/:slug` | Body `{ status: "read" }` | Marks an article read |
 | `PUT /me/progress/problems/:slug` | Body `{ status: "attempted" \| "solved" }` | "Mark as solved" |
 | `DELETE /me/progress/:kind/:slug` | `204` | Undo a tick |
@@ -359,7 +359,7 @@ The routes of `JUDGE.md` 10, with the rules of its 6.1 and 13. All are under `/m
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId, fromSolution? }` (3.1.2); `202 { submission: { id, status: "queued" } }` |
+| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId, fromSolution?, phase? }` (3.1.2; `phase` is `"hld"` or `"lld"`, any other value `400`, stored and returned as `phase` in both submission reads); `202 { submission: { id, status: "queued" } }` |
 | `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, status, verdict, passed, total, hiddenPassed, score, solvedWithSolution, createdAt }] }`, newest first, at most 50 |
 | `GET /me/problems/:slug/submissions/:id` | `{ submission }`: `{ id, status, createdAt }` while `queued` or `running`; when `done` also the verdict, the stored result, `canvas` and `files` |
 
