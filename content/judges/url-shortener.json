@@ -45,6 +45,21 @@
         "code: str"
       ],
       "returns": "Link",
+      "http": {
+        "method": "GET",
+        "path": "/links/{code}",
+        "status": 200,
+        "errors": [
+          {
+            "code": "not_found",
+            "status": 404
+          },
+          {
+            "code": "gone",
+            "status": 410
+          }
+        ]
+      },
       "share": 0.99,
       "latencyMs": 100,
       "hitRatio": 0.95,
@@ -66,6 +81,17 @@
         "idempotency_key: str"
       ],
       "returns": "Link",
+      "http": {
+        "method": "POST",
+        "path": "/links",
+        "status": 200,
+        "errors": [
+          {
+            "code": "alias_taken",
+            "status": 409
+          }
+        ]
+      },
       "share": 0.01,
       "latencyMs": 200,
       "idempotent": true,

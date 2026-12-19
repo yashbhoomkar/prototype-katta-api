@@ -86,6 +86,19 @@ class UserError(Exception):
         self.message = message if message is not None else str(code)
 
 
+class HTTPException(UserError):
+    # Why a UserError with a status: a server written like a small FastAPI app raises HTTPException(404, "not_found"), and a test
+    # still matches it with {"error": "not_found"} (JUDGE.md 4). The detail is the error code; the status is checked against the
+    # problem's endpoint (JUDGE.md 5.3.1). It crosses call() like a UserError does, and a reader's `except UserError` catches it.
+    def __init__(self, status_code, detail=None):
+        # Why checked here: a status that is not a number would reach the verdict as nonsense; saying it in Python names the line
+        if isinstance(status_code, bool) or not isinstance(status_code, int) or not 100 <= status_code <= 599:
+            raise ValueError("status_code must be a whole number from 100 to 599")
+        UserError.__init__(self, detail if detail is not None else str(status_code))
+        self.status_code = status_code
+        self.detail = self.code
+
+
 class RemoteError(Exception):
     # Why: an exception raised inside another service reaches the caller as this, keeping the type and the frames, like
     # a 500 over a network; the reader's code cannot catch the callee's own exception class because it never crosses.
@@ -142,6 +155,8 @@ def _error_from(e):
         return _Abort()
     if cls == 'UserError':
         return UserError(e.get('code'), e.get('msg'))
+    if cls == 'HTTPException':
+        return HTTPException(e.get('status'), e.get('code'))
     if cls == 'RemoteError':
         return RemoteError(e.get('msg', ''), e.get('type', 'Exception'), e.get('traceback'))
     return _ERRORS.get(cls, KattaError)(e.get('msg', cls))
@@ -432,6 +447,40 @@ def on(topic):
             _state.current.handlers.append({'topic': topic, 'fn': fn.__name__})
         return fn
     return mark
+
+
+def _route(path):
+    # Why a function that does nothing to the function it is given: the route is read from the file's source by the compile stage
+    # (JUDGE.md 5.1), so the run only has to accept the decorator and hand the function back as it was
+    _name(path, 'the route path')
+
+    def mark(fn):
+        return fn
+    return mark
+
+
+class _App:
+    # Why no attribute at all (`__slots__ = ()`): `app` is one object every service copy shares, so a write such as `app.get = f`
+    # must fail by itself, like on the other SDK objects (see the stores above)
+    __slots__ = ()
+
+    def get(self, path):
+        return _route(path)
+
+    def post(self, path):
+        return _route(path)
+
+    def put(self, path):
+        return _route(path)
+
+    def patch(self, path):
+        return _route(path)
+
+    def delete(self, path):
+        return _route(path)
+
+
+app = _App()
 
 
 class Cache:

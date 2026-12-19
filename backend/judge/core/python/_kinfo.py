@@ -10,7 +10,11 @@ import ast
 _ARROW_CALLS = frozenset(['call', 'db', 'cache', 'publish', 'external', 'on'])
 # the declarations a file kind is made of (JUDGE.md 3.2, 3.3)
 _DECLARATIONS = frozenset(['Table', 'Cache', 'Topic', 'Every', 'key', 'index', 'unique'])
-_KATTA_NAMES = _ARROW_CALLS | _DECLARATIONS
+# `app`, whose methods are the route decorators of a server written like a small FastAPI app (JUDGE.md 3.1)
+_ROUTING = frozenset(['app'])
+_KATTA_NAMES = _ARROW_CALLS | _DECLARATIONS | _ROUTING
+# the route decorators `app` has, as the HTTP method each one names
+_ROUTE_METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete': 'DELETE'}
 
 
 def _literal_str(node):
@@ -176,6 +180,7 @@ class _Info(ast.NodeVisitor):
         self.topics = []
         self.schedules = []
         self.classes = {}
+        self.route_issues = []  # route decorators the compile stage must refuse: { kind: 'path' | 'scope' | 'async', method, line, col, what? }
         self._imports()
 
     def _imports(self):
@@ -236,10 +241,52 @@ class _Info(ast.NodeVisitor):
             return None if self.shadowed(func.value.id) else func.attr
         return None
 
+    def _is_app(self, base):
+        # `app` as imported from katta (`from katta import app`, or `katta.app` after `import katta`), not a name the file made itself
+        if isinstance(base, ast.Name):
+            return not self.shadowed(base.id) and self.names.get(base.id) == 'app'
+        return isinstance(base, ast.Attribute) and base.attr == 'app' and isinstance(base.value, ast.Name) and base.value.id in self.modules and not self.shadowed(base.value.id)
+
+    def _route_decorator(self, dec):
+        # (method, path node or None) when the decorator is `app.get(...)` or any other verb, else None; a decorator written without
+        # its call (`@app.get`) gives a path of None, which is refused as "not a literal path"
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if not (isinstance(target, ast.Attribute) and target.attr in _ROUTE_METHODS and self._is_app(target.value)):
+            return None
+        path = None
+        if isinstance(dec, ast.Call):
+            path = dec.args[0] if dec.args else next((k.value for k in dec.keywords if k.arg == 'path'), None)
+        return _ROUTE_METHODS[target.attr], path
+
+    def _routes(self, node, top):
+        # Why the routes are read here: the compile stage finds a contract function by the route above it (JUDGE.md 5.1), and the
+        # same facts say which route decorators it must refuse. Only a def that is a direct top-level statement serves a route; only a
+        # literal path can be compared with the problem's. An async def still serves its route, and is refused for being async.
+        routes = []
+        for dec in node.decorator_list:
+            found = self._route_decorator(dec)
+            if found is None:
+                continue
+            method, path = found
+            issue = {'method': method, 'line': dec.lineno, 'col': dec.col_offset + 1}
+            if not top:
+                self.route_issues.append({**issue, 'kind': 'scope', 'what': 'class' if isinstance(node, ast.ClassDef) else 'nested'})
+                continue
+            if isinstance(node, ast.AsyncFunctionDef):
+                self.route_issues.append({**issue, 'kind': 'async'})
+            literal = _literal_str(path) if path is not None else None
+            if literal is None:
+                self.route_issues.append({**issue, 'kind': 'path'})
+            else:
+                routes.append({**issue, 'path': literal})
+        return routes
+
     def visit_FunctionDef(self, node):
+        top = self.depth == 0 and id(node) in self.top
+        routes = self._routes(node, top)
         if self.depth == 0 and id(node) in self.load:
             # `branched` marks a def under a module-level if/try/with: it may be one of two alternatives, so only direct ones count towards "defined twice"
-            self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args), 'branched': id(node) not in self.top})
+            self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args), 'branched': id(node) not in self.top, 'routes': routes})
         self.depth += 1
         # Why the arguments (defaults, annotations) are visited before the scope is pushed: they run where the def does, not inside it
         self.visit(node.args)
@@ -292,6 +339,7 @@ class _Info(ast.NodeVisitor):
         # Why only module-level classes: a Table subclass is found where the file defines it; its fields are the class's own body
         if self.depth == 0 and id(node) in self.load:
             self.classes[node.name] = node
+        self._routes(node, False)
         self.generic_visit(node)
 
     def visit_Call(self, node):
@@ -394,5 +442,6 @@ def analyse(tree):
         'topics': info.topics,
         'schedules': info.schedules,
         'sdk': info.sdk,
+        'routeIssues': info.route_issues,
         'branched': info.maybe,
     }

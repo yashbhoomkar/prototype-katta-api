@@ -25,7 +25,12 @@ const GENERIC_ID_PREFIX = 'generic-'
 const SHARE_TOLERANCE = 1e-9
 // `_why` is the one place a judge file says why its figures and scenarios are what they are (JSON has no comments); it is never served (publicJudge lists its fields)
 const TOP_KEYS = ['_why', 'format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'topics', 'generic', 'caps', 'templates', 'correctness', 'scale', 'hldHandler']
-const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds', 'idempotent', 'hld']
+const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds', 'idempotent', 'http', 'hld']
+// the `http` of a function (JUDGE.md 8.1): the endpoint a reader may serve it as
+const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+const HTTP_KEYS = ['method', 'path', 'status', 'errors']
+const PATH_REGEX = /^\/[A-Za-z0-9._~\-/{}]{0,199}$/
+const PATH_PARAM_REGEX = /\{([^{}]*)\}/g
 const CAP_KEYS = ['instances', 'maxInstances', 'replicas', 'shards', 'nodes', 'partitions']
 const TEMPLATE_KINDS = ['service', 'schema', 'cache', 'topic', 'schedule']
 const FAULTS = ['restart_services', 'flush_caches', 'duplicate_delivery', 'external']
@@ -122,6 +127,8 @@ const checkExternals = (obj, fail) => {
 // the contract functions and their shares; returns them by name
 const checkFunctions = (obj, { types, clientIds, fail }) => {
   const functions = new Map()
+  // method and path of every endpoint so far, so two functions never share one
+  const endpoints = new Map()
   if (!Array.isArray(obj.functions) || obj.functions.length === 0) fail('functions', 'must be a non-empty array')
   else {
     if (obj.functions.length > MAX_FUNCTIONS) fail('functions', `must have at most ${MAX_FUNCTIONS} functions`)
@@ -156,12 +163,50 @@ const checkFunctions = (obj, { types, clientIds, fail }) => {
       if (f.hitRatio !== undefined && !(isNum(f.hitRatio) && f.hitRatio >= 0 && f.hitRatio <= 1)) fail(`${p}.hitRatio`, 'must be a number from 0 to 1')
       if (f.workingSet !== undefined && !isPositiveInt(f.workingSet)) fail(`${p}.workingSet`, 'must be a positive integer')
       if (f.ttlFullSeconds !== undefined && !(isNum(f.ttlFullSeconds) && f.ttlFullSeconds > 0)) fail(`${p}.ttlFullSeconds`, 'must be a positive number')
+      if (f.http !== undefined) checkHttp(f, p, endpoints, fail)
       // the HLD judge's profile of the function (JUDGE.md 5.7), generated from the reference by scripts/hld-profiles.js
       if (f.hld !== undefined) checkHldProfile(f.hld, `${p}.hld`, fail)
     })
     if (Math.abs(total - 1) > SHARE_TOLERANCE) fail('functions', `shares must add up to 1 (they add up to ${total})`)
   }
   return functions
+}
+
+// The `http` of one function (JUDGE.md 8.1): { method, path, status, errors: [{ code, status }] }. Why checked: the compile stage matches a reader's route
+// decorators against it, so a path with a name the function does not take, or two functions on one route, could never be served right.
+const checkHttp = (f, p, endpoints, fail) => {
+  const h = f.http
+  const at = `${p}.http`
+  if (!isObject(h)) return fail(at, 'must be { method, path, status, errors }')
+  for (const key of Object.keys(h)) if (!HTTP_KEYS.includes(key)) fail(`${at}.${key}`, 'is not a known field')
+  if (!HTTP_METHODS.includes(h.method)) fail(`${at}.method`, `must be one of ${HTTP_METHODS.join(', ')}`)
+  if (typeof h.path !== 'string' || !PATH_REGEX.test(h.path)) fail(`${at}.path`, 'must be a path that starts with "/"')
+  else {
+    const params = new Set((Array.isArray(f.params) ? f.params : []).map((t) => (typeof t === 'string' ? t.split(':')[0].trim() : '')))
+    const seen = new Set()
+    for (const [, name] of h.path.matchAll(PATH_PARAM_REGEX)) {
+      if (!params.has(name)) fail(`${at}.path`, `has {${name}}, which is not a parameter of ${f.name}`)
+      else if (seen.has(name)) fail(`${at}.path`, `has {${name}} twice`)
+      seen.add(name)
+    }
+    if (h.path.replace(PATH_PARAM_REGEX, '').match(/[{}]/)) fail(`${at}.path`, 'has a brace that is not a {name}')
+    const key = `${h.method} ${h.path}`
+    if (endpoints.has(key)) fail(`${at}`, `${key} is also the endpoint of ${endpoints.get(key)}`)
+    else endpoints.set(key, f.name)
+  }
+  if (!(Number.isInteger(h.status) && h.status >= 200 && h.status <= 299)) fail(`${at}.status`, 'must be a whole number from 200 to 299')
+  if (h.errors !== undefined) {
+    if (!Array.isArray(h.errors)) return fail(`${at}.errors`, 'must be an array of { code, status }')
+    const codes = new Set()
+    h.errors.forEach((e, i) => {
+      const q = `${at}.errors[${i}]`
+      if (!isObject(e) || Object.keys(e).some((k) => k !== 'code' && k !== 'status')) return fail(q, 'must be { code, status }')
+      if (typeof e.code !== 'string' || !NAME_REGEX.test(e.code)) fail(`${q}.code`, `must match ${NAME_REGEX.source}`)
+      else if (codes.has(e.code)) fail(`${q}.code`, `"${e.code}" is used twice`)
+      else codes.add(e.code)
+      if (!(Number.isInteger(e.status) && e.status >= 400 && e.status <= 599)) fail(`${q}.status`, 'must be a whole number from 400 to 599')
+    })
+  }
 }
 
 // An HLD profile (JUDGE.md 5.7): the work one call (or one handled message) does, by kind, as the reference solution does it.
@@ -294,9 +339,28 @@ const checkCorrectness = (obj, { functions, externals, claimId, fail }) => {
       validateSteps(t.steps, p, { functions, externals, fail, called, visible: t.hidden !== true })
     })
     if (!obj.correctness.some((t) => isObject(t) && t.hidden !== true)) fail('correctness', 'must have at least one visible test')
+    checkHttpErrors(obj.correctness, functions, fail)
     // JUDGE.md 8.1: validation names a function that no visible test calls successfully
     for (const name of functions.keys()) if (!called.has(name)) fail('correctness', `no visible test calls ${name} successfully (a call that is expected to fail does not count), so it would have no profile`)
   }
+}
+
+// Every error code a correctness test expects from a function with `http` must be listed in its http.errors, or the status check could not tell which status
+// the problem means for it. Why a walk of its own: the steps are already validated one by one above, so this only reads the pairs "call, then expect {error}".
+const checkHttpErrors = (tests, functions, fail) => {
+  tests.forEach((t, i) => {
+    if (!isObject(t) || !Array.isArray(t.steps)) return
+    t.steps.forEach((step, j) => {
+      if (!isObject(step)) return
+      const next = t.steps[j + 1]
+      const expected = Object.hasOwn(step, 'expect_query') ? step.expect : isObject(next) && Object.hasOwn(step, 'call') && !Object.hasOwn(next, 'expect_query') ? next.expect : undefined
+      const name = Object.hasOwn(step, 'expect_query') ? step.expect_query : step.call
+      const fn = typeof name === 'string' ? functions.get(name) : null
+      if (!fn || !isObject(fn.http) || !isErrorExpect(expected) || typeof expected.error !== 'string') return
+      const listed = Array.isArray(fn.http.errors) ? fn.http.errors : []
+      if (!listed.some((e) => isObject(e) && e.code === expected.error)) fail(`correctness[${i}].steps[${j}]`, `expects the error "${expected.error}" from ${name}, which functions[].http.errors of ${name} does not list`)
+    })
+  })
 }
 
 // One chaos test (JUDGE.md 8.10): its events, its traffic shape and its pass criteria. Why every field is checked here: a typo in an event would leave a test that
