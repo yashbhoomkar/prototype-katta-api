@@ -4,9 +4,9 @@
 // and returns the verdict. It lives in core/ so the browser's Run and the server's Submit cannot differ; the host (the
 // Python side) is passed in, because it is the one thing that differs between them.
 const { judgeSubmission } = require('./submission')
-const { buildLayout, makeAllow, ENGINE_KIND, topicMode } = require('./parts')
-const { classifyParts, shapeErrors, wiringErrors } = require('./compile')
-const { resolveEndpoints, routedBy } = require('./endpoints')
+const { buildLayout, makeAllow, engineParts } = require('./parts')
+const { classifyParts } = require('./compile')
+const { isHttpProblem, checkCompiled, runnable, endpointStates, incompleteMessage } = require('./partial')
 const { buildResult } = require('./verdict')
 const { runScaleStage } = require('./scaleStage')
 const { genericTests } = require('./generic')
@@ -44,7 +44,8 @@ const prepareSteps = (steps, functions) =>
 //            the simulator's capacity model and defaults too (JUDGE.md 8.6)
 //   phase:   'hld' judges the canvas alone (host may be null, files are ignored), 'lld' always judges the code, undefined keeps the old guess from the files (JUDGE.md 5.7)
 //   options: engine limits, for tests
-// Returns { phase, verdict, stage, message, passed, total, hiddenPassed, results, hints, errors?, failed?, described?, scale?, parts? }:
+// Returns { phase, verdict, stage, message, passed, total, hiddenPassed, results, hints, errors?, failed?, described?, scale?, parts?, endpoints? }:
+//   endpoints: for an lld judge of a problem whose functions all have `http` (JUDGE.md 5.8): [{ name, method, path, state, passed, total }], from the visible tests only
 //   passed and total count the visible tests only, and hiddenPassed is whether every hidden test passed (false when they did not
 //   run: in Run, or after a visible test failed), so nothing here depends on how many hidden tests there are (JUDGE.md 7.2).
 const judgeDesign = async (host, { judge, canvas, files, mode, phase, lookup, options = {} }) => {
@@ -88,60 +89,59 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
     return judgeHld({ judge, canvas, lookup, mode, visible, toCode, hints: cls.hints })
   }
 
-  // the parts the engine builds a world from: one per file in use (parts running one file are copies of one service), and the problem's outside services
-  const parts = []
-  for (const [stem, nodes] of layout.byStem) {
-    const n = nodes[0]
-    if (typeof sources[n.file] !== 'string') continue
-    parts.push({ name: stem, kind: ENGINE_KIND[n.kind], ...(n.kind === 'schema' && { store: n.block }), ...(n.kind === 'topic' && { mode: topicMode(n.block) }) })
-  }
-  for (const e of judge.externals || []) parts.push({ name: e.name, kind: 'external', mock: e.mock })
+  const parts = engineParts(layout, sources, judge)
 
   // the same rule function for the static check and for every call at run time (JUDGE.md 5.2)
   const allow = makeAllow(layout, externals)
   const functions = new Map((judge.functions || []).map((f) => [f.name, f]))
-  const scenarios = [...visible, ...hidden].map((t) => ({ id: t.id, title: t.title, hidden: t.hidden === true, steps: prepareSteps(t.steps, functions) }))
+  // Why the endpoint rules only for an lld judge of a problem with `http`: a problem without routes, or a judge that was not told the phase, behaves as it always did (JUDGE.md 5.8)
+  const endpoints = phase === 'lld' && isHttpProblem(judge)
+  // Why only Run is partial: Submit judges the whole design, so an endpoint not written is a Compile Error there (JUDGE.md 5.1)
+  const partial = endpoints && mode === 'run'
+  // Why the scenarios and the facts are read after the compile: which tests can run depends on which endpoints are written, and only the compiled files say
+  let scenarios = [...visible, ...hidden].map((t) => ({ id: t.id, title: t.title, hidden: t.hidden === true, steps: prepareSteps(t.steps, functions) }))
 
   // Compile, then wiring: both need what Python read from the files, which first exists once they are compiled (each file is
   // parsed once, and the facts are shared by every check below). They end the job before any test runs.
   // Why a Map that afterCompile fills: the engine is built before the files are compiled, and only the compiled files say which function serves which
-  // route (endpoints.js), so the engine is given the Map now and reads it when it runs
+  // route (endpoints.js), so the engine is given the Map now and reads it when it runs. The same for `skip`, the parts a partial run does not load.
   const routes = new Map()
+  const skip = new Set()
+  let unwritten = null
   const afterCompile = (compile) => {
-    // Why problems in files no part uses are only hints: JUDGE.md 5.1 says an unused file is a hint, not an error, so a leftover
-    // draft that does not parse (or a stray json.py) must not stop a design that does not use it. They are read with the others
-    // (one compile, nothing run twice), taken out of the errors here, and told to the reader on the file's own hint. `compile` is
-    // changed in place because the job ends on `!compile.ok` after this hook, which must now see only the used files' errors.
-    const blocking = []
-    for (const e of compile.errors) {
-      const hint = e.file !== undefined && !cls.used.has(e.file) ? cls.hints.find((h) => h.file === e.file) : null
-      if (!hint) blocking.push(e)
-      else if (!hint.problem) Object.assign(hint, { problem: e.message, line: e.line, col: e.col, message: `${e.file} is not used by any part, and it has a problem (${e.message}, line ${e.line})` })
+    const c = checkCompiled({ compile, layout, cls, extra, judge, sources, allow, externals, endpoints, partial })
+    unwritten = c.unwritten
+    if (c.stop) return c.stop
+    for (const [part, fns] of c.routes) routes.set(part, fns)
+    for (const s of c.skip || []) skip.add(s)
+    // Why only the tests that call written endpoints: a test that calls one that is not written cannot pass, and it is not the reader's fault yet (JUDGE.md 5.8)
+    if (unwritten && unwritten.size > 0 && partial) {
+      const ok = new Set(runnable(visible, unwritten).map((t) => t.id))
+      scenarios = scenarios.filter((s) => ok.has(s.id))
     }
-    compile.errors = blocking
-    compile.ok = blocking.length === 0
-    const compileErrors = [...cls.errors, ...extra, ...compile.errors.map((e) => ({ code: 'compile', ...e })), ...shapeErrors(layout, compile.info, judge)]
-    if (compileErrors.length) return { stage: 'static', verdict: 'Compile Error', errors: compileErrors }
-    const wiring = wiringErrors(layout, compile.info, judge, allow, sources, externals)
-    if (wiring.length) return { stage: 'static', verdict: 'Wiring Error', errors: wiring }
-    // the one answer of "which function serves create_link", handed to the run, so the run calls what the static checks accepted
-    for (const [part, fns] of routedBy(resolveEndpoints(layout, compile.info, judge).served)) routes.set(part, fns)
     return null
   }
 
   const r = await judgeSubmission(host, {
     files: sources,
     parts,
-    scenarios,
+    // Why a getter: afterCompile narrows the list, and the job reads it only after that hook has run
+    get scenarios() {
+      return scenarios
+    },
     contract: { types: judge.types || {} },
-    options: { ...options, allow, routes },
+    options: { ...options, allow, routes, skip },
     afterCompile,
     skipHiddenAfterFailure: true
   })
   // The scale stages run only when every test passed, so buildResult calls this at the last step and not before (JUDGE.md 7.1); the profiles come from
   // the traces of the scenarios that just ran, so nothing runs twice
   const scaleStage = () => runScaleStage({ results: r.scenarios, visible, hidden, judge, mode, canvas, layout, lookup, onProfiles: options.onProfiles || null })
-  return buildResult({ r, mode, visible, hidden, layout, hints: cls.hints, options, scaleStage })
+  // Why the verdict is asked to be Incomplete here and not guessed by the caller: only this function knows how many of the tests ran and which endpoints wait
+  const ran = r.scenarios.filter((x) => x.status !== 'skipped').length
+  const incomplete = partial && unwritten && unwritten.size > 0 ? incompleteMessage(judge, unwritten, ran, visible.length) : null
+  const result = buildResult({ r, mode, visible, hidden, layout, hints: cls.hints, options, scaleStage, incomplete })
+  return endpoints ? { ...result, endpoints: endpointStates(judge, visible, r.scenarios, unwritten) } : result
 }
 
 module.exports = { judgeDesign }

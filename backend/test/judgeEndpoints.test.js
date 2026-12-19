@@ -3,30 +3,10 @@
 // and the run must call what the static checks accepted; every test runs a whole design through judgeDesign, the way Submit does.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const path = require('path')
-const { loadArticles } = require('../services/articleStore')
-const { loadProblems } = require('../services/problemStore')
-const { loadJudges } = require('../services/judgeStore')
 const { publicJudge, validateJudge } = require('../models/Judge')
 const { judge: runJudge } = require('./judgeKit')
 const { runDesign } = require('./calibration/kit')
-const url = require('./calibration/urlShortener')
-
-const contentRoot = path.join(__dirname, '..', '..', 'content')
-const judgeStore = loadJudges(path.join(contentRoot, 'judges'), loadProblems(path.join(contentRoot, 'problems'), loadArticles(path.join(contentRoot, 'articles'))))
-const judgeFile = () => structuredClone(judgeStore.bySlug.get('url-shortener').data)
-
-const REDIRECT = url.SOURCES['redirect_service.py']
-const LINKS = url.SOURCES['link_service.py']
-
-// the reference written as a server: routes, other function names, the parameters of create in another order, and HTTPException with the problem's statuses
-const SERVER_REDIRECT = REDIRECT.replace('import db, cache, now, UserError', 'import db, cache, now, app, HTTPException')
-  .replace('def open_link(code):', '@app.get("/links/{code}")\ndef fetch_target(code):')
-  .replace('UserError("not_found")', 'HTTPException(404, "not_found")')
-  .replace('UserError("gone")', 'HTTPException(410, "gone")')
-const SERVER_LINKS = LINKS.replace('import db, new_id, now, UserError', 'import db, new_id, now, app, HTTPException')
-  .replace('def create_link(url, alias, expires_in_s, idempotency_key):', '@app.post("/links")\ndef make_short_link(idempotency_key, expires_in_s, alias, url):')
-  .replace('UserError("alias_taken")', 'HTTPException(409, "alias_taken")')
+const { judgeFile, url, REDIRECT, LINKS, SERVER_REDIRECT, SERVER_LINKS } = require('./endpointKit')
 
 // the full judge file and the reference design with some files changed; `edit` changes the judge file (a fresh copy every time)
 const run = (changes = {}, edit) => {

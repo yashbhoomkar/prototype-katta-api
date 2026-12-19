@@ -38,6 +38,18 @@ _BRANCHING = tuple(t for t in (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
+def _is_empty(body):
+    # Why a fact read here and not guessed in JS: "not written yet" is the one question the endpoint check asks of a body, and only the ast knows
+    # whether it holds more than a docstring, `pass` or `...` (what a reader leaves while they are still planning the function)
+    for stmt in body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and (isinstance(stmt.value.value, str) or stmt.value.value is Ellipsis):
+            continue
+        return False
+    return True
+
+
 def _load_time(body):
     # Why this walk: a def or an import inside a module-level `if`, `try` or `with` runs when the file loads just like one
     # at the top, so it must be seen; function and class bodies are another scope and are not entered. Statement nodes only,
@@ -286,7 +298,7 @@ class _Info(ast.NodeVisitor):
         routes = self._routes(node, top)
         if self.depth == 0 and id(node) in self.load:
             # `branched` marks a def under a module-level if/try/with: it may be one of two alternatives, so only direct ones count towards "defined twice"
-            self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args), 'branched': id(node) not in self.top, 'routes': routes})
+            self.defs.append({'name': node.name, 'line': node.lineno, 'params': _params(node.args), 'branched': id(node) not in self.top, 'routes': routes, 'empty': _is_empty(node.body)})
         self.depth += 1
         # Why the arguments (defaults, annotations) are visited before the scope is pushed: they run where the def does, not inside it
         self.visit(node.args)
