@@ -129,7 +129,8 @@ const fitOf = (layout, stem, profile) => {
 
 // Builds the HLD profiles of a design: one class per contract function (traffic from the problem), and one handler class per consumer of a topic the
 // functions publish to. Returns { raws, facts, declared, problems }.
-const hldProfiles = ({ judge, layout }) => {
+// plain: the reader pressed the design button (phase 'hld'), so no message here may talk about writing code
+const hldProfiles = ({ judge, layout, plain = false }) => {
   const raws = new Map()
   const facts = new Map()
   const problems = []
@@ -164,7 +165,7 @@ const hldProfiles = ({ judge, layout }) => {
     const pick = scored[0].stem
     taken.set(pick, (taken.get(pick) || 0) + 1)
     servedFor.set(f.client, mine.add(pick))
-    if (candidates.length > 1) picks.push({ code: 'hld_server_pick', part: layout.byStem.get(pick)[0].id, message: `${label} was judged as handled by ${nameOf(layout.byStem.get(pick)[0])}; once you write code, your services decide` })
+    if (candidates.length > 1) picks.push({ code: 'hld_server_pick', part: layout.byStem.get(pick)[0].id, message: `${label} was judged as handled by ${nameOf(layout.byStem.get(pick)[0])}${plain ? '' : '; once you write code, your services decide'}` })
     const servers = layout.byStem.get(pick)
     const raw = newRaw(f.name, 'call', pick, f.name)
     const out = layProfile({ raw, layout, servers, profile, label, facts })
@@ -196,10 +197,10 @@ const hldProfiles = ({ judge, layout }) => {
 // Judges a design on its canvas alone (JUDGE.md 5.7). toCode: the parts whose code is still to write, named on the result.
 // Returns a result in judge.js's shape. Verdicts: Design Error (the canvas can't carry a function), Doesn't Scale, Not Fault Tolerant, Design Accepted.
 // Why never Accepted: Accepted means working code (owner, 2026-12-16); a design that passes here has passed the scale tests, not the correctness ones.
-const judgeHld = ({ judge, canvas, lookup, mode, visible, toCode = [], hints = [] }) => {
+const judgeHld = ({ judge, canvas, lookup, mode, visible, toCode = [], hints = [], plain = false }) => {
   const c = hldCanvas(canvas, lookup)
   const layout = buildLayout(c, lookup)
-  const { raws, facts, declared, problems, picks } = hldProfiles({ judge, layout })
+  const { raws, facts, declared, problems, picks } = hldProfiles({ judge, layout, plain })
   hints = [...hints, ...picks]
   const base = { stage: 'design', passed: 0, total: visible.length, hiddenPassed: false, results: [], hld: true, toCode }
   if (problems.length) return { ...base, verdict: 'Design Error', message: problems[0].message, errors: problems, hints }

@@ -9,10 +9,10 @@ const { isObject } = require('../core/values')
 // job, the step 1 shape: { files, parts, scenarios, contract?, options? }: the runtime and its escape tests drive the engine directly with it
 const validJob = (job) => job && typeof job === 'object' && job.files && typeof job.files === 'object' && Array.isArray(job.parts) && Array.isArray(job.scenarios)
 
-// job, the API's shape (JUDGE.md 6.1, step 4): { mode, canvas, files, judge, lookup }. `lookup` is the components the canvas uses as [id, spec] pairs: a Map does not
+// job, the API's shape (JUDGE.md 6.1, step 4): { mode, phase?, canvas, files, judge, lookup }. `lookup` is the components the canvas uses as [id, spec] pairs: a Map does not
 // cross JSON, and the runner has no components file of its own (a read-only file system and no secrets), so the API sends just what this design needs
 const validDesignJob = (job) =>
-  isObject(job) && (job.mode === 'run' || job.mode === 'submit') && isObject(job.canvas) && isObject(job.files) && isObject(job.judge) && Array.isArray(job.lookup)
+  isObject(job) && (job.mode === 'run' || job.mode === 'submit') && (job.phase === undefined || job.phase === 'hld' || job.phase === 'lld') && isObject(job.canvas) && isObject(job.files) && isObject(job.judge) && Array.isArray(job.lookup)
 
 // Why propsByKey is rebuilt here: it is a Map (so a reader-chosen key like "constructor" cannot hit Object.prototype) and JSON cannot carry one; the rest of a
 // spec is plain data, so the scale stage sees exactly what services/componentStore.js built
@@ -34,7 +34,7 @@ const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) =>
   try {
     // a design job is judged by the same function as the browser's Run (JUDGE.md 5), in the mode the API asked for; the step 1 shape stays for the runtime tests
     const result = design
-      ? await judgeDesign(host, { judge: job.judge, canvas: job.canvas, files: job.files, mode: job.mode, lookup: toLookup(job.lookup) })
+      ? await judgeDesign(host, { judge: job.judge, canvas: job.canvas, files: job.files, mode: job.mode, phase: job.phase, lookup: toLookup(job.lookup) })
       : await judgeSubmission(host, job)
     result.ms = Date.now() - started // for us only; never shown to a reader (JUDGE.md 9.2)
     return result

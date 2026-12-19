@@ -116,3 +116,16 @@ test('order-status: each call is judged on the server the reference runs it on',
   const parts = Object.fromEntries([...hldProfiles({ judge, layout }).raws].map(([k, r]) => [k, r.part]))
   assert.deepEqual(parts, { get_status: 'customer_service', get_history: 'customer_service', place_order: 'customer_service', update_status: 'courier_service', 'handler:notifier.handle': 'notifier' })
 })
+
+// Intent: JUDGE.md 5.7. phase 'hld' is the design button: it judges the canvas whatever files exist, with no host, and never tells the reader to write code.
+// Why the reference's own files: that is a design with complete code, which the old guess would have sent to the code judge.
+test("phase 'hld' judges the canvas of a fully coded reference without a host and says nothing about code", async () => {
+  const { canvas, files } = loadSolution('paste-bin')
+  for (const mode of ['run', 'submit']) {
+    const r = await judgeDesign(null, { judge: paste, canvas: structuredClone(canvas), files, mode, phase: 'hld', lookup })
+    assert.equal(r.phase, 'hld')
+    assert.equal(r.verdict, 'Design Accepted', `${mode}: ${r.message}`)
+    assert.deepEqual(r.toCode, [])
+    assert.doesNotMatch([r.message, ...r.hints.map((h) => h.message)].join(' '), /code/i)
+  }
+})

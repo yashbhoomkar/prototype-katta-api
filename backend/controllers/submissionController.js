@@ -79,7 +79,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
   const postSubmission = async (req, res) => {
     const { slug } = req.params
     const userId = req.user._id
-    const { canvas, files, clientId, fromSolution = false } = req.body || {}
+    const { canvas, files, clientId, fromSolution = false, phase } = req.body || {}
     if (typeof clientId !== 'string' || !CLIENT_ID_REGEX.test(clientId)) return res.status(400).json({ error: 'clientId must be a UUID' })
     // lower case so one UUID in two spellings cannot be two submissions
     const client = clientId.toLowerCase()
@@ -90,6 +90,9 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
     // WHY refused and not coerced: a flag that is "yes" or 1 is a page bug, and storing it as false would quietly turn a solution-assisted solve into a clean one;
     // WHY before the canvas and files are validated: it is a type check, so a page that sends a bad flag does not cost the server a 640 KB validation first
     if (typeof fromSolution !== 'boolean') return res.status(400).json({ error: 'fromSolution must be true or false' })
+
+    // WHY refused and not ignored: a misspelt phase would quietly judge the other half of the problem; a type check, so it runs before the big validations. Absent is fine (old pages)
+    if (phase !== undefined && phase !== 'hld' && phase !== 'lld') return res.status(400).json({ error: 'phase must be "hld" or "lld"' })
 
     const checkedCanvas = validateCanvas(canvas, lookup)
     if (checkedCanvas.error) return res.status(400).json({ error: checkedCanvas.error })
@@ -109,7 +112,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
 
     let row
     try {
-      row = await Submission.create({ userId, problem: slug, clientId: client, status: 'queued', pending: true, canvas: checkedCanvas.text, files: checkedFiles.text, fromSolution: fromSolution || matchesSolution(slug, checkedCanvas.text, checkedFiles.text), createdAt: new Date(now()) })
+      row = await Submission.create({ userId, problem: slug, clientId: client, status: 'queued', pending: true, canvas: checkedCanvas.text, files: checkedFiles.text, fromSolution: fromSolution || matchesSolution(slug, checkedCanvas.text, checkedFiles.text), ...(phase && { phase }), createdAt: new Date(now()) })
     } catch (err) {
       if (!err || err.code !== 11000) throw err
       // which unique index lost tells what happened: (userId, clientId) means a retry of this very request raced the first one; userId alone is the pending index
@@ -140,11 +143,11 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
   const listSubmissions = async (req, res) => {
     const rows = await Submission.find(
       { userId: req.user._id, problem: req.params.slug },
-      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, solvedWithSolution: 1 },
+      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, solvedWithSolution: 1, phase: 1 },
     ).sort({ createdAt: -1 }).limit(MAX_PER_PROBLEM).lean()
     res.status(200).json({
       submissions: rows.map((r) => ({
-        id: String(r._id), status: r.status, verdict: r.verdict ?? null, passed: r.passed ?? null, total: r.total ?? null, hiddenPassed: r.hiddenPassed ?? null, score: r.score ?? null, solvedWithSolution: r.solvedWithSolution === true, createdAt: r.createdAt,
+        id: String(r._id), status: r.status, verdict: r.verdict ?? null, passed: r.passed ?? null, total: r.total ?? null, hiddenPassed: r.hiddenPassed ?? null, score: r.score ?? null, solvedWithSolution: r.solvedWithSolution === true, phase: r.phase ?? null, createdAt: r.createdAt,
       })),
     })
   }
@@ -158,7 +161,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
     if (!OBJECT_ID.test(id)) return res.status(404).json({ error: 'Submission not found' })
     const row = await Submission.findOne(
       { _id: id, userId: req.user._id, problem: slug },
-      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, finishedAt: 1, solvedWithSolution: 1 },
+      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, finishedAt: 1, solvedWithSolution: 1, phase: 1 },
     ).lean()
     if (!row) return res.status(404).json({ error: 'Submission not found' })
     if (row.status !== 'done') return res.status(200).json({ submission: { id: String(row._id), status: row.status, createdAt: row.createdAt } })
@@ -166,7 +169,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
     // deleted between the two reads (an account deletion, or trimming)
     if (!body) return res.status(404).json({ error: 'Submission not found' })
     const head = JSON.stringify({
-      id: String(row._id), status: 'done', verdict: row.verdict, passed: row.passed, total: row.total, hiddenPassed: row.hiddenPassed, score: row.score ?? null, solvedWithSolution: row.solvedWithSolution === true, createdAt: row.createdAt, finishedAt: row.finishedAt,
+      id: String(row._id), status: 'done', verdict: row.verdict, passed: row.passed, total: row.total, hiddenPassed: row.hiddenPassed, score: row.score ?? null, solvedWithSolution: row.solvedWithSolution === true, phase: row.phase ?? null, createdAt: row.createdAt, finishedAt: row.finishedAt,
     })
     // `result` is a JSON object text (stage, message, results, ...): its braces come off so its fields sit beside the head's, flat for the page
     const inner = body.result ? body.result.slice(1, -1) : ''

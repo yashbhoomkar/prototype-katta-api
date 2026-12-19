@@ -54,6 +54,8 @@ const submissionSchema = new mongoose.Schema({
   // WHY a stored field and not "Accepted and fromSolution" worked out on every read: the reads (profile, marks) filter and group on it, and the counters are written once
   // at the end of the row, so one decision made there stays the same however the rules of the page change later
   solvedWithSolution: { type: Boolean },
+  // which button the reader pressed: 'hld' judges the design alone, 'lld' the code (JUDGE.md 5.7); absent on rows from before the buttons, which the judge then treats as the old guess
+  phase: { type: String, enum: ['hld', 'lld'] },
   verdict: { type: String, enum: VERDICTS },
   finishedAt: { type: Date },
   // visible tests only, so a reader cannot count the hidden ones (JUDGE.md 7.2)

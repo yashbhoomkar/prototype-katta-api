@@ -437,7 +437,12 @@ Shown on every result, never changing the verdict:
 Added 2026-12-19 (owner: "for the HLD only judge, look at the current live tech.katta.cc judge"; then "take your calls").
 tech.katta.cc judges a canvas with no code; this does the same here, with the code judge's own scale tests.
 
-- **When:** some part is described but not coded, or no part has code at all (a service equal to its template is not
+- **The caller says which (`phase`).** `judgeDesign` takes `phase: 'hld' | 'lld'`. `'hld'` is the design button: it always runs
+  this judge, whatever files exist, needs no Python host (the browser can skip loading it), and says nothing about writing code
+  (no "still to code" list). `'lld'` is the code button: it never runs this judge, so a part with no code is the Compile Error of
+  §5.1, not a design verdict. With no `phase` the guess below applies, so old clients work. Any other value throws, as `mode` does.
+  Every result carries the `phase` that was judged.
+- **When (no `phase` given):** some part is described but not coded, or no part has code at all (a service equal to its template is not
   code; a canvas with no part that takes code, such as the callers a problem opens with, counts too, so it is a
   `Design Error` and not a Compile Error). A half-coded design with no descriptions keeps the code judge's Compile Errors ("x has no file yet").
 - **Profiles:** each contract function's `hld` in the judge file (and `hldHandler` for a topic's consumers): what the
@@ -1254,6 +1259,11 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 
 - A deploy or a runner restart needs no special handling: `queued` rows wait in the API, and `running` rows come back
   through the lease watchdog (§6.1).
+- **The `phase` of a submission** (`hld` or `lld`, absent on older rows) is stored as sent and handed to the judge; the
+  replay rules of `clientId` ignore it. **The HLD mark:** `GET /me/progress` gains `hldAccepted: { <slug>: <time> }` and
+  `GET /me/progress/problems/:slug` gains `hldAcceptedAt` (or `null`): the `finishedAt` of the earliest submission with verdict
+  `Design Accepted` or `Accepted`, read from the same index, so no migration. `accepted` / `acceptedAt` still mean code Accepted only,
+  and nothing about the solved counts changes.
 - **The Accepted mark is read from the submissions, not stored on the tick.** A problem is Accepted for a reader when
   they have a `done` submission with verdict Accepted; its time is that submission's `finishedAt`. `GET /me/progress`
   gains a separate map, `accepted: { <slug>: <time> }`, beside the ticks (so `problems` still holds ticks only), and
@@ -1288,8 +1298,8 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
 | `PUT /me/problems/:slug/workspace/files` | Body `{ files, version }`; returns `{ files: { doc, version, updatedAt } }` | Autosave, same rules as the other halves. Body limit 512 KB (200 KB of files, doubled at worst by JSON escaping since control characters are refused (§9.1), and the rest of
 the body) |
 | `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId }`; returns `202 { submission: { id, status: "queued" } }` | Signed in, `Origin` checked. 10 a minute and 100 a day per reader, counted only when a submission is inserted (§6.1, order of checks). Judged in the background, so no request waits for the queue; `503 judge_busy` when the queue is full. `clientId` (a UUID the page makes per press of Submit) is unique per reader, so a retried request returns the same submission instead of judging twice. Body limit 640 KB (a 63 KB canvas, the files as above, and the rest) |
-| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, hiddenPassed, score, createdAt }] }` (`passed` and `total` count visible tests only) | Newest first, at most 50 |
-| `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `canvas`, `files` and the results as stored (never `ms`) | Only the reader's own. The page polls it once a second until `done` |
+| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, verdict, passed, total, hiddenPassed, score, phase, createdAt }] }` (`passed` and `total` count visible tests only) | Newest first, at most 50 |
+| `GET /me/problems/:slug/submissions/:id` | `{ submission }` with `status` (`queued`, `running`, `done`), and when done the verdict, `phase` (`null` on rows from before it), `canvas`, `files` and the results as stored (never `ms`) | Only the reader's own. The page polls it once a second until `done` |
 
 The workspace `GET` returns the `files` half too.
 

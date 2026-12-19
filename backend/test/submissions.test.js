@@ -428,7 +428,7 @@ test('the list is newest first, at most 50, the reader\'s own rows for this prob
   const { submissions } = await (await list(url, cookie)).json()
   assert.equal(submissions.length, 50)
   assert.equal(submissions[0].verdict, 'Accepted')
-  assert.deepEqual(Object.keys(submissions[0]), ['id', 'status', 'verdict', 'passed', 'total', 'hiddenPassed', 'score', 'solvedWithSolution', 'createdAt'])
+  assert.deepEqual(Object.keys(submissions[0]), ['id', 'status', 'verdict', 'passed', 'total', 'hiddenPassed', 'score', 'solvedWithSolution', 'phase', 'createdAt'])
   assert.deepEqual(submissions[0].score, { maxRps: 800, headroom: 2, atLeastMax: false, bottleneck: 'orders_db' })
   const times = submissions.map((s) => Date.parse(s.createdAt))
   assert.deepEqual([...times].sort((a, b) => b - a), times)
@@ -756,8 +756,8 @@ test('GET /me/progress has an accepted map beside the ticks, and the problem rea
   const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
   const cookie = await signIn(url)
   const before = await (await call(url, 'GET', '/progress', { cookie })).json()
-  assert.deepEqual(before, { articles: {}, problems: {}, accepted: {}, solvedWithSolution: [] })
-  assert.deepEqual(await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json(), { status: null, acceptedAt: null, solvedWithSolution: false })
+  assert.deepEqual(before, { articles: {}, problems: {}, accepted: {}, solvedWithSolution: [], hldAccepted: {} })
+  assert.deepEqual(await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json(), { status: null, acceptedAt: null, solvedWithSolution: false, hldAcceptedAt: null })
   const first = await submitAndFinish(url, cookie)
   const second = await submitAndFinish(url, cookie)
   const progress = await (await call(url, 'GET', '/progress', { cookie })).json()
@@ -770,10 +770,10 @@ test('GET /me/progress has an accepted map beside the ticks, and the problem rea
   assert.deepEqual(after.problems, {})
   assert.equal(after.accepted[SLUG], first.finishedAt)
   const one = await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json()
-  assert.deepEqual(one, { status: null, acceptedAt: first.finishedAt, solvedWithSolution: false })
+  assert.deepEqual(one, { status: null, acceptedAt: first.finishedAt, solvedWithSolution: false, hldAcceptedAt: first.finishedAt })
   // another reader has none of it
   const bob = await signIn(url, 'good-bob')
-  assert.deepEqual(await (await call(url, 'GET', '/progress', { cookie: bob })).json(), { articles: {}, problems: {}, accepted: {}, solvedWithSolution: [] })
+  assert.deepEqual(await (await call(url, 'GET', '/progress', { cookie: bob })).json(), { articles: {}, problems: {}, accepted: {}, solvedWithSolution: [], hldAccepted: {} })
 })
 
 // Intent: without a judge an app answers exactly what it always did, so no existing client sees a new field
@@ -1235,4 +1235,73 @@ test('trimming past 50 rows keeps the earliest Accepted and the earliest clean A
   assert.equal(rows[0].solvedWithSolution, true, 'the earliest Accepted is kept')
   assert.equal(rows[1].verdict, 'Accepted', 'so is the earliest clean one')
   assert.ok(rows[1].solvedWithSolution !== true)
+})
+
+// ---- the phase: which button the reader pressed (JUDGE.md 5.7, 10) ----
+
+// Intent: the page says hld or lld, anything else is refused before any validation or quota, and the word is stored, handed to the runner and read back
+test('Submit takes an optional phase (hld or lld), refuses any other value, stores it, sends it to the runner and returns it in both reads', async (t) => {
+  const runner = fakeRunner((req) => ({ status: 'done', attempt: req.attempt, result: { ...acceptedResult(), verdict: 'Design Accepted' } }))
+  const { url } = await start(t, { runner, limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  for (const bad of ['HLD', 'code', 1, null, {}]) {
+    const res = await submit(url, cookie, body({ phase: bad }))
+    assert.equal(res.status, 400, JSON.stringify(bad))
+    assert.match((await res.json()).error, /phase/)
+  }
+  assert.equal(await Submission.countDocuments({}), 0, 'a refused request inserts nothing')
+  const hld = await (await submit(url, cookie, body({ phase: 'hld' }))).json()
+  const one = await finished(url, cookie, hld.submission.id)
+  assert.equal(one.phase, 'hld')
+  const lld = await (await submit(url, cookie, body({ phase: 'lld' }))).json()
+  await finished(url, cookie, lld.submission.id)
+  const old = await (await submit(url, cookie)).json()
+  const oldOne = await finished(url, cookie, old.submission.id)
+  assert.equal(oldOne.phase, null, 'no phase sent, none stored: the old guess')
+  assert.deepEqual(runner.calls.map((c) => c.request.job.phase), ['hld', 'lld', undefined])
+  assert.deepEqual((await (await list(url, cookie)).json()).submissions.map((r) => r.phase).reverse(), ['hld', 'lld', null])
+  assert.deepEqual((await Submission.find({}).sort({ createdAt: 1 }).lean()).map((r) => r.phase), ['hld', 'lld', undefined])
+})
+
+// Intent: the replay rule of JUDGE.md 6.1 does not care about the phase: a known clientId answers with the first submission, whatever phase the retry carries
+test('a replayed clientId returns the first submission whatever phase the retry carries', async (t) => {
+  const { url } = await start(t, { limits: { perMinute: 100, perDay: 100 } })
+  const cookie = await signIn(url)
+  const b = body({ phase: 'hld' })
+  const first = await (await submit(url, cookie, b)).json()
+  const again = await submit(url, cookie, { ...b, phase: 'lld' })
+  assert.equal(again.status, 202)
+  assert.equal((await again.json()).submission.id, first.submission.id)
+  assert.equal(await Submission.countDocuments({}), 1)
+})
+
+// Intent: hldAcceptedAt is the time of the earliest Design Accepted or Accepted, from the submissions like acceptedAt; a failed design does not set it and acceptedAt stays code only
+test('hldAcceptedAt is set by Design Accepted and by Accepted, not by a failed one, and acceptedAt and the solved list do not move for a design pass', async (t) => {
+  const { url } = await start(t)
+  const cookie = await signIn(url)
+  const ada = await userOf('good')
+  const seed = (n, extra) => Submission.create({ userId: ada._id, problem: SLUG, clientId: uuid(), status: 'done', canvas: '{}', files: '{}', createdAt: new Date(2026, 0, n), finishedAt: new Date(2026, 0, n), ...extra })
+  const read = async () => ({
+    one: await (await call(url, 'GET', `/progress/problems/${SLUG}`, { cookie })).json(),
+    all: await (await call(url, 'GET', '/progress', { cookie })).json(),
+  })
+  let r = await read()
+  assert.equal(r.one.hldAcceptedAt, null)
+  assert.deepEqual(r.all.hldAccepted, {})
+  await seed(1, { verdict: "Doesn't Scale", phase: 'hld' })
+  await seed(2, { verdict: 'Design Error', phase: 'hld' })
+  r = await read()
+  assert.equal(r.one.hldAcceptedAt, null, 'a failed design is not a mark')
+  assert.deepEqual(r.all.hldAccepted, {})
+  await seed(5, { verdict: 'Design Accepted', phase: 'hld' })
+  r = await read()
+  assert.equal(r.one.hldAcceptedAt, new Date(2026, 0, 5).toISOString())
+  assert.deepEqual(r.all.hldAccepted, { [SLUG]: new Date(2026, 0, 5).toISOString() })
+  assert.equal(r.one.acceptedAt, null, 'acceptedAt is code Accepted only')
+  assert.deepEqual(r.all.accepted, {})
+  assert.deepEqual(r.all.solvedWithSolution, [])
+  await seed(3, { verdict: 'Accepted', phase: 'lld' })
+  r = await read()
+  assert.equal(r.one.hldAcceptedAt, new Date(2026, 0, 3).toISOString(), 'an earlier Accepted is the earliest pass of the design too')
+  assert.equal(r.one.acceptedAt, new Date(2026, 0, 3).toISOString())
 })

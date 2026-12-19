@@ -2,7 +2,7 @@
 const Progress = require('../models/Progress')
 const { STATUSES } = require('../models/Progress')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
-const { acceptedMarks, acceptedInfo } = require('../services/accepted')
+const { acceptedMarks, acceptedInfo, hldMarks, hldAcceptedAt } = require('../services/accepted')
 
 // the URL says "articles" or "problems", the stored kind is singular; one table so the two never drift
 const KINDS = { articles: 'article', problems: 'problem' }
@@ -16,9 +16,10 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
   // one query returns every tick, so a list page needs one call instead of one per row
   const getProgress = async (req, res) => {
     // both reads start together: they are independent, so a list page waits for the slower of the two, not the sum
-    const [rows, accepted] = await Promise.all([
+    const [rows, accepted, hld] = await Promise.all([
       Progress.find({ userId: req.user._id }, { _id: 0, kind: 1, slug: 1, status: 1, at: 1 }).lean(),
       withAccepted ? acceptedMarks(req.user._id) : null,
+      withAccepted ? hldMarks(req.user._id) : null,
     ])
     const result = { articles: {}, problems: {} }
     for (const { kind, slug, status, at } of rows) {
@@ -37,6 +38,9 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
         result.accepted[slug] = at
         if (accepted.assisted.has(slug)) result.solvedWithSolution.push(slug)
       }
+      // the design half's marks, beside `accepted` (JUDGE.md 9.2): a slug is here once Design Accepted or Accepted was reached; never changes `accepted` or the solved counts
+      result.hldAccepted = {}
+      for (const [slug, at] of hld) if (problemStore.bySlug.has(slug)) result.hldAccepted[slug] = at
     }
     res.status(200).json(result)
   }
@@ -47,13 +51,14 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
   const getProblemStatus = async (req, res) => {
     const { slug } = req.params
     if (!problemStore.bySlug.has(slug)) return res.status(404).json({ error: notFound.problem })
-    const [tick, accepted] = await Promise.all([
+    const [tick, accepted, hldAt] = await Promise.all([
       Progress.findOne({ userId: req.user._id, kind: 'problem', slug }, { _id: 0, status: 1, at: 1 }).lean(),
       withAccepted ? acceptedInfo(req.user._id, slug) : undefined,
+      withAccepted ? hldAcceptedAt(req.user._id, slug) : undefined,
     ])
     // acceptedAt comes from the submissions, so it is there whatever the tick says (JUDGE.md 9.2)
     // solvedWithSolution says the Accepted was only ever of a design copied from the solution: the page shows "Solved with solution" and not "Solved"
-    res.status(200).json({ ...(tick || { status: null }), ...(withAccepted && { acceptedAt: accepted.at, solvedWithSolution: accepted.assisted }) })
+    res.status(200).json({ ...(tick || { status: null }), ...(withAccepted && { acceptedAt: accepted.at, solvedWithSolution: accepted.assisted, hldAcceptedAt: hldAt }) })
   }
 
   // one handler per kind, built from the table, so the article and problem routes share the same checks
