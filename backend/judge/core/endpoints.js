@@ -39,13 +39,15 @@ const closeMatch = (http, route) => {
 
 // Finds, for every contract function, the one function of the reader's service files that serves it, and the mistakes in how they are written.
 //   layout: the canvas layout (parts.buildLayout); info: file path -> the facts Python read; judge: the judge file (full or public)
+//   present: optional, the files that exist (path -> text): a service file that is not there is then not "incomplete", and its functions are simply not served
 // A function with `http` is served by the function under its route decorator, whatever its Python name; a plain function with the contract's
 // name and no decorator serves it too (so saved code keeps working). A function without `http` is found by name, as always.
 // Returns { errors, served, incomplete }:
 //   served: Map contract name -> { stem, file, line, py, routed, names } for each function defined in exactly one file; py is the Python name
-//     to call, routed says it is served by a route (so its arguments go by parameter name, in any order), names are the contract's parameter names
+//     to call, routed says it is served by a route (so its arguments go by parameter name, in any order), names are the contract's parameter names,
+//     empty says the body is only a docstring, `pass` or `...` (python/_kinfo.py)
 //   incomplete: some service file did not compile, so "not served" is not said (the function may be in it)
-const resolveEndpoints = (layout, info, judge) => {
+const resolveEndpoints = (layout, info, judge, present = null) => {
   const errors = []
   const defs = []
   let incomplete = false
@@ -55,7 +57,8 @@ const resolveEndpoints = (layout, info, judge) => {
     const file = nodes[0].file
     const facts = info[file]
     if (!facts) {
-      incomplete = true
+      // Why `present`: a file that is not there (a part with no code yet) is not a file that failed to compile; only the second hides what the function might be
+      if (!present || typeof present[file] === 'string') incomplete = true
       continue
     }
     for (const d of facts.defs) defs.push({ stem, file, def: d })
@@ -105,13 +108,14 @@ const resolveEndpoints = (layout, info, judge) => {
         const have = w.def.params
         if (w.routed) {
           // a route's function takes the contract's names in any order, because each argument is passed by its name
-          if (want.length !== have.length || want.some((n) => !have.includes(n))) errors.push({ code: 'contract_signature', file: w.file, line: w.def.line, col: 1, message: `${key} (${fn.name}) must take (${want.join(', ')}), in any order, ${w.def.name} takes (${have.join(', ')})` })
+          if (want.length !== have.length || want.some((n) => !have.includes(n))) errors.push({ code: 'contract_signature', file: w.file, line: w.def.line, col: 1, ...(w.def.empty && { empty: true }), message: `${key} (${fn.name}) must take (${want.join(', ')}), in any order, ${w.def.name} takes (${have.join(', ')})` })
         } else if (want.length !== have.length || want.some((n, i) => n !== have[i])) {
-          errors.push({ code: 'contract_signature', file: w.file, line: w.def.line, col: 1, message: `${fn.name} must take (${want.join(', ')}) in this order, it takes (${have.join(', ')})` })
+          errors.push({ code: 'contract_signature', file: w.file, line: w.def.line, col: 1, ...(w.def.empty && { empty: true }), message: `${fn.name} must take (${want.join(', ')}) in this order, it takes (${have.join(', ')})` })
         }
       }
       const first = where[0]
-      served.set(fn.name, { stem: first.stem, file: first.file, line: first.def.line, py: first.def.name, routed: first.routed, names: want })
+      // Why `empty` is told here: whether a served function is written yet decides if a run may skip it (core/partial.js), and a stub is still found, so it is told with the rest
+      served.set(fn.name, { stem: first.stem, file: first.file, line: first.def.line, py: first.def.name, routed: first.routed, names: want, empty: where.every((x) => x.def.empty === true) })
     }
   }
   return { errors, served, incomplete }

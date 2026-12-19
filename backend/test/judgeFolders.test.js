@@ -7,7 +7,10 @@ const path = require('path')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')
 const { loadJudges } = require('../services/judgeStore')
-const { judge } = require('./judgeKit')
+const { judge, getHost } = require('./judgeKit')
+const { judgeDesign } = require('../judge/core/judge')
+const { tryEndpoints } = require('../judge/core')
+const { STUB_REDIRECT } = require('./endpointKit')
 const { runDesign } = require('./calibration/kit')
 const url = require('./calibration/urlShortener')
 
@@ -421,4 +424,34 @@ test('escape: a Cache line a helper hides from the checker is refused when the h
 test('a helper\'s public names are what the importer sees, and dir() shows no more', async () => {
   const r = await attempt('from . import util\n\n\ndef t():\n    return [util.f(), util.secret, dir(util)]\n', UTIL)
   assert.deepEqual(r.value, [1, 1, ['db', 'f', 'secret']])
+})
+
+// ---- the partial Run and "Try an endpoint" on a folder solution (JUDGE.md 5.8, 5.9) ----
+
+// Intent: a partial Run works on folders: the stub's folder does not block, the written server (with a helper) runs its tests, and the answer is Incomplete
+test('a partial Run of a folder solution (one endpoint a stub, the other written with a helper) is Incomplete and runs the written one', async () => {
+  const files = withHelpers({ 'redirect_service/routes.py': STUB_REDIRECT, 'redirect_service/expiry.py': null })
+  const r = await judgeDesign(await getHost(), { judge: judgeFile(), canvas: canvas(), files, mode: 'run', phase: 'lld', lookup: url.lookup })
+  assert.equal(r.verdict, 'Incomplete', r.message || JSON.stringify(r.errors))
+  assert.deepEqual(Object.fromEntries(r.endpoints.map((e) => [e.name, `${e.state} ${e.passed}/${e.total}`])), { open_link: 'not_written 0/4', create_link: 'passed 1/4' })
+})
+
+// Intent: a helper of a part that no written code uses does not block a partial Run, as the part's own file does not
+test('a helper that declares what only the entry file may, in a folder no written code uses, does not stop a partial Run', async () => {
+  const files = withHelpers({ 'redirect_service/routes.py': STUB_REDIRECT, 'redirect_service/expiry.py': 'from katta import Cache\n\nc = Cache(ttl_seconds=60, eviction="lru", max_items=10)\n' })
+  const r = await judgeDesign(await getHost(), { judge: judgeFile(), canvas: canvas(), files, mode: 'run', phase: 'lld', lookup: url.lookup })
+  assert.equal(r.verdict, 'Incomplete', r.message || JSON.stringify(r.errors))
+})
+
+// Intent: "Try an endpoint" runs the folder solution in the same engine: the route, the reads and the cache are the parts' own, whoever wrote the line
+test('tryEndpoints on a folder solution with helpers creates and opens a link', async () => {
+  const create = { request: { endpoint: 'create_link', args: { url: 'https://example.com/a', alias: 'promo', expires_in_s: 0, idempotency_key: 'k1' } } }
+  const open = { request: { endpoint: 'open_link', args: { code: 'promo' } } }
+  const r = await tryEndpoints(await getHost(), { judge: judgeFile(), canvas: canvas(), files: withHelpers(), lookup: url.lookup, steps: [create, open, open] })
+  assert.equal(r.ok, true, JSON.stringify(r))
+  const [made, first, second] = r.steps
+  assert.deepEqual(made.body, { code: 'promo', url: 'https://example.com/a' })
+  assert.deepEqual(first.body, { code: 'promo', url: 'https://example.com/a' })
+  assert.deepEqual([first.cacheMisses, first.cacheHits, second.cacheHits], [1, 0, 1])
+  assert.deepEqual(made.problems, [])
 })

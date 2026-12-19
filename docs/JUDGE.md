@@ -522,6 +522,46 @@ tech.katta.cc judges a canvas with no code; this does the same here, with the co
 - **Limits:** it judges the shape and size of a design, not its logic: a mistake that lives in code (a scan, a skipped
   cache, a lost write) passes here and fails the code judge.
 
+### 5.8 A Run with endpoints not written yet
+
+This is for a problem whose functions all have `http` (§3.1, §8.1), when the reader presses Run on the code (`phase: "lld"`). Submit is not changed:
+an endpoint that is not written is a Compile Error. Problems without `http`, and a Run that names no phase, behave as they always did.
+
+- **Not written** means: no file serves the endpoint, or the function that serves it has only a docstring, `pass` or `...` in its body. Python
+  reads this as a fact of each def (`empty`, `python/_kinfo.py`); the JS never guesses it. On Submit an empty body is a Compile Error
+  (`contract_empty`: "has no code yet").
+- **What still stops the run:** Compile and Wiring errors about code that is written. A part counts as *used* when a written endpoint reaches it by
+  a literal name in the files' facts: its service, then every `call`, `db`, `cache`, `publish` and `@on` name those files use, the handlers of a used
+  topic, and the schedules that run a used service. A missing file, a file still on its template, or a file with no table, no `Cache(...)` and so on for
+  a part that is *not* used does not stop the run, and a part that is not used is not loaded. `endpoint not served`, and the wrong parameters of a
+  function with no body, are not errors here. A syntax error never waits.
+- **What runs:** every visible correctness test that calls written endpoints only; the others are `skipped`, and the scale stage does not run.
+  If anything that ran failed, the verdict is that failure, as today. If nothing failed, the verdict is **`Incomplete`** (stage `run`, and a
+  message that names the endpoints still to write). `Incomplete` is a Run-only verdict: it is not in the list a Submit may store.
+- **`endpoints`** is on every lld result of such a problem, Submit and complete ones too:
+  `[{ name, method, path, state, passed, total }]` with `state` one of `not_written`, `passed`, `failed`, `not_tested`. Only visible tests are
+  counted (§7.2: a hidden test can never change it). A test counts for every endpoint it calls. A test that did not run counts in `total` and not
+  in `passed`; a written endpoint is `not_tested` only when none of its tests ran, `failed` when one that ran did not pass.
+
+### 5.9 Try an endpoint
+
+`tryEndpoints(host, { judge, canvas, files, lookup, steps, options })` (`core/try.js`) is for the page's "Try an endpoint" panel. It is not a test and
+never a verdict, and the server never runs it. The page sends all its steps (at most 50) every time, and the whole session is replayed in a fresh
+world, so the same steps always give the same answers.
+
+- **Steps:** `{ request: { endpoint, args } }`, `{ advance: "2h" }`, `{ fault: "flush_caches" }`, `{ restart: true }`; the clock, the cache flush
+  and the restart are the scenario runner's own.
+- **Checks first:** the files are compiled and wired as in §5.8, so endpoints not written do not stop the written ones. Then it returns
+  `{ ok: false, stage: 'compile' | 'wiring', errors }` (the errors of Run) or `{ ok: true, steps }`.
+- **A request** gives `{ type: 'request', endpoint, method, path, status, body, error, problems, route, reads, writes, cacheHits, cacheMisses, log }`.
+  The status is the contract's on success, an `HTTPException`'s own, the contract's for the code of a `UserError` (else 400), or 500 for a crash
+  (`error` has the type, message, file and line). An endpoint not written is 501 ("not written yet"). Arguments are checked against the parameter
+  types before anything runs: a wrong or missing one is a 422 that names the field. `problems` holds the payload check of §5.3 (the answer is still
+  shown beside it), an error status that is not the contract's, and any wiring rule the request broke. `route` is the part ids from the client through
+  the load balancers to the server, then the stores, caches and other parts it touched, each once. Copies of a service take turns, as in the tests.
+- **Limits:** the line and SDK-call limits are for the whole session. The step that hits one says so (`TimeLimitExceeded`) and every step after it is
+  `skipped`. A crash or an error in one step does not stop the next.
+
 ## 6. Where it runs
 
 | | **Run** | **Submit** |
@@ -672,7 +712,8 @@ not the interpreter**:
 ### 7.1 Verdicts, in order
 
 `Compile Error` → `Wiring Error` → `Runtime Error` / `Wrong Answer` / `Time Limit Exceeded` / `Memory Limit Exceeded`
-→ `Doesn't Scale` → `Not Fault Tolerant` (the failure tests, then the chaos tests, §8.10) → **`Accepted`**. Apart from these, `Judge Timeout` (the wall-clock backstop
+→ `Doesn't Scale` → `Not Fault Tolerant` (the failure tests, then the chaos tests, §8.10) → **`Accepted`**. A Run with endpoints not written (§5.8) whose tests that ran
+all passed is `Incomplete` instead, and only in Run. Apart from these, `Judge Timeout` (the wall-clock backstop
 outside a hidden scenario, §5.3) says the run was cut off, and `Judge Error` (§6.1, the runner failed twice) asks the reader to submit again.
 
 ### 7.2 What is shown for a hidden test

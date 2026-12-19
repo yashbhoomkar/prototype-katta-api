@@ -97,7 +97,8 @@ const runtimeWiringError = (layout, v, res) => {
 // The result of a judge run, in the order of JUDGE.md 7.1. Returns { verdict, stage, message, passed, total, hiddenPassed, results, hints, errors? }.
 //   r: what judgeSubmission returned; visible/hidden: the tests in the order they ran; mode: 'run' | 'submit'
 //   scaleStage: () => { failure, scale, hints } (scaleStage.js), called only when every test passed; left out, a design that passes them is Accepted
-const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, scaleStage = null }) => {
+//   incomplete: a text when some endpoints are not written yet (a partial Run, core/partial.js): what ran and did not fail is then Incomplete, and the scale stage is skipped
+const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, scaleStage = null, incomplete = null }) => {
   const limits = { linesPerScenario: options.linesPerScenario || C.LINES_PER_SCENARIO, maxSdkCalls: options.maxSdkCalls || C.MAX_SDK_CALLS }
   const total = visible.length
   // everything a result that stopped before any test ran has in common
@@ -165,6 +166,8 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, sc
 
   // 4. every test passed: the scale stages (JUDGE.md 7.1). Doesn't Scale (load and stress) comes before Not Fault Tolerant (failure), and
   // the scale stage orders its own tests that way, so its first failure is the verdict; Accepted when none failed.
+  // Why before the scale stage: with endpoints missing there is no whole design to measure, and the answer is "keep writing", not a pass
+  if (incomplete) return out('Incomplete', { message: incomplete })
   const hiddenPassed = mode === 'submit' && hid.every((x) => x.res && x.res.status === 'completed')
   if (!scaleStage) return out('Accepted', { hiddenPassed })
   const s = scaleStage()

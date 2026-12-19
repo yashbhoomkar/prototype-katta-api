@@ -129,6 +129,39 @@ const reach = (layout, startId, pass, passKey) => {
   return seen
 }
 
+// The way from a client to one part, as part ids: the client, the fronts it passes (load balancers, gateways, CDNs), then the part. Null when no arrow
+// leads there. Why a breadth-first walk: it finds the shortest way, so the "route" of a request shown to the reader is the plainest one the canvas has.
+const pathTo = (layout, startId, targetId) => {
+  const from = new Map([[startId, null]])
+  const queue = [startId]
+  while (queue.length) {
+    const id = queue.shift()
+    if (id === targetId) {
+      const path = []
+      for (let at = id; at !== null; at = from.get(at)) path.unshift(at)
+      return path
+    }
+    // a part that is not a front ends the way: a request goes no further than the part it was sent to
+    const n = layout.nodes.get(id)
+    if (id !== startId && !(n && FRONT_ROLES.has(n.role))) continue
+    for (const to of layout.out.get(id) || []) if (!from.has(to)) { from.set(to, id); queue.push(to) }
+  }
+  return null
+}
+
+// The parts the engine builds a world from: one per file in use (parts running one file are copies of one service), and the problem's outside services.
+// Why here: Run, Submit and "Try an endpoint" must build the same world from the same canvas, so the list is made in one place.
+const engineParts = (layout, sources, judge) => {
+  const parts = []
+  for (const [stem, nodes] of layout.byStem) {
+    const n = nodes[0]
+    if (typeof sources[n.file] !== 'string') continue
+    parts.push({ name: stem, file: n.file, kind: ENGINE_KIND[n.kind], ...(n.kind === 'schema' && { store: n.block }), ...(n.kind === 'topic' && { mode: topicMode(n.block) }) })
+  }
+  for (const e of judge.externals || []) parts.push({ name: e.name, kind: 'external', mock: e.mock })
+  return parts
+}
+
 const firstOf = (nodes) => (nodes && nodes.length ? nodes.reduce((a, b) => (b.order < a.order ? b : a)) : null)
 
 // The wiring rule of JUDGE.md 5.2 as one function, the same for the static check and for every call at run time.
@@ -172,4 +205,4 @@ const clientReaches = (layout, clientNode, stem) => {
   return targets.some((t) => reached.has(t.id))
 }
 
-module.exports = { fileKindOf, ENGINE_KIND, topicMode, stemOf, folderOf, helpersOf, fileOf, buildLayout, makeAllow, clientReaches, firstOf }
+module.exports = { fileKindOf, ENGINE_KIND, topicMode, stemOf, folderOf, helpersOf, fileOf, buildLayout, makeAllow, clientReaches, firstOf, pathTo, engineParts }

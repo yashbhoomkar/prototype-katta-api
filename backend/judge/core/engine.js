@@ -473,9 +473,16 @@ class Engine {
     return out
   }
 
+  // Why a list that can leave parts out: a partial run (core/partial.js) does not load a file that no written code uses, so a half-made part
+  // (a schedule still on its template) cannot fail every test. options.skip is a Set the judge fills once the files are compiled, like options.routes.
+  toLoad() {
+    const skip = this.options.skip
+    return skip ? this.loadOrder.filter((p) => !skip.has(p.name)) : this.loadOrder
+  }
+
   // Loads every file of a fresh world; returns null when all loaded, else the failing result
   async loadAll() {
-    for (const part of this.loadOrder) {
+    for (const part of this.toLoad()) {
       const copies = part.kind === 'service' ? this.world.copiesOf(part.name) : 1
       for (let copy = 0; copy < copies; copy++) {
         const out = await this.loadPart(part, copy)
@@ -501,7 +508,7 @@ class Engine {
 
   // "restart_services": every service module is loaded again, so module globals are gone; stores and caches stay
   async restartServices() {
-    const services = this.loadOrder.filter((p) => p.kind === 'service')
+    const services = this.toLoad().filter((p) => p.kind === 'service')
     await this.host.call('unload', { parts: services.map((p) => p.name) })
     for (const p of services) this.world.markUnloaded(p.name)
     for (const p of services) {
