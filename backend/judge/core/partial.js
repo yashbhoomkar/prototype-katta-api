@@ -5,6 +5,7 @@
 // (try.js). Pure functions of the layout, the facts Python read (python/_kinfo.py) and the judge file, with no Python and no Node-only APIs.
 const { resolveEndpoints, routedBy } = require('./endpoints')
 const { shapeErrors, wiringErrors } = require('./compile')
+const { helpersOf } = require('./parts')
 const { stepKind } = require('./steps')
 
 // "POST /links" for an endpoint, the function's name for a function the problem does not serve by a route
@@ -39,18 +40,21 @@ const liveParts = (layout, info, ep, sources) => {
     const stem = queue.pop()
     const nodes = layout.byStem.get(stem)
     const facts = info[nodes[0].file]
-    if (nodes[0].kind === 'service' && facts) for (const e of facts.sdk) if (e.name !== null && e.op !== 'external') add(e.name)
+    // Why the helpers' calls too: a helper runs as the part that imported it (JUDGE.md 3.4), so what it calls is used by the part
+    const sdk = [nodes[0].file, ...helpersOf(nodes[0].file, sources)].flatMap((f) => (info[f] ? info[f].sdk : []))
+    if (nodes[0].kind === 'service' && facts) for (const e of sdk) if (e.name !== null && e.op !== 'external') add(e.name)
     if (nodes[0].kind === 'topic') for (const [name, svc] of services) if ((info[svc[0].file] || { sdk: [] }).sdk.some((e) => e.op === 'on' && e.name === stem)) add(name)
   }
   for (const [stem, nodes] of layout.byStem) {
     const every = nodes[0].kind === 'schedule' && info[nodes[0].file] ? info[nodes[0].file].schedules[0] : null
     if (every && every.service !== null && stems.has(every.service)) stems.add(stem)
   }
-  return { stems, files: new Set([...stems].map((s) => layout.byStem.get(s)[0].file)) }
+  // Why the helpers are files of the part: an error found in one (JUDGE.md 3.4) only counts when its part is used, like the entry file's own
+  return { stems, files: new Set([...stems].flatMap((s) => { const f = layout.byStem.get(s)[0].file; return [f, ...helpersOf(f, sources)] })) }
 }
 
 // the codes of the errors about what one file declares (compile.js shapeErrors), and of the wiring errors read from one file's calls: they only count for a used file
-const FILE_SHAPE = new Set(['schema_shape', 'cache_shape', 'topic_shape', 'schedule_shape', 'schedule_service', 'schedule_function'])
+const FILE_SHAPE = new Set(['helper_declares', 'schema_shape', 'cache_shape', 'topic_shape', 'schedule_shape', 'schedule_service', 'schedule_function'])
 const FILE_WIRING = new Set(['wiring_name', 'wiring_arrow'])
 
 // Does a compile-stage error still stop a partial run? Not "an endpoint is not served", not the wrong parameters of a function with no body, and not a part
@@ -97,7 +101,7 @@ const checkCompiled = ({ compile, layout, cls, extra, judge, sources, allow, ext
   // Why a service file that did not compile also makes it partial: its own error is the one to show, not "link_service.py is missing" for another part
   const isPartial = partial && (always || ep.incomplete || (unwritten !== null && unwritten.size > 0))
   const live = isPartial ? liveParts(layout, compile.info, ep, sources) : null
-  let compileErrors = [...cls.errors, ...extra, ...compile.errors.map((e) => ({ code: 'compile', ...e })), ...shapeErrors(layout, compile.info, judge)]
+  let compileErrors = [...cls.errors, ...extra, ...compile.errors.map((e) => ({ code: 'compile', ...e })), ...shapeErrors(layout, compile.info, judge, sources)]
   if (isPartial) compileErrors = compileErrors.filter((e) => stopsPartial(e, layout, live))
   else if (endpoints) compileErrors.push(...emptyErrors(judge, ep))
   const done = { routes: new Map(), skip: null, unwritten, ep }

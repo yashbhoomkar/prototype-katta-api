@@ -7,7 +7,7 @@
 // An error is { code, message, file?, line?, col?, part?, parts?, call?, arrow? }: the file, line and column where the
 // error has them, and the canvas part ids to highlight where it is about a part (JUDGE.md 2: "clicking a failure jumps to the
 // file and line, or highlights the part").
-const { firstOf, clientReaches } = require('./parts')
+const { firstOf, clientReaches, helpersOf, fileOf, folderOf } = require('./parts')
 const { resolveEndpoints } = require('./endpoints')
 
 // "menu_service is described, not coded": the label the reader gave the part, else its id
@@ -31,7 +31,11 @@ const classifyParts = (layout, doc, judge, externals) => {
     if (!node.kind) continue
     const text = node.file !== null ? files[node.file] : undefined
     const hasFile = typeof text === 'string'
-    if (hasFile) used.add(node.file)
+    if (hasFile) {
+      used.add(node.file)
+      // Why the helpers are used too: the other files of a used folder belong to its part (JUDGE.md 3.4), so they are neither an unused-file hint nor an error that may be set aside
+      for (const h of helpersOf(node.file, files)) used.add(h)
+    }
     const hasNote = typeof notes[node.id] === 'string' && notes[node.id].trim() !== ''
     // Why a service still equal to its template counts as not coded: the template is only a starting point (JUDGE.md 2); a
     // cache, topic or schedule template is a complete one-line setting a reader may keep, so only services are compared
@@ -48,12 +52,28 @@ const classifyParts = (layout, doc, judge, externals) => {
     }
   }
   // two parts, one file: only compute parts are copies of one service (JUDGE.md 2); a store's replicas are its settings
+  // Why the part's name decides, not the file: one folder is one machine (JUDGE.md 3.4), so two parts with the same name but different entry files are one folder
+  // asked to be two machines, or a flat file and a folder fighting for one name
   for (const [stem, nodes] of layout.byStem) {
     if (nodes.length < 2) continue
     const kinds = new Set(nodes.map((n) => n.kind))
     const names = nodes.map(nameOf).join(', ')
-    if (kinds.size > 1) errors.push({ code: 'shared_file', file: nodes[0].file, parts: nodes.map((n) => n.id), message: `${nodes[0].file} is used by parts of different kinds (${names}); each kind of part needs its own file` })
-    else if (!kinds.has('service')) errors.push({ code: 'shared_file', file: nodes[0].file, parts: nodes.map((n) => n.id), message: `${nodes[0].file} is used by more than one part (${names}); only compute parts can share a file, because a store's replicas and shards are its settings` })
+    const parts = nodes.map((n) => n.id)
+    const entries = [...new Set(nodes.map((n) => n.file))]
+    if (entries.length > 1) {
+      const flat = entries.filter((f) => folderOf(f) === null)
+      if (flat.length && flat.length < entries.length) {
+        errors.push({ code: 'flat_and_folder', file: nodes[0].file, parts, message: `${stem}.py and the folder ${stem}/ are both used by parts (${names}); a name is one or the other, never both, so rename one of them` })
+      } else if (nodes.some((n) => n.kind !== 'service')) {
+        errors.push({ code: 'folder_shared', file: nodes[0].file, parts, message: `the folder ${stem}/ is used by a store, cache, topic or schedule together with another part (${names}); only compute parts can share a folder, so give each of the others a folder of its own` })
+      } else {
+        errors.push({ code: 'folder_entries', file: nodes[0].file, parts, message: `${entries.join(' and ')} are both used as the entry file of the folder ${stem}/ (${names}); one folder is one machine, so its parts must all use one entry file` })
+      }
+      continue
+    }
+    const what = folderOf(nodes[0].file) === null ? nodes[0].file : `the folder ${stem}/`
+    if (kinds.size > 1) errors.push({ code: 'shared_file', file: nodes[0].file, parts, message: `${what} is used by parts of different kinds (${names}); each kind of part needs its own ${folderOf(nodes[0].file) === null ? 'file' : 'folder'}` })
+    else if (!kinds.has('service')) errors.push({ code: 'shared_file', file: nodes[0].file, parts, message: `${what} is used by more than one part (${names}); only compute parts can share a ${folderOf(nodes[0].file) === null ? 'file' : 'folder'}, because a store's replicas and shards are its settings` })
   }
   // Why: external("payments") and call("payments", ...) both name a part by its file name, so one name for both would be ambiguous
   for (const [stem, nodes] of layout.byStem) {
@@ -73,7 +93,8 @@ const classifyParts = (layout, doc, judge, externals) => {
 const lineOf = (list, i) => (list[i] ? list[i].line : 1)
 
 // info: file path -> the facts Python read (python/_kinfo.py); only files that passed the restricted checks have one
-const shapeErrors = (layout, info, judge) => {
+// files: the reader's files, to find the helpers of a folder (JUDGE.md 3.4); left out, no part has any
+const shapeErrors = (layout, info, judge, files = {}) => {
   const errors = []
   for (const [stem, nodes] of layout.byStem) {
     const file = nodes[0].file
@@ -118,6 +139,32 @@ const shapeErrors = (layout, info, judge) => {
     }
   }
   errors.push(...contractErrors(layout, info, judge))
+  errors.push(...helperErrors(layout, info, judge, files))
+  return errors
+}
+
+// JUDGE.md 3.4: what makes a part a part (its endpoints, handlers, tables, Cache, Topic and Every lines, the contract's functions) is written in its entry file only, so
+// there is one place to look; a helper file holds plain code. The facts of a helper are read like any file's, so a declaration in one is found before anything runs.
+const helperErrors = (layout, info, judge, files) => {
+  const errors = []
+  const contract = new Set((judge.functions || []).map((f) => f.name))
+  for (const nodes of layout.byStem.values()) {
+    const entry = nodes[0].file
+    for (const file of helpersOf(entry, files)) {
+      const facts = info[file]
+      if (!facts) continue
+      const bad = (what, line) => errors.push({ code: 'helper_declares', file, line, col: 1, message: `${file} ${what}; that can only be written in the entry file ${entry}` })
+      for (const d of facts.defs) {
+        if ((d.routes || []).length) bad(`serves the endpoint ${d.routes.map((r) => `${r.method} ${r.path}`).join(', ')} with ${d.name}`, d.line)
+        else if (contract.has(d.name)) bad(`defines ${d.name}, which is one of the functions the problem asks for`, d.line)
+      }
+      for (const issue of facts.routeIssues || []) bad(`uses @app.${issue.method.toLowerCase()}(...)`, issue.line)
+      for (const t of facts.tables) bad(`defines the table ${t.name}`, t.line)
+      for (const [kind, list] of [['Cache', facts.caches], ['Topic', facts.topics], ['Every', facts.schedules]]) for (const c of list) bad(`has a ${kind}(...) line`, c.line)
+      for (const [kind, key] of [['Cache', 'caches'], ['Topic', 'topics'], ['Every', 'schedules']]) if (facts.branched[key]) bad(`has a ${kind}(...) line under an if or try`, 1)
+      for (const e of facts.sdk) if (e.op === 'on') bad('has an @on(...) handler', e.line)
+    }
+  }
   return errors
 }
 
@@ -142,10 +189,10 @@ const wiringErrors = (layout, info, judge, allow, files, externals) => {
   for (const stem of stems) {
     const nodes = layout.byStem.get(stem)
     if (nodes[0].kind !== 'service') continue
-    const file = nodes[0].file
-    const facts = info[file]
-    if (!facts) continue
-    for (const e of facts.sdk) {
+    const entry = nodes[0].file
+    // Why the helpers' calls too: a helper runs as the part that imported it (JUDGE.md 3.4), so its call("link_db") needs the same arrow, and the error names the helper's own line
+    const sources = [entry, ...helpersOf(entry, files)].filter((f) => info[f]).map((f) => ({ file: f, sdk: info[f].sdk }))
+    for (const { file, sdk } of sources) for (const e of sdk) {
       // a name built from data is only known when it runs; the engine checks it then (JUDGE.md 5.2)
       if (e.name === null) continue
       const call = CALL_TEXT(e.op, e.name, e.fn)
@@ -157,12 +204,13 @@ const wiringErrors = (layout, info, judge, allow, files, externals) => {
       } else {
         const target = layout.byStem.get(e.name)
         if (!target) {
-          const text = `${e.name}.py` in files ? `${e.name}.py is not attached to any part of the canvas` : `there is no file called ${e.name}.py`
+          // Why the folder is told apart: a part may be a folder (JUDGE.md 3.4), and "no file called link_db.py" would hide that link_db/ exists
+          const text = `${e.name}.py` in files ? `${e.name}.py is not attached to any part of the canvas` : Object.keys(files).some((p) => p.startsWith(`${e.name}/`)) ? `the folder ${e.name}/ is not attached to any part of the canvas` : `there is no file called ${e.name}.py`
           errors.push({ code: 'wiring_name', file, line: e.line, col: e.col, call, message: `${call}: ${text}` })
           continue
         }
         if (target[0].kind !== KIND_OF_OP[e.op]) {
-          errors.push({ code: 'wiring_name', file, line: e.line, col: e.col, call, message: `${call}: ${e.name}.py is on ${KIND_WORD[target[0].kind] || 'another kind of'} part, but ${e.op === 'on' ? '@on' : e.op}() needs ${KIND_WORD[KIND_OF_OP[e.op]]}` })
+          errors.push({ code: 'wiring_name', file, line: e.line, col: e.col, call, message: `${call}: ${fileOf(layout, e.name)} is on ${KIND_WORD[target[0].kind] || 'another kind of'} part, but ${e.op === 'on' ? '@on' : e.op}() needs ${KIND_WORD[KIND_OF_OP[e.op]]}` })
           continue
         }
       }
@@ -196,9 +244,9 @@ const arrowError = (layout, { file, line, col, call, from, to, why }) => {
     line,
     col,
     call,
-    arrow: `${from}.py -> ${to}.py`,
+    arrow: `${fileOf(layout, from)} -> ${fileOf(layout, to)}`,
     parts: [a ? a.id : null, b ? b.id : null],
-    message: `${call}: ${why === 'no arrow' ? `there is no arrow from the part running ${from}.py to the part running ${to}.py (directly or through load balancers and gateways only; a queue does not count)` : why}`
+    message: `${call}: ${why === 'no arrow' ? `there is no arrow from the part running ${fileOf(layout, from)} to the part running ${fileOf(layout, to)} (directly or through load balancers and gateways only; a queue does not count)` : why}`
   }
 }
 

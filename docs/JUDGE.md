@@ -165,6 +165,34 @@ from katta import Every
 schedule = Every(minutes=5, call=("order_service", "expire_unpaid_orders"))
 ```
 
+### 3.4 A part as a folder
+
+A part may be one flat file (`link_server.py`) or one folder (`link_server/routes.py`). **One folder is one machine.**
+The canvas part's `file` is its entry file; the part's name, in `call("link_server")`, `db("links_db")`, the wiring checks,
+the results and the hints, is the folder (for a flat file, as always, the file name without `.py`). Messages name the real
+path, `link_server/routes.py` line 7. A path is `name.py` or `folder/name.py` (both names `[a-z][a-z0-9_]*`): one level,
+no `..`, no leading `/`. The limits are the same: 40 files, 20 KB a file, 200 KB in all.
+
+- **Helpers.** Any other file in a used part's folder is a helper of that part. A file in a folder imports a helper with one
+  dot: `from .codes import make_code` or `from . import codes`. One dot always means "this folder", so it never clashes
+  with a module of Python's own (`json`, `random`). A flat file has no folder, so a relative import in it is still refused.
+- **No other import.** Two dots, or the name of another part, is refused: `link_server cannot import from link_db. Draw an arrow and call it.`
+  A missing helper says which file it looked for (`there is no file link_server/codes.py`). A circular import says the
+  chain (`circular import: link_server/routes.py imports link_server/a.py imports link_server/b.py imports link_server/a.py`).
+  `from . import *` and `import *` from a helper are refused: name what you import.
+- **What may be written where.** Endpoints (`@app.get`, ...), `@on` handlers, `Table`, `Cache`, `Topic`, `Every` and the
+  contract's functions are written in the entry file only; in a helper each is a Compile Error naming the entry file.
+  A function imported from a helper is not a function of the part, so importing one never makes it an endpoint.
+- **A helper runs as the part that imported it.** Its SDK calls (`db`, `cache`, `call`, `now`, `log`) have the part's
+  arrows (checked before anything runs, at the helper's own line, and again at run time), the part's trace names, line
+  budget and limits, and its log.
+- **Each copy loads its own helpers.** Two copies of a server never share a helper's module state, and a restart or an
+  unload drops the helpers with their part, so a wrong design that keeps state in a helper cannot pass by luck.
+- **Compile Errors about the canvas:** a flat file and a folder with the same name both used by parts; two parts using
+  different entry files in one folder; a store, cache, topic or schedule sharing a folder with another part (compute parts
+  may share one, as they share a file). A helper in a folder no part uses is ignored, like an unused flat file.
+- **Old work keeps working:** flat files give the same verdicts and messages as before.
+
 ## 4. The SDK (`katta`)
 
 The only way the reader's code reaches other parts. The same names in the browser and on the server.
@@ -198,7 +226,8 @@ The only way the reader's code reaches other parts. The same names in the browse
   fresh in every scenario and after a restart), `setstate` and `getstate` are left out, and
   `random.SystemRandom` raises (it reads the operating system's real randomness); `secrets` is not allowed. So nothing
   reads the real time or real randomness, and the CI determinism test (§8.4) covers each of these, `random.Random()` included. Everything else (`os`, `sys`, `socket`, `subprocess`, `importlib`, `js`,
-  `pyodide`, `ctypes`, `open`) raises an import error naming the line.
+  `pyodide`, `ctypes`, `open`) raises an import error naming the line. A file imports no other file of the reader's, with one
+  exception: a file in a folder imports the other files of its own folder with one dot (§3.4).
 
 ## 5. The stages of a run
 
@@ -269,6 +298,12 @@ gives the verdict. Run and Submit use the same code (§6).
     `typing.ForwardRef`, `functools.singledispatch` and `singledispatchmethod` (which call `get_type_hints`
     underneath). Step 1 audits every allowed module for such paths, and each one found is left out of the view and
     gets an escape test.
+
+  A helper (§3.4) passes the same checks and gets the same restricted builtins and guard as the entry file. It is handed to
+  the file that imports it through a view as strict as the ones above: public names only (nothing that starts with `_`),
+  never a module (so `util.json` and `util.sys` are not there, and `from .util import json` fails), no attribute writes
+  (`util.x = 1` is a Compile Error, and an alias of it fails at run time), and never the real module, its `__dict__`,
+  `__builtins__`, loader or `sys.modules`. The importing file's relative imports are the only ones allowed, and only with one dot.
 
   The real modules keep working as usual underneath. CI tries every known route past these rules (§6.1).
 
@@ -615,7 +650,7 @@ not the interpreter**:
   Pyodide's in-memory one.
 - **CI escape tests** try each known route out (the import hook, `__subclasses__()`, `BuiltinImporter`, `random._os`,
   `dataclasses.sys`, `__globals__`, `super(type(f), f).__getattribute__`, `super().__getattribute__`, generator and traceback frames, `str.format` field lookups, `gi_code.replace` with `type(f)(code, {})`, `singledispatch` on a string annotation, writing to an
-  imported class, `typing.get_type_hints` on a string annotation, reaching `process.env`, opening a socket, reading `/etc`, reading the hidden tests and sending a
+  imported class, a helper's `__dict__`, `import *`, a private name or a module re-exported through a helper, writing to a helper, `typing.get_type_hints` on a string annotation, reaching `process.env`, opening a socket, reading `/etc`, reading the hidden tests and sending a
   verdict through the message bridge) and check that none of them reaches the network, the host's files, the hidden
   tests or a verdict; the systemd unit is checked with
   `systemd-analyze security`.

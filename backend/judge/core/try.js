@@ -6,7 +6,7 @@
 // session each time, so the same steps always give the same answers. The browser runs this; the server never does.
 const { Engine } = require('./engine')
 const { ScenarioRunner } = require('./scenario')
-const { buildLayout, makeAllow, engineParts, pathTo, firstOf } = require('./parts')
+const { buildLayout, makeAllow, engineParts, pathTo, firstOf, fileOf } = require('./parts')
 const { classifyParts } = require('./compile')
 const { checkCompiled } = require('./partial')
 const { mismatch } = require('./types')
@@ -152,7 +152,7 @@ const tryEndpoints = async (host, { judge, canvas, files, lookup, steps, options
     const route = [...new Set([...way, ...t.ids])]
     const problems = []
     // a wiring rule broken by this request, even when the code caught the error and went on (JUDGE.md 5.2)
-    for (const v of engine.violations.slice(violations)) problems.push(`${v.op}("${v.to}"): ${v.reason === 'no arrow' ? `there is no arrow from the part running ${v.from}.py to the part running ${v.to}.py` : v.reason}`)
+    for (const v of engine.violations.slice(violations)) problems.push(`${v.op}("${v.to}"): ${v.reason === 'no arrow' ? `there is no arrow from the part running ${fileOf(layout, v.from)} to the part running ${fileOf(layout, v.to)}` : v.reason}`)
     const result = { path, route, reads: t.reads, writes: t.writes, cacheHits: t.cacheHits, cacheMisses: t.cacheMisses, log: engine.log.slice(logFrom).join('') }
     if (res.ok) {
       // the payload check of JUDGE.md 5.3, reused: the answer is still shown, with the problem beside it
@@ -207,12 +207,12 @@ const tryEndpoints = async (host, { judge, canvas, files, lookup, steps, options
   for (const step of steps) {
     const kind = KINDS.find((k) => Object.hasOwn(step, k))
     if (stopped || (loadError && kind !== 'request')) {
-      out.push({ type: kind, skipped: true, message: stopped ? `skipped: ${stopped.message}` : `skipped: ${loaded.part}.py failed while loading` })
+      out.push({ type: kind, skipped: true, message: stopped ? `skipped: ${stopped.message}` : `skipped: ${fileOf(layout, loaded.part)} failed while loading` })
       continue
     }
     if (loadError) {
       const fn = functions.get(step.request.endpoint)
-      const text = `${loaded.part}.py failed while loading: ${loadError.type}: ${loadError.message}`
+      const text = `${fileOf(layout, loaded.part)} failed while loading: ${loadError.type}: ${loadError.message}`
       out.push({ type: 'request', endpoint: step.request.endpoint, method: fn && fn.http ? fn.http.method : null, path: fn && fn.http ? fn.http.path : null, status: 500, body: null, error: loadError, problems: [text], route: [], reads: 0, writes: 0, cacheHits: 0, cacheMisses: 0, log: '' })
       continue
     }

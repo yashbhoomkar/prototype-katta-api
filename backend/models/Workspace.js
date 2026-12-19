@@ -17,7 +17,9 @@ const MAX_FILES_TOTAL_BYTES = 200 * 1024
 const MAX_NOTE_BYTES = 2 * 1024
 const MAX_NOTES_TOTAL_BYTES = 40 * 1024
 // a file is a Python module of the reader's own, so its name is a Python name; the canvas's `file` field uses the same pattern (models/Canvas.js)
-const FILE_PATH_REGEX = /^[a-z][a-z0-9_]{0,40}\.py$/
+// Why one optional folder: a part may be a folder of files (`link_server/routes.py`, JUDGE.md 3.4), and nothing deeper; both names follow the
+// same rule, and the pattern holds no `.`, `..` or leading `/`, so a path can never leave the reader's own files
+const FILE_PATH_REGEX = /^[a-z][a-z0-9_]{0,40}(\/[a-z][a-z0-9_]{0,40})?\.py$/
 // a client part's `app` is one of the problem's client ids (JUDGE.md 8.1)
 const APP_REGEX = /^[a-z][a-z0-9_]{0,31}$/
 

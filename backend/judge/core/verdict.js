@@ -4,7 +4,7 @@
 // it fails on a given input. Both rules are about turning the stage results into one answer, so they live together, apart
 // from running anything. Pure functions of the results (no Python, no Node-only APIs), shared by the browser and the server.
 const C = require('./constants')
-const { firstOf } = require('./parts')
+const { firstOf, fileOf, folderOf } = require('./parts')
 
 // the verdict a scenario's status means when the test is visible (JUDGE.md 5.3 "Verdict")
 const VERDICT_OF_STATUS = {
@@ -34,7 +34,7 @@ const plainStep = (step) => (step === undefined ? null : step)
 
 // What a visible test shows when it failed (JUDGE.md 7.2: the step, the input, what was expected and what came back, and the
 // traceback of the reader's own frames). Only ever called for visible tests.
-const visibleFailure = (res, test, limits) => {
+const visibleFailure = (res, test, limits, layout) => {
   const stepIndex = res.failedStep === null || res.failedStep === undefined ? null : res.failedStep
   const e = res.error || {}
   const rec = stepIndex === null ? null : res.steps[stepIndex]
@@ -48,8 +48,8 @@ const visibleFailure = (res, test, limits) => {
       return { failure: out, message: `${e.type}: ${e.message}${where(lastFrame(e.traceback))}` }
     case 'setup_error':
       // a file failed while it loaded: no step ran, so the failure is the file's own
-      Object.assign(out, { file: e.part ? `${e.part}.py` : null, error: { type: e.type, message: e.message, traceback: e.traceback || [] } })
-      return { failure: out, message: `${e.part ? `${e.part}.py` : 'a file'} failed while loading: ${e.type}: ${e.message}${where(lastFrame(e.traceback))}` }
+      Object.assign(out, { file: e.part ? fileOf(layout, e.part) : null, error: { type: e.type, message: e.message, traceback: e.traceback || [] } })
+      return { failure: out, message: `${e.part ? fileOf(layout, e.part) : 'a file'} failed while loading: ${e.type}: ${e.message}${where(lastFrame(e.traceback))}` }
     case 'tle':
       Object.assign(out, { input: (rec && rec.input) || plainStep(test.steps[stepIndex]), limit: e.limit })
       return { failure: out, message: e.limit === 'sdk_calls' ? `made more than ${limits.maxSdkCalls} SDK calls in this test` : `ran more than ${limits.linesPerScenario} lines of your code in this test` }
@@ -70,10 +70,15 @@ const visibleFailure = (res, test, limits) => {
 // the missing arrow, and highlighting the two parts"). The line comes from the reader's traceback when the error was not caught.
 const runtimeWiringError = (layout, v, res) => {
   // a handler or a schedule is declared in a file: the service for @on, the scheduler's file for a schedule; a call is made by the file that makes it
-  const file = `${v.op === 'on' ? v.to : v.from}.py`
+  const part = v.op === 'on' ? v.to : v.from
+  const entry = fileOf(layout, part)
   const frames = (res.error && res.error.traceback) || []
+  // Why any file of the part's folder: a helper runs as the part that imported it (JUDGE.md 3.4), so the call may stand in one, and the line shown is the helper's
+  const folder = folderOf(entry)
+  const inPart = (f) => f.file === entry || (folder !== null && f.file.startsWith(`${folder}/`))
   let frame = null
-  for (const f of frames) if (f.file === file) frame = f
+  for (const f of frames) if (inPart(f)) frame = f
+  const file = frame ? frame.file : entry
   const call = v.op === 'on' ? `@on("${v.from}")` : v.op === 'schedule' ? `Every(call=("${v.to}", ...))` : `${v.op}("${v.to}")`
   const a = firstOf(layout.byStem.get(v.from))
   const b = firstOf(layout.byStem.get(v.to) || layout.sinks)
@@ -83,9 +88,9 @@ const runtimeWiringError = (layout, v, res) => {
     line: frame ? frame.line : null,
     col: null,
     call,
-    arrow: `${v.from}.py -> ${v.to}.py`,
+    arrow: `${fileOf(layout, v.from)} -> ${fileOf(layout, v.to)}`,
     parts: [a ? a.id : null, b ? b.id : null],
-    message: `${call}: ${v.reason === 'no arrow' ? `there is no arrow from the part running ${v.from}.py to the part running ${v.to}.py (directly or through load balancers and gateways only; a queue does not count)` : v.reason}`
+    message: `${call}: ${v.reason === 'no arrow' ? `there is no arrow from the part running ${fileOf(layout, v.from)} to the part running ${fileOf(layout, v.to)} (directly or through load balancers and gateways only; a queue does not count)` : v.reason}`
   }
 }
 
@@ -129,7 +134,7 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, sc
     }
     if (res.status === 'completed') return { ...base, status: 'passed', lines: res.lines, ...(log && { log }) }
     if (submissionStop && res.status === 'tle' && res.error && res.error.limit === 'submission') return { ...base, status: 'cut_off' }
-    const { failure, message } = visibleFailure(res, test, limits)
+    const { failure, message } = visibleFailure(res, test, limits, layout)
     return { ...base, status: 'failed', verdict: VERDICT_OF_STATUS[res.status] || 'Runtime Error', message, failure, lines: res.lines, ...(log && { log }) }
   })
 

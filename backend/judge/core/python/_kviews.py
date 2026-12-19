@@ -56,13 +56,24 @@ def _heap_type(cls):
 
 class Ctx:
     # Why: one per loaded service copy; it owns that copy's views and random generator, and dies with the module.
-    __slots__ = ('part', 'copy', 'views', '_rng', '__weakref__')
+    # The last four are for a part that is a folder (JUDGE.md 3.4): its entry file, and the helper files this copy has loaded (each copy loads its own,
+    # so two copies never share a helper's state), the files being loaded right now (to find a circular import) and the stems of the folder's files
+    __slots__ = ('part', 'copy', 'views', '_rng', 'entry', 'helpers', 'loading', 'siblings', '__weakref__')
 
-    def __init__(self, part, copy):
+    def __init__(self, part, copy, entry=None, siblings=frozenset()):
         self.part = part
         self.copy = copy
         self.views = {}
         self._rng = None
+        self.entry = entry
+        self.helpers = {}
+        self.loading = []
+        self.siblings = siblings
+
+    @property
+    def folder(self):
+        # the folder of the entry file, or None for a flat file, which has no folder
+        return self.part if self.entry is not None and '/' in self.entry else None
 
     def rng(self):
         # JUDGE.md 4: the functions a reader calls on the random module belong to a generator made for each service copy,
@@ -113,6 +124,41 @@ class _View(types.ModuleType):
     def __dir__(self):
         info = _INFO.get(self)
         return _public_names(info[0], info[1]) if info else []
+
+
+class _HelperView(_View):
+    # Why a view of its own: JUDGE.md 3.4 says a helper is handed to the file that imports it the way an allowed module is: public names only, never a module,
+    # no attribute writes. The values are the helper's own, not copies: they belong to this copy of the part, which the importer is, and no other copy sees them.
+    # The real module is held weakly, so a restart that drops the part's modules drops the helper too.
+    def __getattr__(self, name):
+        info = _INFO.get(self)
+        if info is None:
+            raise AttributeError(name)
+        qual, ref, _ctx = info
+        module = ref()
+        # an underscore name or one that is not an identifier ($guard) is the harness's own: __builtins__, __dict__, the guard
+        if module is None or name.startswith('_') or not name.isidentifier():
+            raise AttributeError("module '" + qual + "' has no attribute '" + name + "'")
+        value = module.__dict__.get(name, module)
+        if value is module or isinstance(value, types.ModuleType):
+            # a name the helper does not have, or a module it imported (json, katta): a view never shows a module
+            raise AttributeError("module '" + qual + "' has no attribute '" + name + "'")
+        return value
+
+    def __dir__(self):
+        info = _INFO.get(self)
+        module = info[1]() if info else None
+        if module is None:
+            return []
+        return sorted(k for k, v in module.__dict__.items() if not k.startswith('_') and k.isidentifier() and not isinstance(v, types.ModuleType))
+
+
+def helper_view(ctx, name, module):
+    # the view of a helper file that was just loaded, kept in the copy's own table so every later import of it is the same view
+    v = _HelperView(VIEW_NAME_PREFIX + '.' + name)
+    _INFO[v] = (name, weakref.ref(module), ctx)
+    ctx.helpers[name] = v
+    return v
 
 
 def _special_names(qual):
@@ -618,13 +664,61 @@ _STATIC_BUILTINS['type'] = _SafeType
 _STATIC_BUILTINS['print'] = _print
 
 
+# the loader of a helper file, set by _krt (it owns the compiled files): (ctx, name) -> the helper's view; PART_NAMES: the names of the other parts
+HELPER_LOADER = None
+PART_NAMES = frozenset()
+
+
+def _refusal(ctx, name):
+    # Why the part's name is told apart: a file in a folder that writes `import link_db` has reached for another part, and the way there is an arrow and a call (JUDGE.md 3.4)
+    if ctx.folder is not None and isinstance(name, str):
+        top = name.split('.')[0]
+        if top in ctx.siblings:
+            return "'" + top + "' is a file of this folder, so write it with one dot: from . import " + top
+        if top in PART_NAMES:
+            return ctx.part + " cannot import from " + top + ". Draw an arrow and call it."
+    return "import of '" + str(name) + "' is not allowed; the allowed modules are " + ', '.join(sorted(IMPORTABLE))
+
+
+def _relative_import(ctx, name, fromlist, level):
+    # JUDGE.md 3.4: one dot is this folder and nothing else. A flat file has no folder, so it keeps the refusal it always had; two dots reach another folder, so they are refused
+    folder = ctx.folder
+    if folder is None:
+        raise ImportError("relative imports are not allowed")
+    if level != 1 or not isinstance(name, str):
+        target = (name or (fromlist[0] if fromlist else '')).split('.')[0] if isinstance(name, str) else ''
+        raise ImportError(ctx.part + " cannot import from " + (target or 'outside its own folder') + ". Draw an arrow and call it.")
+    entries = [e for e in (fromlist or ()) if isinstance(e, str)]
+    if '*' in entries:
+        raise ImportError("import * is not allowed from a file of the folder: name what you import")
+    if name:
+        if '.' in name:
+            raise ImportError("'" + name + "' is not the name of a file of this folder (folders inside folders are not allowed)")
+        view = HELPER_LOADER(ctx, name)
+        for entry in entries:
+            try:
+                getattr(view, entry)
+            except AttributeError:
+                raise ImportError("cannot import name '" + entry + "' from '." + name + "'") from None
+        return view
+    # `from . import codes, util`: the names are files, loaded now and set on a bare view of the folder, as an allowed submodule is
+    if not entries:
+        raise ImportError("write which file of the folder to import: from . import name")
+    folder_view = ctx.helpers.get('.')
+    if folder_view is None:
+        folder_view = ctx.helpers['.'] = _View(VIEW_NAME_PREFIX + '.')
+    for entry in entries:
+        object.__setattr__(folder_view, entry, HELPER_LOADER(ctx, entry))
+    return folder_view
+
+
 def _make_import(ctx):
     def hook(name, globals=None, locals=None, fromlist=(), level=0):
         # JUDGE.md 5.1 and 6.1: the import hook. Only the allowed modules, only as views, never relative.
         if level != 0:
-            raise ImportError("relative imports are not allowed")
+            return _relative_import(ctx, name, fromlist, level)
         if not isinstance(name, str) or name not in IMPORTABLE:
-            raise ImportError("import of '" + str(name) + "' is not allowed; the allowed modules are " + ', '.join(sorted(IMPORTABLE)))
+            raise ImportError(_refusal(ctx, name))
         view = ctx.view(name)
         if fromlist:
             # Why every name is settled here: CPython's `from m import x` otherwise falls back to sys.modules for a name the

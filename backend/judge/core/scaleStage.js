@@ -6,6 +6,7 @@ const { collect, chooseProfiles, mergeCacheFacts, hitRatios } = require('./profi
 const { buildScale } = require('./scale')
 const { runScaleTests } = require('./scaleTests')
 const { reviewHints } = require('./review')
+const { fileOf } = require('./parts')
 const { scaleOf } = require('./generic')
 
 // The scale tests of a judge file. The full file (server) holds them as `scale`; the public one (JUDGE.md 10) holds the visible ones among
@@ -58,7 +59,7 @@ const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, 
   const facts = mergeCacheFacts(V.caches, H && H.caches)
   if (onProfiles) onProfiles(raws)
   // the review hints come from the visible traces only (JUDGE.md 5.5), so they are worked out here and handed in
-  const review = reviewHints({ results: visibleResults, facts: V.caches, raws: V.classes, declared, judge, mode })
+  const review = reviewHints({ results: visibleResults, facts: V.caches, raws: V.classes, declared, judge, mode, fileOf: (name) => fileOf(layout, name) })
   return scaleFromProfiles({ raws, facts, visibleRaws: H ? V.classes : null, visibleFacts: H ? V.caches : null, declared, judge, mode, canvas, layout, lookup, tests, review })
 }
 

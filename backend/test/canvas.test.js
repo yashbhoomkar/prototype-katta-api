@@ -314,10 +314,20 @@ test('node file and app round-trip, in canonical order after props', () => {
   assert.strictEqual(check(valid()).text, JSON.stringify(valid()))
 })
 
+// Intent: a part may be a folder (JUDGE.md 3.4): its `file` is the entry file `folder/name.py`, kept as written, at the longest the rule allows
+test('node file may be one folder and one file name, and nothing deeper', () => {
+  const longest = `${'a'.repeat(41)}/${'b'.repeat(41)}.py`
+  const doc = { v: 1, nodes: [{ id: 'api', component: 'server', pos: [0, 0, 0], file: 'link_server/routes.py' }, { id: 'db', component: 'sql-database', pos: [2, 0, 0], file: longest }], groups: [], edges: [] }
+  const r = check(doc)
+  assert.strictEqual(r.error, undefined)
+  assert.deepStrictEqual(r.doc.nodes.map((n) => n.file), ['link_server/routes.py', longest])
+  assert.strictEqual(check(JSON.parse(r.text)).text, r.text)
+})
+
 // Intent: a bad path or client id, or a field on a part that cannot use it, must be refused by path, not stored for the judge to trip over
 test('node file and app are refused when badly formed or on the wrong kind of part', () => {
   const node = (extra, component = 'server') => ({ ...valid(), nodes: [{ id: 'x', component, pos: [0, 0, 0], ...extra }], groups: [], edges: [] })
-  for (const file of ['Api.py', 'a/b.py', 'a.txt', '1a.py', '.py', 'a'.repeat(42) + '.py', 5, null, '']) refuses(node({ file }), /^canvas\.nodes\[0\]\.file /)
+  for (const file of ['Api.py', 'a/b/c.py', '../a.py', 'a/../b.py', '/a.py', 'a//b.py', 'A/b.py', 'a/B.py', 'a/.py', '/b.py', 'a/b.txt', '1a/b.py', 'a'.repeat(42) + '/b.py', 'a/' + 'b'.repeat(42) + '.py', 'a.txt', '1a.py', '.py', 'a'.repeat(42) + '.py', 5, null, '']) refuses(node({ file }), /^canvas\.nodes\[0\]\.file /)
   for (const app of ['Bad', '1x', 'a'.repeat(33), 'with space', 5, null]) refuses(node({ app }, 'client'), /^canvas\.nodes\[0\]\.app /)
   // a file belongs to a part that has code, and an app only to a client
   refuses(node({ file: 'a.py' }, 'client'), /^canvas\.nodes\[0\]\.file /)
