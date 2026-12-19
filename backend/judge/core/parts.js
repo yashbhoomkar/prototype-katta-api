@@ -63,7 +63,7 @@ const fileOf = (layout, name) => {
 }
 
 // Reads the canvas once. Returns:
-//   nodes: id -> { id, label, role, block, kind (file kind or null), stem (the part's name: the file name without .py, or the folder, or null), app, order }
+//   nodes: id -> { id, label, role, block, kind (file kind or null), stem (file name without .py, or null), app, order }
 //   byStem: stem -> [node] (the parts running one file; several only for services)
 //   sinks: [node] (the outside services; which one is "payments" is not drawn, so any sink counts, see makeAllow)
 //   out: id -> [ids] (arrows)
