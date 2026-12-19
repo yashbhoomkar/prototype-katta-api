@@ -286,7 +286,27 @@ class Engine {
     // Why the frame inherits the caller's miss: a miss followed by `call("loader", "load")` that reads the store is still a miss costing reads (JUDGE.md 5.4);
     // Why it keeps the trace event: what the callee returns is told to the event, for the "could be a publish" hint (JUDGE.md 5.6)
     this.frames.push({ part: p.name, copy, fn, kind: 'call', awaitingReturn: true, miss: this.caller.miss, ev })
-    return { run: { kind: 'call', part: p.name, copy, fn, args } }
+    return { run: this.forPython({ kind: 'call', part: p.name, copy, fn, args }) }
+  }
+
+  // Why the engine, not Python, turns a contract name into the function that serves it: the compile stage (endpoints.js) decided which function
+  // serves create_link, so the run uses that answer and every frame, trace entry and profile keeps the contract name. options.routes is
+  // part name -> Map contract name -> { py, names }, for the functions served by a route; anything else is called by its own name.
+  routeOf(part, fn) {
+    const routes = this.options.routes && this.options.routes.get(part)
+    return (routes && routes.get(fn)) || null
+  }
+
+  // the run as Python is asked to do it: the route's function (called by parameter name, so its parameters may be in any order)
+  forPython(run) {
+    const r = run.kind === 'call' ? this.routeOf(run.part, run.fn) : null
+    return r ? { ...run, fn: r.py, names: r.names } : run
+  }
+
+  // what a loaded service defines, as the world records it: its own public functions, and the contract names its routes serve
+  withRoutes(part, loaded) {
+    const routes = this.options.routes && this.options.routes.get(part.name)
+    return routes ? { ...loaded, functions: [...new Set([...loaded.functions, ...routes.keys()])] } : loaded
   }
 
   // Python finished a function the engine told it to run; the engine now answers the call that asked for it
@@ -303,7 +323,8 @@ class Engine {
     if (msg.ok) return reply({ r: msg.value === undefined ? null : msg.value })
     const err = msg.error || {}
     if (err.type === 'MemoryError') this.sawMemoryError = true
-    if (err.kind === 'user') return reply({ e: { cls: 'UserError', msg: err.message, code: err.code } })
+    // an HTTPException is a UserError that also has a status; only a whole number is taken as one (the message comes from Python)
+    if (err.kind === 'user') return reply({ e: { cls: Number.isInteger(err.status) ? 'HTTPException' : 'UserError', msg: err.message, code: err.code, status: err.status } })
     // any other exception reaches the caller as a RemoteError that keeps the callee's type, message and frames
     return reply({ e: { cls: 'RemoteError', msg: err.message, type: err.type, traceback: err.traceback || [] } })
   }
@@ -414,7 +435,7 @@ class Engine {
     this.resetStep()
     let answer
     try {
-      answer = await this.host.call('run', { run })
+      answer = await this.host.call('run', { run: this.forPython(run) })
     } finally {
       this.frames = []
       if (this.world) this.world.abortOpenTransactions()
@@ -443,7 +464,7 @@ class Engine {
     if (out.kind === 'ok' && copy === 0) {
       this.checkDeclarations(part, out.value)
       try {
-        this.world.declare(part, out.value)
+        this.world.declare(part, this.withRoutes(part, out.value))
       } catch (e) {
         if (!(e instanceof SdkError)) throw e
         return { kind: 'error', error: { kind: 'exception', type: e.cls, message: e.message, traceback: [] } }

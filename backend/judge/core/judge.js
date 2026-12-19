@@ -6,6 +6,7 @@
 const { judgeSubmission } = require('./submission')
 const { buildLayout, makeAllow, ENGINE_KIND, topicMode } = require('./parts')
 const { classifyParts, shapeErrors, wiringErrors } = require('./compile')
+const { resolveEndpoints, routedBy } = require('./endpoints')
 const { buildResult } = require('./verdict')
 const { runScaleStage } = require('./scaleStage')
 const { genericTests } = require('./generic')
@@ -31,7 +32,7 @@ const prepareSteps = (steps, functions) =>
   steps.map((step) => {
     const name = step.call !== undefined ? step.call : step.expect_query
     const fn = name !== undefined ? functions.get(name) : null
-    return fn ? { ...step, sig: fn.params.map(typeOfParam), returns: fn.returns } : step
+    return fn ? { ...step, sig: fn.params.map(typeOfParam), returns: fn.returns, ...(fn.http && { http: fn.http }) } : step
   })
 
 // Judges one design.
@@ -103,6 +104,9 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
 
   // Compile, then wiring: both need what Python read from the files, which first exists once they are compiled (each file is
   // parsed once, and the facts are shared by every check below). They end the job before any test runs.
+  // Why a Map that afterCompile fills: the engine is built before the files are compiled, and only the compiled files say which function serves which
+  // route (endpoints.js), so the engine is given the Map now and reads it when it runs
+  const routes = new Map()
   const afterCompile = (compile) => {
     // Why problems in files no part uses are only hints: JUDGE.md 5.1 says an unused file is a hint, not an error, so a leftover
     // draft that does not parse (or a stray json.py) must not stop a design that does not use it. They are read with the others
@@ -120,6 +124,8 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
     if (compileErrors.length) return { stage: 'static', verdict: 'Compile Error', errors: compileErrors }
     const wiring = wiringErrors(layout, compile.info, judge, allow, sources, externals)
     if (wiring.length) return { stage: 'static', verdict: 'Wiring Error', errors: wiring }
+    // the one answer of "which function serves create_link", handed to the run, so the run calls what the static checks accepted
+    for (const [part, fns] of routedBy(resolveEndpoints(layout, compile.info, judge).served)) routes.set(part, fns)
     return null
   }
 
@@ -128,7 +134,7 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
     parts,
     scenarios,
     contract: { types: judge.types || {} },
-    options: { ...options, allow },
+    options: { ...options, allow, routes },
     afterCompile,
     skipHiddenAfterFailure: true
   })

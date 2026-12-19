@@ -104,6 +104,13 @@ const ROUTES = [
   ['the bridge through a view of katta', 'import katta\ndef t():\n    return katta.__dict__\n'],
   ['a private name of the katta view', 'import katta\ndef t():\n    return katta._state\n'],
   ['the guard name', 'def t():\n    return globals_ if False else vars()\n'],
+  ['the class of the app object', 'from katta import app\ndef t():\n    return app.__class__\n'],
+  ['the function behind a route method', 'from katta import app\ndef t():\n    return app.get.__func__.__globals__\n'],
+  ['the closure of the decorator a route gives back', 'from katta import app\ndef t():\n    return app.get("/x").__closure__\n'],
+  ['a private name of the app object', 'from katta import app\ndef t():\n    return app._route\n'],
+  ['writing to the app object (it is shared by every copy)', 'from katta import app\ndef t():\n    app.get = lambda path: path\n    return 1\n'],
+  ['writing to HTTPException (a class of the SDK)', 'from katta import HTTPException\ndef t():\n    HTTPException.status_code = 1\n    return 1\n'],
+  ['the traceback of an HTTPException', 'from katta import HTTPException\ndef t():\n    try:\n        raise HTTPException(404, "x")\n    except HTTPException as e:\n        return e.__traceback__.tb_frame\n'],
   ['a metaclass for a library base', 'import enum\nclass M(type):\n    pass\nclass A(metaclass=M):\n    pass\ndef t():\n    return 1\n', 'allowed-or-blocked'],
 ]
 

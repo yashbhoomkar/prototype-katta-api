@@ -57,7 +57,7 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /problems/:slug/solution` | **Signed in only** (`401` otherwise, even for an unknown slug; `404` for an unknown slug or a problem with no solution file): `{ canvas, files, writeup }` (3.1.2). `no-store` | **built** |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
 | `POST /simulate` | Runs a canvas: load, latency, flow and issues per part (3.3.3) | new |
-| `GET /problems/:slug/judge` | The problem's contract, file templates and visible tests (`JUDGE.md` §10) | planned |
+| `GET /problems/:slug/judge` | The problem's contract, file templates and visible tests (`JUDGE.md` §10). Each function in `functions` may carry an `http` endpoint (`{ method, path, status, errors: [{ code, status }] }`, `JUDGE.md` §8.1) that a reader may serve it as | planned |
 | `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
 
 - **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list

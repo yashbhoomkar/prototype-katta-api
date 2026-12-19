@@ -8,6 +8,7 @@
 // error has them, and the canvas part ids to highlight where it is about a part (JUDGE.md 2: "clicking a failure jumps to the
 // file and line, or highlights the part").
 const { firstOf, clientReaches } = require('./parts')
+const { resolveEndpoints } = require('./endpoints')
 
 // "menu_service is described, not coded": the label the reader gave the part, else its id
 const nameOf = (node) => node.label || node.id
@@ -120,52 +121,9 @@ const shapeErrors = (layout, info, judge) => {
   return errors
 }
 
-// "p1: str" -> "p1"; the judge file's params are "name: type" texts (JUDGE.md 8.1)
-const paramName = (p) => p.split(':')[0].trim()
-
-// JUDGE.md 5.1: each contract function is defined exactly once across the service files, with the same parameter names in
-// the same order (type hints are not compared). One pass over the service files builds name -> where it is defined, so each
-// contract function is a lookup and not another walk over every file.
-const contractErrors = (layout, info, judge) => {
-  const errors = []
-  const definedIn = new Map()
-  let incomplete = false
-  for (const [stem, nodes] of layout.byStem) {
-    if (nodes[0].kind !== 'service') continue
-    const facts = info[nodes[0].file]
-    if (!facts) {
-      incomplete = true
-      continue
-    }
-    for (const d of facts.defs) {
-      if (!definedIn.has(d.name)) definedIn.set(d.name, [])
-      definedIn.get(d.name).push({ stem, file: nodes[0].file, def: d })
-    }
-  }
-  for (const fn of judge.functions || []) {
-    const where = definedIn.get(fn.name) || []
-    if (where.length === 0) {
-      // Why not when a service file did not compile: the function may well be in it, and "not defined anywhere" would be a second, false error
-      if (!incomplete) errors.push({ code: 'contract_missing', message: `${fn.name} is not defined in any service file (the problem needs it: ${signature(fn)})` })
-    } else if (new Set(where.map((w) => w.file)).size > 1 || where.filter((w) => !w.def.branched).length > 1) {
-      // Why direct defs only count within one file: two defs in the two arms of an `if` are alternatives, and only one of them exists at run time;
-      // a def in two different files is always a duplicate
-      for (const w of where) errors.push({ code: 'contract_duplicate', file: w.file, line: w.def.line, col: 1, message: `${fn.name} is defined in more than one file (${where.map((x) => x.file).join(', ')}); it must be in exactly one` })
-    } else {
-      const want = fn.params.map(paramName)
-      // every candidate is checked, so a wrong signature in either arm of an `if` is found
-      for (const w of where) {
-        const have = w.def.params
-        if (want.length !== have.length || want.some((n, i) => n !== have[i])) {
-          errors.push({ code: 'contract_signature', file: w.file, line: w.def.line, col: 1, message: `${fn.name} must take (${want.join(', ')}) in this order, it takes (${have.join(', ')})` })
-        }
-      }
-    }
-  }
-  return errors
-}
-
-const signature = (fn) => `${fn.name}(${fn.params.join(', ')}) -> ${fn.returns}`
+// JUDGE.md 5.1: each contract function is served exactly once across the service files, with the same parameter names (in order for a plain
+// function, in any order under a route). Which function serves which is decided in one place (endpoints.js), shared with the run.
+const contractErrors = (layout, info, judge) => resolveEndpoints(layout, info, judge).errors
 
 // ---- 5.2: the static wiring check ----
 
@@ -254,21 +212,12 @@ const clientErrors = (layout, info, judge) => {
     if (c.app !== null && known.size && !known.has(c.app)) errors.push({ code: 'wiring_app', part: c.id, message: `${nameOf(c)} is marked as the app "${c.app}", which this problem does not have (it has ${[...known].join(', ')})` })
   }
   const titles = new Map((judge.clients || []).map((c) => [c.id, c.title || c.id]))
-  // where each contract function is defined (compile errors already cover "none" and "several")
-  const owners = new Map()
-  for (const [stem, nodes] of layout.byStem) {
-    if (nodes[0].kind !== 'service' || !info[nodes[0].file]) continue
-    // Why the owner is keyed by file: one name defined several times in one file (the branches of a module-level if/try) still has
-    // one place it runs, so wiring_client / wiring_reach must run for it; only defs in different files make the owner unknown (null)
-    const file = nodes[0].file
-    for (const d of info[file].defs) {
-      const seen = owners.get(d.name)
-      if (seen === undefined) owners.set(d.name, { stem, file, line: d.line })
-      else if (seen !== null && seen.file !== file) owners.set(d.name, null)
-    }
-  }
+  // where each contract function is served (compile errors already cover "none" and "several")
+  // Why the owner is keyed by file in endpoints.js: one name defined several times in one file (the branches of a module-level if/try) still has
+  // one place it runs, so wiring_client / wiring_reach must run for it; only defs in different files leave the owner unknown
+  const { served } = resolveEndpoints(layout, info, judge)
   for (const fn of judge.functions || []) {
-    const owner = owners.get(fn.name)
+    const owner = served.get(fn.name)
     if (!owner) continue
     const title = titles.get(fn.client) || fn.client
     const clients = layout.clients.filter((c) => c.app === fn.client)

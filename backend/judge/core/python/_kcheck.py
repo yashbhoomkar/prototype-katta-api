@@ -15,6 +15,9 @@ _SUPER_OK = frozenset(['__init__', '__post_init__', '__eq__', '__ne__', '__lt__'
 # JUDGE.md 5.1: frame, code and traceback attributes by pattern, not by list, so a new spelling of the same attribute is caught too
 _BAD_PREFIXES = ('gi_', 'cr_', 'ag_', 'tb_', 'f_', 'co_')
 _BAD_SUFFIXES = ('_code', '_frame')
+# Why an exception to the suffix rule: `status_code` is the one public attribute of the SDK's HTTPException (as in FastAPI), and no frame, code or
+# traceback object has an attribute of that name, so the rule's reason does not apply to it
+_ATTR_OK = frozenset(['status_code'])
 # Why: Literal["a"] and Annotated[int, "doc"] take strings that are data, not code
 _STRING_OK_IN = frozenset(['Literal', 'Annotated'])
 # Why: `Cls.mro()` lists the base classes of a library class, and the first base of our datetime subclass is the real C
@@ -35,7 +38,7 @@ def _attr_problem(attr, ctx, value):
         if isinstance(ctx, ast.Load) and attr in _SUPER_OK and _is_zero_arg_super(value):
             return None
         return "the attribute '" + attr + "' is not allowed (names that start with __ lead to the interpreter's internals)"
-    if attr.startswith(_BAD_PREFIXES) or attr.endswith(_BAD_SUFFIXES):
+    if attr not in _ATTR_OK and (attr.startswith(_BAD_PREFIXES) or attr.endswith(_BAD_SUFFIXES)):
         return "the attribute '" + attr + "' is not allowed (frame, code and traceback attributes are out)"
     if attr in _BAD_NAMES:
         return "the attribute '" + attr + "' is not allowed (it leads to the base classes of a library class)"

@@ -48,13 +48,16 @@ const resolveExpected = (value, vars) => {
 
 // the structured form of a failed run, shared by every step type
 const failure = (out) => {
-  if (out.kind === 'user_error') return { kind: 'user', code: out.error.code, message: out.error.message }
+  if (out.kind === 'user_error') return { kind: 'user', code: out.error.code, message: out.error.message, ...(Number.isInteger(out.error.status) && { status: out.error.status }) }
   if (out.kind === 'error') return { kind: 'exception', ...out.error }
   return { kind: out.kind, limit: out.limit, message: out.message }
 }
 
 // Why a note of a background UserError: a handler or a schedule has no caller to hand a UserError to, so it is an
 // expected failure of that run and not the end of the step; it is recorded and the step goes on
+// how a raised error is told to the reader: an HTTPException with its status, a UserError with its code
+const raised = (error) => (error.status === undefined ? `UserError(${JSON.stringify(error.code)})` : `HTTPException(${error.status}, ${JSON.stringify(error.code)})`)
+
 const userErrorNote = (out, what) => ({ ...what, code: out.error.code, message: out.error.message })
 
 // how a failed run ends the scenario: a UserError is an answer the test can expect; everything else ends it
@@ -142,7 +145,7 @@ class ScenarioRunner {
   uncheckedError(ctx) {
     const last = ctx.last
     if (!last || last.ok || last.checked || last.error.kind !== 'user') return null
-    return wrongAnswer({ message: `the call to ${ctx.lastCall.call} raised UserError("${last.error.code}") and the test did not expect it`, input: ctx.lastCall, got: { error: last.error.code } })
+    return wrongAnswer({ message: `the call to ${ctx.lastCall.call} raised ${raised(last.error)} and the test did not expect it`, input: ctx.lastCall, got: { error: last.error.code } })
   }
 
   // turns the engine's classification of one run into a step result
@@ -166,6 +169,8 @@ class ScenarioRunner {
     const out = await e.runTop({ kind: 'call', part, copy, fn: step.call, args, top: true, sig: step.sig })
     let res = this.settle(out)
     ctx.lastCall = { call: step.call, args }
+    // Why kept on the context and not on the result: the result is shown to the reader, and the endpoint is only needed by the status check of the next expect
+    ctx.lastHttp = step.http || null
     // Why the declared type is checked here and not in the reader's code: JUDGE.md 5.3, a contract function's return value must
     // have the problem's fields and kinds, whatever the function's own hints say; a mismatch is Wrong Answer
     if (res.ok && step.returns && this.types) {
@@ -194,13 +199,24 @@ class ScenarioRunner {
     // Why a failed call is never compared unless the test asked for an error: the {error, message} stand-in is a dict, so "$dict",
     // "$any", {} or a partial match would pass a call that failed, and a reader who raises on every input would get a pass
     if (!last.ok && !wantsError) {
-      return wrongAnswer({ message: `${ctx.lastCall.call} raised UserError("${last.error.code}") instead of returning a result`, input: ctx.lastCall, expected, got })
+      return wrongAnswer({ message: `${ctx.lastCall.call} raised ${raised(last.error)} instead of returning a result`, input: ctx.lastCall, expected, got })
     }
     const bad = compare(expected, got)
-    if (!bad) return { ok: true, value: null }
+    if (!bad) return this.checkStatus(expected, last, ctx)
     // Why its own wording: a call that ended in a UserError was compared with a result, and "status: missing" would hide why
-    const message = last.ok || wantsError ? bad.message : `${ctx.lastCall.call} raised UserError("${last.error.code}") instead of returning a result`
+    const message = last.ok || wantsError ? bad.message : `${ctx.lastCall.call} raised ${raised(last.error)} instead of returning a result`
     return wrongAnswer({ message, at: bad.at, input: ctx.lastCall, expected, got })
+  }
+
+  // Why a status check after the match: a function the problem serves as an endpoint answers each expected error with the status the problem lists (the judge file's
+  // `http.errors`), so a code raised as HTTPException with another status is a Wrong Answer. A UserError has no status and passes, as it always did.
+  checkStatus(expected, last, ctx) {
+    const http = ctx.lastHttp
+    const status = !last.ok ? last.error.status : undefined
+    const listed = http && status !== undefined ? (http.errors || []).find((x) => x.code === last.error.code) : null
+    if (!listed || listed.status === status) return { ok: true, value: null }
+    const where = `${ctx.lastCall.call} (${http.method} ${http.path})`
+    return wrongAnswer({ message: `${where} must answer ${JSON.stringify(last.error.code)} with status ${listed.status}, but your code raised ${raised(last.error)}`, input: ctx.lastCall, expected: { error: last.error.code, status: listed.status }, got: { error: last.error.code, status } })
   }
 
   // expect_external: how many times an outside service's function was called, optionally with matching arguments (null = any)
@@ -217,7 +233,7 @@ class ScenarioRunner {
 
   // expect_query: calls a contract read function and compares in one step, for checks like "the history shows every status in order"
   async stepExpectQuery(step, ctx) {
-    const out = await this.stepCall({ call: step.expect_query, args: step.args, sig: step.sig, returns: step.returns }, ctx)
+    const out = await this.stepCall({ call: step.expect_query, args: step.args, sig: step.sig, returns: step.returns, http: step.http }, ctx)
     if (!out.ok && out.fatal) return out
     ctx.last.checked = true
     return this.verify(resolveExpected(step.expect, ctx.vars), ctx.last, ctx)

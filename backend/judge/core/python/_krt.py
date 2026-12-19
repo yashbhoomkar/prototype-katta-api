@@ -222,8 +222,10 @@ def _invoke(run):
     if module is None:
         raise _ksdk.KattaError("the service " + run['part'] + " is not loaded")
     name = run['fn']
+    names = run.get('names')
     fn = module.__dict__.get(name)
-    if name.startswith('_') or not isinstance(fn, types.FunctionType) or fn.__module__ != modname:
+    # Why a routed function may start with an underscore: it is called by the name its route gave it, and the compile stage already chose it
+    if (name.startswith('_') and names is None) or not isinstance(fn, types.FunctionType) or fn.__module__ != modname:
         raise AttributeError("service '" + run['part'] + "' has no function '" + name + "'")
     args = list(run.get('args', []))
     sig = run.get('sig')
@@ -233,6 +235,10 @@ def _invoke(run):
         # lets the function itself accept it or raise the TypeError its own signature gives.
         n = len(sig)
         args = [_ksdk._convert(a, t, _kviews.CONTRACT_TYPES) for a, t in zip(args[:n], sig)] + args[n:]
+    # Why by name for a function served under a route: its parameters may come in any order (JUDGE.md 5.1), so each argument
+    # goes to the parameter the problem gave that name; one argument too many still goes on by position and fails as a TypeError
+    if names is not None and len(args) <= len(names):
+        return fn(**dict(zip(names, args)))
     return fn(*args)
 
 
@@ -265,7 +271,12 @@ def _describe(e):
             code = json.loads(_ksdk._dumps(e.code))
         except BaseException:  # noqa: B902
             code = _safe_str(e.code)
-        return {'kind': 'user', 'code': code, 'message': _safe_str(e.message)}
+        out = {'kind': 'user', 'code': code, 'message': _safe_str(e.message)}
+        # Why getattr and the type check: the reader can assign to or delete e.status_code before raising, and only a whole number is a status
+        status = getattr(e, 'status_code', None) if isinstance(e, _ksdk.HTTPException) else None
+        if type(status) is int:
+            out['status'] = status
+        return out
     own = _frames(e.__traceback__)
     if isinstance(e, _ksdk.RemoteError):
         return {'kind': 'exception', 'type': e.type_name, 'message': _safe_str(e), 'traceback': list(e.remote_traceback) + own}

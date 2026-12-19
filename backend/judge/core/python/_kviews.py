@@ -527,7 +527,7 @@ def _guarded_specials():
 # ---- the harness's own modules ----
 
 def _katta_special():
-    names = ('call', 'db', 'cache', 'publish', 'on', 'external', 'new_id', 'now', 'log', 'UserError', 'Every', 'Cache', 'Topic', 'Table', 'key', 'index', 'unique', 'Record', 'RemoteError', 'DuplicateKeyError', 'ExternalError', 'ExternalTimeout')
+    names = ('call', 'db', 'cache', 'publish', 'on', 'external', 'new_id', 'now', 'log', 'UserError', 'HTTPException', 'app', 'Every', 'Cache', 'Topic', 'Table', 'key', 'index', 'unique', 'Record', 'RemoteError', 'DuplicateKeyError', 'ExternalError', 'ExternalTimeout')
     return {n: (lambda ctx, n=n: getattr(_ksdk, n)) for n in names}
 
 

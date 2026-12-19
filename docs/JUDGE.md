@@ -92,6 +92,23 @@ def on_order_event(msg):
   one (`Order(...)`) checks the problem's required fields. Store rows come back as records too.
 - **Contract functions** are found by name. Each must be defined in exactly one file, and that file must be on a part
   the caller's client can reach.
+- **Or written as a small server.** When the judge file gives a function an `http` endpoint (§8.1), the function under
+  the matching route decorator serves it, whatever its Python name, and its parameters may come in any order (each
+  argument goes to the parameter of that name). A plain function with the contract's name and no decorator still counts,
+  so saved code keeps working. Everything after this (calls, traces, profiles) still calls it by the contract's name.
+
+  ```python
+  from katta import app, db, HTTPException
+
+  @app.get("/links/{code}")
+  def open_link(code: str):
+      link = db("links_db").Links.get(code)
+      if link is None:
+          raise HTTPException(404, "not_found")
+      return {"code": link.code, "url": link.url}
+  ```
+
+  This is our own small version inside `katta`, not the real FastAPI: no network, no async, and only the five verbs.
 - **Internal functions** are any other top-level functions; other services call them with `call("order_service", "fn", ...)`.
 - **Handlers** are marked `@on("<topic file>")`.
 - Module-level variables are allowed but **not shared**: every service runs as at least two copies (§5.3), so state kept
@@ -163,6 +180,8 @@ The only way the reader's code reaches other parts. The same names in the browse
 | `new_id()`, `now()` | Seeded ids and a virtual clock, so every run is the same | none |
 | `log(*args)` | Shown in the results of **visible** tests, at most 64 KB per run; dropped in hidden tests (§7.2) | none |
 | `UserError(code)` | An expected failure the tests can check for (`{"error": "payment_failed"}`) | none |
+| `app.get/post/put/patch/delete(path)` | A route decorator: the function under it serves the problem's endpoint with that method and path (§3.1) | none |
+| `HTTPException(status_code, detail)` | A `UserError` that also has a status; `detail` is the error code, so a test still expects `{"error": "not_found"}`. It crosses `call(...)` like a `UserError` and is caught by `except UserError` | none |
 
 - Values crossing a call, a store, a cache or a topic are **copied** (as JSON-like data), as they would be over a
   network. Changing an object after storing it does not change the stored row.
@@ -191,7 +210,13 @@ gives the verdict. Run and Submit use the same code (§6).
 - Every file parses (`ast`). Errors give file, line, column and Python's message.
 - Every file kind has the shape its template needs (a schema declares tables, a cache file has one `Cache`, ...).
 - **The contract:** each contract function is defined exactly once, with the same parameter names in the same order.
-  Type hints are optional and not compared as text; types are checked at runtime (§5.3).
+  Type hints are optional and not compared as text; types are checked at runtime (§5.3). A function with an `http`
+  endpoint (§8.1) is served by the function under its route (names the same, in any order), or by a plain function of its
+  name; one place decides which (`core/endpoints.js`), and the run calls what the static checks accepted. Compile Errors
+  with file and line: the same endpoint served twice; a route the problem does not list (naming the close one when only
+  the method or a path parameter differs; in a problem with no `http` any route is "not listed"); wrong parameters; a
+  path that is not a literal string; a route decorator on anything but a top-level function; an `async def` under a
+  route. An endpoint nobody serves says `POST /links is not served by any file`, with the signature.
 - Every part that needs a file has one, and every file is used by some part (an unused file is a hint, not an error).
   A part with only a description (§9.1) has no file. Only parts that need a file count (compute,
   store, cache, topic, scheduler); a description on a client, proxy or external part is simply ignored. If **any** such
@@ -212,7 +237,7 @@ gives the verdict. Run and Submit use the same code (§6).
     attribute called `mro` (`Cls.mro()` lists a library class's real bases; the real C `datetime` among them would read
     the host clock);
   - no frame, code or traceback attributes, by pattern rather than by list: any attribute starting `gi_`, `cr_`,
-    `ag_`, `tb_`, `f_` or `co_`, or ending `_code` or `_frame` (so `gi_code.replace(...)` is out too);
+    `ag_`, `tb_`, `f_` or `co_`, or ending `_code` or `_frame` (so `gi_code.replace(...)` is out too), except `status_code`, the one attribute of `HTTPException` that ends so;
   - no string annotations (`x: "Order"`), since a library may evaluate them as code later; `from __future__` is out
     by the `__` rule above;
   - no assignment to an attribute of an imported name (`math.orders = {}`, `Counter.store = {}`) or `del` of one;
@@ -678,6 +703,12 @@ the server.
   the scale stage (§5.4); without it a cached read is treated as a miss. `workingSet` (how many keys the function's
   reads touch) and `ttlFullSeconds` (the TTL from which entries live long enough to earn the full ratio) come with it,
   and scale it down for a cache that is too small or expires too soon. `idempotent: true` marks a function that is safe to retry (§8.9).
+- A function may carry an optional `"http": { "method": "POST", "path": "/links", "status": 200, "errors": [{ "code": "alias_taken", "status": 409 }] }`:
+  the endpoint a reader may serve it as (§3.1). The method is one of GET, POST, PUT, PATCH, DELETE; the path starts with `/` and
+  every `{name}` in it is a parameter of the function; two functions never share a method and path; `status` is the success
+  status (2xx); and every error code a correctness test expects from the function must be listed with its status. The public
+  judge serves it with the function. When a test expects `{"error": code}` and the code raised `HTTPException`, its status must
+  be the listed one, or the test is a Wrong Answer that says both; a `UserError` has no status and passes.
 - Every contract function must be called **successfully** (returning a value, not a `UserError`) by at least one
   visible test, so it always has a profile (§5.4); validation names a function that isn't.
 - Every function a test calls must be in `functions`, and every type a function names must be in `types` or be one of
