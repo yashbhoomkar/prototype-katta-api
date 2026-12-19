@@ -6,7 +6,8 @@
     "Added to the owner's requirements: an optional custom alias and an optional expiry, because the judge's scenarios test them (an alias that is taken is refused; an expired link is gone). The owner's 'an edited URL may show up to an hour late' is the cache lifetime of 1 hour: this contract has no edit call, so what the hour limits is only how long a cached link may be served, and an expiry must still stop it at once.",
     "Left out: click counts (the article's third path). The owner's statement has two requests, and a counter on every open would add a write per open that the owner's reads-only peak does not have; the article keeps them as a later problem.",
     "The budget of 1 lakh a month is kept as a line but is not graded: the judge has no price per part yet (JUDGE.md 12).",
-    "Opens by the hot set: 10 lakh links (the owner's distinct keys) receive most opens; the judge's 95 % hit ratio for them is the number the cache earns when it holds them all for an hour."
+    "Opens by the hot set: 10 lakh links (the owner's distinct keys) receive most opens; the judge's 95 % hit ratio for them is the number the cache earns when it holds them all for an hour.",
+    "Endpoints: each endpoint's request fields, response and error codes are written out (the judge's contract has the same names, types and statuses). Added rules, decided by the owners: a URL that is not http or https with a host is refused (invalid_url, 400); an alias whose link has expired may be taken again; a code looked up before it was made must open once it is made. The traffic numbers are unchanged."
   ],
   "format": 1,
   "slug": "url-shortener",
@@ -18,7 +19,7 @@
     "ids",
     "replication"
   ],
-  "updated": "2026-12-18",
+  "updated": "2026-12-19",
   "related": {
     "articles": [
       "url-shortener",
@@ -51,11 +52,11 @@
         {
           "t": "list",
           "items": [
-            "Create a short code for a long URL. Marketing may ask for its own name (an alias such as `diwali`) and for a link that expires after some time.",
+            "Create a short code for a long URL. The URL must start with `http://` or `https://` and then a host. Marketing may ask for its own name (an alias such as `diwali`) and for a link that expires after some time.",
             "Open a code: send the customer to the long URL within 100 ms. A code that was never made is not found, and an expired one is gone.",
-            "A code must never point at two URLs, so an alias that is taken is refused and the first link stays as it was.",
+            "A code must never point at two URLs, so an alias that is taken is refused and the first link stays as it was. Once that link has expired, the alias is free and may be taken again.",
             "A link that was just created must never be lost, even if a machine dies, and a create that is retried makes one link, not two.",
-            "An opened link may come from a cache for up to an hour, but a link that has expired must stop opening at once."
+            "An opened link may come from a cache for up to an hour, but a link that has expired must stop opening at once. A code that was looked up before it was made must open once it is made."
           ]
         }
       ]
@@ -112,6 +113,102 @@
       ]
     },
     {
+      "id": "endpoints",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Two endpoints. Requests and responses are JSON. Each success is status 200."
+        },
+        {
+          "t": "p",
+          "x": "`POST /links` makes a short link. The fields are in the request body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`url`",
+              "str",
+              "The long URL. It must start with `http://` or `https://` and then a host."
+            ],
+            [
+              "`alias`",
+              "str",
+              "The code marketing wants, such as `diwali`. An empty string means: pick a code."
+            ],
+            [
+              "`expires_in_s`",
+              "int",
+              "Seconds until the link expires. `0` means it never expires."
+            ],
+            [
+              "`idempotency_key`",
+              "str",
+              "Chosen by the caller. A repeat with the same key returns the first link and makes no second one."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"code\": str, \"url\": str }`: the code to put after `zt.to/` and the long URL."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`invalid_url`",
+              "400",
+              "The `url` does not start with `http://` or `https://` followed by a host. Nothing is stored, and an alias sent with it stays free."
+            ],
+            [
+              "`alias_taken`",
+              "409",
+              "The `alias` belongs to a link that has not expired. That link stays as it was. If the link has expired, the create succeeds and the alias opens to the new URL."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`GET /links/{code}` opens a short link. `code` is in the path: the code from the create, or an alias."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"code\": str, \"url\": str }`: the code that was asked for and the long URL to send the customer to."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`not_found`",
+              "404",
+              "No link was ever made with this code. If one is made later, the code opens from then on."
+            ],
+            [
+              "`gone`",
+              "410",
+              "The link has expired."
+            ]
+          ]
+        }
+      ]
+    },
+    {
       "id": "hints",
       "title": "Hints",
       "blocks": [
@@ -120,8 +217,9 @@
           "items": [
             "Opens are 100 times the new links. Where could most opens be answered without the database?",
             "A database on one machine is a single point of failure. What takes over when it dies, and does it have every acknowledged link?",
-            "A cached link can outlive its expiry. Where is the expiry checked?",
-            "Two links must never share a code. What makes a code that cannot repeat, and what happens when an alias is already taken?"
+            "A cached link can outlive its expiry, and an alias can be taken again once its link has expired. Where is the expiry checked, and what must the cache forget?",
+            "Two links must never share a code. What makes a code that cannot repeat, and what happens when an alias is already taken?",
+            "A code that was looked up before it existed may be remembered as not found. What makes it open once it is made?"
           ]
         }
       ]
