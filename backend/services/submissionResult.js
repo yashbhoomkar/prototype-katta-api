@@ -71,9 +71,12 @@ const toStored = (r) => {
   if (hiddenFailure) out.failed = { id: text(r.failed.id), title: text(r.failed.title), group: group(r.failed), hidden: true }
   else if (isObject(r.failed)) out.failed = r.failed
   // static errors come from the reader's own files and canvas (never from a hidden test), so they are shown as they are, but only on the verdicts that have them
-  if ((r.verdict === 'Compile Error' || r.verdict === 'Wiring Error') && Array.isArray(r.errors) && !hiddenFailure) out.errors = r.errors
+  if ((r.verdict === 'Compile Error' || r.verdict === 'Wiring Error' || r.verdict === 'Design Error') && Array.isArray(r.errors) && !hiddenFailure) out.errors = r.errors
   if (Array.isArray(r.parts)) out.parts = r.parts
   if (Array.isArray(r.described)) out.described = r.described
+  // the HLD judge's mark and the parts still to code (JUDGE.md 5.7), so the page can say what is left
+  if (r.hld === true) out.hld = true
+  if (Array.isArray(r.toCode)) out.toCode = r.toCode.filter(isObject).slice(0, 200).map((p) => ({ part: text(p.part), name: text(p.name) }))
   const s = isObject(r.scale) ? r.scale : null
   const bandScore = s ? scoreOf(s.score) : null
   if (s) {

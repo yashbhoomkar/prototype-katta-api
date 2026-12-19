@@ -193,7 +193,9 @@ test('a part that names a file that is not among the files is a Compile Error', 
   assert.match(ofCode(r, 'missing_file')[0].message, /uses menu_cache.py, which is not one of your files/)
 })
 
-test('described, not coded: Submit names every part, and Run does no code stage and shows the canvas-only check', async () => {
+// Intent: JUDGE.md 5.7. A design with a part described but not coded gets no code stage at all (coded parts are never judged on their own); the HLD judge
+// judges its canvas instead, in Run and Submit alike, and names every part whose code is still to write. It never says Accepted, which means working code.
+test('described, not coded: Run and Submit both judge the canvas alone (HLD) and name every part still to code', async () => {
   const canvas = (c) => {
     c.nodes.find((n) => n.id === 'mc').file = undefined
     c.nodes.find((n) => n.id === 'notif').label = 'Notifier'
@@ -201,15 +203,14 @@ test('described, not coded: Submit names every part, and Run does no code stage 
     c.nodes.find((n) => n.id === 'mc').label = 'Menu cache'
   }
   const opts = { files: { 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }, canvas, notes: { mc: 'caches the menu', q: 'a note on a part that is coded changes nothing' } }
-  const submit = await run(opts)
-  assert.equal(submit.verdict, 'Compile Error')
-  assert.deepEqual(ofCode(submit, 'described_not_coded').map((e) => e.message), ['Menu cache is described, not coded', 'Notifier is described, not coded', 'Second notifier is described, not coded'])
-  assert.equal(submit.results.length, 0, 'coded parts are not judged on their own')
-  const rn = await run({ ...opts, mode: 'run' })
-  assert.equal(rn.verdict, 'Design Checked')
-  assert.equal(rn.message, 'Design checked, logic not judged')
-  assert.deepEqual(rn.described.map((x) => x.part), ['mc', 'notif', 'notif2'])
-  assert.deepEqual(rn.results, [])
+  for (const mode of ['submit', 'run']) {
+    const r = await run({ ...opts, mode })
+    assert.equal(r.hld, true, mode)
+    assert.notEqual(r.verdict, 'Accepted')
+    assert.ok(['Design Accepted', 'Design Error', "Doesn't Scale", 'Not Fault Tolerant'].includes(r.verdict), r.verdict)
+    assert.deepEqual(r.toCode.map((x) => x.name), ['Menu cache', 'Notifier', 'Second notifier'])
+    assert.deepEqual(r.results, [], 'coded parts are not judged on their own')
+  }
 })
 
 test('a cache, topic or schedule file left as its template counts as coded; only a service still equal to its template does not', async () => {
@@ -217,8 +218,8 @@ test('a cache, topic or schedule file left as its template counts as coded; only
   const r = await run({ files: { 'menu_cache.py': j.templates.cache, 'order_events.py': j.templates.topic, 'expire_unpaid.py': 'from katta import Every\nschedule = Every(minutes=5, call=("notifier", "expire_unpaid_orders"))\n' } })
   assert.equal(r.verdict, 'Accepted')
   const s = await run({ files: { 'order_service.py': j.templates.service } })
-  assert.equal(s.verdict, 'Compile Error')
-  assert.ok(ofCode(s, 'described_not_coded').length >= 1)
+  assert.equal(s.hld, true, 'a service left as its template is not coded, so the design is judged on its canvas (JUDGE.md 5.7)')
+  assert.ok(s.toCode.length >= 1)
 })
 
 test('parts of one kind may share a file only when they are compute parts', async () => {
@@ -643,21 +644,21 @@ test('a Cache(...) in both arms of an if is not counted as two, and a file with 
   assert.deepEqual(ofCode(sched, 'schedule_shape'), [])
 })
 
-// Intent: the Submit message must name every described part (JUDGE.md 5.1), not whatever error came first, and the language error must not be dropped
-test('Submit with described parts names every one in the message, whatever other errors come first, and keeps the language error', async () => {
+// Intent: with any part described, every part without code is named on the HLD result, a part with no file at all included, and the files' language
+// doesn't matter because no file is read (JUDGE.md 5.7)
+test('with described parts, the HLD result names every part still to code, a part with no file included, whatever the language', async () => {
   const canvas = (c) => {
     c.nodes.find((n) => n.id === 'mc').label = 'Menu cache'
     c.nodes.find((n) => n.id === 'notif').label = 'Notifier'
     c.nodes.find((n) => n.id === 'notif2').label = 'Notifier 2'
-    // a part with no file at all comes first in the list of errors: a "missing file", which is not "described"
+    // a part with no file at all: a "missing file", which is not "described", but it is still code to write
     c.nodes.find((n) => n.id === 'db').file = undefined
   }
   const r = await run({ canvas, files: { 'orders_db.py': null, 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }, notes: { mc: 'caches the menu' } })
-  assert.equal(r.verdict, 'Compile Error')
-  assert.ok(codes(r).includes('missing_file'))
-  assert.equal(r.message, 'Menu cache is described, not coded; Notifier is described, not coded; Notifier 2 is described, not coded')
+  assert.equal(r.hld, true)
+  assert.deepEqual(r.toCode.map((x) => x.part).sort(), ['db', 'mc', 'notif', 'notif2'])
   const wrongLanguage = await judgeDesign(await getHost(), { judge: d.judge(), canvas: (() => { const c = d.canvas(); canvas(c); return c })(), files: { ...d.files({ 'menu_cache.py': null, 'notifier.py': d.judge().templates.service }), language: 'java' }, mode: 'submit', lookup: d.lookup })
-  assert.ok(codes(wrongLanguage).includes('language'), JSON.stringify(codes(wrongLanguage)))
+  assert.equal(wrongLanguage.verdict, r.verdict)
 })
 
 // Intent: end to end, an expect_query written with its `expect` key first still queries the store (it used to run as a plain expect and the query never ran)

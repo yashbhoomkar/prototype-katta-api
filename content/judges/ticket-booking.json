@@ -57,7 +57,12 @@
       "latencyMs": 150,
       "hitRatio": 0.95,
       "workingSet": 5000,
-      "ttlFullSeconds": 2
+      "ttlFullSeconds": 2,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "book_seat",
@@ -70,7 +75,11 @@
       "returns": "Booking",
       "share": 0.1305,
       "latencyMs": 250,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 0.25,
+        "write": 1
+      }
     },
     {
       "name": "get_booking",
@@ -80,7 +89,10 @@
       ],
       "returns": "Booking",
       "share": 0.001,
-      "latencyMs": 250
+      "latencyMs": 250,
+      "hld": {
+        "read": 1
+      }
     }
   ],
   "traffic": {

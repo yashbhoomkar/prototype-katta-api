@@ -50,7 +50,11 @@
       ],
       "returns": "Check",
       "share": 0.995,
-      "latencyMs": 100
+      "latencyMs": 100,
+      "hld": {
+        "read": 1,
+        "write": 1
+      }
     },
     {
       "name": "get_usage",
@@ -60,7 +64,10 @@
       ],
       "returns": "Usage",
       "share": 0.005,
-      "latencyMs": 200
+      "latencyMs": 200,
+      "hld": {
+        "read": 1
+      }
     }
   ],
   "traffic": {

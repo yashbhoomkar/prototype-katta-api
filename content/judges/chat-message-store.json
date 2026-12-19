@@ -52,7 +52,10 @@
       ],
       "returns": "Chat",
       "share": 0.4535,
-      "latencyMs": 150
+      "latencyMs": 150,
+      "hld": {
+        "read": 1
+      }
     },
     {
       "name": "send_message",
@@ -66,7 +69,11 @@
       "returns": "Message",
       "share": 0.5455,
       "latencyMs": 150,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 0.2,
+        "write": 1
+      }
     },
     {
       "name": "get_message",
@@ -76,7 +83,10 @@
       ],
       "returns": "Message",
       "share": 0.001,
-      "latencyMs": 150
+      "latencyMs": 150,
+      "hld": {
+        "read": 1
+      }
     }
   ],
   "traffic": {

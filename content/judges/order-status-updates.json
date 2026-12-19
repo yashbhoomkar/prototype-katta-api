@@ -40,7 +40,12 @@
       "latencyMs": 200,
       "hitRatio": 0.9,
       "workingSet": 500000,
-      "ttlFullSeconds": 30
+      "ttlFullSeconds": 30,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "get_history",
@@ -50,7 +55,10 @@
       ],
       "returns": "History",
       "share": 0.25,
-      "latencyMs": 200
+      "latencyMs": 200,
+      "hld": {
+        "read": 1
+      }
     },
     {
       "name": "place_order",
@@ -63,7 +71,11 @@
       "returns": "Status",
       "share": 0.02,
       "latencyMs": 500,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 1,
+        "write": 2
+      }
     },
     {
       "name": "update_status",
@@ -75,7 +87,13 @@
       "returns": "Status",
       "share": 0.04,
       "latencyMs": 500,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 1,
+        "write": 2,
+        "cset": 1,
+        "publish": 1
+      }
     }
   ],
   "traffic": {
@@ -437,5 +455,10 @@
         }
       ]
     }
-  ]
+  ],
+  "hldHandler": {
+    "read": 1,
+    "write": 1,
+    "external": 1
+  }
 }

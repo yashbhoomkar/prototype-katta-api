@@ -50,7 +50,12 @@
       "latencyMs": 80,
       "hitRatio": 0.95,
       "workingSet": 1000000,
-      "ttlFullSeconds": 3600
+      "ttlFullSeconds": 3600,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "create_paste",
@@ -60,7 +65,10 @@
       ],
       "returns": "Created",
       "share": 0.01,
-      "latencyMs": 200
+      "latencyMs": 200,
+      "hld": {
+        "write": 1
+      }
     }
   ],
   "traffic": {

@@ -93,7 +93,9 @@ for (const p of PROBLEMS) {
   test(`${p.slug}: the starting design fails`, async () => {
     const judge = judgeOf(p.slug)
     const r = await runDesign({ judge, canvas: p.canvas(), files: p.startingFiles(judge), lookup: p.lookup })
-    assert.equal(r.verdict, 'Compile Error')
+    // its services are still their templates, so it has no code: the HLD judge judges its canvas (the reference's), which passes, but never as Accepted (JUDGE.md 5.7)
+    assert.equal(r.hld, true)
+    assert.equal(r.verdict, 'Design Accepted')
     assert.notEqual(r.verdict, 'Accepted')
   })
 

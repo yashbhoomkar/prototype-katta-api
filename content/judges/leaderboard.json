@@ -58,7 +58,12 @@
       "latencyMs": 120,
       "hitRatio": 0.99,
       "workingSet": 1000,
-      "ttlFullSeconds": 4
+      "ttlFullSeconds": 4,
+      "hld": {
+        "read": 1,
+        "cget": 1,
+        "cset": 1
+      }
     },
     {
       "name": "submit_score",
@@ -71,7 +76,11 @@
       "returns": "Recorded",
       "share": 0.047619,
       "latencyMs": 200,
-      "idempotent": true
+      "idempotent": true,
+      "hld": {
+        "read": 1,
+        "write": 1
+      }
     }
   ],
   "traffic": {

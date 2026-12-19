@@ -42,7 +42,8 @@ const modelOf = ({ raws, facts, declared, canvas, layout, lookup, judge, cold })
 //   returns { failure, scale, hints }: failure is null or { verdict, message, failed, parts }; scale is the part of the result the reader sees; hints are
 //   the clamp, review and simulator hints
 // Why one more model on Submit: its verdict uses the profiles of the hidden scenarios too, but the hints may only come from the visible ones (JUDGE.md 5.5)
-const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, lookup }) => {
+// onProfiles: an optional callback given the chosen profiles, so scripts/hld-profiles.js can read what the reference costs (it changes nothing)
+const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, lookup, onProfiles = null }) => {
   const all = scaleTestsOf(judge)
   // Run holds only what the public file shows: a hidden test is never run there (it is not even in the file)
   const tests = mode === 'run' ? all.filter((t) => t.hidden !== true) : all
@@ -55,6 +56,17 @@ const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, 
   const h0Of = h0Maker(judge)
   const raws = chooseProfiles(V, H, h0Of)
   const facts = mergeCacheFacts(V.caches, H && H.caches)
+  if (onProfiles) onProfiles(raws)
+  // the review hints come from the visible traces only (JUDGE.md 5.5), so they are worked out here and handed in
+  const review = reviewHints({ results: visibleResults, facts: V.caches, raws: V.classes, declared, judge, mode })
+  return scaleFromProfiles({ raws, facts, visibleRaws: H ? V.classes : null, visibleFacts: H ? V.caches : null, declared, judge, mode, canvas, layout, lookup, tests, review })
+}
+
+// The scale stage from profiles that are already made: the code judge's (from the traces, above) and the HLD judge's (from the canvas, hld.js).
+// Why one function for both: a design judged with code and the same design judged without must meet the very same load, stress and failure tests, so
+// the HLD verdict can't drift from the code one.
+//   visibleRaws/visibleFacts: the visible scenarios' own profiles when they differ from raws (Submit with hidden tests), for the hints; review: extra hints
+const scaleFromProfiles = ({ raws, facts, visibleRaws = null, visibleFacts = null, declared, judge, mode, canvas, layout, lookup, tests, review = [] }) => {
   const common = { declared, canvas, layout, lookup, judge }
   const model = modelOf({ ...common, raws, facts })
 
@@ -70,13 +82,9 @@ const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, 
 
   // The hints. The simulator's own warnings come from one pass at the peak on the visible profiles: the model above when it holds nothing else, else a
   // second model of the visible scenarios alone. The pass is read straight away, because the next one overwrites its arrays.
-  const visibleModel = H ? modelOf({ ...common, raws: V.classes, facts: V.caches }) : model
+  const visibleModel = visibleRaws ? modelOf({ ...common, raws: visibleRaws, facts: visibleFacts }) : model
   const peakView = visibleModel.pass(visibleModel.base, 1)
-  const hints = [
-    ...visibleModel.hints,
-    ...reviewHints({ results: visibleResults, facts: V.caches, raws: V.classes, declared, judge, mode }),
-    ...visibleModel.simulatorHints(peakView)
-  ]
+  const hints = [...visibleModel.hints, ...review, ...visibleModel.simulatorHints(peakView)]
 
   return {
     failure: outcome.failure,
@@ -86,4 +94,4 @@ const runScaleStage = ({ results, visible, hidden, judge, mode, canvas, layout, 
   }
 }
 
-module.exports = { runScaleStage }
+module.exports = { runScaleStage, scaleFromProfiles, scaleTestsOf }
