@@ -12,7 +12,7 @@ const { scaleOf } = require('../judge/core/generic')
 const contentRoot = path.join(__dirname, '..', '..', 'content')
 const judgeStore = loadJudges(path.join(contentRoot, 'judges'), loadProblems(path.join(contentRoot, 'problems'), loadArticles(path.join(contentRoot, 'articles'))))
 
-const PROBLEMS = [require('./calibration/urlShortener'), require('./calibration/pasteBin'), require('./calibration/imageServing'), require('./calibration/leaderboard'), require('./calibration/rateLimiter'), require('./calibration/restaurantSearch'), require('./calibration/orderStatus')]
+const PROBLEMS = [require('./calibration/urlShortener'), require('./calibration/pasteBin'), require('./calibration/imageServing'), require('./calibration/leaderboard'), require('./calibration/rateLimiter'), require('./calibration/restaurantSearch'), require('./calibration/notificationSender'), require('./calibration/orderStatus')]
 
 for (const p of PROBLEMS) {
   // Intent: at least three designs that differ in a real way (the reference counts as one), so "the judge forces no answer" is a fact CI checks

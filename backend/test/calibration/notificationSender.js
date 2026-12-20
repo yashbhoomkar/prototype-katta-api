@@ -51,11 +51,14 @@ const node1 = (c, id) => c.nodes.find((n) => n.id === id)
 // removes one arrow, which is how the wiring mistakes are made
 const dropEdge = (c, from, to) => { c.edges = c.edges.filter((e) => !(e.from === from && e.to === to)) }
 
+// the rule of the page's Endpoints section, as the hand-written designs below state it, so each of them differs from the reference by its one mistake and not by a missing refusal
+const CHECK = '    if user_id == "" or body == "" or idempotency_key == "":\n        raise UserError("invalid_notification")\n'
+
 // the no-queue mistake: the server pushes and records every send itself, so the store takes the whole spike
-const INLINE_SEND = `from katta import db, external
+const INLINE_SEND = `from katta import db, external, UserError
 
 def send_notification(user_id, body, idempotency_key):
-    notification_id = "n-" + idempotency_key
+${CHECK}    notification_id = "n-" + idempotency_key
     table = db("notifications_db").Notifications
     # the push and the write happen before the server answers, so every send of the spike is a store write and waits for the push service
     if table.get(notification_id) is None:
@@ -79,10 +82,10 @@ def get_notification(notification_id):
 const MEMORY_NOTIFIER = swap(swap(swap(NOTIFIER, '\n\n@on(', '\nSENT = set()  # per copy of the service: the other copy has its own\n\n\n@on('), '    if table.get(msg["id"]) is not None:\n        return\n', '    if msg["id"] in SENT:\n        return\n'), '    table.insert(', '    SENT.add(msg["id"])\n    if table.get(msg["id"]) is None:\n        table.insert(')
 
 // the cache-as-the-database mistake: the record of what was sent lives in a cache, which is emptied without notice
-const CACHE_SEND = `from katta import cache, publish
+const CACHE_SEND = `from katta import cache, publish, UserError
 
 def send_notification(user_id, body, idempotency_key):
-    notification_id = "n-" + idempotency_key
+${CHECK}    notification_id = "n-" + idempotency_key
     publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
     return {"id": notification_id, "status": "queued"}
 
@@ -110,15 +113,166 @@ def deliver(msg):
 `
 
 // the front-door-only mistake: a cache of the keys the server has seen stops a retried send being published twice, but a queue that delivers a message twice is not a retry
-const FRONT_DOOR_SEND = `from katta import cache, db, publish
+const FRONT_DOOR_SEND = `from katta import cache, db, publish, UserError
 
 def send_notification(user_id, body, idempotency_key):
-    notification_id = "n-" + idempotency_key
+${CHECK}    notification_id = "n-" + idempotency_key
     seen = cache("seen_keys")
     if seen.get(idempotency_key) is None:
         seen.set(idempotency_key, True, ttl=100000)
         publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
     return {"id": notification_id, "status": "queued"}
+
+def get_notification(notification_id):
+    row = db("notifications_db").Notifications.get(notification_id)
+    return {"id": notification_id, "status": row["status"] if row is not None else "queued"}
+`
+
+
+// ---------- designs added with the endpoints (JUDGE.md 8.8.5)
+
+// (b) the send looks the notification up first: a repeat of a recorded send is answered with what the worker recorded, and nothing is published for it
+const CHECKING_SEND = `from katta import db, publish, UserError
+
+
+def send_notification(user_id, body, idempotency_key):
+${CHECK}    notification_id = "n-" + idempotency_key
+    row = db("notifications_db").Notifications.get(notification_id)
+    if row is not None:
+        # a repeat of a send a worker has already recorded: the page lets the answer carry the recorded status, and nothing goes to the queue again
+        return {"id": notification_id, "status": row["status"]}
+    publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
+    return {"id": notification_id, "status": "queued"}
+
+
+def get_notification(notification_id):
+    row = db("notifications_db").Notifications.get(notification_id)
+    return {"id": notification_id, "status": row["status"] if row is not None else "queued"}
+`
+
+// (c) servers written as routes in a folder with a helper file, and workers that try the push again in their own loop (no message put back in the queue,
+// so no arrow from the workers to it): two real differences from the reference, both allowed by the page
+const SEND_RULES = `def check_send(user_id, body, idempotency_key):
+    # one place for the page's refusal rule, so no route can forget it (an empty key would make every send the same notification)
+    return user_id != "" and body != "" and idempotency_key != ""
+
+
+def notification_id_of(idempotency_key):
+    # the id comes from the caller's key, so a retried send is the same notification and the worker can tell it has seen it
+    return "n-" + idempotency_key
+`
+const SEND_ROUTES = `from katta import db, publish, app, HTTPException
+from .rules import check_send, notification_id_of
+
+
+@app.post("/notifications")
+def send(user_id, body, idempotency_key):
+    if not check_send(user_id, body, idempotency_key):
+        # 400 as the contract lists, before anything is published
+        raise HTTPException(400, "invalid_notification")
+    notification_id = notification_id_of(idempotency_key)
+    publish("notifications", {"id": notification_id, "user_id": user_id, "body": body})
+    return {"id": notification_id, "status": "queued"}
+
+
+@app.get("/notifications/{notification_id}")
+def check(notification_id):
+    row = db("notifications_db").Notifications.get(notification_id)
+    # an id nobody sent reads queued, as the page says: the server cannot tell it from one still waiting
+    return {"id": notification_id, "status": row["status"] if row is not None else "queued"}
+`
+const WORKER_POLICY = `MAX_TRIES = 5  # a push that never works must end as failed, or the worker never finishes with the message
+
+
+def record_for(msg, sent):
+    # the row a worker records: sent when a push got through, failed when every try was used
+    return {"id": msg["id"], "user_id": msg["user_id"], "body": msg["body"], "status": "sent" if sent else "failed"}
+`
+const WORKER_HANDLER = `from katta import db, external, on
+from .policy import MAX_TRIES, record_for
+
+
+@on("notifications")
+def deliver(msg):
+    table = db("notifications_db").Notifications
+    # the queue can hand the same message over twice: a notification already recorded is done
+    if table.get(msg["id"]) is not None:
+        return
+    sent = False
+    for _ in range(MAX_TRIES):
+        # the tries are made here, in one go, so the message never goes back to the queue
+        try:
+            sent = external("push").send(msg["user_id"])["ok"]
+        except Exception:
+            sent = False
+        if sent:
+            break
+    table.insert(record_for(msg, sent))
+`
+// the reference canvas with each server pointed at its folder's entry file, so the folder design runs on the same drawing
+const foldersCanvas = (c) => {
+  node1(c, 'a1').file = 'send_server/routes.py'
+  node1(c, 'a2').file = 'send_server/routes.py'
+  node1(c, 'w1').file = 'notify_worker/handler.py'
+  node1(c, 'w2').file = 'notify_worker/handler.py'
+  dropEdge(c, 'w1', 'q')
+  dropEdge(c, 'w2', 'q')
+}
+
+// Designs that must be Accepted with every test passed, and with no hint but the ones an entry names (the judge never forces one answer).
+// Each file list is the change from the reference: files given are replaced or added, null removes one. The correct-designs test runs each one the way it runs the reference.
+const CORRECT = [
+  {
+    id: 'reference',
+    why: 'the reference: the send hands the message to the queue and writes nothing, the worker records the outcome and puts a failed push back in the queue, two zones of servers and workers',
+    files: {},
+  },
+  {
+    id: 'send-reads-the-store-first',
+    why: 'the send looks the notification up before it publishes, and answers a repeat of a recorded send with its status (the page allows it); the store takes the reads too',
+    files: { 'send_service.py': CHECKING_SEND },
+  },
+  {
+    id: 'routes-in-folders-retry-in-the-worker',
+    why: 'the servers are routes in a folder with a helper file, and the worker tries the push again in its own loop instead of putting the message back in the queue (so the canvas has no arrow from the workers to the queue); the rules are the reference\'s',
+    files: { 'send_service.py': null, 'notifier.py': null, 'send_server/routes.py': SEND_ROUTES, 'send_server/rules.py': SEND_RULES, 'notify_worker/handler.py': WORKER_HANDLER, 'notify_worker/policy.py': WORKER_POLICY },
+    canvas: foldersCanvas,
+  },
+]
+
+// ---------- wrong designs added with the endpoints
+
+// a send that answers the refusal with the wrong status (422, not the 400 the contract lists), written as a route so its status is its own to choose
+const WRONG_STATUS_SEND = `from katta import db, publish, app, HTTPException
+
+
+@app.post("/notifications")
+def send(user_id, body, idempotency_key):
+    if user_id == "" or body == "" or idempotency_key == "":
+        # 422 is "I understood but cannot process it"; the contract says 400, "a bad request", and a client may treat the two differently
+        raise HTTPException(422, "invalid_notification")
+    notification_id = "n-" + idempotency_key
+    publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
+    return {"id": notification_id, "status": "queued"}
+
+
+@app.get("/notifications/{notification_id}")
+def check(notification_id):
+    row = db("notifications_db").Notifications.get(notification_id)
+    return {"id": notification_id, "status": row["status"] if row is not None else "queued"}
+`
+// a send that publishes first and checks afterwards: the message is already in the queue when the error is raised
+const CHECK_AFTER_PUBLISH_SEND = `from katta import publish, db, UserError
+
+
+def send_notification(user_id, body, idempotency_key):
+    notification_id = "n-" + idempotency_key
+    publish("notifications", {"id": notification_id, "user_id": user_id, "body": body, "attempt": 1})
+    # too late: a worker will still push this, though the caller was told the send was refused
+    if user_id == "" or body == "" or idempotency_key == "":
+        raise UserError("invalid_notification")
+    return {"id": notification_id, "status": "queued"}
+
 
 def get_notification(notification_id):
     row = db("notifications_db").Notifications.get(notification_id)
@@ -187,7 +341,7 @@ const WRONG = [
     id: 'no-dedupe-at-the-worker',
     why: 'the worker does not look for a notification it has already recorded, so a send the client retried (two messages for one key) is pushed twice',
     files: { 'notifier.py': swap(NOTIFIER, '    if table.get(msg["id"]) is not None:\n        return\n', '') },
-    expect: { verdict: 'Wrong Answer', test: 'generic-retry-a-send-is-delivered-and-recorded' },
+    expect: { verdict: 'Wrong Answer', test: 'send-retry-after-a-database-error' },
   },
   {
     id: 'dedupe-only-at-the-front-door',
@@ -211,7 +365,8 @@ const WRONG = [
   {
     id: 'a-timeout-crashes-the-worker',
     why: 'the worker does not expect the push service to time out, so the error escapes and nothing is recorded',
-    files: { 'notifier.py': swap(NOTIFIER, '    try:\n        sent = external("push").send(msg["user_id"])["ok"]\n    except Exception:\n        sent = False\n', '    sent = external("push").send(msg["user_id"])["ok"]\n') },
+    // the try/except around the push, cut out whole (its comment lines included), so the call is bare
+    files: { 'notifier.py': swap(NOTIFIER, NOTIFIER.slice(NOTIFIER.indexOf('    try:'), NOTIFIER.indexOf('    if not sent:')), '    sent = external("push").send(msg["user_id"])["ok"]\n') },
     expect: { verdict: 'Runtime Error', test: 'a-push-that-times-out-is-tried-again' },
   },
   {
@@ -230,7 +385,7 @@ const WRONG = [
     id: 'sent-only-in-a-python-variable',
     why: 'the worker remembers what it sent in a set inside the service, which runs as two copies: a retried message that reaches the other copy is pushed again',
     files: { 'notifier.py': MEMORY_NOTIFIER },
-    expect: { verdict: 'Wrong Answer', test: 'generic-retry-a-send-is-delivered-and-recorded' },
+    expect: { verdict: 'Wrong Answer', test: 'send-retry-after-a-database-error' },
   },
   {
     id: 'status-only-in-a-cache',
@@ -238,6 +393,42 @@ const WRONG = [
     files: { 'send_service.py': CACHE_SEND, 'notifier.py': CACHE_NOTIFIER, 'notifications_db.py': null, 'notifications_cache.py': 'from katta import Cache\n\ncache = Cache(ttl_seconds=100000, eviction="lru", max_items=1_000_000)\n' },
     canvas: (c) => { node1(c, 'db').component = 'cache'; node1(c, 'db').file = 'notifications_cache.py'; node1(c, 'db').props = { nodes: 1 } },
     expect: { verdict: 'Wrong Answer', test: 'generic-flush-a-send-is-delivered-and-recorded' },
+  },
+  {
+    id: 'empty-key-accepted',
+    why: 'a send with an empty idempotency key is taken: every empty key makes the id "n-", so the notifications of different users are taken for repeats of one another',
+    files: { 'send_service.py': swap(SEND, ' or idempotency_key == ""', '') },
+    expect: { verdict: 'Wrong Answer', test: 'a-send-with-no-idempotency-key-is-refused' },
+  },
+  {
+    id: 'empty-text-accepted',
+    why: 'a send with no text is taken, and a user is pushed an empty notification',
+    files: { 'send_service.py': swap(SEND, ' or body == ""', '') },
+    expect: { verdict: 'Wrong Answer', test: 'a-send-with-no-text-is-refused' },
+  },
+  {
+    id: 'empty-user-accepted',
+    why: 'a send with no user is taken, and the push service is asked to push to nobody',
+    files: { 'send_service.py': swap(SEND, 'user_id == "" or ', '') },
+    expect: { verdict: 'Wrong Answer', test: 'a-send-with-no-user-is-refused' },
+  },
+  {
+    id: 'invalid-notification-answered-with-422',
+    why: 'the send is refused, but the answer carries the status 422 and not the 400 the contract lists, so a client cannot tell it from any other bad request',
+    files: { 'send_service.py': WRONG_STATUS_SEND },
+    expect: { verdict: 'Wrong Answer', test: 'a-send-with-no-idempotency-key-is-refused' },
+  },
+  {
+    id: 'refused-send-is-published-anyway',
+    why: 'the send publishes first and checks afterwards, so a worker still pushes a send the caller was told was refused',
+    files: { 'send_service.py': CHECK_AFTER_PUBLISH_SEND },
+    expect: { verdict: 'Wrong Answer', test: 'a-refused-send-changes-nothing' },
+  },
+  {
+    id: 'unknown-id-is-not-found',
+    why: 'the status check answers not_found for an id the store has no row for, but that is also a notification still waiting in the queue, and the page says it reads queued',
+    files: { 'send_service.py': swap(SEND, '    row = db("notifications_db").Notifications.get(notification_id)\n', '    row = db("notifications_db").Notifications.get(notification_id)\n    if row is None:\n        raise UserError("not_found")\n') },
+    expect: { verdict: 'Wrong Answer', test: 'an-unknown-notification-reads-queued' },
   },
   {
     id: 'missing-queue-wiring',
@@ -258,7 +449,8 @@ const UNGUARDED = {}
 
 // the kinds of generic test (JUDGE.md 8.9) no wrong design above is stopped by, each with the reason; same exactness check as UNGUARDED
 const UNGUARDED_GENERIC = {
+  retry: 'the two designs the derived retry test was written for (no dedupe at the worker, a set in a Python variable) fail the hidden send-retry-after-a-database-error first, which repeats the send and counts the pushes, so the derived test is never the one that stops a design',
   restart: 'a message waits in the queue, which a restart of the services does not empty, and the record is in the store: only a design that keeps state in the service itself loses a send at a restart, and two copies already fail it on the first scenario (see sent-only-in-a-python-variable)',
 }
 
-module.exports = { UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }
+module.exports = { CORRECT, UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }

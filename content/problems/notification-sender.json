@@ -1,13 +1,14 @@
 {
   "_why": [
-    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/005-notification-sender.json): the slug, the title, the difficulty (medium), the topics, the Zotato story (a match starts or an offer goes live and lakhs of users are notified), the requirements (a send is accepted at once, a worker delivers it and records it in the database, every accepted send is delivered within 3 minutes, none is lost, the queue is empty again at the end) and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/005-notification-sender.json): the slug, the title, the difficulty (medium), the topics, the story, now told with Uber Eats (a match starts or an offer goes live and lakhs of users are notified), the requirements (a send is accepted at once, a worker delivers it and records it in the database, every accepted send is delivered within 3 minutes, none is lost, the queue is empty again at the end) and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
     "Number: 7, the next free place in this site's list (the owner's source file is number 5 in its own list).",
     "Peak traffic: the page says 1,000 requests a second, the owner's normal load, and gives his spike of 12,000 sends a second for a minute as its own row. The page and the judge must state one peak (problemJudgeFigures.test.js), and the judge's stress and failure tests carry the workers' load with no backlog allowed, so the peak is the load the workers must keep up with and the spike is a separate test (load at 12 x with the backlog allowed, and a chaos run). The owner's figures are not changed, only where they stand.",
     "The spike and the deadline: a judge chaos run is 60 simulated seconds, so the spike is 5 seconds at 12,000 and the queue must be empty 22 seconds after it ends. That keeps the owner's 1 to 3 (a minute of spike, 3 minutes to deliver) and asks the same of the workers: about 3,000 deliveries a second. The note on the page says so.",
     "Send latency 200 ms and status latency 100 ms are not the owner's (he gives none): the judge needs a target for each function.",
     "Added, because the judge needs a way to see the owner's 'records it in the database': a status check, get_notification, which reads queued until the worker has recorded the notification and then sent. Also added: the idempotency key of a send. The owner promises 'never lost', so the queue delivers at least once and a caller may send twice; the key makes both the same notification, and the page's requirements say so. Everything else the owner asks for is unchanged.",
     "Left out, because the judge has no way to grade them: the budget of 2.6 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it his 'many workers: Over Budget' wrong design; how many copies a write waits for, so his 'async replica: Data Lost' has no counterpart; and his 99.9 % availability (the one-down, zone-down and chaos tests stand for it). His 'one small worker: Too Slow' is Not Fault Tolerant on the match-starts test here (the backlog is not empty in time), and his 'no queue: Overloaded' and 'too few servers: Overloaded' are Doesn't Scale on the-spike.",
-    "Related articles: none. The prototype has articles on caching and the URL shortener only; none is about queues, so none is linked."
+    "Related articles: none. The prototype has articles on caching and the URL shortener only; none is about queues, so none is linked.",
+    "Endpoints and rules (2026-12-20), added so the problem has the LLD screen like url-shortener, paste-bin, image-serving, leaderboard, rate-limiter and restaurant-search: the Endpoints section lists POST /notifications (202, because the send is accepted and delivered later) and GET /notifications/{notification_id} with every field, the response and the error. The one error is invalid_notification (400, a send with no user, no text or no idempotency key); the judge file's _why http says why. The status check has no not_found: an id nobody sent reads queued, the same as one still in the queue, because the server writes nothing on a send. The story is Uber Eats, not the owner's Zotato, as on the other problems. The traffic figures are unchanged."
   ],
   "format": 1,
   "slug": "notification-sender",
@@ -34,7 +35,7 @@
       "blocks": [
         {
           "t": "p",
-          "x": "When a match starts or an offer goes live, Zotato sends push notifications to lakhs of users at once. Each **send** request is accepted at once and delivered by a worker in the background, which records it in the database."
+          "x": "When a match starts or an offer goes live, Uber Eats sends push notifications to lakhs of users at once. Each **send** request is accepted at once and delivered by a worker in the background, which records it in the database."
         },
         {
           "t": "p",
@@ -50,10 +51,11 @@
           "t": "list",
           "items": [
             "Send a notification to one user: answer **at once** with the notification's id. The caller gives an **idempotency key**, and a send repeated with the same key is the same notification, not a second one.",
+            "A send with **no user, no text or no idempotency key** is **refused** with `invalid_notification`. A refused send is not delivered and does not use up its key.",
             "A worker delivers it through the push service and **records** it. The push service can **time out** or answer that it refused the push; the notification must be tried again, not lost.",
             "Every accepted send is delivered **within 3 minutes**, even after a minute of 12,000 sends a second. When the spike is over the queue is empty again.",
             "A user gets **one** push per notification. A queue can deliver a message twice, and a caller can send twice, so the worker must not push twice.",
-            "Check a notification: **queued** until a worker has recorded it, then **sent**. A notification that never got through is recorded as **failed**.",
+            "Check a notification: **queued** until a worker has recorded it, then **sent**. A notification that never got through is recorded as **failed**. An id nobody sent reads **queued** too, not an error.",
             "The design must keep working when any one part fails."
           ]
         }
@@ -106,6 +108,76 @@
       ]
     },
     {
+      "id": "endpoints",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Two endpoints. Requests and responses are JSON. `POST /notifications` answers **202** (accepted: the delivery comes later) and `GET /notifications/{notification_id}` answers **200**."
+        },
+        {
+          "t": "p",
+          "x": "`POST /notifications` sends a notification to one user. `user_id`, `body` and `idempotency_key` are in the request body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`user_id`",
+              "str",
+              "The user to notify. Any text but an empty one is taken: there is no list of users to look it up in."
+            ],
+            [
+              "`body`",
+              "str",
+              "The text of the push. Any text but an empty one is taken."
+            ],
+            [
+              "`idempotency_key`",
+              "str",
+              "Chosen by the caller, one per notification. A send repeated with the same key is the same notification and one push. An empty key is refused."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"id\": str, \"status\": str }`: the notification's id, the same for every send with that key, and its status. `status` is `queued` when the send was just accepted. A design that finds a repeated send already recorded may answer with the recorded status instead, `sent` or `failed`."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`invalid_notification`",
+              "400",
+              "`user_id`, `body` or `idempotency_key` is empty. Nothing is delivered for the send, and its key stays free for a valid send."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`GET /notifications/{notification_id}` checks a notification. `notification_id` is in the path."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"id\": str, \"status\": str }`. `status` is `queued` until a worker has recorded the notification, then `sent` or, when the push never got through, `failed`."
+        },
+        {
+          "t": "p",
+          "x": "This endpoint has no error code: an id nobody sent reads `queued`, the same as a notification still waiting in the queue, so there is no `not_found`."
+        }
+      ]
+    },
+    {
       "id": "hints",
       "title": "Hints",
       "blocks": [
@@ -116,6 +188,7 @@
             "How big is the backlog after a minute of 12,000 sends a second, and how fast do your workers clear it? The last send of the spike must still be delivered within 3 minutes.",
             "The database only needs to keep up with the workers, not with the spike. How many writes a second does a SQL shard take, and how many a document shard?",
             "A queue can deliver a message twice, and a caller can send twice. What should a worker look at before it pushes, and what could the server give it that is the same for both sends?",
+            "What should a send with no text, or no key, do before it hands anything to the queue? Which of the two ends of the queue is the place to check?",
             "A push can time out or be refused. Where can a worker put the message so it is tried again? Which arrow does that need on the canvas?",
             "The servers in the spike and the workers after it are different jobs. Should they be the same part, and how many of each does a lost zone leave?"
           ]

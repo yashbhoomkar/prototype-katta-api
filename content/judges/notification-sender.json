@@ -3,7 +3,7 @@
     "peakRps": "1,000, the owner's normal load, not his spike. The judge's stress and failure tests take the workers' load at this rate with no backlog allowed, so a peak of 12,000 would have asked for workers that deliver at spike speed and taught nothing about a queue. The spike is the load test the-spike (12 x, with the backlog allowed) and the chaos test match-starts; the page's 'Peak traffic' row says 1,000 and a 'Spike' row says 12,000 (problemJudgeFigures.test.js checks the first). The owner's 12,000 a second for a minute is kept on the page whole.",
     "shares": "send_notification 0.999 and get_notification 0.001: 999 sends and 1 status check a second at the peak, 11,988 and 12 in the spike. The owner has no status read; it is added (see get_notification) and kept tiny so the sends stay the owner's 1,000 and 12,000 to three figures.",
     "latencyMs": "send_notification 200 ms: the owner gives none for the accept ('users don't need the notification within milliseconds'), so this is added because the judge needs one for each function. A send is a load balancer, a server and a publish, about 27 ms alone and about 56 ms at the spike (60 % busy servers); 13 servers in each zone (92 % busy in the spike) miss it. get_notification 100 ms: a load balancer, a server and one read of the store, about 25 ms. Neither is the delivery deadline: that is graded by the chaos test match-starts.",
-    "get_notification": "added, not in the owner's text. The owner says a worker 'records it in the database' but gives a test no way to see that, and the judge's restart and cache-flush tests need a read to look at what survived. A notification the worker has not recorded yet reads as queued, so a send is visibly queued, then sent (or failed after 5 tries).",
+    "get_notification": "added, not in the owner's text. The owner says a worker 'records it in the database' but gives a test no way to see that, and the judge's restart and cache-flush tests need a read to look at what survived. A notification the worker has not recorded yet reads as queued, so a send is visibly queued, then sent (or failed after 5 tries). An id nobody sent reads queued as well: see http.",
     "idempotent": "send_notification is marked idempotent and takes an idempotency key, added to the owner's one SEND. The owner promises 'never lost', which makes the queue deliver at least once, and a caller that does not hear back sends again; both produce the same message twice, so the judge derives a retry test (the same send twice must be one notification) and a duplicate-delivery test (the topic delivers every message twice, a user still gets one push). The notification's id is made from the key, so the server needs no store to recognise a retry (it writes nothing: the owner's server only hands the send over).",
     "topics": "notifications, at least once: the owner's queue. At least once is what 'never lost' needs (a worker that dies mid-send leaves its message to be delivered again), and it is what makes the duplicate-delivery test apply.",
     "externals": "push, the judge's push mock: send(user_id) counts a call, can time out or answer {ok: false} when a scenario scripts it. The owner's story has a push service but no failure of it; a push that times out or is refused is the retry the page asks for ('must never be lost'), and the two scripted behaviours are the two ways a push fails.",
@@ -20,7 +20,15 @@
     "a-refused-push-is-tried-again": "hidden: the push service can also answer {ok: false} instead of timing out; a worker that only watches for errors records a refused push as sent.",
     "ids": "not graded: an id made from the key is only a label; the owner's SEND has 'unique_id' false.",
     "budget": "not graded: the judge has no price per part yet, so the owner's 2.6 lakh a month, and with it his 'many workers: Over Budget' wrong design, have no counterpart. Neither has how many copies a write waits for (his 'async replica: Data Lost'), nor his 99.9 % availability (the one-down, zone-down and chaos tests stand for it).",
-    "a-push-that-never-works-ends-as-failed": "hidden: the other side of 'tried again': a push that never works (it times out 50 times) must end as failed, not be put back in the queue for ever. A worker with no limit on its tries never empties the queue (the judge stops it after 1,000 deliveries), and one that drops the message leaves no record."
+    "a-push-that-never-works-ends-as-failed": "hidden: the other side of 'tried again': a push that never works (it times out 50 times) must end as failed, not be put back in the queue for ever. A worker with no limit on its tries never empties the queue (the judge stops it after 1,000 deliveries), and one that drops the message leaves no record.",
+    "http": "Added on 2026-12-20 so the problem has the LLD screen (as url-shortener, paste-bin, image-serving, leaderboard, rate-limiter and restaurant-search). send_notification is POST /notifications with 202, not 200: the send is accepted and delivered later, which is exactly what 202 Accepted says, and the page's Endpoints section says so; the judge does not check a success status, only the error statuses. get_notification is GET /notifications/{notification_id} with 200, the id in the path because a notification is a thing with an address; the user, the text and the key of a send are in the body. The only error is invalid_notification (400): no user_id, no body or no idempotency_key. The key is refused when empty because every empty key would make the same notification id, so the second caller's push would silently never go out. There is no not_found on the status check: the server writes nothing on a send (the spike is more than the store takes), so it cannot tell an id nobody sent from one still in the queue, and the page says both read queued. A test calls the contract function, found by its route or its name, so a reader may write routes or plain functions.",
+    "one answer": "The judge never forces one answer here: the send may check the store first and answer a repeat with the recorded status (the page allows 'queued, or the notification's own status'), the worker may try again by putting the message back in the queue or by looping inside one handler, the server may be routes or plain functions, one file or folders. What it forces is only what the page says: the refusal and its status, one push per notification, a push tried again up to a limit, an unknown id reading queued, and the spike and the deadline. No test looks at what a send answers beyond its id, so a design that pushes inside the send (the owner's no-queue design, which answers sent) is stopped by the-spike and not by a correctness test.",
+    "a-send-with-no-idempotency-key-is-refused": "visible: a send with an empty key is refused with invalid_notification. Without the rule every empty key makes the id n- and the second caller's notification is taken for a repeat of the first, so its user never gets a push. The test only expects the error, so the status the reader answers with is checked against the contract (400).",
+    "an-unknown-notification-reads-queued": "visible: an id nobody sent reads queued, not not_found. The page says so, and the reason is the spike: the server writes nothing on a send, so it cannot tell the two apart. Without a test a design could answer not_found for what is merely not recorded yet, and a caller that polls straight after a send would see an error.",
+    "a-send-with-no-text-is-refused": "hidden: an empty body is refused. A push with no text is nothing a user can read; the same code as a missing key, one rule of the page.",
+    "a-send-with-no-user-is-refused": "hidden: an empty user_id is refused. A push has to go to someone, and the push service would be called with nothing.",
+    "a-refused-send-changes-nothing": "hidden: two refused sends (no text, no user) and then a valid send with the key the first one used. Nothing is delivered for a refused send (one push in all, to the valid user) and its key is not used up. A design that publishes before it checks has a worker push for the refused send, which the caller was told was refused.",
+    "send-retry-after-a-database-error": "hidden, as url-shortener's create-retry-after-a-database-error, for the idempotent send: a send is delivered, a store call then fails and the retry of the send may answer any error or succeed (orOk), the retry answers the same id, the status shows sent and the user has one push in all. The fault is put after the delivery, so no worker is hit by it, and the status checks that follow also accept an error or a result (the fault stays for the next store call, which is the status check when the design's send never touches the store, as in the reference). The retried sends are delivered at the end: a worker that does not look for a notification it has recorded (no-dedupe-at-the-worker, sent-only-in-a-python-variable) pushes again, so this test stops those two before the derived retry test does (UNGUARDED_GENERIC says so). The database error itself guards nothing: one store call fails and the next works."
   },
   "format": 1,
   "slug": "notification-sender",
@@ -35,7 +43,7 @@
   "clients": [
     {
       "id": "sender_app",
-      "title": "Zotato's match and offer systems"
+      "title": "Uber Eats' match and offer systems"
     }
   ],
   "functions": [
@@ -53,6 +61,17 @@
       "idempotent": true,
       "hld": {
         "publish": 1
+      },
+      "http": {
+        "method": "POST",
+        "path": "/notifications",
+        "status": 202,
+        "errors": [
+          {
+            "code": "invalid_notification",
+            "status": 400
+          }
+        ]
       }
     },
     {
@@ -66,6 +85,12 @@
       "latencyMs": 100,
       "hld": {
         "read": 1
+      },
+      "http": {
+        "method": "GET",
+        "path": "/notifications/{notification_id}",
+        "status": 200,
+        "errors": []
       }
     }
   ],
@@ -305,6 +330,43 @@
           "expect": {
             "id": "$n.id",
             "status": "sent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-send-with-no-idempotency-key-is-refused",
+      "title": "A send with no idempotency key is refused",
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            ""
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_notification"
+          }
+        }
+      ]
+    },
+    {
+      "id": "an-unknown-notification-reads-queued",
+      "title": "A notification nobody sent reads queued",
+      "steps": [
+        {
+          "call": "get_notification",
+          "args": [
+            "n-nobody"
+          ]
+        },
+        {
+          "expect": {
+            "id": "n-nobody",
+            "status": "queued"
           }
         }
       ]
@@ -744,6 +806,207 @@
             "id": "$n.id",
             "status": "failed"
           }
+        }
+      ]
+    },
+    {
+      "id": "a-send-with-no-text-is-refused",
+      "title": "A send with no text is refused",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_notification"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-send-with-no-user-is-refused",
+      "title": "A send with no user is refused",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_notification"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-refused-send-changes-nothing",
+      "title": "A refused send delivers nothing and leaves its key free",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_notification"
+          }
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "",
+            "Match starts at 8: free raita on every order",
+            "k2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_notification"
+          }
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u2",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "n"
+        },
+        {
+          "expect": {
+            "id": "$str"
+          }
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u2"
+          ]
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$n.id",
+            "status": "sent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "send-retry-after-a-database-error",
+      "title": "A send repeated after a database error is one notification, pushed once",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "n"
+        },
+        {
+          "deliver": true
+        },
+        {
+          "fault": {
+            "fail": "$store",
+            "with": "error"
+          }
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "f"
+        },
+        {
+          "expect": {
+            "error": "$any",
+            "orOk": true
+          }
+        },
+        {
+          "call": "send_notification",
+          "args": [
+            "u1",
+            "Match starts at 8: free raita on every order",
+            "k1"
+          ],
+          "as": "s"
+        },
+        {
+          "expect": {
+            "id": "$n.id"
+          }
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n.id"
+          ]
+        },
+        {
+          "expect": {
+            "error": "$any",
+            "orOk": true
+          }
+        },
+        {
+          "call": "get_notification",
+          "args": [
+            "$n.id"
+          ]
+        },
+        {
+          "expect": {
+            "id": "$n.id",
+            "status": "sent"
+          }
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1,
+          "with": [
+            "u1"
+          ]
         }
       ]
     }
