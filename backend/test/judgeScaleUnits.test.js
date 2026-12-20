@@ -367,3 +367,32 @@ test('each scale test stays within its number of passes', () => {
   // every part on a request path that can lose a unit, plus the one pass that tells which parts are on it
   assert.ok(count([{ id: 'f', kind: 'failure', remove: 'each_part', scale: 1 }]) <= 1 + 5)
 })
+
+// Intent: the order and the verdict of the scale tests depend only on each test's kind: load and stress fail as Doesn't Scale, failure as Not Fault Tolerant,
+// they run load and stress first (in the file's order), then failure, and every test after the first failure is skipped
+test('runScaleTests orders by kind, gives each kind its verdict and skips what follows the first failure', () => {
+  const { build, judge } = DESIGN()
+  const run = (tests) => runScaleTests(build(), tests, { mode: 'submit', judge })
+  const ok = [{ id: 'l1', kind: 'load', scale: 1 }, { id: 's1', kind: 'stress', minHeadroom: 1 }]
+  const failing = { id: 'f-bad', kind: 'failure', remove: 'each_part', scale: 1 }
+
+  // a failure test written before a load test still runs after it
+  const mixed = run([{ id: 'f-first', kind: 'failure', remove: 'each_part', scale: 1 }, ...ok])
+  assert.deepEqual(mixed.tests.map((t) => t.id), ['l1', 's1', 'f-first'])
+
+  // a load that is too heavy: Doesn't Scale, and the tests after it are skipped, whatever their kind
+  const heavy = run([{ id: 'l-bad', kind: 'load', scale: 1000 }, ...ok, failing])
+  assert.equal(heavy.failure.verdict, "Doesn't Scale")
+  assert.deepEqual(heavy.tests.map((t) => [t.id, t.status]), [['l-bad', 'failed'], ['l1', 'skipped'], ['s1', 'skipped'], ['f-bad', 'skipped']])
+
+  // a headroom no design reaches: Doesn't Scale, with the stress test's own name
+  const stress = run([{ id: 's-bad', kind: 'stress', minHeadroom: 1e6 }, failing])
+  assert.equal(stress.failure.verdict, "Doesn't Scale")
+  assert.deepEqual(stress.failure.failed, { id: 's-bad', title: 's-bad', hidden: false, group: 'problem' })
+  assert.equal(stress.tests[1].status, 'skipped')
+
+  // a part lost at a load the design only just carries: Not Fault Tolerant, and the load and stress tests before it passed
+  const lost = run([...ok, { id: 'f-bad', kind: 'failure', remove: 'each_part', scale: 90 }])
+  assert.equal(lost.failure.verdict, 'Not Fault Tolerant')
+  assert.deepEqual(lost.tests.map((t) => [t.id, t.status]), [['l1', 'passed'], ['s1', 'passed'], ['f-bad', 'failed']])
+})
