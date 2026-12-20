@@ -1,0 +1,114 @@
+"""The names the static check and the runtime guards agree on, in one place.
+
+Why one file: the static check (before running) and the runtime guards (getattr, import) must refuse the same
+things; if they had separate lists, a name fixed in one would stay open in the other.
+"""
+
+# Why an allow-list of dunder attributes instead of a block-list: nearly every escape from a Python sandbox goes
+# through a dunder (`__class__`, `__mro__`, `__subclasses__`, `__globals__`, `__builtins__`, `__import__`,
+# `__code__`, `__closure__`, `__dict__`, `__getattribute__`, `__reduce__`, ...). Refusing all of them by default
+# and naming the few that ordinary code needs means a dunder nobody thought of is refused, not allowed.
+# `__class__` is deliberately NOT here: `().__class__` is the first step of the classic `__subclasses__` walk;
+# `type(x)` and `type(x).__name__` do the same job.
+ALLOWED_DUNDER_ATTRS = frozenset({
+    "__init__", "__new__", "__post_init__",            # super().__init__(...) and singletons
+    "__name__", "__qualname__", "__doc__",             # labels only (strings)
+    "__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__", "__hash__",   # super().__eq__ in own classes
+    "__repr__", "__str__", "__len__", "__iter__", "__next__", "__contains__",
+    "__getitem__", "__setitem__", "__delitem__", "__call__", "__bool__",
+})
+
+# Why these bare names: `__name__` is read by the `if __name__ == "__main__"` idiom; `__slots__`, `__all__`,
+# `__match_args__` are assigned in class and module bodies and cannot reach anything.
+ALLOWED_DUNDER_NAMES = frozenset({"__name__", "__slots__", "__all__", "__match_args__", "__doc__"})
+
+# Why a block-list of non-dunder attributes: these are plain names (no underscores) that hand out frames, code
+# objects or traceback links, from which `f_globals` / `f_back` reach the runtime's own namespaces
+# (`gen.gi_frame.f_back.f_globals`). A dunder rule alone would not stop them.
+FRAME_ATTRS = frozenset({
+    "gi_frame", "gi_code", "gi_yieldfrom", "gi_suspended",
+    "cr_frame", "cr_code", "cr_await", "cr_origin",
+    "ag_frame", "ag_code", "ag_await",
+    "f_globals", "f_locals", "f_builtins", "f_back", "f_code", "f_trace", "f_trace_lines", "f_trace_opcodes",
+    "tb_frame", "tb_next", "tb_lasti",
+    "co_code", "co_consts", "co_names", "co_varnames", "co_filename",
+    "func_globals", "func_code", "func_closure",
+    # Why `mro`: `type.mro()` is another way to list base classes.
+    "mro",
+})
+
+# Why these names are refused by the static check even though the restricted builtins also lack them: the reader
+# gets a clear message with file and line at build time, instead of a NameError at run time.
+BANNED_NAMES = {
+    "eval": "runs text as code",
+    "exec": "runs text as code",
+    "compile": "builds code objects",
+    "open": "reads and writes files",
+    "__import__": "imports any module",
+    "globals": "exposes the module's namespace",
+    "locals": "exposes the local namespace",
+    "vars": "exposes the namespace of any object",
+    "breakpoint": "starts a debugger",
+    "input": "reads from the terminal",
+    "help": "starts an interactive session",
+    "exit": "stops the process",
+    "quit": "stops the process",
+    "BaseException": "catching or raising it could swallow the sandbox's limit errors",
+    "SystemExit": "stops the process",
+    "KeyboardInterrupt": "is how the runner stops a request",
+    "GeneratorExit": "catching it could swallow the sandbox's limit errors",
+}
+
+# Why defining these is refused: `__exit__` / `__aexit__` returning True swallows every exception inside a `with`,
+# including the time and memory limit errors (a loop `while True: with Swallow(): while True: pass` would then
+# never end). `__del__` runs at garbage-collection time, outside any request, so its loop would have no limit.
+BANNED_DEF_NAMES = {
+    "__exit__": "a context manager that can swallow errors could hide a time or memory limit",
+    "__aexit__": "a context manager that can swallow errors could hide a time or memory limit",
+    "__del__": "it would run at garbage-collection time, outside the request's limits",
+}
+
+# Why a message per blocked module: "not allowed" alone teaches nothing; the reader should learn what the real
+# module would have let their code do, and what to use instead. (A module in neither table gets the generic
+# "not on the allow list" message with the list of allowed modules.)
+BLOCKED_MODULES = {
+    "os": "reads files and the environment",
+    "sys": "reaches the interpreter's internals",
+    "subprocess": "starts other programs",
+    "socket": "opens network connections; use the katta clients (http, sql, redis, ...) instead",
+    "importlib": "imports modules by name, bypassing the allow list",
+    "ctypes": "calls native code",
+    "gc": "lists every object in the process, including the runtime's",
+    "inspect": "reads frames and source of the runtime",
+    "builtins": "exposes the unrestricted builtins",
+    "js": "is the browser or Node host itself",
+    "pyodide": "is the Pyodide host itself",
+    "pyodide_js": "is the Pyodide host itself",
+    "micropip": "installs packages",
+    "threading": "starts threads, which the simulated world does not have",
+    "multiprocessing": "starts processes",
+    "io": "opens files and streams",
+    "pathlib": "reads and writes files",
+    "shutil": "reads and writes files",
+    "tempfile": "reads and writes files",
+    "pickle": "builds objects from bytes, which can run code",
+    "marshal": "builds code objects from bytes",
+    "traceback": "reads frames",
+    "types": "builds functions and code objects",
+    "weakref": "runs callbacks outside the request's limits",
+    "asyncio": "runs an event loop, which the simulated world does not have",
+    "urllib.request": "opens network connections; use the katta http client instead",
+    "urllib.error": "belongs to urllib.request, which is not available",
+    "urllib.robotparser": "opens network connections",
+    "http": "opens network connections; use the katta http client instead",
+    "requests": "opens network connections; use the katta http client instead",
+    "katta": "keeps its internals private; only `from katta import <public name>` is allowed",
+    "logging": "writes to handlers outside the sandbox; use print",
+}
+
+# Why this set is empty for now: `import katta` is the reader's door to the platform (24-FORMATS.md: `from katta
+# import APIRouter, HTTPException, http, sql, redis, ...`). The door must exist from the start, but it may hold
+# only names the reader is meant to use. L4 fills it with the clients (http, sql, redis, kv, ...) and L6 with the
+# front-door names (APIRouter, HTTPException, ...). The real runtime package is never handed out: the reader gets a
+# facade holding just these names, so `katta.clock`, `katta.world` or `katta.sandbox` cannot be reached.
+PUBLIC_NAMES = frozenset()
