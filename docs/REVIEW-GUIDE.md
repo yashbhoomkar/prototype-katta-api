@@ -63,4 +63,4 @@ npm run build:judge            # after editing python/*.py: regenerates judge/co
 
 The tests start an in-memory MongoDB. If its download is blocked, point `MONGOMS_SYSTEM_BINARY` at a local `mongod` binary: `MONGOMS_SYSTEM_BINARY=/path/to/mongod npm test`.
 
-Two tests are timing tests and can fail on a loaded machine (each asserts under 10 ms per run, averaged over 100 runs): `a full canvas validates quickly` in `test/canvas.test.js` and `a full canvas (200 parts, 400 arrows) runs quickly` in `test/simulator.test.js`. Re-run them alone before reading a failure as a bug.
+Four tests depend on timing and can fail on a loaded machine: "the submission budget" and "a caller that disconnects" in `test/judgeRunner.test.js`, `a full canvas validates quickly` in `test/canvas.test.js` and `a full canvas (200 parts, 400 arrows) runs quickly` in `test/simulator.test.js`. Re-run the file alone before reading a failure as a bug.
