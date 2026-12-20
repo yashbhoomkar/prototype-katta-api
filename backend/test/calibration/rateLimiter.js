@@ -26,7 +26,7 @@ const USAGE = SOURCES['usage_service.py']
 const SCHEMA = SOURCES['counters_db.py']
 
 // which template each file starts as (its part decides, JUDGE.md 3)
-const KINDS = { 'check_service.py': 'service', 'usage_service.py': 'service', 'counters_db.py': 'schema', 'counter_cache.py': 'cache' }
+const KINDS = { 'check_service.py': 'service', 'usage_service.py': 'service', 'counters_db.py': 'schema', 'counter_cache.py': 'cache', 'usage_cache.py': 'cache' }
 
 // a fresh files document of the reference with some files replaced or (null) removed, so one wrong design never changes another's
 const files = (changes = {}) => {
@@ -86,6 +86,175 @@ def check(user_id):
     return {"allowed": calls <= LIMIT, "calls": calls}
 `
 
+
+// ---- correct designs (JUDGE.md 8.4): the judge forces no answer, so each of these must be Accepted with every test passed ----
+
+// (b) the last 60 seconds counted back from each call: a user's row keeps the times of the calls, so there is no clock edge to reset at
+const LOG_SCHEMA = `from katta import Table, key
+
+
+class Counters(Table):
+    # the user is the key, as in the reference; the row holds one time for each call of the last minute
+    user_id: str = key()
+    times: list
+`
+const LOG_CHECK = `from katta import db, now
+
+LIMIT = 100  # the page's rule: a user may make 100 calls in a minute
+WINDOW_SECONDS = 60  # a call counts for the 60 seconds after it, counted back from each new call
+
+
+def check(user_id):
+    # a sliding window: no clock edge, so a user cannot make 100 calls just before a minute ends and 100 more just after it
+    counters = db("counters_db").Counters
+    t = now()
+    row = counters.get(user_id)
+    # only the calls of the last minute count; older times are dropped here, so the row never grows past what one minute holds
+    recent = [x for x in row["times"] if x > t - WINDOW_SECONDS] if row is not None else []
+    # a refused call is kept too, as the page says every check counts
+    recent.append(t)
+    if row is None:
+        counters.insert({"user_id": user_id, "times": recent})
+    else:
+        counters.update(user_id, times=recent)
+    return {"allowed": len(recent) <= LIMIT, "calls": len(recent)}
+`
+const LOG_USAGE = `from katta import db, now
+
+WINDOW_SECONDS = 60  # the same minute as the checks
+
+
+def get_usage(user_id):
+    # a read of the same row: the calls of the last minute, counted without changing anything
+    row = db("counters_db").Counters.get(user_id)
+    t = now()
+    calls = len([x for x in row["times"] if x > t - WINDOW_SECONDS]) if row is not None else 0
+    return {"user_id": user_id, "calls": calls}
+`
+
+// (c) one kind of server for both endpoints, written as folders with a helper file, and a row for each user and minute
+const MINUTE_HELPER = `from katta import now
+
+WINDOW_SECONDS = 60  # one clock minute
+
+
+def row_key(user_id):
+    # one row for each user and minute: the minute is part of the key, so a new minute is a new row and no count is ever reset or added to
+    # the # keeps the two parts apart, so user "a1" in minute 5 and user "a" in minute 15 can never share a row
+    return user_id + "#" + str(int(now() // WINDOW_SECONDS))
+`
+const SERVER_ROUTES = `from katta import db, app
+from .minute import row_key
+
+LIMIT = 100  # the page's rule: a user may make 100 calls in a minute
+
+
+@app.post("/users/{user_id}/check")
+def count_call(user_id):
+    # the gateway's call: one read and one write of this minute's row
+    counters = db("counters_db").Counters
+    slot = row_key(user_id)
+    row = counters.get(slot)
+    calls = 1 if row is None else row["calls"] + 1
+    if row is None:
+        counters.insert({"slot": slot, "calls": calls})
+    else:
+        counters.update(slot, calls=calls)
+    # a refused call counts too, and is a normal answer
+    return {"allowed": calls <= LIMIT, "calls": calls}
+
+
+@app.get("/users/{user_id}/usage")
+def show_usage(user_id):
+    # a read of this minute's row, which does not exist yet for a user with no calls: that is zero
+    row = db("counters_db").Counters.get(row_key(user_id))
+    return {"user_id": user_id, "calls": row["calls"] if row is not None else 0}
+`
+const SERVER_SCHEMA = `from katta import Table, key
+
+
+class Counters(Table):
+    # the key is the user and the minute together; old minutes' rows stay (a real store would expire them), and no check or read ever looks at them
+    slot: str = key()
+    calls: int
+`
+// the canvas of (c): the same load balancer, zones and store, with one kind of server in each zone
+// 40 in each zone, as the reference's checking servers: the dashboard's reads add only 0.5 % to what they carry
+const serverCanvas = (c) => {
+  const keep = new Set(['caller', 'board', 'lb', 'kv'])
+  c.nodes = c.nodes.filter((n) => keep.has(n.id))
+  node1(c, 'kv').file = 'counters_db/tables.py'
+  c.nodes.push(node('s1', 'server', { pos: [20, 0, 4], parent: 'za', props: { instances: 40 }, file: 'limiter_server/routes.py' }), node('s2', 'server', { pos: [20, 0, 20], parent: 'zb', props: { instances: 40 }, file: 'limiter_server/routes.py' }))
+  c.edges = c.edges.filter((e) => keep.has(e.from) && keep.has(e.to))
+  for (const s of ['s1', 's2']) c.edges.push({ from: 'lb', to: s }, { from: s, to: 'kv' })
+}
+
+// (d) the reference with a cache in front of the dashboard's read: the page lets the dashboard be a minute old, so a count may be kept for 60 seconds and no longer
+const USAGE_CACHE = `from katta import Cache
+
+# 60 seconds is all the page allows: the dashboard may be a minute old and no more; the checks never touch this cache, so what is kept is only a copy of a row
+cache = Cache(ttl_seconds=60, eviction="lru", max_items=100_000)
+`
+const CACHED_USAGE = `from katta import db, cache, now, Unavailable, Timeout
+
+WINDOW_SECONDS = 60  # the same minute as the checks, or the dashboard would show a count the limiter has already dropped
+
+
+def get_usage(user_id):
+    shown = cache("usage_cache")
+    try:
+        found = shown.get(user_id)
+    except (Unavailable, Timeout):
+        # the cache is only a shortcut for the dashboard: when it does not answer, the row in the database still has the count
+        found = None
+    if found is not None:
+        return found
+    row = db("counters_db").Counters.get(user_id)
+    window = int(now() // WINDOW_SECONDS)
+    # a row from an earlier minute is not this minute's usage, even though it is still in the store
+    found = {"user_id": user_id, "calls": row["calls"] if row is not None and row["window"] == window else 0}
+    try:
+        shown.set(user_id, found)
+    except (Unavailable, Timeout):
+        # the dashboard is answered all the same; the next read tries to keep the count again
+        pass
+    return found
+`
+// the canvas of (d) and of the wrong designs made from it: a cache node, with an arrow from each usage server
+const cachedCanvas = (c) => {
+  c.nodes.push(node('uc', 'cache', { pos: [30, 0, 41], file: 'usage_cache.py', props: { nodes: 2 } }))
+  c.edges.push({ from: 'u1', to: 'uc' }, { from: 'u2', to: 'uc' })
+}
+
+// Designs that must be Accepted with every test passed, and with no hint but the ones an entry names (the judge never forces one answer).
+// Each file list is the change from the reference: files given are replaced or added, null removes one. The correct-designs test runs each one the way it runs the reference.
+const CORRECT = [
+  {
+    id: 'reference',
+    why: 'the reference: one row for each user with the number of the clock minute it counts, two kinds of server, one wide-column cluster and no cache',
+    files: {},
+  },
+  {
+    id: 'sliding-window-log',
+    why: 'the row keeps the time of each call of the last 60 seconds and counts those, so there is no clock edge: a count that is right for any second the minute starts at; the other rules are the reference\'s',
+    files: { 'check_service.py': LOG_CHECK, 'usage_service.py': LOG_USAGE, 'counters_db.py': LOG_SCHEMA },
+  },
+  {
+    id: 'one-server-row-per-minute',
+    why: 'one kind of server for both endpoints, written as folders with a helper file, and a row for each user and minute (a new minute is a new row, nothing is reset); the other rules are the reference\'s',
+    files: { 'check_service.py': null, 'usage_service.py': null, 'counters_db.py': null, 'limiter_server/routes.py': SERVER_ROUTES, 'limiter_server/minute.py': MINUTE_HELPER, 'counters_db/tables.py': SERVER_SCHEMA },
+    canvas: serverCanvas,
+    // advice, not a verdict: the judge notes that one server carries both a hot write and a rare read, which is the design's own choice
+    hints: ['split_candidate'],
+  },
+  {
+    id: 'dashboard-cache-60s',
+    why: 'the dashboard\'s read is kept in a cache for 60 seconds (the page lets it be a minute old) and read from the database when the cache does not answer; the checks never touch the cache',
+    files: { 'usage_service.py': CACHED_USAGE, 'usage_cache.py': USAGE_CACHE },
+    canvas: cachedCanvas,
+  },
+]
+
 // Each wrong design is the reference with one mistake. expect is the verdict and, for a failed correctness test, the id of the test that must be named.
 // atCaps: the design must still fail when every setting is raised to the judge file's caps (it is wrong by design, not by size)
 const WRONG = [
@@ -101,7 +270,8 @@ const WRONG = [
     why: 'the counters live in a cache, so the route ends at a cache and not at a database: a cache that is emptied forgets every count and lets every user start again',
     files: { 'check_service.py': CACHE_CHECK, 'usage_service.py': CACHE_USAGE, 'counters_db.py': null, 'counter_cache.py': 'from katta import Cache\n\ncache = Cache(ttl_seconds=120, eviction="lru", max_items=1_000_000)\n' },
     canvas: (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'kv'); c.nodes.push(node('kv', 'cache', { file: 'counter_cache.py', props: { nodes: 2 } })) },
-    expect: { verdict: 'Wrong Answer', test: 'generic-flush-first-call-is-counted' },
+    // Runtime Error and not Wrong Answer: the dashboard's read has no database to fall back on, so a cache that times out fails it (and a design that does fall back to a database survives the emptying of the cache, so the derived flush test has no design of its own)
+    expect: { verdict: 'Runtime Error', test: 'usage-while-the-cache-times-out' },
   },
   {
     id: 'counts-kept-in-a-python-variable',
@@ -171,6 +341,52 @@ const WRONG = [
     expect: { verdict: 'Wrong Answer', test: 'usage-is-zero-after-the-minute-passes' },
   },
   {
+    id: 'usage-cache-read-not-caught',
+    why: 'the dashboard reads its cache with no fallback, so a cache that times out fails the read although the count is in the database',
+    files: { 'usage_service.py': swap(CACHED_USAGE, '    try:\n        found = shown.get(user_id)\n    except (Unavailable, Timeout):\n        # the cache is only a shortcut for the dashboard: when it does not answer, the row in the database still has the count\n        found = None\n', '    found = shown.get(user_id)\n'), 'usage_cache.py': USAGE_CACHE },
+    canvas: cachedCanvas,
+    expect: { verdict: 'Runtime Error', test: 'usage-while-the-cache-times-out' },
+  },
+  {
+    id: 'usage-cache-fill-not-caught',
+    why: 'the read of the cache is guarded but keeping the count after a miss is not, so a cache that stays down fails the read at the very end of it, after the count was found',
+    files: { 'usage_service.py': swap(CACHED_USAGE, '    try:\n        shown.set(user_id, found)\n    except (Unavailable, Timeout):\n        # the dashboard is answered all the same; the next read tries to keep the count again\n        pass\n', '    shown.set(user_id, found)\n'), 'usage_cache.py': USAGE_CACHE },
+    canvas: cachedCanvas,
+    expect: { verdict: 'Wrong Answer', test: 'usage-while-the-cache-is-down' },
+  },
+  {
+    id: 'only-timeouts-are-caught',
+    why: 'only a cache that times out is expected, so a cache that answers with an error (it is down) fails the read; a real cache fails in both ways',
+    files: { 'usage_service.py': swap(swap(CACHED_USAGE, 'found = shown.get(user_id)\n    except (Unavailable, Timeout):', 'found = shown.get(user_id)\n    except Timeout:'), 'shown.set(user_id, found)\n    except (Unavailable, Timeout):', 'shown.set(user_id, found)\n    except Timeout:'), 'usage_cache.py': USAGE_CACHE },
+    canvas: cachedCanvas,
+    expect: { verdict: 'Wrong Answer', test: 'usage-while-the-cache-is-down' },
+  },
+  {
+    id: 'dashboard-cache-lives-two-minutes',
+    why: 'the dashboard\'s cache keeps a count for 90 seconds, longer than the page allows, so a count that is more than a minute old is still shown',
+    files: { 'usage_service.py': CACHED_USAGE, 'usage_cache.py': swap(USAGE_CACHE, 'ttl_seconds=60', 'ttl_seconds=90') },
+    canvas: cachedCanvas,
+    expect: { verdict: 'Wrong Answer', test: 'the-dashboard-is-at-most-a-minute-old' },
+  },
+  {
+    id: 'usage-counts-as-a-call',
+    why: 'the dashboard reuses the check and takes away the call it just made, so every read adds a call to the user\'s count: the first read is right and the next is one too high',
+    files: { 'usage_service.py': swap(swap(CHECK, 'def check(user_id):', 'def get_usage(user_id):'), '    return {"allowed": calls <= LIMIT, "calls": calls}\n', '    return {"user_id": user_id, "calls": calls - 1}\n') },
+    expect: { verdict: 'Wrong Answer', test: 'reading-usage-is-not-a-call' },
+  },
+  {
+    id: 'refusal-is-a-429',
+    why: 'a refused call is answered with an HTTP error (429) and no count, instead of a normal answer, so the gateway cannot read the count it is told to expect with a refusal',
+    files: { 'check_service.py': swap(swap(CHECK, 'from katta import db, now', 'from katta import db, now, HTTPException'), '    return {"allowed": calls <= LIMIT, "calls": calls}\n', '    if calls > LIMIT:\n        raise HTTPException(429, "rate_limited")\n    return {"allowed": True, "calls": calls}\n') },
+    expect: { verdict: 'Wrong Answer', test: 'the-101st-call-is-refused' },
+  },
+  {
+    id: 'refused-calls-are-not-counted',
+    why: 'a call over the limit is refused but not written, so the stored count stops at 100 and the dashboard shows 100 for a user who made 101 calls',
+    files: { 'check_service.py': swap(CHECK, '        calls = row["calls"] + 1\n        counters.update(user_id, calls=calls)\n', '        calls = row["calls"] + 1\n        if calls <= LIMIT:\n            counters.update(user_id, calls=calls)\n') },
+    expect: { verdict: 'Wrong Answer', test: 'the-101st-call-is-refused' },
+  },
+  {
     id: 'missing-usage-wiring',
     why: 'the usage service reads the counters but the canvas has no arrow to the store',
     canvas: (c) => { dropEdge(c, 'u1', 'kv'); dropEdge(c, 'u2', 'kv') },
@@ -183,7 +399,8 @@ const UNGUARDED = {}
 
 // the kinds of generic test (JUDGE.md 8.9) no wrong design above is stopped by, each with the reason; same exactness check as UNGUARDED
 const UNGUARDED_GENERIC = {
+  cacheFlush: 'a count that lives only in a cache fails the visible usage-while-the-cache-times-out first, and any design that survives that read has the count in the database, so emptying the cache loses nothing',
   restart: 'only a design whose state lives in the service itself loses a count at a restart, and two copies already fail it on the very first scenario (a call counted on one copy is not seen by the other)',
 }
 
-module.exports = { UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }
+module.exports = { CORRECT, UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }

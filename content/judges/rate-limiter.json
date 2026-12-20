@@ -3078,6 +3078,59 @@
       ]
     },
     {
+      "id": "reading-usage-is-not-a-call",
+      "title": "Reading the dashboard does not count as a call",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "calls": 2
+          }
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "calls": 2
+          }
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "allowed": true,
+            "calls": 3
+          }
+        }
+      ]
+    },
+    {
       "id": "usage-while-the-cache-is-down",
       "title": "The dashboard still shows the count when the cache is down for three calls",
       "hidden": true,
@@ -3221,59 +3274,6 @@
         {
           "expect": {
             "user_id": "user-1001",
-            "calls": 3
-          }
-        }
-      ]
-    },
-    {
-      "id": "reading-usage-is-not-a-call",
-      "title": "Reading the dashboard does not count as a call",
-      "hidden": true,
-      "steps": [
-        {
-          "call": "check",
-          "args": [
-            "user-1001"
-          ]
-        },
-        {
-          "call": "check",
-          "args": [
-            "user-1001"
-          ]
-        },
-        {
-          "call": "get_usage",
-          "args": [
-            "user-1001"
-          ]
-        },
-        {
-          "expect": {
-            "calls": 2
-          }
-        },
-        {
-          "call": "get_usage",
-          "args": [
-            "user-1001"
-          ]
-        },
-        {
-          "expect": {
-            "calls": 2
-          }
-        },
-        {
-          "call": "check",
-          "args": [
-            "user-1001"
-          ]
-        },
-        {
-          "expect": {
-            "allowed": true,
             "calls": 3
           }
         }
