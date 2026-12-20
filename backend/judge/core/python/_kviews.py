@@ -1,8 +1,6 @@
-# _kviews: what reader code sees of Python (JUDGE.md sections 5.1 and 6).
-# Why this module exists: the real standard-library modules keep working underneath (dataclasses, enum and typing need
-# sys and os), so reader code must never get hold of the real module objects. It imports through a hook that hands out
-# read-only *views*: public names only, no modules, no attribute writes (and a runtime guard on writes to shared
-# classes), copies of shared containers, and a clock, a random generator and ids that are the harness's own.
+# _kviews: what reader code sees of Python (JUDGE.md 5.1, 6). Real standard-library modules keep working underneath (dataclasses, enum and typing need sys and os),
+# so reader code only gets read-only *views* of them: public names, no modules, no attribute writes, copies of shared containers.
+# It also supplies the harness's own clock, random generator and ids, and the runtime guard on writes to shared classes. Loaded by _krt, never as a reader module.
 import sys
 import types
 import builtins
@@ -27,6 +25,7 @@ FIXED_SEED = 'katta-fixed-seed-1'
 
 # JUDGE.md 4: the allowed imports. Everything else raises an ImportError naming the line.
 ALLOWED = frozenset(['math', 'json', 're', 'datetime', 'dataclasses', 'typing', 'enum', 'collections', 'itertools', 'functools', 'heapq', 'bisect', 'decimal', 'uuid', 'random'])
+# the submodule that may be imported on its own (JUDGE.md 4); it is a view like any module
 SUBMODULES = frozenset(['collections.abc'])
 HARNESS_MODULES = frozenset(['katta', 'contract'])
 IMPORTABLE = ALLOWED | SUBMODULES | HARNESS_MODULES
@@ -51,6 +50,7 @@ _MODULE_SET = types.ModuleType.__setattr__
 _INFO = weakref.WeakKeyDictionary()  # view -> (name, real module or None, ctx); kept here so no attribute of the view leads to the real module
 
 
+# true for a class written in Python, which is the only kind patch_class may change
 def _heap_type(cls):
     return bool(cls.__flags__ & (1 << 9))  # Py_TPFLAGS_HEAPTYPE: a class written in Python
 
@@ -162,10 +162,12 @@ def helper_view(ctx, name, module):
     return v
 
 
+# the names the harness supplies itself for a module (the clock, the seeded random, ids, the SDK), instead of the real ones
 def _special_names(qual):
     return SPECIAL.get(qual, {})
 
 
+# what dir() and `import *` show: public names that are not hidden, not modules, plus the harness's own
 def _public_names(qual, real):
     special = _special_names(qual)
     names = set(special)
@@ -180,6 +182,7 @@ def _public_names(qual, real):
     return sorted(names)
 
 
+# looks a name up for a view: the harness's own first, then the real module's, refusing hidden names and modules; a value is wrapped so no shared one can be changed
 def _resolve(qual, real, ctx, name):
     special = SPECIAL.get(qual)
     if special is not None and name in special:
@@ -200,12 +203,13 @@ def _resolve(qual, real, ctx, name):
 # would survive where a restart must clear it. The compiler turns every attribute store and delete in reader code
 # into `guard(target).name = value`, and guard refuses a target that is a library class or function or a shared
 # singleton. Why the library classes stay the real ones (no per-copy subclass of them): with the guard in place a
-# subclass would add nothing to safety, and it made `Counter('ab') + Counter('b')` (which builds the real Counter inside
-# the library) fail `isinstance(c, Counter)` and `type(c) is Counter` for the reader.
+# subclass would add nothing to safety, and `Counter('ab') + Counter('b')` (which builds the real Counter inside
+# the library) would then fail `isinstance(c, Counter)` and `type(c) is Counter` for the reader.
 _SHARED_IDS = set()  # ids of non-class values that views hand out as they are (re.IGNORECASE, dataclasses.MISSING, ...)
 _IMMUTABLE = (int, float, complex, str, bytes, bool, type(None), tuple, frozenset, range)
 
 
+# called as `$guard(x)` before every attribute write or delete in reader code (see _krt._StoreGuard): returns x if it is the reader's own, else refuses
 def guard(obj):
     if isinstance(obj, (type, types.FunctionType)):
         # a class or function that a reader file defined has the module name of that file ("user.c0.svc")
@@ -229,6 +233,7 @@ def guard(obj):
     raise TypeError('cannot change a ' + t.__name__ + ': it belongs to the library and is shared by every copy and scenario')
 
 
+# what a view hands out: classes as they are (guard refuses writes to them), shared containers as copies, and any other shared object is remembered so guard can refuse it
 def _wrap(ctx, qual, name, value):
     if isinstance(value, type):
         return value  # the real class: guard() refuses writes to it, see above
@@ -330,6 +335,7 @@ _EPOCH = _dt.datetime(1970, 1, 1)
 _UTC = _dt.timezone.utc
 
 
+# a datetime value of the virtual clock, from a timestamp or from now
 def _clock_datetime(t=None):
     # Why UTC arithmetic: the browser and the server may have different local time zones, so nothing here reads one
     if t is None:
@@ -337,6 +343,7 @@ def _clock_datetime(t=None):
     return _EPOCH + _dt.timedelta(seconds=t)
 
 
+# the date class of the virtual clock: today() is the harness's day, never the host's
 class date(_dt.date):
     __slots__ = ()
 
@@ -351,6 +358,7 @@ class date(_dt.date):
         return cls(b.year, b.month, b.day)
 
 
+# the datetime class of the virtual clock: every way to get "now" reads the engine's time
 class datetime(_dt.datetime, date):
     __slots__ = ()
 
@@ -408,6 +416,7 @@ datetime.max = datetime(9999, 12, 31, 23, 59, 59, 999999)
 
 # ---- random: seeded (JUDGE.md 4) ----
 
+# the one random class: always seeded, never from the operating system
 class Random(_random.Random):
     # Why seed is replaced: Random.__init__ calls self.seed(x), so every Random() made without a seed, and random.seed()
     # with no argument, use the fixed seed and never the operating system's randomness.
@@ -429,9 +438,11 @@ class SystemRandom(Random):
         raise RuntimeError("SystemRandom reads real randomness and is not available")
 
 
+# the module-level functions of random, each bound to the calling copy's own generator
 _RANDOM_FUNCTIONS = ('random', 'uniform', 'triangular', 'randint', 'choice', 'randrange', 'sample', 'shuffle', 'choices', 'normalvariate', 'lognormvariate', 'expovariate', 'vonmisesvariate', 'gammavariate', 'gauss', 'betavariate', 'paretovariate', 'weibullvariate', 'getrandbits', 'randbytes', 'binomialvariate')
 
 
+# builds the replacements for the random module's names: functions of this copy's generator, and the two classes above
 def _random_special():
     table = {n: (lambda ctx, n=n: getattr(ctx.rng(), n)) for n in _RANDOM_FUNCTIONS if hasattr(_random.Random, n)}
     table['seed'] = lambda ctx: ctx.rng().seed
@@ -442,6 +453,7 @@ def _random_special():
 
 # ---- uuid: ids come from new_id (JUDGE.md 4) ----
 
+# a UUID made from the engine's id, so it is the same in every run
 def _make_uuid(version):
     h = hashlib.sha256(_ksdk.new_id().encode()).digest()[:16]
     return _uuid.UUID(bytes=h, version=version)
@@ -459,9 +471,10 @@ def _uuid8(a=None, b=None, c=None):
 
 # ---- forward references: no string a reader supplies is ever evaluated as code ----
 # Why: typing.get_args(typing.List["code"]) hands a reader the ForwardRef that typing built from its string, and
-# ForwardRef.evaluate() runs that string with the real builtins (found in the step 1 audit of the allowed modules).
+# ForwardRef.evaluate() runs that string with the real builtins.
 # Hiding names cannot close this (the object comes out of an allowed function), so the evaluating methods themselves
 # are replaced. The allowed modules never evaluate forward references (get_type_hints is hidden), so nothing else needs them.
+# replaces ForwardRef.evaluate: a string a reader supplies is never run as code
 def _no_forward_eval(self, *args, **kwargs):
     raise TypeError('evaluating a string annotation is not available')
 
@@ -479,6 +492,7 @@ for _name in ('evaluate', '_evaluate'):
 # Only a class the reader's own file defined may be registered; the library registered its own classes at import.
 import abc as _abc  # noqa: E402
 
+# the library's register, kept for the one case that is allowed (the reader's own classes)
 _real_register = _abc.ABCMeta.register
 
 
@@ -494,6 +508,7 @@ _abc.ABCMeta.register = _register
 # ---- caches inside the library ----
 # Why: typing and re keep global caches keyed by what the reader passes in, and a key that compares equal but is a
 # different object would bring back an earlier copy's value; they are emptied whenever a world or a service starts anew.
+# called at every new scenario and restart (see _krt)
 def reset_library_caches():
     for clear in list(getattr(typing, '_cleanups', ())):
         clear()
@@ -502,10 +517,12 @@ def reset_library_caches():
 
 # ---- functools: update_wrapper may not copy attributes by name ----
 
+# functools.update_wrapper through the guard, so it cannot write to a library object
 def _update_wrapper(wrapper, wrapped):
     return functools.update_wrapper(guard(wrapper), wrapped)
 
 
+# the guarded form of functools.wraps
 def _wraps(wrapped):
     # not functools.wraps(wrapped): its decorator would write to any callable it is given, a library class included
     return lambda wrapper: _update_wrapper(wrapper, wrapped)
@@ -515,6 +532,7 @@ def _wraps(wrapped):
 # Why: `dataclasses.dataclass(Mapping)` or `typing.final(Mapping)` would set attributes on a shared library class
 # through the library, past the store guard above, so each is given the guard on whatever it is asked to decorate.
 
+# runs a library class decorator with the harness's hash and repr taken off the class for the call and put back after
 def _run_decorator(fn, args, kwargs):
     # Why the classes lose our hash and repr for the call: dataclass() reads the class's own dict to decide whether the
     # reader wrote a __hash__ or __repr__ (see _unpatch_class). Why they get them back after, and the result too: with
@@ -532,6 +550,7 @@ def _run_decorator(fn, args, kwargs):
     return result
 
 
+# wraps a library decorator so every class or function it is given passes the guard first, whether it is given now or later
 def _guarded(real):
     def apply(*args, **kwargs):
         # Why every argument and not only the first: `total_ordering(cls=Mapping)` names the class by keyword
@@ -548,13 +567,14 @@ def _guarded(real):
         if not callable(inner):
             return inner
         # Why the returned decorator is wrapped whatever it is: it is the library's own, unguarded one, and the reader
-        # can apply it to any class (`dataclass(None, eq=True)(json.JSONDecodeError)` changed a shared class)
+        # can apply it to any class (`dataclass(None, eq=True)(json.JSONDecodeError)` would change a shared class)
         return lambda obj: _run_decorator(inner, (guard(obj),), {})
     apply.__name__ = getattr(real, '__name__', 'decorator')
     apply.__doc__ = getattr(real, '__doc__', None)
     return apply
 
 
+# the library decorators that write to the class they are given, by module
 _GUARDED_DECORATORS = {
     'dataclasses': ('dataclass',),
     'functools': ('total_ordering',),
@@ -563,6 +583,7 @@ _GUARDED_DECORATORS = {
 }
 
 
+# the guarded form of each decorator above, as the names a view supplies
 def _guarded_specials():
     out = {}
     for qual, names in _GUARDED_DECORATORS.items():
@@ -573,6 +594,7 @@ def _guarded_specials():
 
 # ---- the harness's own modules ----
 
+# the names of the SDK a reader may import from katta
 def _katta_special():
     names = ('call', 'db', 'cache', 'publish', 'on', 'external', 'new_id', 'now', 'log', 'UserError', 'HTTPException', 'app', 'Every', 'Cache', 'Topic', 'Table', 'key', 'index', 'unique', 'Record', 'RemoteError', 'DuplicateKeyError', 'ExternalError', 'ExternalTimeout', 'KattaError', 'Unavailable', 'Timeout')
     return {n: (lambda ctx, n=n: getattr(_ksdk, n)) for n in names}
@@ -581,6 +603,7 @@ def _katta_special():
 CONTRACT_TYPES = {}  # name -> record class, filled by _krt when a submission begins
 
 
+# the names each view supplies itself: the clock, the random generator, ids, guarded decorators, the SDK and the problem's record types
 SPECIAL = {
     'datetime': {
         'datetime': lambda ctx: datetime, 'date': lambda ctx: date,
@@ -599,6 +622,7 @@ for _qual, _names in _guarded_specials().items():
     SPECIAL.setdefault(_qual, {}).update(_names)
 
 
+# x
 class _ContractTable:
     # Why a lookup object, not a dict: the record types of the problem change with each submission; the view asks at
     # the moment of import
@@ -622,11 +646,14 @@ SPECIAL['contract'] = _ContractTable()
 # ---- builtins ----
 
 # JUDGE.md 5.1: these builtins do not exist for reader code. __import__ is replaced by the hook below, not removed.
+# the builtins that reach the interpreter or the file system (JUDGE.md 5.1)
 _BANNED_BUILTINS = frozenset(['getattr', 'setattr', 'delattr', 'vars', 'globals', 'locals', 'eval', 'exec', 'compile', '__import__', 'open', 'input', 'breakpoint', 'help', 'id', 'exit', 'quit', 'copyright', 'credits', 'license'])
 
+# the kinds of object whose type() would let a reader rebuild a function or reach a frame
 _FORBIDDEN_TYPES = (types.FunctionType, types.CodeType, types.FrameType, types.GeneratorType, types.CoroutineType, types.AsyncGeneratorType, types.MethodType, types.TracebackType, types.CellType)
 
 
+# x
 class _TypeMeta(type):
     # isinstance(x, type) and issubclass(C, type) must keep working although `type` is replaced
     def __instancecheck__(cls, inst):
@@ -659,6 +686,7 @@ def _print(*args, sep=' ', end='\n', file=None, flush=False):
     _ksdk.log((sep or ' ').join(str(a) for a in args))
 
 
+# the restricted builtins built once at import; each copy only adds its own __import__
 _STATIC_BUILTINS = {k: v for k, v in builtins.__dict__.items() if k not in _BANNED_BUILTINS and not (k.startswith('__') and k != '__build_class__')}
 _STATIC_BUILTINS['__build_class__'] = _build_class
 _STATIC_BUILTINS['type'] = _SafeType
@@ -670,6 +698,7 @@ HELPER_LOADER = None
 PART_NAMES = frozenset()
 
 
+# the message of a refused import; a folder file is told what to write instead
 def _refusal(ctx, name):
     # Why the part's name is told apart: a file in a folder that writes `import link_db` has reached for another part, and the way there is an arrow and a call (JUDGE.md 3.4)
     if ctx.folder is not None and isinstance(name, str):
@@ -681,8 +710,9 @@ def _refusal(ctx, name):
     return "import of '" + str(name) + "' is not allowed; the allowed modules are " + ', '.join(sorted(IMPORTABLE))
 
 
+# the import rules of a folder (JUDGE.md 3.4): one dot names a file of the folder, nothing else is allowed
 def _relative_import(ctx, name, fromlist, level):
-    # JUDGE.md 3.4: one dot is this folder and nothing else. A flat file has no folder, so it keeps the refusal it always had; two dots reach another folder, so they are refused
+    # JUDGE.md 3.4: one dot is this folder and nothing else. A flat file has no folder, so it gets the plain refusal; two dots reach another folder, so they are refused
     folder = ctx.folder
     if folder is None:
         raise ImportError("relative imports are not allowed")
@@ -713,6 +743,7 @@ def _relative_import(ctx, name, fromlist, level):
     return folder_view
 
 
+# one import hook per copy, because the views it hands out belong to that copy's context
 def _make_import(ctx):
     def hook(name, globals=None, locals=None, fromlist=(), level=0):
         # JUDGE.md 5.1 and 6.1: the import hook. Only the allowed modules, only as views, never relative.
@@ -747,6 +778,7 @@ def _make_import(ctx):
     return hook
 
 
+# the builtins of one copy: the restricted set and its own import hook
 def restricted_builtins(ctx):
     b = dict(_STATIC_BUILTINS)
     b['__import__'] = _make_import(ctx)

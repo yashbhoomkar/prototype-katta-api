@@ -1,7 +1,6 @@
-# _ksdk: the `katta` SDK that reader code imports (JUDGE.md section 4).
-# Why this module exists: the reader's code reaches the other parts only through these functions, and each of them is a
-# thin layer that forwards to the JavaScript engine (the "bridge"), so the in-memory parts, the counts and the stack all
-# live outside Python, where reader code cannot touch them (JUDGE.md 6.1). Harness code, never loaded as a reader module.
+# _ksdk: the `katta` SDK that reader code imports (JUDGE.md section 4). Each function is a thin layer that forwards to the JavaScript engine (the "bridge"),
+# so the in-memory parts, the counts and the stack live outside Python, where reader code cannot touch them (JUDGE.md 6.1).
+# Harness code, loaded by _krt and never as a reader module.
 import copy
 import json
 import sys
@@ -27,6 +26,7 @@ class Record(dict):
     # with the list, not with dict.items; the methods stay reachable for records that have no such field.
     __slots__ = ()
 
+    # a field wins over a dict method of the same name (see above); names with an underscore are never fields, so the dict's own machinery stays out of reach
     def __getattribute__(self, name):
         if name[:1] != '_':
             try:
@@ -35,11 +35,13 @@ class Record(dict):
                 pass
         return dict.__getattribute__(self, name)
 
+    # assigning an attribute stores a field, so `row.status = "paid"` and `row["status"] = "paid"` are the same
     def __setattr__(self, name, value):
         if name[:1] == '_':
             raise AttributeError("records have no private attributes")
         dict.__setitem__(self, name, value)
 
+    # deleting an attribute deletes the field, and a missing one is an AttributeError like on any object
     def __delattr__(self, name):
         try:
             dict.__delitem__(self, name)
@@ -51,6 +53,7 @@ class Record(dict):
         # in the browser and on the server (the default hash would depend on a memory address).
         return hash(json.dumps(self, sort_keys=True, default=str))
 
+    # shows the record under its own class name (a table or contract type), and a plain one as a plain dict
     def __repr__(self):
         name = type(self).__name__
         body = dict.__repr__(self)
@@ -108,6 +111,7 @@ class RemoteError(Exception):
         self.remote_traceback = list(traceback or [])
 
 
+# the exception classes below are the SDK's own: the engine names a failure by its class name and _error_from rebuilds it here, so reader code catches a real class (JUDGE.md 4)
 class DuplicateKeyError(Exception):
     pass
 
@@ -163,6 +167,7 @@ _ERRORS = {
 }
 
 
+# turns the engine's error record into the exception to raise in the reader's code; an unknown class name falls back to KattaError
 def _error_from(e):
     cls = e['cls']
     if cls == '_Abort':
@@ -191,6 +196,7 @@ def _exchange(body):
         return r.get('r')
 
 
+# one SDK operation: wrap it as a message, send it and return the engine's answer
 def _send(op, a=None):
     return _exchange(_dumps({'t': 'sdk', 'op': op, 'a': a or {}}))
 
@@ -202,18 +208,22 @@ def _name(value, what):
     return value
 
 
+# a call to another part is a message to the engine, which checks the arrow and runs the callee (the "run this" answer of _exchange)
 def call(service, fn, *args):
     return _send('call', {'svc': _name(service, 'the service'), 'fn': _name(fn, 'the function'), 'args': list(args)})
 
 
+# a publish is a message to the engine, which checks the arrow and queues delivery
 def publish(topic, msg):
     return _send('publish', {'topic': _name(topic, 'the topic'), 'msg': msg})
 
 
+# ids come from the engine's seeded generator, so a run gives the same ids every time
 def new_id():
     return _send('new_id')
 
 
+# time comes from the engine's virtual clock, never from the host
 def now():
     return _send('now')
 
@@ -226,7 +236,7 @@ def log(*args):
 # ---- stores ----
 # Why the objects below keep nothing on themselves: reader code can read any attribute that has no `__` in front, and
 # write to anything it can read (`db('s')._tables['Orders'] = fake` would change the object every service copy shares, and
-# the `_stores` cache below kept it across restarts). So each SDK object has no attribute at all (`__slots__` with only the
+# the `_stores` cache below would keep it across restarts). So each SDK object has no attribute at all (`__slots__` with only the
 # weak reference), its state lives in this table that only harness code can reach, and a name with an underscore is always
 # an AttributeError. The methods are public API names; helpers are module functions, not methods.
 _STATE = weakref.WeakKeyDictionary()
@@ -270,6 +280,7 @@ def _table_do(table, op, *args):
     return _restore(floats, _send('db', msg))
 
 
+# the store family decides which operations a table has; this base answers any other with an AttributeError that lists the ones it does have
 class _TableBase:
     __slots__ = ('__weakref__',)
 
@@ -283,6 +294,7 @@ class _TableBase:
         raise AttributeError(kind + " store '" + store + "' has no operation '" + op + "' (it has " + ', '.join(ops) + ")")
 
 
+# the operations every store with tables has
 class _BasicTable(_TableBase):
     __slots__ = ()
 
@@ -305,6 +317,7 @@ class _BasicTable(_TableBase):
         return _table_do(self, 'find_one', equals)
 
 
+# a transactional store also has update_if, the one conditional update (compare and set) the SDK offers
 class _TransactionalTable(_BasicTable):
     __slots__ = ()
 
@@ -312,6 +325,7 @@ class _TransactionalTable(_BasicTable):
         return _table_do(self, 'update_if', key, expect, fields)
 
 
+# a key-value store has only put, get and delete
 class _KvTable(_TableBase):
     __slots__ = ()
 
@@ -342,6 +356,7 @@ class _Transaction:
         return False
 
 
+# which table class a store family gets, and below the operation names it lists in the AttributeError for a missing one
 _TABLE_CLASSES = {'transactional': _TransactionalTable, 'basic': _BasicTable, 'kv': _KvTable}
 _OPS = {
     'transactional': ('insert', 'get', 'update', 'delete', 'find', 'find_one', 'update_if', 'transaction'),
@@ -350,6 +365,7 @@ _OPS = {
 }
 
 
+# the object db("name") returns: its tables as attributes, and transaction() on a transactional store
 class _Store:
     __slots__ = ('__weakref__',)
 
@@ -372,9 +388,11 @@ class _Store:
         raise AttributeError(kind + " store '" + store + "' has no operation '" + name + "'; operations belong to its tables: db('" + store + "')." + (next(iter(tables), 'Table')) + "." + name + "(...)")
 
 
+# db() caches the store object per scenario, so one use is not one bridge message; _reset empties it
 _stores = {}
 
 
+# opens a store once per scenario and returns the cached object after that
 def db(store):
     _name(store, 'the store')
     s = _stores.get(store)
@@ -385,6 +403,7 @@ def db(store):
 
 # ---- caches, externals ----
 
+# the object cache("name") returns; get, set and delete are messages to the engine, which owns the real cache
 class _CacheProxy:
     # Why no attribute: see _STATE
     __slots__ = ('__weakref__',)
@@ -402,10 +421,12 @@ class _CacheProxy:
         return _send('cache', {'name': _STATE[self], 'op': 'delete', 'key': key})
 
 
+# a new proxy per call is fine: it holds only the name
 def cache(name):
     return _CacheProxy(_name(name, 'the cache'))
 
 
+# the object external("name") returns; any public attribute is a function of the outside service, sent to the engine as a call
 class _ExternalProxy:
     # Why no attribute: see _STATE
     __slots__ = ('__weakref__',)
@@ -423,6 +444,7 @@ class _ExternalProxy:
         return invoke
 
 
+# a proxy for an outside service, which the engine answers from the problem's mock
 def external(name):
     return _ExternalProxy(_name(name, 'the external service'))
 
@@ -446,6 +468,7 @@ class _Load:
         self.schedules = []
 
 
+# where the file now loading collects its declarations; None outside a load, so a Cache(...) made in a function declares nothing
 class _State:
     current = None
 
@@ -453,6 +476,7 @@ class _State:
 _state = _State()
 
 
+# the @on("topic") decorator: records the function as the topic's handler while the file loads, and returns it unchanged
 def on(topic):
     _name(topic, 'the topic')
 
@@ -497,6 +521,7 @@ class _App:
 app = _App()
 
 
+# a cache file declares its settings by making one Cache(...); a wrong setting is a ValueError in the reader's own code
 class Cache:
     def __init__(self, ttl_seconds=None, eviction='lru', max_items=None):
         if ttl_seconds is not None and (isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, (int, float)) or ttl_seconds <= 0):
@@ -512,6 +537,7 @@ class Cache:
             _state.current.caches.append({'ttl_seconds': ttl_seconds, 'eviction': eviction, 'max_items': max_items})
 
 
+# a topic file declares its delivery rule by making one Topic(...)
 class Topic:
     def __init__(self, delivery='at_least_once', ordered_by=None):
         if delivery not in ('at_least_once', 'at_most_once', 'exactly_once'):
@@ -524,6 +550,7 @@ class Topic:
             _state.current.topics.append({'delivery': delivery, 'ordered_by': ordered_by})
 
 
+# a schedule file declares how often it runs and which function by making one Every(...): exactly one unit of time and a (service, function) pair
 class Every:
     def __init__(self, seconds=None, minutes=None, hours=None, days=None, call=None):
         parts = [(seconds, 1), (minutes, 60), (hours, 3600), (days, 86400)]
@@ -546,18 +573,22 @@ class _Field:
         self.kind = kind
 
 
+# marks the field that identifies a row; a table needs exactly one
 def key():
     return _Field('key')
 
 
+# marks a field the store keeps an index on, so find() on it is cheap (JUDGE.md 3.2)
 def index():
     return _Field('index')
 
 
+# marks a field whose value may not repeat across rows
 def unique():
     return _Field('unique')
 
 
+# tells "no default" from a default of None
 _MISSING = object()
 
 
@@ -576,6 +607,7 @@ class Table(Record):
     # its fields", so Orders(id=..., ...) builds a row that checks its fields.
     __slots__ = ()
 
+    # runs when the reader defines a table: reads the fields, the one key and the indexes from the class body and reports them with the load's tables
     def __init_subclass__(cls, **kw):
         super().__init_subclass__(**kw)
         annotations = {}
@@ -646,6 +678,7 @@ def _convert_fields(rec, declared, types):
             dict.__setitem__(rec, f, _convert(v, tstr, types))
 
 
+# the three spellings of "or None", so a field declared one way converts like the others
 def _optional_inner(tstr):
     # the spellings of "or None": Optional[X], optional[X], X | None
     for pre in ('Optional[', 'optional['):
