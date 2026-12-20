@@ -1,7 +1,7 @@
 // controller: the signed-in reader's submissions of one problem (JUDGE.md 6.1, 9.2, 10): checks the body, enforces the quotas, queues the row, reads results back.
-// Used by routes/me.js (POST and GET /v1/me/problems/:slug/submissions); the queue itself is services/judgeQueue.js.
-const Submission = require('../models/Submission')
-const { CLIENT_ID_REGEX, MAX_WAITING, MAX_PER_PROBLEM } = require('../models/Submission')
+// Used by routes/me.js (POST and GET /v1/me/problems/:slug/submissions); the queue itself is services/judgeQueue.js and the database side is repositories/submissionRepo.js.
+const repo = require('../repositories/submissionRepo')
+const { CLIENT_ID_REGEX, MAX_WAITING } = require('../models/Submission')
 const { validateCanvas } = require('../models/Canvas')
 const { validateFiles } = require('../models/Files')
 const { tooMany, createQuota } = require('../middleware/rateLimit')
@@ -45,22 +45,6 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
     return res.status(202).json({ submission: { id: String(row._id), status: row.status } })
   }
 
-  // WHY only done rows are trimmed, and never the earliest Accepted: the pending row is the one being judged, and the earliest Accepted is the reader's mark and its files
-  // (JUDGE.md 9.2); a few small reads happen only on the rare insert that goes past the limit
-  // WHY also the earliest clean Accepted: if the earliest Accepted was solved with the solution and a later one was clean, trimming the clean one would turn the reader's mark
-  // back into "Solved with solution"
-  const trim = async (userId, problem) => {
-    if ((await Submission.countDocuments({ userId, problem })) <= MAX_PER_PROBLEM) return
-    const accepted = { userId, problem, verdict: 'Accepted', status: 'done' }
-    const [keep, keepClean] = await Promise.all([
-      Submission.findOne(accepted, { _id: 1 }).sort({ finishedAt: 1 }).lean(),
-      Submission.findOne({ ...accepted, solvedWithSolution: { $ne: true } }, { _id: 1 }).sort({ finishedAt: 1 }).lean(),
-    ])
-    const kept = [...new Set([keep, keepClean].filter(Boolean).map((r) => String(r._id)))]
-    const oldest = await Submission.findOne({ userId, problem, status: 'done', ...(kept.length && { _id: { $nin: kept } }) }, { _id: 1 }).sort({ createdAt: 1 }).lean()
-    if (oldest) await Submission.deleteOne({ _id: oldest._id })
-  }
-
   // WHY the server decides too: the page's flag lives only in the browser (a sign-out or another device loses it), but the server holds the solution, so a submission whose
   // canvas and files equal the served solution's is solution-assisted whatever the page said; compared as canonical text, so key order and defaults do not matter
   // WHY cached per slug: the solution never changes while the server runs
@@ -87,7 +71,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
     // lower case so one UUID in two spellings cannot be two submissions
     const client = clientId.toLowerCase()
 
-    const known = await Submission.findOne({ userId, clientId: client }, { problem: 1, status: 1 }).lean()
+    const known = await repo.findByClient(userId, client)
     if (known) return sameClient(res, known, slug)
 
     // WHY refused and not coerced: a flag that is "yes" or 1 is a page bug, and storing it as false would quietly turn a solution-assisted solve into a clean one;
@@ -103,9 +87,9 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
     if (checkedFiles.error) return res.status(400).json({ error: checkedFiles.error })
 
     // fair queue: one submission queued or running per reader; the unique partial index is the guarantee, this read only keeps a refused request from using quota
-    if (await Submission.exists({ userId, pending: true })) return pendingRefusal(res)
+    if (await repo.hasPending(userId)) return pendingRefusal(res)
     // a soft limit (a count before the insert): Submits arriving in the same moment can take it a few over, which only lengthens the wait
-    if ((await Submission.countDocuments({ status: 'queued' })) >= maxWaiting) {
+    if ((await repo.countQueued()) >= maxWaiting) {
       res.set('Retry-After', String(BUSY_RETRY_AFTER))
       return res.status(503).json({ error: 'judge_busy' })
     }
@@ -115,12 +99,12 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
 
     let row
     try {
-      row = await Submission.create({ userId, problem: slug, clientId: client, status: 'queued', pending: true, canvas: checkedCanvas.text, files: checkedFiles.text, fromSolution: fromSolution || matchesSolution(slug, checkedCanvas.text, checkedFiles.text), ...(phase && { phase }), createdAt: new Date(now()) })
+      row = await repo.insertQueued({ userId, problem: slug, clientId: client, canvas: checkedCanvas.text, files: checkedFiles.text, fromSolution: fromSolution || matchesSolution(slug, checkedCanvas.text, checkedFiles.text), ...(phase && { phase }), createdAt: new Date(now()) })
     } catch (err) {
       if (!err || err.code !== 11000) throw err
       // which unique index lost tells what happened: (userId, clientId) means a retry of this very request raced the first one; userId alone is the pending index
       if (err.keyPattern && err.keyPattern.clientId) {
-        const raced = await Submission.findOne({ userId, clientId: client }, { problem: 1, status: 1 }).lean()
+        const raced = await repo.findByClient(userId, client)
         if (raced) return sameClient(res, raced, slug)
       }
       return pendingRefusal(res)
@@ -130,10 +114,10 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
     perDay.record(key)
 
     // the account may have been deleted while this ran (it passed sign-in before the delete committed): the same post-write guard as the saves removes the row and says signed out
-    if (await signedOutAfterWrite(userId, () => Submission.deleteOne({ _id: row._id }))) return res.status(401).json({ error: 'Signed out' })
+    if (await signedOutAfterWrite(userId, () => repo.remove(row._id))) return res.status(401).json({ error: 'Signed out' })
     // the history limit is housekeeping: its failure must not turn an accepted submission into an error
     try {
-      await trim(userId, slug)
+      await repo.trim(userId, slug)
     } catch (err) {
       console.error(`Trimming submissions failed: ${err && err.name}`)
     }
@@ -144,10 +128,7 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
 
   // newest first, at most 50 (the most a reader can have on one problem); queued and running rows are in it with a null verdict, so the page shows the one in flight
   const listSubmissions = async (req, res) => {
-    const rows = await Submission.find(
-      { userId: req.user._id, problem: req.params.slug },
-      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, solvedWithSolution: 1, phase: 1 },
-    ).sort({ createdAt: -1 }).limit(MAX_PER_PROBLEM).lean()
+    const rows = await repo.listHeads(req.user._id, req.params.slug)
     res.status(200).json({
       submissions: rows.map((r) => ({
         id: String(r._id), status: r.status, verdict: r.verdict ?? null, passed: r.passed ?? null, total: r.total ?? null, hiddenPassed: r.hiddenPassed ?? null, score: r.score ?? null, solvedWithSolution: r.solvedWithSolution === true, phase: r.phase ?? null, createdAt: r.createdAt,
@@ -162,13 +143,10 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
   const getSubmission = async (req, res) => {
     const { slug, id } = req.params
     if (!OBJECT_ID.test(id)) return res.status(404).json({ error: 'Submission not found' })
-    const row = await Submission.findOne(
-      { _id: id, userId: req.user._id, problem: slug },
-      { status: 1, verdict: 1, passed: 1, total: 1, hiddenPassed: 1, score: 1, createdAt: 1, finishedAt: 1, solvedWithSolution: 1, phase: 1 },
-    ).lean()
+    const row = await repo.findHead(id, req.user._id, slug)
     if (!row) return res.status(404).json({ error: 'Submission not found' })
     if (row.status !== 'done') return res.status(200).json({ submission: { id: String(row._id), status: row.status, createdAt: row.createdAt } })
-    const body = await Submission.findById(row._id, { canvas: 1, files: 1, result: 1 }).lean()
+    const body = await repo.findBody(row._id)
     // deleted between the two reads (an account deletion, or trimming)
     if (!body) return res.status(404).json({ error: 'Submission not found' })
     const head = JSON.stringify({

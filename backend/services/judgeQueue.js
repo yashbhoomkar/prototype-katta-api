@@ -1,7 +1,8 @@
 // service: the judge queue (JUDGE.md 6.1). The queue is the `submissions` rows, not memory: it hands rows to idle runner instances, writes their results,
-// and puts a row back when a runner fails, so a deploy or a crash loses nothing. Created by server.js and used by controllers/submissionController.js.
+// and puts a row back when a runner fails, so a deploy or a crash loses nothing. Created by server.js and used by controllers/submissionController.js;
+// every database write of a row's life is in repositories/submissionRepo.js, and this file keeps the policy (attempts, restarts, lease, timers).
 const crypto = require('node:crypto')
-const Submission = require('../models/Submission')
+const repo = require('../repositories/submissionRepo')
 const { toStored, judgeErrorStored } = require('./submissionResult')
 const { tickSolvedIfFirst } = require('./accepted')
 const { recordFinal } = require('./finalStats')
@@ -24,8 +25,6 @@ const FAILED_RETRY_MS = 2000
 // one id per hand-over (the attempt) and per API process; unguessable, so a late answer from an old attempt cannot match a new one
 const randomId = () => crypto.randomBytes(12).toString('hex')
 
-// the fields a hand-over sets and every put-back or end clears, so a stale answer can never match the row again
-const HAND_OVER = { attempt: '', leaseUntil: '', handedBy: '' }
 // the result text of a Judge Error does not depend on the total, so it is built once
 const JUDGE_ERROR_RESULT = judgeErrorStored(0).result
 
@@ -49,29 +48,17 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     return entry ? entry.data.correctness.filter((t) => t.hidden !== true).length : 0
   }
 
-  // the ordinary end of a row: one write that matches the row's current attempt, so a result of an older hand-over, or one that arrives after the lease was
-  // put back, matches nothing and is ignored (JUDGE.md 6.1); `pending` is removed here, which frees the reader's pending slot (the partial unique index)
-  // returns whether this write was the one that finished the row
+  // the ordinary end of a row (the attempt-guarded write is repositories/submissionRepo.js `finish`); returns whether this write was the one that finished the row
   const finish = async (row, stored, judgeVersion) => {
-    const set = {
-      status: 'done', verdict: stored.verdict, finishedAt: new Date(now()), passed: stored.passed, total: stored.total, hiddenPassed: stored.hiddenPassed,
-      // decided here, in the one write that ends the row, from the flag stored at Submit (see models/Submission.js)
-      ...(stored.verdict === 'Accepted' && row.fromSolution === true && { solvedWithSolution: true }),
-      result: stored.result, ...(stored.ms !== null && { ms: stored.ms }), ...(stored.score && { score: stored.score }), ...(judgeVersion !== undefined && { judgeVersion }),
-    }
-    const res = await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: set, $unset: { pending: '', ...HAND_OVER } })
-    // WHY here and only on modifiedCount 1: this attempt-guarded write is the one place a row can end, so counting after it (and never for a stale answer, which
+    const ended = await repo.finish(row, stored, judgeVersion, new Date(now()))
+    // WHY here and only when the write ended the row: it is the one place a row can end, so counting after it (and never for a stale answer, which
     // matches nothing) is what makes the problem and heat-map counters exactly once per submission, even when the runner's answer is retried
-    if (res.modifiedCount === 1) await recordFinal(row, stored.verdict, log)
-    return res.modifiedCount === 1
+    if (ended) await recordFinal(row, stored.verdict, log)
+    return ended
   }
 
-  // The update that ends a row as Judge Error without a runner result; `counter` is the count it adds one to (attempts for a failure, restarts for a startup put-back).
-  const judgeErrorUpdate = (row, counter) => ({
-    $set: { status: 'done', verdict: 'Judge Error', finishedAt: new Date(now()), passed: 0, total: visibleTotal(row.problem), hiddenPassed: false, result: JUDGE_ERROR_RESULT },
-    $inc: { [counter]: 1 },
-    $unset: { pending: '', ...HAND_OVER },
-  })
+  // what a Judge Error without a runner result writes besides the verdict; the total is the visible tests, so a row that never ran still shows its size
+  const judgeErrorFields = (row) => ({ finishedAt: new Date(now()), total: visibleTotal(row.problem), result: JUDGE_ERROR_RESULT })
 
   // Judge Error: the runner failed twice, or the problem has no judge any more (JUDGE.md 6.1). Guarded by the attempt like every other end of a row.
   const finishJudgeError = (row) => finish(row, judgeErrorStored(visibleTotal(row.problem)))
@@ -80,25 +67,19 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   // `expiredBefore` is set by the watchdog, which must act only on a row whose lease has really run out (the row may have been finished or handed over again meanwhile).
   // Two conditional writes in a fixed order instead of read-then-write: both name the attempt, so a racing result or a second failure report changes nothing twice.
   const fail = async (row, { expiredBefore } = {}) => {
-    const match = { _id: row._id, status: 'running', attempt: row.attempt, ...(expiredBefore && { leaseUntil: { $lt: expiredBefore } }) }
-    const requeued = await Submission.updateOne({ ...match, attempts: { $lt: MAX_ATTEMPTS - 1 } }, { $set: { status: 'queued' }, $inc: { attempts: 1 }, $unset: HAND_OVER })
-    if (requeued.modifiedCount === 1) return 'requeued'
-    const ended = await Submission.updateOne({ ...match, attempts: { $gte: MAX_ATTEMPTS - 1 } }, judgeErrorUpdate(row, 'attempts'))
+    if (await repo.requeueCounted(row, MAX_ATTEMPTS - 1, expiredBefore)) return 'requeued'
+    const ended = await repo.endSpent(row, MAX_ATTEMPTS - 1, expiredBefore, judgeErrorFields(row))
     // a Judge Error is a final verdict too: it shows on the heat map (the reader did submit) though it never touches a problem's rate; counted only by the write that ended the row
-    if (ended.modifiedCount === 1) await recordFinal(row, 'Judge Error', log)
-    return ended.modifiedCount === 1 ? 'judge_error' : 'ignored'
+    if (ended) await recordFinal(row, 'Judge Error', log)
+    return ended ? 'judge_error' : 'ignored'
   }
 
   // a busy runner is not a failure of the submission: the row goes back to the queue with no attempt counted (JUDGE.md 6.1)
-  const requeueUncounted = (row) => Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, { $set: { status: 'queued' }, $unset: HAND_OVER })
+  const requeueUncounted = (row) => repo.requeueUncounted(row)
 
   // The next queued row, oldest first, handed over in one atomic step: it becomes `running` with a new attempt id and a lease. Atomic so two instances (or two
   // kicks) can never take the same row, and the attempt id is what ties the runner's answer to this hand-over.
-  const claim = () => Submission.findOneAndUpdate(
-    { status: 'queued' },
-    { $set: { status: 'running', attempt: randomId(), leaseUntil: new Date(now() + leaseMs), handedBy: processId } },
-    { sort: { createdAt: 1 }, returnDocument: 'after', lean: true },
-  )
+  const claim = () => repo.claim({ attempt: randomId(), leaseUntil: new Date(now() + leaseMs), handedBy: processId })
 
   // The job the runner gets: the row's canvas and files, the judge file, and only the components this canvas uses, so the frame stays small and the runner needs no
   // components file (judge/runner/job.js). propsByKey is a Map that JSON cannot carry; the runner rebuilds it.
@@ -158,7 +139,7 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
       // without harm: it is only a convenience, it is made only for a hand-over that is still current (the exists check, so a stale answer ticks nothing), and the
       // judge is deterministic, so a hand-over that is lost after the tick is judged again to the same verdict. If the API dies between the two writes the tick is
       // there and the row is run again, which ends the same way.
-      if (stored.verdict === 'Accepted' && (await Submission.exists({ _id: row._id, status: 'running', attempt: row.attempt }))) {
+      if (stored.verdict === 'Accepted' && (await repo.isCurrent(row))) {
         await tickSolvedIfFirst({ userId: row.userId, problem: row.problem, submissionId: row._id, at: new Date(now()), fromSolution: row.fromSolution === true })
       }
       await finish(row, stored, entry.data.version)
@@ -217,8 +198,7 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   // them (they are few: at most one per instance), then one conditional write each.
   const sweep = async () => {
     const t = new Date(now())
-    // userId and createdAt are read too because a row that ends as Judge Error here is counted, and the counters are keyed by them
-    const expired = await Submission.find({ status: 'running', leaseUntil: { $lt: t } }, { problem: 1, attempt: 1, userId: 1, createdAt: 1 }).lean()
+    const expired = await repo.findExpired(t)
     for (const row of expired) await fail(row, { expiredBefore: t })
     if (expired.length) await kick()
     return expired.length
@@ -228,16 +208,14 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
   // restarts and not as failures (a deploy must never push a submission towards Judge Error); a row put back a third time ends as Judge Error, so a result that
   // crashes the API while it is written cannot make a restart loop. Batched: one write for the rows that go back, then the (rare) ones that end.
   const recover = async () => {
-    const earlier = { status: 'running', handedBy: { $ne: processId } }
-    const back = await Submission.updateMany({ ...earlier, restarts: { $lt: MAX_RESTARTS - 1 } }, { $set: { status: 'queued' }, $inc: { restarts: 1 }, $unset: HAND_OVER })
+    const back = await repo.requeueEarlier(processId, MAX_RESTARTS - 1)
     // what is left of the earlier rows has restarted twice already; it is a handful at most (one per instance), so one write each is fine
-    const spent = await Submission.find({ ...earlier, restarts: { $gte: MAX_RESTARTS - 1 } }, { problem: 1, attempt: 1, userId: 1, createdAt: 1 }).lean()
+    const spent = await repo.findSpentRestarts(processId, MAX_RESTARTS - 1)
     for (const row of spent) {
-      const ended = await Submission.updateOne({ _id: row._id, status: 'running', attempt: row.attempt }, judgeErrorUpdate(row, 'restarts'))
       // counted only if this write ended the row, like every other end
-      if (ended.modifiedCount === 1) await recordFinal(row, 'Judge Error', log)
+      if (await repo.endSpentRestart(row, judgeErrorFields(row))) await recordFinal(row, 'Judge Error', log)
     }
-    return back.modifiedCount + spent.length
+    return back + spent.length
   }
 
   // Starts the queue: the startup pass, then the watchdog every 15 s, then a first hand-over (rows queued before the restart are waiting)

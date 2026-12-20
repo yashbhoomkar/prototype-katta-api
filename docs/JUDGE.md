@@ -992,7 +992,7 @@ What was built in step 3 (`backend/judge/core/{simModel,profiles,scale,scaleTest
 ### 8.7 Where step 4 differs from the text above
 
 What was built in step 4 (`backend/models/Submission.js`, `backend/services/{judgeQueue,runnerClient,submissionResult,accepted}.js`,
-`backend/controllers/submissionController.js`, `backend/judge/runner/{job,frame}.js`), where it is not word for word what §6.1, §9.2, §10 and §13 say:
+`backend/controllers/submissionController.js`, `backend/repositories/submissionRepo.js` (every database read and write of a row, since cleanup 3), `backend/judge/runner/{job,frame}.js`), where it is not word for word what §6.1, §9.2, §10 and §13 say:
 
 - **The result is stored as text.** The row keeps the summary fields as columns (`verdict`, `passed`, `total`, `hiddenPassed`, `score`, `finishedAt`, `ms`) and the rest of
   the redacted result (`stage`, `message`, `results`, `hints`, `failed`, `errors`, `parts`, `described`, `scale`) as one JSON text, `result`, like the canvas: a visible test holds
