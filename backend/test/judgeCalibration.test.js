@@ -22,6 +22,7 @@ const PROBLEMS = [require('./calibration/orderStatus'), require('./calibration/r
 const judgeOf = (slug) => structuredClone(judgeStore.bySlug.get(slug).data)
 // the scale tests the judge runs: the file's own, or the generic five when it has none (JUDGE.md 8.9)
 const stress = (judge) => scaleOf(judge).find((t) => t.kind === 'stress')
+// the id of the test that decided a verdict, or undefined when none did, to compare with the one a wrong design must fail
 const failedId = (r) => (r.failed ? r.failed.id : undefined)
 
 // the reference canvas with a wrong design's change applied

@@ -8,6 +8,7 @@ const { loadComponents } = require('../services/componentStore')
 const { loadSolution } = require('./calibration/kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', 'content', 'components.json')).lookup
+// the kinds of work a profile counts (the same list models/Judge.js checks), in the order the file is written
 const KINDS = ['read', 'write', 'cget', 'cset', 'publish', 'external']
 // two decimals: enough to tell 1.94 reads from 2, few enough that a rounding wobble in the traces doesn't rewrite every file
 const round = (x) => Math.round(x * 100) / 100

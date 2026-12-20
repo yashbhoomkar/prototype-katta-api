@@ -7,6 +7,7 @@ const { Engine } = require('../judge/core/engine')
 
 // what a route did: 'compile' (the checker refused it), 'load' (the import hook or the module refused it while the
 // file loaded), or the error type of the step that tried it; 'ok' means the route WORKED and the test must fail
+// one helper turns the three ways a route can end (refused at compile, refused at load, or the error of the step) into one record the tests read
 const attempt = async (source, extra = {}) => {
   const sc = await runService(source, [['t']], extra)
   if (sc.stage === 'compile') return { how: 'compile', message: sc.errors[0].message, line: sc.errors[0].line }
@@ -14,6 +15,7 @@ const attempt = async (source, extra = {}) => {
   const step = sc.steps[0]
   return step.ok ? { how: 'ok', value: step.value } : { how: 'step', type: step.error.type, message: step.error.message }
 }
+// a route is blocked when it did not simply work; any refusal, at any stage, counts
 const blocked = (r) => r.how !== 'ok'
 
 // --- the routes of the 6.1 list, one test each -------------------------------------------------------------------
@@ -111,6 +113,7 @@ const ROUTES = [
 ]
 
 for (const [name, source, mode] of ROUTES) {
+  // Intent: each known route of JUDGE.md 6.1 must end in a refusal, because one that works would give reader code the host, the harness or the hidden tests.
   test(`escape route does not work: ${name}`, async () => {
     const r = await attempt(source)
     if (mode === 'allowed-or-blocked') return // documented as unavailable or harmless; only run, never reaches anything
@@ -118,6 +121,7 @@ for (const [name, source, mode] of ROUTES) {
   })
 }
 
+// Intent: reader code must not find the bridge or the harness modules by name, in builtins or in the module views; a visible name is a way to the supervisor.
 test('the harness names are not visible to reader code, by name or by the module views', async () => {
   for (const name of ['_bridge', '_krt', '_ksdk', '_kviews', '_kcheck', 'sys', 'js', 'pyodide', '$guard', 'katta', 'contract', 'json']) {
     const r = await attempt(`def t():\n    return ${name.includes('$') ? 'vars' : name}\n`)
@@ -161,6 +165,7 @@ const SHARED_STATE = [
 ]
 
 for (const [name, put, look] of SHARED_STATE) {
+  // Intent: JUDGE.md 5.1: no state may be shared between copies or kept across a restart; each of these writes to a shared library object, and either the write is refused or the other copy sees nothing.
   test(`state on a shared object does not survive: ${name}`, async () => {
     const source = STATE_SOURCE(put, look)
     // the put must be refused; if it is allowed, nothing may be visible in the other copy, after a restart or next scenario
@@ -218,6 +223,7 @@ const SDK_ROUTES = [
 ]
 
 for (const [name, expr] of SDK_ROUTES) {
+  // Intent: SDK objects are shared by every copy of a service, so none may expose or accept state; every one of these routes must be an AttributeError.
   test(`SDK objects hold no reachable state: ${name}`, async () => {
     const r = await attempt(`from katta import db, cache, external\ndef t():\n    ${expr}\n    return 1\n`, { extraFiles: SDK_FILES, parts: SDK_PARTS })
     assert.ok(blocked(r), `this route worked: ${JSON.stringify(r)}`)
@@ -256,6 +262,7 @@ def look():
   for (const v of looks) assert.deepEqual(v, ['none', 'none', 'none'])
 })
 
+// Intent: a restart must clear everything a service copy remembered, so the proxy that db() caches is dropped and the store is opened again by the restarted copies.
 test('a restart drops the SDK\'s cached store proxies, so the stores are opened anew by the restarted copies', async () => {
   const original = Engine.prototype.op_db_open
   let opens = 0
@@ -282,6 +289,7 @@ test('the guard refuses the write itself with a message that says why', async ()
   assert.match(r.message, /cannot change dict|shared by every copy/)
 })
 
+// Intent: the guard on shared objects must not break ordinary code: a reader's own classes, functions, instances and exceptions stay writable, and so do their subclasses of library classes.
 test('what a reader owns stays writable: own classes, own functions, instances, exceptions, subclasses of library classes and their instances', async () => {
   const r = await attempt(`
 from collections import Counter
@@ -313,6 +321,7 @@ def t():
   assert.deepEqual(r.value, [1, { k: 1 }, 3, 4, 5])
 })
 
+// Intent: guarding library classes must not change how `except` matches them, or a reader's own error handling would break.
 test('a library exception still matches in an except clause, and a reader subclass of it works', async () => {
   const r = await attempt(`
 import json
@@ -328,6 +337,7 @@ def t():
   assert.equal(r.value, 'JSONDecodeError')
 })
 
+// Intent: typing and re keep caches keyed by equality, so without a clear at restart an object that compares equal could bring back a value an earlier copy left there.
 test('typing and re caches are emptied at a restart, so an object that compares equal cannot bring back an earlier copy\'s value', async () => {
   const source = `
 import typing
@@ -351,6 +361,7 @@ def look():
 
 // --- string evaluation inside the allowed modules (the step 1 audit) -----------------------------------------------
 
+// Intent: namedtuple, dataclass and make_dataclass build code from the names they get, so they must refuse anything that is not an identifier; otherwise the name is a way to run code.
 test('modules that build code from names only accept identifiers: namedtuple, dataclass, make_dataclass', async () => {
   const cases = [
     'from collections import namedtuple\ndef t():\n    namedtuple("P", ["x; import os"])\n',
@@ -414,6 +425,7 @@ const makeEngine = async () => {
 // the supervisor has started `svc.f` itself: this is the state while that function runs
 const running = (engine) => engine.frames.push({ part: 'svc', copy: 0, fn: 'f', kind: 'call', awaitingReturn: false })
 
+// Intent: JUDGE.md 6.1: the engine attributes every message to the part it started, so Python cannot claim to be another part and get its arrows or counts.
 test('a caller field in a message is ignored: the supervisor attributes the call to the part it started', async () => {
   const engine = await makeEngine()
   running(engine)
@@ -422,6 +434,7 @@ test('a caller field in a message is ignored: the supervisor attributes the call
   assert.deepEqual(Object.keys(engine.world.counts.byPart), ['svc'], 'counted for svc, the part the supervisor started')
 })
 
+// Intent: a "returned" message only answers a call the supervisor started, so one with nothing waiting is a forged or broken message and ends the scenario.
 test('a "returned" with nothing to return to ends the scenario as a broken protocol', async () => {
   const engine = await makeEngine()
   running(engine) // only the step's own frame: there is no call waiting for an answer
@@ -431,6 +444,7 @@ test('a "returned" with nothing to return to ends the scenario as a broken proto
   assert.match(engine.abort.message, /the harness protocol was broken/)
 })
 
+// Intent: a frame that is running but not waiting for a return was not started with "run", so a "returned" for it must be refused and cannot feed a made-up value into the design.
 test('a "returned" for a call the supervisor did not start is refused', async () => {
   const engine = await makeEngine()
   running(engine)
@@ -441,6 +455,7 @@ test('a "returned" for a call the supervisor did not start is refused', async ()
   assert.equal(engine.abort.kind, 'protocol')
 })
 
+// Intent: the worker is reader code, so any message outside the protocol (a verdict, an unknown op, a prototype name, garbage) ends the scenario and never reaches an op handler.
 test('messages that are not the protocol end the scenario: verdicts, unknown operations, prototype names, garbage', async () => {
   const forged = [
     { t: 'verdict', status: 'Accepted' },
@@ -470,6 +485,7 @@ test('messages that are not the protocol end the scenario: verdicts, unknown ope
   assert.equal(engine.abort.kind, 'protocol')
 })
 
+// Intent: after the first broken message the engine answers only the abort, so reader code cannot go on asking while the scenario is being ended.
 test('once the protocol is broken every later message gets the abort, so nothing more can be asked', async () => {
   const engine = await makeEngine()
   running(engine)
@@ -478,12 +494,14 @@ test('once the protocol is broken every later message gets the abort, so nothing
   assert.equal(later.e.cls, '_Abort')
 })
 
+// Intent: messages are only valid inside a step, so one that arrives with none running is a broken protocol, not a request to answer.
 test('a message when no step is running is a broken protocol', async () => {
   const engine = await makeEngine()
   const out = JSON.parse(engine.handle(JSON.stringify({ t: 'sdk', op: 'now', a: {} })))
   assert.equal(out.e.cls, '_Abort')
 })
 
+// Intent: arguments come from reader code, so a wrong one must come back to the caller as an error and never crash the supervisor, which the other tests depend on.
 test('an SDK argument that is not what the op needs is an error for the caller, not a crash of the supervisor', async () => {
   const engine = await makeEngine()
   running(engine)
@@ -500,6 +518,7 @@ test('an SDK argument that is not what the op needs is an error for the caller, 
   assert.equal(engine.abort, null, 'a bad argument is not a broken protocol')
 })
 
+// Intent: JUDGE.md 7.2: hidden inputs and expected values are held by the supervisor only; the messages in both directions are recorded to prove that only calls and their arguments cross.
 test('hidden test data never reaches the worker: only calls and their arguments are sent, and replies carry no expectations', async () => {
   const host = await getHost()
   // records every message in both directions between the engine and Python
@@ -552,6 +571,7 @@ test('from json import decoder is refused: CPython\'s fallback to sys.modules ne
   assert.match(named.message, /cannot import name 'decoder' from 'json'/)
 })
 
+// Intent: the import hook must keep allowing the submodules on its list in every spelling, and each must still arrive as a read-only view and not as the real module.
 test('the submodules the list allows still import in every spelling, as views and not as the real modules', async () => {
   const r = await attempt(`
 from collections import abc
@@ -620,6 +640,7 @@ def look():
   for (const s of [sc.scenarios[0].steps[1], ...sc.scenarios[1].steps]) assert.deepEqual(s.value, [true, false, false], 'the shared class is unchanged')
 })
 
+// Intent: the guard added for library classes must not refuse the same calls on a reader's own class, which is ordinary use of dataclasses.
 test('dataclass(eq=True) and dataclass(None, eq=True) still work on a reader\'s own class', async () => {
   const r = await attempt(`
 import dataclasses

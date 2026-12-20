@@ -14,6 +14,7 @@ const run = (changes = {}, edit) => {
   return runDesign({ judge: j, canvas: url.canvas(), files: url.files(changes), lookup: url.lookup })
 }
 const serverFiles = { 'redirect_service.py': SERVER_REDIRECT, 'link_service.py': SERVER_LINKS }
+// the errors of one code, so a test reads the message or place of the rule it is about
 const ofCode = (r, code) => (r.errors || []).filter((e) => e.code === code)
 
 // Intent: the judge file's endpoints are what the public judge serves, so the editor and the browser's Run know them
@@ -197,6 +198,7 @@ test('validation of http in a judge file', () => {
 
 // ---- call() between servers ----
 
+// a callee written as a route, for the tests of one service calling another
 const CALLEE = 'from katta import app, HTTPException\n\n@app.get("/x/{item}")\ndef lookup(item):\n    if item == "none":\n        raise HTTPException(404, "missing")\n    return {"item": item}\n'
 const parts = [{ name: 'caller', kind: 'service' }, { name: 'callee', kind: 'service' }]
 

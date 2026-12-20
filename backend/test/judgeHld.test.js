@@ -9,14 +9,17 @@ const { validateJudge } = require('../models/Judge')
 const { referenceProfiles, lookup } = require('./hldKit')
 const { loadSolution } = require('./calibration/kit')
 
+// the real judge files: these tests judge every problem that has one
 const DIR = path.join(__dirname, '..', '..', 'content', 'judges')
 const judges = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8')))
+// a files document with nothing in it: the design has no code
 const NO_CODE = { language: 'python', files: {}, notes: {} }
 // Why no host: the HLD judge runs no Python, so a design with no code must be judged without starting it (the browser's Run then needs no Pyodide)
 const hld = (judge, canvas, mode = 'submit') => judgeDesign(null, { judge, canvas, files: NO_CODE, mode, lookup })
 const CALIBRATION = fs.readdirSync(path.join(__dirname, 'calibration')).filter((f) => f !== 'kit.js').map((f) => require(`./calibration/${f}`))
 
 for (const judge of judges) {
+  // Intent: the reference design, drawn but not coded, must pass the HLD judge in both modes: a problem whose own solution fails it would be unsolvable on the design half.
   test(`${judge.slug}: the reference canvas with no code is Design Accepted in Run and Submit, naming the parts still to code`, async () => {
     const { canvas } = loadSolution(judge.slug)
     for (const mode of ['run', 'submit']) {
@@ -50,8 +53,10 @@ for (const P of CALIBRATION) {
   }
 }
 
+// the paste-bin judge, which most design-mistake tests below edit
 const paste = judges.find((j) => j.slug === 'paste-bin')
 
+// Intent: JUDGE.md 5.7: a function with no database behind it cannot be charged for its data work, so it is a Design Error that names the function and the server.
 test('a server that reaches no database is a Design Error naming the function and the server', async () => {
   const c = loadSolution('paste-bin').canvas
   const stores = new Set(c.nodes.filter((n) => lookup.get(n.component).role === 'store').map((n) => n.id))
@@ -63,6 +68,7 @@ test('a server that reaches no database is a Design Error naming the function an
   assert.match(r.message, /reaches no database/)
 })
 
+// Intent: JUDGE.md 5.7: a function nobody can call, or whose server nobody reaches, has no traffic to judge, so it is a Design Error and not a pass.
 test('a function whose client is not on the canvas, or reaches no server, is a Design Error', async () => {
   const c = loadSolution('paste-bin').canvas
   const clients = c.nodes.filter((n) => lookup.get(n.component).block === 'client')
@@ -90,11 +96,13 @@ test('a canvas with the callers only, or nothing at all, is a Design Error on ev
   }
 })
 
+// Intent: JUDGE.md 5.7: a design with no code passes as Design Accepted and never Accepted, so it can't mark a problem solved; a coded reference is still Accepted, so the two judges stay apart.
 test('an HLD verdict is never Accepted, and a coded reference still is (the two judges stay apart)', async () => {
   const r = await hld(paste, loadSolution('paste-bin').canvas)
   assert.notEqual(r.verdict, 'Accepted')
 })
 
+// Intent: the HLD judge multiplies traffic by the profile's numbers, so the judge file validator must refuse anything that is not a number of a known kind.
 test('the judge file refuses an HLD profile that is not numbers of the known kinds', () => {
   const bad = structuredClone(paste)
   bad.functions[0].hld = { read: -1, reads: 2 }

@@ -45,6 +45,7 @@ test('a fail fault is accepted for $cache, $store and a named part, with and wit
   assert.deepStrictEqual(errors, [])
 })
 
+// Intent: a mistake in a judge file must stop the server at load (JUDGE.md 8), and every error must start with the file and name the field, so the content author finds it at once.
 test('a bad judge file is refused, and each error starts with the file and names the field', () => {
   const cases = {
     'format must be 1': [(j) => { j.format = 2 }, /^order-status-updates\.json: format must be 1/],

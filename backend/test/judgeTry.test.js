@@ -12,7 +12,9 @@ const session = async (steps, changes = {}, { options, edit } = {}) => {
   if (edit) edit(canvas)
   return tryEndpoints(await getHost(), { judge: judgeFile(), canvas, files: url.files({ 'redirect_service.py': SERVER_REDIRECT, 'link_service.py': SERVER_LINKS, ...changes }), lookup: url.lookup, steps, options })
 }
+// a create_link request with working arguments; `extra` replaces one of them
 const create = (extra = {}) => ({ request: { endpoint: 'create_link', args: { url: 'https://example.com/a', alias: 'promo', expires_in_s: 0, idempotency_key: 'k1', ...extra } } })
+// an open_link request for a code
 const open = (code = 'promo') => ({ request: { endpoint: 'open_link', args: { code } } })
 
 // Intent: the basic story of a short link, with the route and the counts a reader needs to see where the time went

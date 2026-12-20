@@ -23,7 +23,9 @@ const d = require('./fixtures/ordersDesign')
 
 const servers = useDatabase()
 
+// the problem the tests submit to; its judge is the fixture of ./fixtures/ordersDesign
 const SLUG = 'order-status-updates'
+// a second problem with a judge, for the tests about one reader's rows across problems
 const OTHER = 'restaurant-search'
 
 // a judges folder holding the fixture judge for two real problems, so a clientId can be reused across problems and a third problem has no judge
@@ -415,6 +417,7 @@ test('the per-minute limit refuses the next Submit with 429 and Retry-After, and
   assert.equal((await submit(url, await signIn(url, 'good-bob'))).status, 202)
 })
 
+// Intent: JUDGE.md 13: the day's limit is separate from the minute's, so a reader who waits out the minute still gets a 429 once the day's quota is used.
 test('the per-day limit holds beyond the minute window', async (t) => {
   const { url } = await start(t, { limits: { perMinute: 100, perDay: 2 } })
   const cookie = await signIn(url)
@@ -720,7 +723,9 @@ test('start() hands queued rows to the runner, oldest first', async (t) => {
 
 // ---- Accepted marks the problem solved ----
 
+// the reader's tick on a problem as stored, or null
 const tickOf = async (userId, slug = SLUG) => Progress.findOne({ userId, kind: 'problem', slug }).lean()
+// Submit once and wait for the row to end, as the page's polling does
 const submitAndFinish = async (url, cookie) => {
   const { submission } = await (await submit(url, cookie)).json()
   return finished(url, cookie, submission.id)
@@ -747,6 +752,7 @@ test('the first Accepted ticks the problem solved (no tick, or attempted); anoth
   assert.equal(tick.at.getTime() >= Date.parse(done.createdAt), true)
 })
 
+// Intent: JUDGE.md 9.2: an Accepted is the convenience tick of a first solve, so a reader with no tick at all gets one.
 test('an Accepted with no tick at all creates a solved one', async (t) => {
   const { url } = await start(t)
   const cookie = await signIn(url)
@@ -994,6 +1000,7 @@ const activityTotals = async (userId) => {
   const [t] = await UserActivity.aggregate([{ $match: { userId } }, { $group: { _id: null, submissions: { $sum: '$submissions' }, accepted: { $sum: '$accepted' }, unjudged: { $sum: '$unjudged' } } }])
   return t ? { submissions: t.submissions, accepted: t.accepted, unjudged: t.unjudged } : { submissions: 0, accepted: 0, unjudged: 0 }
 }
+// the problem's counters (JUDGE.md 9.2), or null before any submission ended
 const problemTotals = async (slug = SLUG) => {
   const s = await ProblemStat.findOne({ slug }).lean()
   return s ? { submissions: s.submissions, accepted: s.accepted } : null
@@ -1115,7 +1122,9 @@ const submitFromSolution = async (url, cookie, fromSolution = true) => {
   const { submission } = await (await submit(url, cookie, body({ fromSolution }))).json()
   return finished(url, cookie, submission.id)
 }
+// the reader's activity as the page reads it
 const activityDay = async (url, cookie) => (await call(url, 'GET', '/activity', { cookie })).json()
+// the reader's profile stats as the page reads them
 const profile = async (url, cookie) => (await call(url, 'GET', '/profile-stats', { cookie })).json()
 
 // Intent: the server marks a submission equal to the served solution as solution-assisted even when the page sent no flag (the page's flag is browser-only), and a changed design is not

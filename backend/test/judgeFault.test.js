@@ -4,8 +4,10 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { judge } = require('./judgeKit')
 
+// a minimal store and cache for the fault tests; only their names and kinds matter, the faults are injected by the engine
 const ORDERS_DB = 'from katta import Table, key\nclass Orders(Table):\n    id: str = key()\n    total: int\n'
 const CACHE = 'from katta import Cache\ncache = Cache(ttl_seconds=60, eviction="lru", max_items=10)\n'
+// the parts every test shares: one service and the parts a fault can name
 const PARTS = [
   { name: 'svc', kind: 'service' },
   { name: 'orders_db', kind: 'store', store: 'sql-database' },
@@ -54,6 +56,7 @@ def put(k, v):
     return v
 `
 
+// Intent: JUDGE.md 5.3.1: a fault must reach the reader's own `except` as the two exceptions of the SDK (a failure at once, or a timeout), so a retry or a fallback is really run; both are KattaErrors, so a broad `except KattaError` still catches them.
 test('an error fault raises Unavailable in the reader\'s code, and a timeout raises Timeout; both are a KattaError', async () => {
   const sc = await run(SAFE, [
     { fault: { fail: 'menu_cache', with: 'error' } },
@@ -68,6 +71,7 @@ test('an error fault raises Unavailable in the reader\'s code, and a timeout rai
   assert.deepEqual([sc.steps[1].value, sc.steps[3].value, sc.steps[5].value, sc.steps[6].value], ['unavailable', 'timeout', 'Unavailable', 'fine'])
 })
 
+// Intent: the reader must see which call the fault hit; a timeout also costs time in the request, and an error does not, as in a real outage.
 test('the step result names the call that failed, and a timeout adds its wait to the request', async () => {
   const sc = await run(SAFE, [{ fault: { fail: 'menu_cache', with: 'timeout' } }, { call: 'which', args: ['a'] }, { call: 'which', args: ['a'] }])
   assert.deepEqual(sc.steps[1].fault, { part: 'menu_cache', with: 'timeout', call: 'cache.get', n: 1 })
@@ -79,6 +83,7 @@ test('the step result names the call that failed, and a timeout adds its wait to
   assert.equal(err.steps[1].timeMs, undefined, 'an error is reported at once')
 })
 
+// Intent: `calls` says how many calls to the part fail (default 1), so a test can ask for a retry that needs two tries.
 test('calls counts the next N calls to that part, and defaults to 1', async () => {
   const sc = await run(SAFE, [
     { fault: { fail: 'menu_cache', with: 'error', calls: 3 } },
@@ -92,6 +97,7 @@ test('calls counts the next N calls to that part, and defaults to 1', async () =
   assert.equal(sc.steps[4].fault, undefined)
 })
 
+// Intent: a fault belongs to the part it names, so a call to another part must not use it up.
 test('faults are counted per part: a call to another part does not use one up', async () => {
   const sc = await run(SAFE, [
     { fault: { fail: 'menu_cache', with: 'error' } },
@@ -102,6 +108,7 @@ test('faults are counted per part: a call to another part does not use one up', 
   assert.equal(sc.steps[2].value, 'unavailable')
 })
 
+// Intent: a test cannot know which cache a design uses, so `$cache` and `$store` mean the first one a call reaches, found when the call happens.
 test('$cache and $store mean the first cache or store a call reaches, found when the call happens', async () => {
   const src = `
 from katta import cache, db, Unavailable
@@ -129,6 +136,7 @@ def store(k):
   assert.deepEqual([sc.steps[4].value, sc.steps[5].value], ['down', 'fine'])
 })
 
+// Intent: a scripted failure belongs to one scenario, so the next one starts clean (the world is built anew per scenario).
 test('a fault is gone when the scenario ends', async () => {
   const r = await judge({
     files: { 'svc.py': SAFE, ...FILES },
@@ -141,6 +149,7 @@ test('a fault is gone when the scenario ends', async () => {
   assert.equal(r.scenarios[1].steps[0].value, 'fine')
 })
 
+// Intent: a design that does not handle the failure must fail that request, with the fault shown on the step, so the reader sees what they forgot.
 test('a call that is not handled ends the request: the step fails and carries the fault', async () => {
   const sc = await run(SAFE, [{ fault: { fail: 'menu_cache', with: 'timeout' } }, { call: 'read_plain', args: ['a'] }])
   assert.equal(sc.status, 'runtime_error')
@@ -148,11 +157,13 @@ test('a call that is not handled ends the request: the step fails and carries th
   assert.equal(sc.steps[1].fault.part, 'menu_cache')
 })
 
+// Intent: the point of the fault: a design with a fallback to the store must pass, so correct designs are not punished for the failure being tested.
 test('a design that handles the failure and reads the store gives the right answer', async () => {
   const sc = await run(SAFE, [{ call: 'put', args: ['o1', 5] }, { fault: { fail: '$cache', with: 'timeout' } }, { call: 'read', args: ['o1'] }, { expect: 5 }])
   assert.equal(sc.status, 'completed', JSON.stringify(sc.error))
 })
 
+// Intent: `{ error: "$any" }` may accept an exception the design did not handle only right after a call that was made to fail; otherwise it would hide the reader's own bugs.
 test('an expected error may be an uncaught exception, but only right after a call that was made to fail, and only for {error: "$any"}', async () => {
   const hit = await run(SAFE, [{ fault: { fail: 'menu_cache', with: 'error' } }, { call: 'read_plain', args: ['a'] }, { expect: { error: '$any' } }, { call: 'which', args: ['a'] }, { expect: 'fine' }])
   assert.equal(hit.status, 'completed', JSON.stringify(hit.error))
@@ -164,6 +175,7 @@ test('an expected error may be an uncaught exception, but only right after a cal
   assert.equal(other.status, 'runtime_error')
 })
 
+// Intent: a wrong value after a failure is explained by the failure, so the message starts with which part failed and how, in plain words.
 test('a wrong answer after a failure says which part failed, in plain words', async () => {
   const sc = await run(SAFE, [{ call: 'put', args: ['o1', 5] }, { fault: { fail: 'menu_cache', with: 'timeout' } }, { call: 'read', args: ['o1'] }, { expect: 6 }])
   assert.equal(sc.status, 'wrong_answer')
@@ -171,6 +183,7 @@ test('a wrong answer after a failure says which part failed, in plain words', as
   assert.equal(sc.steps[3].fault.part, 'menu_cache')
 })
 
+// Intent: a fault the harness cannot apply is a mistake in the judge file, not in the reader's design, so it is a harness error and never a pass or a Wrong Answer.
 test('a fault that names no store or cache, or is badly written, is a harness error and not a pass', async () => {
   const none = await run(SAFE, [{ fault: { fail: 'svc', with: 'error' } }])
   assert.equal(none.status, 'harness')
@@ -179,6 +192,7 @@ test('a fault that names no store or cache, or is badly written, is a harness er
   assert.equal(bad.status, 'harness')
 })
 
+// Intent: JUDGE.md 5.4: the profile is what a function costs when things work, so a run that a fault changed must not be counted in it.
 test('a run that was made to fail is left out of the profile of what a function costs', async () => {
   const sc = await run(SAFE, [{ call: 'read', args: ['a'] }, { fault: { fail: '$cache', with: 'error' } }, { call: 'read', args: ['a'] }])
   assert.equal(sc.runs.length, 2)
