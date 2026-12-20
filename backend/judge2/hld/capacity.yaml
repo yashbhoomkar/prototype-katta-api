@@ -256,3 +256,437 @@ kinds:
         sources:
           - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "Total combined size of request line and header values: 10240 bytes." }
           - { cloud: gcp, url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "Request headers: 60 kilobytes maximum." }
+  cdn:
+    # Why: the CDN answers repeat reads at the edge so the origin sees only misses; its unit is one distribution
+    # (one cache configuration in front of one origin) because every cloud meters requests and bandwidth per
+    # distribution or profile, not per edge node.
+    unit: "one CDN distribution (one cache configuration with one origin and its edge cache)"
+    services:
+      aws:   { name: "Amazon CloudFront (distribution)", docs: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Introduction.html" }
+      azure: { name: "Azure Front Door Standard/Premium (profile endpoint)", docs: "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview" }
+      gcp:   { name: "Cloud CDN (on a global external Application Load Balancer backend)", docs: "https://cloud.google.com/cdn/docs/overview" }
+    limits:
+      - name: requests_per_second
+        # Why: the CDN is inline for every cacheable read, so this caps edge traffic before the hit ratio matters.
+        value: 100000
+        unit: "requests/s per distribution"
+        estimate: true
+        basis: "AWS documents 250,000 requests/s per distribution and Azure Front Door and Azure CDN document 100,000 requests/s per profile; both are soft quotas (support request). Azure Front Door also drops connections above 15,000 requests/s per point of presence when traffic is concentrated in a few regions. Google Cloud CDN states no request-rate quota. Lowest firm default used, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Requests per second per distribution: 250,000 (a higher quota can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door Standard/Premium and Azure CDN: maximum requests per second per profile 100,000; there is a 15,000 requests/s per PoP limit per profile." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/cdn/docs/caching", read_on: "2026-12-20", says: "The page states no request-rate or bandwidth limit for Cloud CDN." }
+      - name: bandwidth_gbps
+        # Why: video, images and downloads are limited by bytes, not requests, so a media-heavy design hits this first.
+        value: 75
+        unit: "Gbps per distribution"
+        estimate: true
+        basis: "AWS documents 150 Gbps per distribution (adjustable) and Azure Front Door documents 75 Gbps per profile (support request for more); Google Cloud CDN states none. Lowest firm default used, a soft quota, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Data transfer rate per distribution: 150 Gbps (a higher quota can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door Standard/Premium: maximum bandwidth 75 Gbps." }
+      - name: max_cacheable_object_gb
+        # Why: objects above this are streamed from the origin on every request and never cached, so large files
+        # (video, builds) must be split or served by object storage directly.
+        value: 50
+        unit: "GB per cached object"
+        estimate: true
+        basis: "AWS fixes 50 GB per cached GET response; Google Cloud CDN caches up to 100 GiB when the origin supports byte-range requests but only 10 MiB when it does not; Azure states no cache-size figure on the limits page. The value assumes the origin supports byte ranges, and the missing Azure figure makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Maximum cacheable file size per HTTP GET response: 50 GB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/cdn/docs/caching", read_on: "2026-12-20", says: "Maximum cacheable size is 100 GiB with byte-range support and 10 MiB without; larger responses are delivered but not cached." }
+      - name: origin_response_timeout_s
+        # Why: a slow origin (a heavy report, a cold function) is cut by the CDN with a 5xx even if the origin would answer later.
+        value: 120
+        unit: "seconds the CDN waits for the origin, at most"
+        estimate: true
+        basis: "AWS allows a 1-120 s origin response timeout per origin (a higher quota can be requested); Azure Front Door allows 16-240 s (default 60 s). Google Cloud's figure was not read. The lowest ceiling among the stated ranges is used, and a range makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Response timeout per origin: 1-120 seconds (a higher quota can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door maximum origin timeout 16-240 seconds; after forwarding, Front Door waits 60 seconds for the first packet by default." }
+      - name: max_url_length_bytes
+        # Why: URLs with long query strings (filters, tokens in the path) beyond this are rejected at the edge.
+        value: 8192
+        unit: "bytes per URL"
+        estimate: false
+        basis: "AWS (8,192 bytes, fixed) and Azure Front Door (8,192 bytes including query string) agree. Google Cloud's figure was not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Maximum length of a URL: 8,192 bytes." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Maximum URL size 8,192 bytes; maximum query string size 4,096 bytes." }
+      - name: max_upload_body_gb
+        # Why: uploads that pass through the CDN (large files posted to the origin) fail above this size.
+        value: 2
+        unit: "GB per request body without chunked transfer"
+        estimate: false
+        basis: "Azure Front Door rejects uploads above 2 GB unless chunked transfer encoding is used; AWS CloudFront allows a 64 GB request body. Azure is the lowest. Google Cloud's figure was not read."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Without HTTP chunking, uploads cannot exceed 2 GB; with chunked transfer encoding each upload must be under 2 GB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Maximum size of an HTTP request body: 64 GB." }
+  function:
+    # Why: a function is the on-demand compute for short handlers; its unit is one execution environment (one warm
+    # instance running the handler) because AWS states a per-environment request rate and all three clouds scale
+    # by adding environments, so capacity = environments x rate and the scaling ceiling caps the unit count.
+    unit: "one warm execution environment (AWS Lambda execution environment, Azure Functions instance, Cloud Run functions instance) serving the handler"
+    services:
+      aws:   { name: "AWS Lambda", docs: "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html" }
+      azure: { name: "Azure Functions (Flex Consumption plan; Consumption noted where it differs)", docs: "https://learn.microsoft.com/en-us/azure/azure-functions/functions-overview" }
+      gcp:   { name: "Cloud Run functions (2nd gen)", docs: "https://cloud.google.com/functions/docs/concepts/overview" }
+    limits:
+      - name: requests_per_second
+        # Why: with synchronous calls one environment is capped, so total function throughput is bounded by how many
+        # environments the platform may start (see max_environments).
+        value: 10
+        unit: "requests/s per execution environment (synchronous)"
+        estimate: false
+        basis: "AWS Lambda documents that each execution environment serves up to 10 requests/s for synchronous invocations (total = 10 x concurrency). Azure Functions and Cloud Run functions state concurrency per instance, not requests/s (Cloud Run: 80 concurrent requests per instance by default), so they allow at least this rate for a fast handler; AWS is the lowest firm figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Synchronous invocation: each instance of your execution environment can serve up to 10 requests per second; total invocation limit is 10 times your concurrency limit." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/run/quotas", read_on: "2026-12-20", says: "Concurrent requests per instance: 80; inbound requests to an HTTP/1 container port: 800 per second per instance." }
+      - name: max_environments
+        # Why: the scaling ceiling is what turns a traffic spike into throttling or 429/503 errors; demand above
+        # units x requests_per_second is dropped.
+        value: 100
+        unit: "concurrent execution environments per function"
+        estimate: true
+        basis: "Soft quotas that differ in scope: Cloud Run functions 2nd gen defaults to 100 instances for HTTP functions (increasable to 1,000); Azure Flex Consumption allows up to 1,000 instances per app but a default regional quota of 250 cores (250 instances at the 2,048 MB size); AWS Lambda defaults to 1,000 concurrent executions per Region for the account. The lowest default (Google) is used, and since all are adjustable it is an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen max instances: default 100 for HTTP functions, can be increased to 1,000." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-20", says: "Scale-out instances (max) 1,000 on Flex Consumption, 200 on Consumption; default regional quota for all Flex Consumption instances is 250 cores (512,000 MB)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Concurrent executions: 1,000 default per Region (can be increased); new AWS accounts have reduced concurrency quotas." }
+      - name: max_timeout_s
+        # Why: a handler that runs longer than this is killed, so long jobs must move to a worker or be split.
+        value: 540
+        unit: "seconds per invocation (lowest maximum among trigger types)"
+        estimate: false
+        basis: "AWS Lambda: 1,800 s (fixed). Cloud Run functions 2nd gen: 3,600 s for HTTP, 1,800 s for scheduled and task queue, 540 s for event-driven (fixed). Azure Consumption: default 5 min, maximum 10 min; Flex Consumption has no enforced maximum. The lowest maximum is the 540 s of Google event-driven functions."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Function timeout: 1,800 seconds (30 minutes)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen function timeout: HTTP 60 min; scheduled and task queue 1,800 s; event-driven 540 s; not adjustable." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Functions: Consumption default timeout 5 min, max 10 min; Flex Consumption max timeout unbounded." }
+      - name: max_memory_gb
+        # Why: memory also sets CPU share on AWS and Azure, so a handler needing more than this cannot run as a function.
+        value: 4
+        unit: "GB of memory per execution environment"
+        estimate: false
+        basis: "Azure Flex Consumption instances are 0.5, 2 or 4 GB (the Consumption plan allows 1.5 GB); AWS Lambda allows 128 MB to 10,240 MB; Cloud Run functions 2nd gen allows 32 GiB. Flex Consumption is the Azure plan used here, so its 4 GB is the lowest maximum; on Azure Consumption the value would be 1.5."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-20", says: "Flex Consumption instance memory options: 512 MB (0.25 core), 2,048 MB (1 core), 4,096 MB (2 cores)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Max memory per instance: Flex Consumption 4 GB, Consumption 1.5 GB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Function memory allocation: 128 MB to 10,240 MB; at 1,769 MB a function has the equivalent of one vCPU." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen maximum function memory: 32 GiB; not adjustable." }
+      - name: max_sync_payload_mb
+        # Why: request and response bodies above this fail on the lowest cloud, so large uploads must go to object
+        # storage and the function should receive only a reference.
+        value: 6
+        unit: "MB per synchronous request and per response"
+        estimate: false
+        basis: "AWS Lambda: 6 MB each for request and response (fixed; 200 MB for a streamed response). Cloud Run functions 2nd gen: 32 MB request, 32 MB non-streaming response (10 MB streaming). Azure Functions: 210 MB maximum request size. AWS is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Invocation payload: 6 MB each for request and response (synchronous); 1 MB (asynchronous)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen HTTP request size 32 MB; HTTP response size 10 MB streaming, 32 MB non-streaming." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Functions maximum request size: 210 MB." }
+      - name: max_event_payload_kb
+        # Why: queue and event triggers deliver the message to the function, and oversize events are rejected, so the
+        # message should carry an id and the data should be fetched from storage.
+        value: 512
+        unit: "KB per event or asynchronous invocation"
+        estimate: false
+        basis: "Cloud Run functions 2nd gen accepts 512 KB for events delivered by Eventarc; AWS Lambda accepts 1 MB for asynchronous invocation. Azure states no event size on the pages read. Google is the lowest."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen event size: 512 KB (Eventarc), 10 MB (legacy)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Invocation payload: 1 MB (asynchronous)." }
+      - name: scratch_storage_mb
+        # Why: temp files (downloads, image work) must fit here because the environment has no other local disk.
+        value: 512
+        unit: "MB of local temporary storage per environment"
+        estimate: true
+        basis: "Only AWS states a figure: /tmp is 512 MB by default and configurable up to 10,240 MB. Azure and Google local storage figures were not read, so the value is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "/tmp directory storage: between 512 MB and 10,240 MB, in 1-MB increments." }
+  server:
+    # Why: a server is the always-on compute that runs the endpoint handlers; no cloud documents requests/s for a
+    # virtual machine, so the unit is one fixed instance shape and the judge derives its rate from the CPU it has.
+    unit: "one general-purpose instance of 2 vCPU and 8 GiB (AWS m6i.large, Azure Standard_D2s_v5, Google Cloud n2-standard-2)"
+    services:
+      aws:   { name: "Amazon EC2 (m6i.large)", docs: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html" }
+      azure: { name: "Azure Virtual Machines (Standard_D2s_v5)", docs: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series" }
+      gcp:   { name: "Compute Engine (n2-standard-2)", docs: "https://docs.cloud.google.com/compute/docs/general-purpose-machines" }
+    limits:
+      - name: requests_per_second
+        # Why: the engine needs the rate one server sustains at 100 % busy; above it requests are dropped, so a design
+        # that puts too much traffic on too few servers fails for a stated reason.
+        value: 200
+        unit: "requests/s per instance for a handler that costs 10 ms of CPU"
+        estimate: true
+        basis: "Derived, not documented: no cloud publishes requests/s for a VM. 2 vCPU give 2,000 CPU-ms per second; a typical API handler (parse, one cache or database call, serialise JSON) costs about 10 ms of CPU in an interpreted runtime; 2,000 / 10 = 200 requests/s at 100 % busy. A handler that costs more CPU divides this in proportion."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 8.00 GiB memory (the shape the derivation starts from)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs, 8 GiB memory." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs, 8 GB memory." }
+      - name: cpu_ms_per_second
+        # Why: the CPU time a unit has each second is what a handler's declared cost is charged against.
+        value: 2000
+        unit: "CPU-ms per second per instance"
+        estimate: false
+        basis: "2 vCPU x 1,000 ms. All three clouds list the shape as 2 vCPUs; the product is arithmetic on the documented figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 1 core, 2 threads per core." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs." }
+      - name: memory_gib
+        # Why: in-process caches, connection state and request buffers must fit, or the instance is killed for memory.
+        value: 8
+        unit: "GiB of memory per instance"
+        estimate: false
+        basis: "The shape is fixed at 8 GiB on all three clouds (Google lists 8 GB)."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory: 8.00 GiB." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory: 8 GiB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 memory: 8 GB." }
+      - name: network_gbps
+        # Why: large responses (images, exports) saturate the network before the CPU; the sustained rate, not the
+        # burst, is what a steady load can rely on.
+        value: 0.78
+        unit: "Gbps sustained network bandwidth per instance"
+        estimate: true
+        basis: "AWS documents a baseline of 0.781 Gbps and a burst of 12.5 Gbps for m6i.large; Azure documents 12,500 Mbps as a maximum that is not guaranteed; Google Cloud documents up to 10 Gbps egress. Only AWS gives a baseline, and it is the lowest, so it is used; the others are upper bounds, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large network bandwidth: baseline 0.781 Gbps, burst 12.5 Gbps." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 max network bandwidth 12,500 Mbps; upper limits aren't guaranteed." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 default egress bandwidth: up to 10 Gbps." }
+      - name: concurrent_connections
+        # Why: long-lived connections (keep-alive, streaming) each hold memory, so a server can fill up on idle
+        # connections while its CPU is idle.
+        value: 10000
+        unit: "open client connections per instance"
+        estimate: true
+        basis: "Derived, not documented: no cloud states a connection limit for a VM size. Half of the 8 GiB (4 GiB) is kept for the application, the rest is budgeted at about 400 KB per connection (socket buffers plus per-connection state): 4 GiB / 400 KB = about 10,000."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory 8.00 GiB, the budget the derivation divides." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory 8 GiB." }
+      - name: local_disk_gb
+        # Why: a design that writes files to the server's own disk loses them when the instance is replaced, and
+        # this series has no local disk to begin with, so data must go to a database or object storage.
+        value: 0
+        unit: "GB of local temporary disk per instance"
+        estimate: true
+        basis: "Only Azure states it: Dsv5 sizes have no local temporary storage (remote managed disks only). The AWS and Google Cloud local-disk figures for these shapes were not read, so the value is an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Local Storage: None; remote storage on 4 - 32 disks." }
+  worker:
+    # Why: a worker is the always-on compute that pulls messages from a queue or stream and runs the message handler;
+    # it uses the same instance shape as a server so the two kinds are compared on equal hardware, and its rate is
+    # messages/s because no request arrives from a caller.
+    unit: "one general-purpose instance of 2 vCPU and 8 GiB (AWS m6i.large, Azure Standard_D2s_v5, Google Cloud n2-standard-2) running the message handler"
+    services:
+      aws:   { name: "Amazon EC2 (m6i.large)", docs: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html" }
+      azure: { name: "Azure Virtual Machines (Standard_D2s_v5)", docs: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series" }
+      gcp:   { name: "Compute Engine (n2-standard-2)", docs: "https://docs.cloud.google.com/compute/docs/general-purpose-machines" }
+    limits:
+      - name: messages_per_second
+        # Why: a queue drains only as fast as its workers do; when arrivals exceed workers x this rate the queue grows,
+        # and the engine uses that growth to show lag and retries.
+        value: 100
+        unit: "messages/s per instance for a handler that costs 20 ms of CPU"
+        estimate: true
+        basis: "Derived, not documented: no cloud publishes messages/s for a VM. 2 vCPU give 2,000 CPU-ms per second; a typical message handler (decode, business logic, one database write) costs about 20 ms of CPU, more than an HTTP handler because it does a write per message; 2,000 / 20 = 100 messages/s at 100 % busy. A handler that costs more CPU divides this in proportion."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 8.00 GiB memory (the shape the derivation starts from)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs, 8 GiB memory." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs, 8 GB memory." }
+      - name: cpu_ms_per_second
+        # Why: the CPU time a unit has each second is what a handler's declared cost is charged against.
+        value: 2000
+        unit: "CPU-ms per second per instance"
+        estimate: false
+        basis: "2 vCPU x 1,000 ms. All three clouds list the shape as 2 vCPUs; the product is arithmetic on the documented figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 1 core, 2 threads per core." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs." }
+      - name: memory_gib
+        # Why: messages held in flight, batches and caches must fit, or the worker is killed and its messages return to the queue.
+        value: 8
+        unit: "GiB of memory per instance"
+        estimate: false
+        basis: "The shape is fixed at 8 GiB on all three clouds (Google lists 8 GB)."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory: 8.00 GiB." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory: 8 GiB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 memory: 8 GB." }
+      - name: in_flight_messages
+        # Why: a worker that waits on slow downstream calls holds one message per waiting handler; this bounds how many
+        # it can hold before memory runs out, which also bounds the visibility timeout the queue must allow.
+        value: 100
+        unit: "messages handled at the same time per instance"
+        estimate: true
+        basis: "Derived, not documented. Half of the 8 GiB (4 GiB) is kept for the runtime; the rest is budgeted at about 40 MB per in-flight handler (message, decoded payload, client buffers): 4 GiB / 40 MB = about 100."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory 8.00 GiB, the budget the derivation divides." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory 8 GiB." }
+      - name: network_gbps
+        # Why: workers that move large payloads (files, exports) are limited by the network before the CPU; the sustained rate is what a steady load can rely on.
+        value: 0.78
+        unit: "Gbps sustained network bandwidth per instance"
+        estimate: true
+        basis: "AWS documents a baseline of 0.781 Gbps and a burst of 12.5 Gbps for m6i.large; Azure documents 12,500 Mbps as a maximum that is not guaranteed; Google Cloud documents up to 10 Gbps egress. Only AWS gives a baseline, and it is the lowest, so it is used; the others are upper bounds, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large network bandwidth: baseline 0.781 Gbps, burst 12.5 Gbps." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 max network bandwidth 12,500 Mbps; upper limits aren't guaranteed." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 default egress bandwidth: up to 10 Gbps." }
+  scheduler:
+    # Why: the scheduler starts work at set times (nightly jobs, reminders) and is not in the request path; its unit
+    # is one regional scheduler (all schedules the design defines in one region or project) because every cloud meters
+    # schedule count and firing rate per region. Azure retired its own Scheduler service in favour of Logic Apps, so
+    # the Azure row uses the Logic Apps Recurrence trigger.
+    unit: "one regional scheduler holding the design's schedules (AWS account Region, Azure subscription Region, Google Cloud project location)"
+    services:
+      aws:   { name: "Amazon EventBridge Scheduler", docs: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html" }
+      azure: { name: "Azure Logic Apps (Consumption, Recurrence trigger)", docs: "https://learn.microsoft.com/en-us/azure/logic-apps/concepts-schedule-automated-recurring-tasks-workflows" }
+      gcp:   { name: "Cloud Scheduler", docs: "https://cloud.google.com/scheduler/docs/overview" }
+    limits:
+      - name: max_schedules
+        # Why: a design that gives every user or tenant its own schedule (per-user reminders) hits this count first.
+        value: 1000
+        unit: "schedules per region"
+        estimate: true
+        basis: "Azure Logic Apps Consumption allows 1,000 workflows per region per subscription and one workflow carries the Recurrence trigger, so it is the lowest; Google Cloud Scheduler defaults to 5,000 jobs per region and AWS EventBridge Scheduler to 10,000,000 schedules per Region. All three are adjustable, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Workflows per region per Azure subscription: Consumption 1,000 workflows (each Consumption logic app contains one workflow)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "Number of jobs: 5,000 per region (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "Number of schedules: 10,000,000 per Region (adjustable to billions)." }
+      - name: invocations_per_second
+        # Why: schedules that all fire at the same minute (midnight batches) are delivered no faster than this, so a
+        # design with many same-time schedules sees delayed starts.
+        value: 333
+        unit: "scheduled runs started per second per region"
+        estimate: true
+        basis: "AWS documents an invocation throttle of 1,000 TPS per Region (adjustable; excess invocations are delayed, not lost). Azure Logic Apps Consumption documents 100,000 action executions per 5-minute rolling interval (300,000 in high throughput mode); at one action per run that is 100,000 / 300 = about 333 runs/s, and it is the lowest. Google Cloud Scheduler states no firing-rate figure on its quotas page. Soft quotas and a derivation, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "Invocations throttle limit: 1,000 TPS in primary Regions (500 elsewhere), adjustable; after the limit invocations are delayed." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Action executions per 5-minute rolling interval: default 100,000; high throughput mode 300,000 (multitenant)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "The page lists only API request quotas, jobs per region and payload size; no firing-rate quota." }
+      - name: schedule_changes_per_second
+        # Why: designs that create or edit schedules at run time (one per sign-up) are throttled by the write rate of the API.
+        value: 8
+        unit: "schedule create/update requests per second"
+        estimate: true
+        basis: "Google Cloud Scheduler defaults to 500 write API requests per minute per project (500 / 60 = about 8 per second, adjustable); AWS EventBridge Scheduler defaults to 5,000 CreateSchedule requests/s in primary Regions (250 in others, adjustable). Azure figure was not read. Lowest default used, a soft quota, so an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "Write API requests per minute (CreateJob, UpdateJob, DeleteJob, PauseJob, ResumeJob, RunJob): 500 (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "CreateSchedule request rate: 5,000 per second in primary Regions, 250 in other supported Regions (adjustable)." }
+      - name: max_payload_kb
+        # Why: the data a schedule hands to its target must fit here, so a job should carry an id and read the rest from storage.
+        value: 256
+        unit: "KB of input per scheduled invocation"
+        estimate: false
+        basis: "AWS EventBridge Scheduler fixes the target Input at 256 KB; Google Cloud Scheduler allows 1 MB per job including about 1 KB of overhead; Azure Logic Apps allows 100 MB messages. AWS is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "Maximum size of a target's Input payload is 256 KB (fixed)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "Maximum job size (payload): 1 MB total including about 1 KB of overhead (fixed)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Message size: 100 MB (multitenant)." }
+      - name: max_target_timeout_s
+        # Why: when the scheduled call is an HTTP request to a service, the scheduler gives up after this long and
+        # counts it as failed (and retries), so long jobs must be started and then polled or handed to a queue.
+        value: 120
+        unit: "seconds the scheduler waits for the target to answer"
+        estimate: true
+        basis: "Azure Logic Apps multitenant outbound HTTP request timeout is 120 s; Google Cloud Scheduler HTTP attempt deadline defaults to 3 minutes and is configurable from 15 s to 30 minutes; AWS EventBridge Scheduler states no target timeout figure on its quotas page. A range and a missing figure, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Outbound request timeout: 120 sec (2 min) in multitenant Azure Logic Apps." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "HTTP target attempt deadline: default 3 minutes, configurable from 15 seconds to 30 minutes." }
+  realtime_gateway:
+    # Why: the realtime gateway holds the long-lived WebSocket connections so servers do not; its unit is one
+    # gateway unit of 1,000 concurrent connections because Azure Web PubSub sells exactly that unit, while AWS API
+    # Gateway WebSocket APIs scale on their own and bound connections only by the rate of new connections.
+    unit: "one gateway unit serving up to 1,000 concurrent WebSocket connections (Azure Web PubSub: one unit; AWS: 1,000 of the connections the API can hold)"
+    services:
+      aws:   { name: "Amazon API Gateway (WebSocket APIs)", docs: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-overview.html" }
+      azure: { name: "Azure Web PubSub (Standard tier)", docs: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/overview" }
+      gcp:
+        name: "none"
+        # Why none: Google Cloud has no managed WebSocket gateway that is generally available; the closest options are
+        # a compute service that terminates the sockets itself (so it is a server part) or a preview feature.
+        why: "No dedicated managed WebSocket gateway was found. Cloud Run accepts WebSocket connections on the service itself (counted as a server part, with the connection bounded by the request timeout of up to 60 minutes), and API Gateway added WebSocket streaming as a Public Preview, so it is not relied on."
+        docs: "https://docs.cloud.google.com/run/docs/triggering/websockets"
+    limits:
+      - name: concurrent_connections
+        # Why: every connected client holds one connection, so chat or live-dashboard designs size their gateway by this number.
+        value: 1000
+        unit: "concurrent connections per unit"
+        estimate: false
+        basis: "Azure Web PubSub documents 1,000 concurrent connections per unit (instances of 1 to 100 units, so up to 100,000; Azure advises planning for no more than 80 % unit utilisation). AWS API Gateway enforces no connection cap; with the default 500 new connections/s and a 2-hour maximum duration it can serve up to 3,600,000. Azure gives the only per-unit figure."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model", read_on: "2026-12-20", says: "Each unit supports up to 1,000 concurrent connections; each instance can have 1, 2, 5, 10, 20, 50 or 100 units." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Concurrent connections: API Gateway doesn't enforce a quota; with 500 new connections per second over the 2-hour maximum duration it can serve up to 3,600,000." }
+      - name: max_units
+        # Why: the scaling ceiling of one gateway instance; designs above it need more than one instance or a higher tier.
+        value: 100
+        unit: "units per gateway instance (100,000 connections)"
+        estimate: true
+        basis: "Azure Web PubSub allows up to 100 units per instance (more only on the Premium_P2 tier). AWS has no unit count and scales automatically. The Azure figure is the only one, and higher tiers raise it, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model", read_on: "2026-12-20", says: "Each Web PubSub service instance can have 1, 2, 5, 10, 20, 50 or 100 units." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-performance", read_on: "2026-12-20", says: "Unit 100 cannot improve further for small groups by design; scale up to Premium_P2 (unit > 100) for more." }
+      - name: new_connections_per_second
+        # Why: a reconnect storm (server restart, network blip) arrives all at once; above this rate new connections are refused.
+        value: 500
+        unit: "new connections/s per account and Region"
+        estimate: true
+        basis: "AWS documents 500 new connections per second per account per Region across all WebSocket APIs (adjustable). Azure Web PubSub and Google Cloud state no new-connection rate on the pages read. A soft quota with two missing figures, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "New connections per second per account (across all WebSocket APIs) per Region: 500; can be increased." }
+      - name: outbound_messages_per_second
+        # Why: fan-out (one message to many clients) multiplies outbound traffic, so this is the number a chat or
+        # live-update design is most likely to exceed before it runs out of connections.
+        value: 2000
+        unit: "messages/s sent to clients per unit (2 KB messages, groups of 10)"
+        estimate: true
+        basis: "Azure documents a benchmark, not a hard limit: one unit sends 2,000 outbound messages/s to small groups of 10 (3,000/s to big groups, 500/s for echo through an upstream, 180/s sending to a user through the REST API) at 2 KB per message, with 99 % of messages under 1 s. The small-group figure is used. AWS states only an account-wide throttle shared with all API types (see account_requests_per_second); Google Cloud has none."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-performance", read_on: "2026-12-20", says: "Send to small group, Unit 1: 1,000 connections, 200 inbound and 2,000 outbound messages per second (4 MBps); not a hard limit." }
+      - name: inbound_messages_per_second
+        # Why: clients that send often (typing indicators, game input) are bounded by this rate before outbound fan-out is.
+        value: 200
+        unit: "messages/s received from clients per unit (2 KB messages, groups of 10)"
+        estimate: true
+        basis: "Azure benchmark for one unit sending to small groups of 10: 200 inbound messages/s (30/s for big groups, 500/s for echo through an upstream). Benchmark, not a hard limit, hence an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-performance", read_on: "2026-12-20", says: "Send to small group, Unit 1: 200 inbound messages per second, 400 KBps inbound bandwidth." }
+      - name: account_requests_per_second
+        # Why: on AWS every WebSocket message and callback counts against one shared account throttle, so a busy
+        # realtime design can starve its own REST APIs.
+        value: 10000
+        unit: "requests/s per account and Region (AWS only, shared with HTTP and REST APIs)"
+        estimate: true
+        basis: "AWS API Gateway throttles 10,000 requests/s per account per Region across HTTP, REST and WebSocket APIs and WebSocket callback APIs (2,500 in some newer Regions; adjustable). Azure and Google Cloud have no equivalent shared figure. Soft quota, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Throttle quota per account, per Region across HTTP APIs, REST APIs, WebSocket APIs, and WebSocket callback APIs: 10,000 requests per second with a burst bucket of 5,000; can be increased." }
+      - name: max_message_kb
+        # Why: a message above this is rejected (and on AWS the connection is closed), so large payloads must be sent as
+        # a link or split by the client.
+        value: 128
+        unit: "KB per message"
+        estimate: false
+        basis: "AWS API Gateway WebSocket payload is 128 KB (fixed), sent in frames of at most 32 KB; a larger frame closes the connection with code 1009. Azure Web PubSub allows 1 MB per message. AWS is the lowest. Google Cloud has no gateway."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Message payload size 128 KB; WebSocket frame size 32 KB; a message or frame above the limit closes the connection with code 1009; neither can be increased." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/key-concepts", read_on: "2026-12-20", says: "Messages can be plain text, binary or JSON and have a maximum size of 1 MB." }
+      - name: max_connection_duration_s
+        # Why: clients are disconnected after this long, so a design must reconnect and resume (and survive the
+        # reconnect storm this causes) instead of assuming a connection lives forever.
+        value: 7200
+        unit: "seconds per connection"
+        estimate: false
+        basis: "AWS API Gateway WebSocket connections last at most 2 hours (fixed). Azure Web PubSub documents no maximum on the pages read. Google Cloud Run bounds a WebSocket by its request timeout of up to 60 minutes (not a gateway). AWS is the only documented gateway figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Connection duration for WebSocket API: 2 hours; cannot be increased." }
+      - name: idle_timeout_s
+        # Why: a quiet connection is dropped after this long, so clients must send a ping inside the window to stay connected.
+        value: 600
+        unit: "seconds without traffic before the connection is closed"
+        estimate: false
+        basis: "AWS API Gateway WebSocket idle connection timeout is 10 minutes (fixed). Azure Web PubSub documents none on the pages read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Idle Connection Timeout: 10 minutes; cannot be increased." }
+# Part B (data and messaging) follows in a second pass.
