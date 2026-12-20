@@ -183,3 +183,32 @@ test('a run that was made to fail is left out of the profile of what a function 
   assert.equal(sc.runs.length, 2)
   assert.deepEqual(sc.runs.map((r) => !!r.faulted), [false, true])
 })
+
+// Intent: a call that a correct design may or may not fail (one that retries inside) is accepted either way with { error: "$any", orOk: true }, and a name given to it
+// is checked later only when there was a result
+test('orOk accepts an error or a result, and a later reference to the call is checked only when it had a result', async () => {
+  const src = `
+from katta import db, Unavailable
+def put(k, v, retry):
+    try:
+        db("orders_db").Orders.insert({"id": k, "total": v})
+    except Unavailable:
+        if not retry:
+            raise
+        db("orders_db").Orders.insert({"id": k, "total": v})
+    return {"id": k, "total": v}
+`
+  const steps = (retry) => [
+    { fault: { fail: 'orders_db', with: 'error' } },
+    { call: 'put', args: ['a', 5, retry], as: 'f' },
+    { expect: { error: '$any', orOk: true } },
+    { call: 'put', args: ['b', 5, true], as: 'l' },
+    { expect: { total: '$f.total' } }
+  ]
+  assert.equal((await run(src, steps(true))).status, 'completed', 'a result: $f.total is 5 and so is the next')
+  assert.equal((await run(src, steps(false))).status, 'completed', 'an error: $f stands for no result')
+  const wrong = steps(true)
+  wrong[4] = { expect: { total: '$f.total' } }
+  wrong[3] = { call: 'put', args: ['b', 6, true], as: 'l' }
+  assert.equal((await run(src, wrong)).status, 'wrong_answer', 'a result that differs from the first is still caught')
+})

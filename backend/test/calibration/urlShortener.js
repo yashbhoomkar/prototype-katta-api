@@ -110,6 +110,15 @@ const FILL_NOT_CAUGHT_REDIRECT = swap(REDIRECT, '        try:\n            links
 // the making side that marks the idempotency key as taken before the link is written, so a create that failed half way blocks its own retry
 const CLAIM_FIRST_LINKS = swap(LINKS, '    links = db("links_db").Links\n', '    claims = cache("link_cache")\n    if claims.get("claim:" + idempotency_key):\n        raise UserError("in_progress")\n    claims.set("claim:" + idempotency_key, 1, ttl=3600)\n    links = db("links_db").Links\n')
 
+// the making side that asks the database for a link with this key twice before it gives up, so one failed read does not fail the create
+const RETRYING_LINKS = swap(swap(swap(LINKS, 'from katta import db, cache, new_id, now, UserError', 'from katta import db, cache, new_id, now, UserError, Unavailable, Timeout'),
+  '    seen = links.find_one(idempotency_key=idempotency_key)\n', '    seen = _find_seen(links, idempotency_key)\n'),
+  'def create_link(', 'def _find_seen(links, idempotency_key):\n    # a database that does not answer once is asked again before the create is given up\n    try:\n        return links.find_one(idempotency_key=idempotency_key)\n    except (Unavailable, Timeout):\n        return links.find_one(idempotency_key=idempotency_key)\n\n\ndef create_link(')
+
+// the making side that answers a failed read by making the link under another key: the create succeeds, but the client\'s retry with its own key does not find it and makes a second link
+const OTHER_KEY_LINKS = swap(swap(LINKS, 'from katta import db, cache, new_id, now, UserError', 'from katta import db, cache, new_id, now, UserError, Unavailable, Timeout'),
+  '    seen = links.find_one(idempotency_key=idempotency_key)\n', '    try:\n        seen = links.find_one(idempotency_key=idempotency_key)\n    except (Unavailable, Timeout):\n        return create_link(url, alias, expires_in_s, idempotency_key + "-again")\n')
+
 // ---- correct designs: each differs from the reference in a way a real engineer would choose ----
 
 // (b) counter codes: a counter row in the database, written in base 62. The counter is moved with update_if, so two servers never take the same number
@@ -303,6 +312,11 @@ const CORRECT = [
     files: { 'link_service.py': COUNTER_LINKS, 'links_db.py': COUNTER_SCHEMA },
   },
   {
+    id: 'retries-the-database-inside',
+    why: 'a create asks the database for its idempotency key twice before it gives up, so a single database error does not reach the client; the other rules are the reference\'s',
+    files: { 'link_service.py': RETRYING_LINKS },
+  },
+  {
     id: 'one-server-write-through',
     why: 'one kind of server for both endpoints, written as folders with a helper file; a create writes the cache (write-through) and an open remembers "not found", which the create then replaces',
     files: { 'redirect_service.py': null, 'link_service.py': null, 'links_db.py': null, 'link_cache.py': null, 'link_server/routes.py': SERVER_ROUTES, 'link_server/codes.py': SERVER_CODES, 'link_db/tables.py': SOURCES['links_db.py'], 'link_cache/cache.py': SOURCES['link_cache.py'] },
@@ -402,6 +416,12 @@ const WRONG = [
     why: 'a failed cache read is survived, but a failed cache fill after the read ends the open with an error (it only shows when the cache is down for more than one call)',
     files: { 'redirect_service.py': FILL_NOT_CAUGHT_REDIRECT },
     expect: { verdict: 'Wrong Answer', test: 'open-while-the-cache-is-down' },
+  },
+  {
+    id: 'retry-under-another-key',
+    why: 'a create that hits a database error makes the link again under another key and succeeds, so the client\'s retry with its own key finds nothing and makes a second link with a second code',
+    files: { 'link_service.py': OTHER_KEY_LINKS },
+    expect: { verdict: 'Wrong Answer', test: 'create-retry-after-a-database-error' },
   },
   {
     id: 'claim-before-write',

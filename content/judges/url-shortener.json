@@ -1607,11 +1607,13 @@
             "",
             0,
             "k1"
-          ]
+          ],
+          "as": "f"
         },
         {
           "expect": {
-            "error": "$any"
+            "error": "$any",
+            "orOk": true
           }
         },
         {
@@ -1626,7 +1628,7 @@
         },
         {
           "expect": {
-            "code": "$str",
+            "code": "$f.code",
             "url": "https://zotato.example/offers/diwali-sale"
           }
         },

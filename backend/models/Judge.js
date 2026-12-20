@@ -527,7 +527,7 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
         callOk(step.call, step.args, at)
         // a call is successful unless the very next step expects an error (JUDGE.md 8.1)
         const next = steps[i + 1]
-        const expectsError = isObject(next) && Object.hasOwn(next, 'expect') && !Object.hasOwn(next, 'expect_query') && isErrorExpect(next.expect)
+        const expectsError = isObject(next) && Object.hasOwn(next, 'expect') && !Object.hasOwn(next, 'expect_query') && isErrorExpect(next.expect) && next.expect.orOk !== true
         if (step.as !== undefined) {
           if (typeof step.as !== 'string' || !IDENT_REGEX.test(step.as)) fail(`${at}.as`, 'must be a name')
           else if (expectsError) failing.add(step.as)

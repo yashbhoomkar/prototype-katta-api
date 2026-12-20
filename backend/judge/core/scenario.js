@@ -13,12 +13,17 @@ const { stepKind } = require('./steps')
 // "$o1.id" in a step's arguments means the field id of the result remembered as o1 (JUDGE.md 5.3 example)
 const REF = /^\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+|\[\d+\])*)$/
 
+// What a call remembered as `as` is when the test accepted "an error or a result" and the call failed: any field of it matches anything, so a later `$name.field`
+// is checked when there was a result and cannot fail the test when there was none
+const NO_RESULT = Object.freeze({ noResult: true })
+
 const lookup = (vars, text) => {
   const m = REF.exec(text)
   if (!m) return { found: false }
   if (!Object.prototype.hasOwnProperty.call(vars, m[1])) throw new Error(`step refers to ${text} but nothing was remembered as ${m[1]}`)
   let v = vars[m[1]]
   for (const part of m[2].match(/\.[A-Za-z0-9_]+|\[\d+\]/g) || []) {
+    if (v === NO_RESULT) return { found: true, value: '$any' }
     const key = part[0] === '.' ? part.slice(1) : Number(part.slice(1, -1))
     v = v === null || v === undefined ? undefined : v[key]
   }
@@ -232,6 +237,7 @@ class ScenarioRunner {
       if (bad) res = wrongAnswer({ message: `${step.call} must return ${step.returns}: ${bad}`, input: ctx.lastCall, expected: step.returns, got: res.value })
     }
     if (res.ok && step.as) ctx.vars[step.as] = clone(res.value)
+    else if (!res.ok && step.as && wanted && wanted.error === '$any' && wanted.orOk === true) ctx.vars[step.as] = NO_RESULT
     res.input = ctx.lastCall
     ctx.last = res
     return res
@@ -248,6 +254,11 @@ class ScenarioRunner {
   // Shared by expect and expect_query. A UserError is compared as {error: code, message}, so `{error: "payment_failed"}` is the
   // same partial match as any other; a call that returned a value is compared as that value.
   verify(expected, last, ctx) {
+    // `{ error: "$any", orOk: true }` accepts a failure of any kind and also a result: for a call a correct design may or may not fail, such as one that retries inside
+    if (expected && expected.orOk === true && expected.error === '$any') {
+      if (last.ok) return { ok: true, value: null }
+      expected = { error: '$any' }
+    }
     const got = last.ok ? last.value : { error: last.error.code, message: last.error.message }
     const wantsError = typeof expected === 'object' && expected !== null && Object.hasOwn(expected, 'error')
     // Why a failed call is never compared unless the test asked for an error: the {error, message} stand-in is a dict, so "$dict",
