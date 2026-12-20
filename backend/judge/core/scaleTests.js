@@ -2,6 +2,7 @@
 // Why this file exists: JUDGE.md 5.5 and 8.3 say what the three scale tests (load, stress, failure) ask of the scale model, in which order they decide a verdict,
 // and how much of the answer a Submit may show (fixed bands, because the profiles include the hidden scenarios). The model (scale.js) only answers passes; this
 // is where a pass becomes "Doesn't Scale" or "Not Fault Tolerant" with a message that names the function, the part and the number. Pure functions, no Node-only APIs.
+// Used by scaleStage.js (runScaleTests, once per judged design) and by the unit tests (busyBand, bandOf).
 const C = require('./constants')
 const { HOT_AT, OVERLOADED_AT } = require('./simModel')
 const { SINK } = require('./scale')
@@ -210,6 +211,20 @@ const runFailure = (model, test, ctx) => {
   return { ok: true, detail: { scale: test.scale, runs: variants.length } }
 }
 
+// What differs between the kinds of scale test, in one place: how it runs, the verdict its failure gives (JUDGE.md 7.1: Doesn't Scale is load and stress, Not
+// Fault Tolerant is failure and chaos) and where it sits in the order (load and stress first, then failure, then chaos: the cheaper snapshot of a lost part is
+// told before the timeline of a chaos test). A new kind is one line here.
+const KINDS = {
+  load: { run: runLoad, verdict: "Doesn't Scale", rank: 0 },
+  stress: { run: runStress, verdict: "Doesn't Scale", rank: 0 },
+  failure: { run: runFailure, verdict: 'Not Fault Tolerant', rank: 1 },
+  chaos: { run: runChaos, verdict: 'Not Fault Tolerant', rank: 2 }
+}
+// Why a default and Object.hasOwn: a kind the table does not name (a judge file is checked when it loads, so none should reach here) keeps behaving as it always
+// did, as a failure test with the load verdict, and a name such as "constructor" must not find a function on Object.prototype
+const UNKNOWN_KIND = { run: runFailure, verdict: "Doesn't Scale", rank: 0 }
+const kindOf = (t) => (Object.hasOwn(KINDS, t.kind) ? KINDS[t.kind] : UNKNOWN_KIND)
+
 // Runs the scale tests in the order of JUDGE.md 7.1: the load and stress tests first (Doesn't Scale), then the failure tests (Not Fault Tolerant), visible before
 // hidden in each; the first test that fails ends the stage and the ones after it are skipped (a hidden test is not run once something before it failed,
 // as in the correctness stage). Returns { failure, tests, score }:
@@ -221,7 +236,8 @@ const runScaleTests = (model, tests, { mode, judge, coldModel }) => {
   const exact = mode === 'run'
   const ctx = { exact, judge, coldModel }
   const titleOf = (t) => t.title || t.id
-  const order = [...tests.filter((t) => t.kind !== 'failure' && t.kind !== 'chaos'), ...tests.filter((t) => t.kind === 'failure'), ...tests.filter((t) => t.kind === 'chaos')]
+  // Why a copy: sort works in place and the caller's list must keep the file's order; the sort is stable, so tests of one rank keep the file's order
+  const order = [...tests].sort((a, b) => kindOf(a).rank - kindOf(b).rank)
   const series = {}
   const results = []
   let failure = null
@@ -232,7 +248,8 @@ const runScaleTests = (model, tests, { mode, judge, coldModel }) => {
       results.push({ ...base, status: 'skipped' })
       continue
     }
-    const r = t.kind === 'load' ? runLoad(model, t, ctx) : t.kind === 'stress' ? runStress(model, t, ctx) : t.kind === 'chaos' ? runChaos(model, t, ctx) : runFailure(model, t, ctx)
+    const { run, verdict } = kindOf(t)
+    const r = run(model, t, ctx)
     const visibleDetail = t.hidden === true ? {} : r.detail
     // the seconds a chaos test ran, for the page's metrics panel: only a visible test has any (JUDGE.md 7.2)
     if (r.series && t.hidden !== true) series[t.id] = r.series
@@ -243,8 +260,6 @@ const runScaleTests = (model, tests, { mode, judge, coldModel }) => {
       }
     } else {
       const p = r.problem
-      // Doesn't Scale is load and stress, Not Fault Tolerant is failure and chaos (JUDGE.md 7.1)
-      const verdict = t.kind === 'failure' || t.kind === 'chaos' ? 'Not Fault Tolerant' : "Doesn't Scale"
       results.push({ ...base, status: 'failed', message: p.text, ...visibleDetail })
       failure = { verdict, message: p.text, failed: { id: t.id, title: titleOf(t), hidden: t.hidden === true, group: t.group || 'problem' }, parts: p.parts || [] }
     }
