@@ -7,6 +7,8 @@
 # Region, shared by all parts of that kind; `namespace` is one limit per namespace, shared by the parts in it. `account` and
 # `namespace` limits cap the total across all parts that share them. `part` (a fixed ceiling per part that does not grow
 # with units: payload sizes, timeouts, max counts) and `pop` (per point of presence) are fixed ceilings, never multiplied.
+# What `shared_pool` means (optional): the quota is one budget shared across kinds; the engine sums the demand of every limit
+# with the same pool id against the lowest value among them.
 # What "estimate: true" means: the cloud docs give a range, a soft (adjustable) quota, a figure that is not
 # stated for the default, or no figure at all. The value is then the judge's own derivation, written in
 # `basis`, and the verdict text must show it as an estimate and never as a documented limit.
@@ -193,11 +195,11 @@ kinds:
           - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Path rules or route rules per path matcher: 1,000." }
       - name: request_timeout_s
         # Why: a request that runs longer than this is cut at the balancer, so slow endpoints must answer sooner or go async.
-        value: 60
+        value: 20
         unit: "seconds"
         scope: part
         estimate: true
-        basis: "AWS ALB idle timeout is 60 s by default (configurable 1-4000 s), the lowest default of the clouds read. Azure Application Gateway allows up to 4 minutes (240 s) to an external backend, which is its maximum, not its default, so it is not used. Google Cloud's backend timeout was not read. A default that can be changed makes it an estimate."
+        basis: "Azure Application Gateway's default backend request timeout is 20 s and Google Cloud's backend service timeout defaults to 30 s; the AWS ALB 60 s is an idle timeout, not a request timeout, so it is not used. The lowest default, 20 s, is used; a default that can be changed makes it an estimate. Azure allows up to 240 s to an external backend, which is its maximum, not its default."
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway request timeout: maximum 4 minutes to an external backend, 24 hours to a private backend." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html", read_on: "2026-12-20", says: "Idle timeout default 60 seconds; valid range 1 through 4000 seconds." }
@@ -225,6 +227,7 @@ kinds:
         value: 10000
         unit: "requests/s"
         scope: account
+        shared_pool: aws_api_gateway_account
         estimate: true
         basis: "AWS default throttle is 10,000 requests/s per account per Region (burst bucket 5,000), adjustable on request. Google Cloud allows 10,000,000 quota units per 100 s (about 100,000/s) per producer project. Azure API Management states no requests/s ceiling on the page read. Soft AWS quota used, hence an estimate. Assumes a long-established Region; some newer AWS Regions default to 2,500 requests/s."
         sources:
@@ -388,10 +391,10 @@ kinds:
           - { cloud: gcp, url: "https://docs.cloud.google.com/run/quotas", read_on: "2026-12-20", says: "Concurrent requests per instance: 80; inbound requests to an HTTP/1 container port: 800 per second per instance." }
       - name: max_environments
         # Why: the scaling ceiling is what turns a traffic spike into throttling or 429/503 errors; demand above
-        # units x requests_per_second is dropped.
+        # units x requests_per_second is dropped. Fixed per function (Google's 100 is per function), so scope part.
         value: 100
         unit: "concurrent execution environments per function"
-        scope: account
+        scope: part
         estimate: true
         basis: "Soft quotas that differ in scope: Cloud Run functions 2nd gen defaults to 100 instances for HTTP functions (increasable to 1,000); Azure Flex Consumption allows up to 1,000 instances per app but a default regional quota of 250 cores (250 instances at the 2,048 MB size); AWS Lambda defaults to 1,000 concurrent executions per Region for the account. The lowest default (Google) is used, and since all are adjustable it is an estimate."
         sources:
@@ -721,6 +724,7 @@ kinds:
         value: 10000
         unit: "requests/s per account and Region (AWS only, shared with HTTP and REST APIs)"
         scope: account
+        shared_pool: aws_api_gateway_account
         estimate: true
         basis: "AWS API Gateway throttles 10,000 requests/s per account per Region across HTTP, REST and WebSocket APIs and WebSocket callback APIs (2,500 in some newer Regions; adjustable). Azure and Google Cloud have no equivalent shared figure. Soft quota, so an estimate. Assumes a long-established Region; some newer AWS Regions default to 2,500 requests/s."
         sources:
@@ -825,10 +829,11 @@ kinds:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-limits", read_on: "2026-12-20", says: "D2ds_v5: 2 vCores, 8 GiB (the shape the derivation starts from)." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html", read_on: "2026-12-20", says: "Some DB instance classes have 8 GiB of memory, such as db.m7g.large (the shape the derivation starts from)." }
       - name: writes_per_second
-        # Why: all writes go to the single primary, and replicas do not help, so write-heavy designs hit this ceiling first.
+        # Why: all writes go to the single primary and replicas add none, so this is a fixed ceiling per part (scope part, not unit);
+        # write-heavy designs hit it first.
         value: 1000
         unit: "single-row insert or update transactions/s on the primary"
-        scope: unit
+        scope: part
         estimate: true
         basis: "Derived, not documented. An insert or update costs about 2 ms of CPU (parse, index maintenance, WAL record, commit); 2,000 / 2 = 1,000 writes/s at 100 % busy. Commits are grouped, so the log flush needs far fewer than one IOPS per write and the 1,100 IOPS budget of storage_iops is not the limit at this rate. Read replicas add no write capacity."
         sources:
@@ -961,11 +966,11 @@ kinds:
           - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "db.r6g.large: 16 GiB; the instance class (2 vCPU class) the derivation starts from." }
           - { cloud: gcp, url: "https://docs.cloud.google.com/firestore/quotas", read_on: "2026-12-20", says: "The page lists document, field, index and transaction limits but no per-database read or write rate." }
       - name: writes_per_second
-        # Why: all writes go to the primary and every index entry is updated with the document, so write-heavy designs
-        # with many indexes reach this ceiling first.
+        # Why: all writes go to the one primary and replicas add none, so this is a fixed ceiling per part (scope part, not unit);
+        # every index entry is updated with the document, so write-heavy designs with many indexes reach it first.
         value: 800
         unit: "document inserts or updates/s per primary node (one to three indexes)"
-        scope: unit
+        scope: part
         estimate: true
         basis: "Derived, not documented. An insert or update costs about 2.5 ms of CPU (BSON parse, one to three index entries, journal write, replication to the storage layer); 2,000 / 2.5 = 800 writes/s at 100 % busy. A document with many indexes costs more and divides this in proportion."
         sources:
@@ -1197,6 +1202,7 @@ kinds:
         value: 333
         unit: "messages/s through the queue (send, receive and delete each counted)"
         scope: namespace
+        shared_pool: azure_service_bus_namespace
         estimate: true
         basis: "Azure Service Bus Standard documents 1,000 operations/s per namespace, so the figure here is per namespace and caps the total across all queues in it, not per queue (credit-based throttling; Premium has no fixed limit and depends on messaging units). One message needs three operations (send, receive, complete) when not batched, so 1,000 / 3 = about 333 messages/s. Amazon SQS standard queues have nearly unlimited throughput per action, and Pub/Sub allows 200 MB/s to 4 GB/s of publish throughput per region depending on region size (200,000/s at 1 KB in the smallest). Service Bus Standard is the lowest, and the three-operations step is derived, so an estimate."
         sources:
@@ -1263,11 +1269,11 @@ kinds:
       - name: max_backlog_gb
         # Why: during an outage the queue grows until it is full and then rejects new messages, so the backlog the
         # design expects (arrival rate x outage length x message size) must fit.
-        value: 80
+        value: 1
         unit: "GB of stored messages per queue"
         scope: part
         estimate: true
-        basis: "Azure Service Bus queues hold at most 80 GB (above 5 GB on the Standard tier needs partitioning enabled). Amazon SQS states an unlimited backlog; Pub/Sub states no backlog size cap on the page read. The only finite figure is used, and the partitioning condition makes it an estimate."
+        basis: "A Service Bus Standard queue is 1 GB by default (1 to 5 GB to choose); 80 GB is available only with partitioning. Amazon SQS has no backlog size cap and Pub/Sub states none on the page read. The only finite default, 1 GB, is used, and because it can be raised it is an estimate."
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Queue or topic size: 1 to 5 GB, or 80 GB if partitioning is enabled (Standard); 80 GB on Premium; 80 GB cannot be increased." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-queues.html", read_on: "2026-12-20", says: "The number of messages that an Amazon SQS queue can store is unlimited." }
@@ -1543,12 +1549,11 @@ kinds:
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Search queries throttle on Dedicated: 'Varies by SU count and query complexity'; Serverless: 50 queries/sec aggregate read throttle per index." }
       - name: managed_search_requests_per_second
-        # Why: a design that uses Google's managed search service hits a per-project request cap long before a node
-        # cluster would, so a high-traffic search box needs a different plan there.
+        # Why: Google caps managed search per project and location, shared by every part of this kind in the design and not
+        # multiplied by units; a high-traffic search box needs a different plan there.
         value: 5
         unit: "search requests/s per project and location (managed Vertex AI Search only)"
-        scope: unit
-        scales_with: replicas
+        scope: account
         estimate: true
         basis: "Vertex AI Search allows 300 search requests per minute per project per location, which is 5/s. The page says it cannot be raised under the general pricing model but a configurable-pricing subscription threshold can lift it, so the cap is adjustable and an estimate. Amazon OpenSearch and Azure AI Search have no such per-project cap."
         sources:
@@ -1588,12 +1593,11 @@ kinds:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Maximum indexes S1: 50." }
           - { cloud: gcp, url: "https://docs.cloud.google.com/generative-ai-app-builder/quotas", read_on: "2026-12-20", says: "Total number of data stores per project: 100 (the maximum quota for data stores is 500 per project)." }
       - name: max_documents
-        # Why: a catalogue or a log index above this count does not fit the default managed search quota, so the design
-        # needs a quota increase or several projects.
+        # Why: Google caps documents per project and location, shared by all search parts and not multiplied by units; a catalogue or
+        # log index above this count needs a quota increase or several projects.
         value: 10000000
         unit: "documents per project and location (Vertex AI Search, across data stores)"
-        scope: unit
-        scales_with: partitions
+        scope: account
         estimate: true
         basis: "Vertex AI Search allows 10,000,000 documents per project per location by default, a quota that can be raised. Azure S1 allows 24 billion documents per index and Amazon OpenSearch states no document count (it is bounded by storage and shards). The Google default is the lowest but adjustable, so an estimate."
         sources:
