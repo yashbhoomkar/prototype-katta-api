@@ -8,13 +8,15 @@
     "dev": "nodemon server.js",
     "build:judge": "node judge/build-python.js",
     "backfill:stats": "node scripts/backfill-stats.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "check:problems": "node scripts/check-problem.js"
   },
   "engines": {
     "node": ">=20"
   },
   "license": "ISC",
   "dependencies": {
+    "ajv": "^8.20.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

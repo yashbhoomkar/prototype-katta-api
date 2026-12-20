@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://techkatta.example/schemas/hld-design.schema.json",
+  "title": "HLD calibration design (<slug>/hld/designs/correct/*.yaml and designs/wrong/*.yaml)",
+  "description": "Why this schema exists: calibration designs are how the HLD judge is checked against itself (D14: no cross-check with the LLD judge). Each is a drawing in the judged content only: parts with kind, name, zone and sizes, arrows, and each server's Serves list. Positions and labels are left out on purpose (21 section 8: the drawing hash covers only judged content). A correct design must pass every test; a wrong design must fail the tests named in must_fail, so the two kinds differ in one required field.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expect", "why", "parts", "arrows"],
+  "properties": {
+    "expect": {
+      "description": "correct (passes every test) or wrong (fails the tests in must_fail). Why in the file as well as in the folder name: the calibrate command can then report a design filed in the wrong folder.",
+      "enum": ["correct", "wrong"]
+    },
+    "why": { "description": "What this drawing shows (for a wrong design, the one flaw it has).", "type": "string", "minLength": 1 },
+    "parts": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/part" }
+    },
+    "arrows": {
+      "description": "Directed arrows between part ids. That the ids exist is checked by the calibrate command's loader.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "to": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+        }
+      }
+    },
+    "must_fail": {
+      "description": "Test ids (generic H-G.. or specific H-S-..) that this wrong design must fail. Why: it is the other half of a test's 'catches' witness, so each side can be checked against the other.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^H-(G[0-9]{2}|S-[a-z0-9]+-[0-9]{2,})$" }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "type": "object", "properties": { "expect": { "const": "wrong" } }, "required": ["expect"] },
+      "then": { "required": ["must_fail"] },
+      "else": { "not": { "required": ["must_fail"] } }
+    }
+  ],
+  "$defs": {
+    "part": {
+      "description": "One part on the canvas. kind is a canvas component id (server, cache, sql-database, aws.rds ...), 'client' for a caller, which names the description's caller in 'caller'. zone is the zone it sits in, or null for outside every zone. sizes are the units the caps limit; left out means 1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "kind": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)?$" },
+        "name": { "type": "string", "minLength": 1 },
+        "zone": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9_-]*$" },
+        "sizes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "copies": { "type": "integer", "minimum": 1 },
+            "replicas": { "type": "integer", "minimum": 0 },
+            "nodes": { "type": "integer", "minimum": 1 },
+            "shards": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "caller": { "description": "Caller id from problem.yaml; only for kind client.", "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+        "serves": {
+          "description": "The server's Serves list: endpoints ('METHOD path') this server handles (21 section 6.2). Part of the drawing hash.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_./{}-]*$" }
+        }
+      }
+    }
+  }
+}
