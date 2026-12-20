@@ -8,7 +8,7 @@
     "real-time",
     "notifications"
   ],
-  "updated": "2026-12-13",
+  "updated": "2026-12-20",
   "related": {
     "articles": [
       "caching"
@@ -24,7 +24,11 @@
       "blocks": [
         {
           "t": "p",
-          "x": "After a customer places an Uber Eats order, the app shows its status as it moves from placed to preparing, picked up and delivered. Design the system that pushes these updates to the customer."
+          "x": "After a customer places an Uber Eats order, the app shows its status as it moves from placed to preparing, picked up, on the way and delivered. Design the system that pushes these updates to the customer."
+        },
+        {
+          "t": "p",
+          "x": "Two apps call it. The **customer app** places an order and reads its status and history. The **courier app** moves the order to its next status, and every move tells the customer."
         }
       ]
     },
@@ -35,9 +39,13 @@
         {
           "t": "list",
           "items": [
-            "Show the current status within 200 ms of a request, and show a change at once, not after a cache expires",
-            "Show the full status history of an order",
-            "Keep working when the customer briefly loses connection"
+            "Place an order: a customer, a restaurant and an **idempotency key**. The order starts as **placed**. When the customer's connection drops and the app sends the same request again (same key, same customer, same restaurant), it gets the **same order**, not a second one. A key that already belongs to another customer's or restaurant's order is refused, and so is a request with a blank customer, restaurant or key.",
+            "Show the current status within 200 ms of a request, and show a change at once, not after a cache expires. An order that does not exist is refused.",
+            "Show the full status history of an order: every status it has had, oldest first, each with its number.",
+            "Move an order forward **one step at a time**: placed, preparing, picked up, on the way, delivered, in that order. A step cannot be skipped or taken back, and a status that is none of the five is refused. Sending the status an order already has is not an error: nothing changes and nobody is told again.",
+            "Tell the customer of every change after the order is placed with **one push notification**, once: a message that is delivered twice must not send two.",
+            "The cache is only a shortcut: a status still shows, and a change is still accepted, when the cache does not answer.",
+            "Keep working when the customer briefly loses connection, when any one part fails and when a whole zone is lost."
           ]
         }
       ]
@@ -84,6 +92,189 @@
               "value": "about $0.0001",
               "note": "Sending every update as a push adds up at this scale."
             }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "endpoints",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Four endpoints. Requests and responses are JSON. Each success is status 200. Every order has a status, one of `placed`, `preparing`, `picked_up`, `on_the_way` and `delivered`, and a `seq`: its place in that list, counted from 1."
+        },
+        {
+          "t": "p",
+          "x": "`POST /orders` is what the customer app calls to place an order. All three fields are in the request body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`customer_id`",
+              "str",
+              "The customer. Any text is taken, apart from a blank one: there is no list of customers to look it up in."
+            ],
+            [
+              "`restaurant_id`",
+              "str",
+              "The restaurant. Any text is taken, apart from a blank one."
+            ],
+            [
+              "`idempotency_key`",
+              "str",
+              "Chosen by the app, one for each order the customer means to place. Sending the same request again with the same key (the same customer and restaurant) answers the same order, and no second order is made."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"order_id\": str, \"status\": str, \"seq\": int }`. A new order is `placed` with `seq` 1. Blank means empty, or nothing but spaces."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`invalid_order`",
+              "400",
+              "The `customer_id`, the `restaurant_id` or the `idempotency_key` is blank. Nothing is stored: the same key may be used for a correct request afterwards."
+            ],
+            [
+              "`key_reused`",
+              "409",
+              "The `idempotency_key` already belongs to an order of another customer or restaurant. Nothing is stored, and the answer never shows that order."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`GET /orders/{order_id}/status` is what the customer app calls to show where an order is. `order_id` is in the path."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"order_id\": str, \"status\": str, \"seq\": int }`: the order and its status now."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`not_found`",
+              "404",
+              "No order has this `order_id`."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`GET /orders/{order_id}/history` shows every status an order has had. `order_id` is in the path."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"order_id\": str, \"events\": [ { \"status\": str, \"seq\": int } ] }`: one event for every status the order has had, oldest first, so a new order has `placed` alone. A status that was sent again is not a second event."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`not_found`",
+              "404",
+              "No order has this `order_id`."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`PUT /orders/{order_id}/status` is what the courier app calls to move an order to its next status. `order_id` is in the path and `status` is in the request body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`order_id`",
+              "str",
+              "The order."
+            ],
+            [
+              "`status`",
+              "str",
+              "The status the order moves to: the one after its own. Sending the status it already has is not an error: the response is the same, nothing is stored and nobody is notified again."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"order_id\": str, \"status\": str, \"seq\": int }`: the order and its status now. Every change, and only a change, sends the customer one push notification."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`invalid_status`",
+              "400",
+              "The `status` is none of the five. Nothing is stored."
+            ],
+            [
+              "`not_found`",
+              "404",
+              "No order has this `order_id`."
+            ],
+            [
+              "`bad_transition`",
+              "409",
+              "The `status` is a real one but not the next: a step is skipped, taken back, or follows `delivered`. Nothing is stored and nobody is notified."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "A request with both an unknown order and an unknown status may answer either code."
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The status is read about 690 times a second and changes 40 times a second. What can the cache hold, and what must a change do to it so the customer never sees the old status?",
+            "A change must show at once, and the cache may fail while it is made. What should an update do with the old cached status when the cache does not answer, and must the update fail?",
+            "The courier app repeats an update when its connection drops. How does the design tell a repeat from a skipped step, and what stops a repeat from being announced again?",
+            "A topic may deliver a message twice. Where is it written that the customer was told, and what happens when that write is lost?",
+            "The history is found by order id and every status change is a row. What does a lookup with no index cost at 250 reads a second?",
+            "Two updates of one order can race. What makes only one of them win?"
           ]
         }
       ]

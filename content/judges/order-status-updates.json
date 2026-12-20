@@ -3,6 +3,36 @@
   "slug": "order-status-updates",
   "version": 1,
   "language": "python",
+  "_why": {
+    "peakRps": "1,000, the page's figure, a teaching number (JUDGE.md 8.8): a server is rated 500 requests a second, and the page and this file keep the same peak (problemJudgeFigures.test.js).",
+    "shares": "The page's mix of the peak: about 690 status reads, 250 history reads, 40 status changes and 20 new orders a second, so get_status 0.69, get_history 0.25, update_status 0.04 and place_order 0.02. They add up to 1.",
+    "latencyMs": "200 ms for the two reads and 500 ms for placing an order and a status change, the page's numbers. A read is a load balancer, a server and a cache lookup or one store read; a write adds the store write, the cache and the topic.",
+    "hitRatio": "get_status only: 0.9 over a working set of 500 thousand orders (the page's active orders at the peak, each watched by a customer), with ttlFullSeconds 30. An entry that lives 30 seconds or more earns the full ratio. The history is not cached: it is one indexed read and its answer grows with every change.",
+    "idempotent": "place_order is idempotent on its key: the same request again must answer the same order. update_status is idempotent without a key: sending the status an order already has is a no-op, so the derived retry test repeats it too. Only place_order has an idempotency key, so only it has a hand-written retry-after-a-database-error test.",
+    "caps": "Unchanged by this refinement: shards 1 and replicas 2 are enough for the page's traffic, and a history find with no index (100 reads each) overloads even a database at its caps. A design with no cache at all is also Accepted (690 status reads a second are small for a store with two replicas), so the problem is about durability, ordering and notifying once, not about the cache; the cache is only a shortcut, which the cache tests below enforce.",
+    "http": "Added on 2026-12-20 so the problem has the LLD screen (as url-shortener, paste-bin, image-serving, leaderboard, rate-limiter and restaurant-search). place_order is POST /orders (it makes a new order, so it has no id to put in the path; the three fields are in the body), get_status is GET /orders/{order_id}/status, get_history is GET /orders/{order_id}/history and update_status is PUT /orders/{order_id}/status (it sets the order's status to the one named, and sending it twice is the same as once, which is what PUT means). All answer 200: a placed order is also 200, since a retried request answers the same order and a client cannot tell a first request from a retry by the status. A test calls the contract function, found by its route or its name, so a reader may write routes or plain functions.",
+    "errors": "Every error a test expects is listed with its status, and the page's Endpoints section says when. invalid_order 400 (a blank customer, restaurant or key), key_reused 409 (a key that already belongs to an order of another customer or restaurant: a conflict with what is stored, as alias_taken is in url-shortener), not_found 404 (an order that does not exist, for the status, the history and an update), invalid_status 400 (a status that is none of the five: a bad request whatever the order) and bad_transition 409 (a real status that is not the next: a conflict with the order's state). The history of an order that does not exist is not_found, not an empty list: unlike a game nobody has scored in, an order id is only ever given by place_order. A request with both an unknown order and an unknown status may answer either code, and no test combines them.",
+    "one answer": "The judge forces no one answer. Not forced: one row for each order and one for each event, or one row for each order with its history inside it; the cache cleared by an update or written through by it, or no cache at all; the status derived from the number of events or stored; the notified-once flag on the event or on the order; one kind of server for all four endpoints or two; routes or plain functions. What is forced: only what the page says (the five steps in order, a repeat is a no-op, a refused call changes nothing, the errors and their statuses, one push for each change, an order made once for one key) and a cache that is only a shortcut (a failing cache never fails a read or an update, and an update never leaves the old status in it).",
+    "place-order-starts-placed": "the base case: a new order is placed with seq 1, and get_status shows it.",
+    "status-moves-forward": "the status moves one step at a time and each answer carries its seq; get_status shows the last one.",
+    "history-is-in-order": "the history lists every status in order with its seq, the placed event included.",
+    "push-per-change": "two changes, two pushes, and none for the order being placed (nobody needs to be told that the order they just placed was placed).",
+    "steps-cannot-be-skipped": "visible: a step cannot be skipped (placed to delivered is bad_transition, 409). The test goes on to read the status and the history, so an update that stores first and refuses afterwards fails here: a refused update changes nothing.",
+    "an-unknown-order-is-not-found": "visible: not_found (404) for the three calls that take an order id, the update, the status and the history. The history of an unknown order used to be an empty list; an order id comes only from place_order, so there is no order that has no history.",
+    "an-unknown-status-is-refused": "visible: a status that is none of the five (and an empty one) is invalid_status (400), not bad_transition (409): it is a bad request whatever the order, where bad_transition says the order is not at the step before. Nothing is stored.",
+    "a-blank-order-is-refused": "visible: a blank customer, restaurant or key (empty, or only spaces) is invalid_order (400). Each call has its own key, so a design that stores before it checks is not caught here but by a-refused-order-changes-nothing.",
+    "a-key-belongs-to-one-order": "visible: the same key, customer and restaurant again answers the same order (the idempotency of the page, tested by hand as well as derived); the same key for another customer or another restaurant is key_reused (409), so a retry never shows one customer another's order.",
+    "get-status-while-the-cache-times-out": "visible, as url-shortener's open-while-the-cache-times-out: the cache times out on the read of a status, and the status must still show, from the store. The page says the cache is only a shortcut; a design that lets Timeout escape serves an error to every customer watching.",
+    "status-is-never-stale": "hidden: the page's 'show a change at once, not after a cache expires'. A status is read (so it is cached), changed, and read again: it must show the new one. A cache that is not cleared by the change fails.",
+    "orders-stay-apart": "hidden: two customers' orders. A change to one must not move the other. A guard against a design that mixes orders up (one shared row or cache key); it has no wrong design of its own (UNGUARDED).",
+    "a-repeated-update-changes-nothing": "hidden: the courier app repeats an update (its connection dropped). The answer is the same status and seq, the history has the step once and the customer is told once. A design that refuses the repeat fails, and so does one that stores or announces it again.",
+    "a-step-back-is-refused": "hidden: after preparing and picked_up, preparing and placed are bad_transition, and the status stays picked_up. The page says a step cannot be skipped or taken back; a check that only tests the distance of the steps lets one step back through.",
+    "the-whole-journey": "hidden: all five statuses, so a step missing from a design's list (on the way is the one a design forgets) fails; after delivered, a repeat of delivered is a no-op and a step back is refused, the history has five events and the customer was told four times.",
+    "a-refused-order-changes-nothing": "hidden: the order of the checks. A blank restaurant with key k1 is refused, and the correct request with the same key must then make a placed order: a design that stores the order before it checks leaves a row behind with that key and another restaurant, and answers key_reused.",
+    "get-status-while-the-cache-is-down": "hidden, as leaderboard's list-while-the-cache-is-down: the cache fails for three calls (the read, the keeping of the status and the next read). A design that survives a failed read but not a failed keeping fails here.",
+    "a-change-shows-at-once-when-the-cache-fails": "hidden: the cache fails on the first call an update makes to it (the clearing of the old status), after the status was read and so cached. The update must still be accepted (the change is stored, and the courier app would only send it again) and the next read must show the new status, so a design that does not catch the failure fails, and so does one that catches it and leaves the old status in the cache. The reference tries once more to overwrite the entry; a design that retries the clearing, or that reads no cache, passes as well.",
+    "place-order-retry-after-a-database-error": "hidden, as leaderboard's submit-retry-after-a-database-error: the first place_order gets a database error and may answer any error or succeed (orOk), the retry makes the order with seq 1 and the history shows one placed event, and a third send is the same order. place_order is the idempotent call with a key. No wrong design is stopped by this test alone (it is in UNGUARDED in the design file, with the reason): one store call fails and the next works, so a placing that is one call and then another cannot be torn by it."
+  },
   "types": {
     "Status": {
       "order_id": "str",
@@ -45,6 +75,17 @@
         "read": 1,
         "cget": 1,
         "cset": 1
+      },
+      "http": {
+        "method": "GET",
+        "path": "/orders/{order_id}/status",
+        "status": 200,
+        "errors": [
+          {
+            "code": "not_found",
+            "status": 404
+          }
+        ]
       }
     },
     {
@@ -58,6 +99,17 @@
       "latencyMs": 200,
       "hld": {
         "read": 1
+      },
+      "http": {
+        "method": "GET",
+        "path": "/orders/{order_id}/history",
+        "status": 200,
+        "errors": [
+          {
+            "code": "not_found",
+            "status": 404
+          }
+        ]
       }
     },
     {
@@ -74,7 +126,22 @@
       "idempotent": true,
       "hld": {
         "read": 1,
-        "write": 2
+        "write": 1.78
+      },
+      "http": {
+        "method": "POST",
+        "path": "/orders",
+        "status": 200,
+        "errors": [
+          {
+            "code": "invalid_order",
+            "status": 400
+          },
+          {
+            "code": "key_reused",
+            "status": 409
+          }
+        ]
       }
     },
     {
@@ -93,6 +160,25 @@
         "write": 2,
         "cset": 1,
         "publish": 1
+      },
+      "http": {
+        "method": "PUT",
+        "path": "/orders/{order_id}/status",
+        "status": 200,
+        "errors": [
+          {
+            "code": "invalid_status",
+            "status": 400
+          },
+          {
+            "code": "not_found",
+            "status": 404
+          },
+          {
+            "code": "bad_transition",
+            "status": 409
+          }
+        ]
       }
     }
   ],
@@ -310,7 +396,7 @@
     },
     {
       "id": "steps-cannot-be-skipped",
-      "title": "A step cannot be skipped, and an unknown order is refused",
+      "title": "A step cannot be skipped, and a refused update changes nothing",
       "steps": [
         {
           "call": "place_order",
@@ -334,6 +420,42 @@
           }
         },
         {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
+          }
+        },
+        {
+          "call": "get_history",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "events": [
+              {
+                "status": "placed",
+                "seq": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "an-unknown-order-is-not-found",
+      "title": "An order that does not exist is refused",
+      "steps": [
+        {
           "call": "update_status",
           "args": [
             "nowhere",
@@ -354,6 +476,217 @@
         {
           "expect": {
             "error": "not_found"
+          }
+        },
+        {
+          "call": "get_history",
+          "args": [
+            "nowhere"
+          ]
+        },
+        {
+          "expect": {
+            "error": "not_found"
+          }
+        }
+      ]
+    },
+    {
+      "id": "an-unknown-status-is-refused",
+      "title": "A status that is none of the five is refused",
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "teleported"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_status"
+          }
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            ""
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_status"
+          }
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-blank-order-is-refused",
+      "title": "An order with a blank customer, restaurant or key is refused",
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "",
+            "r1",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_order"
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "",
+            "k2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_order"
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            ""
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_order"
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "   ",
+            "k4"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_order"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-key-belongs-to-one-order",
+      "title": "A key answers its own order, and no other",
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "a"
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$a.order_id",
+            "status": "placed",
+            "seq": 1
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c2",
+            "r1",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "key_reused"
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r2",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "key_reused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "get-status-while-the-cache-times-out",
+      "title": "A status still shows when the cache times out",
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "timeout"
+          }
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
           }
         }
       ]
@@ -451,6 +784,510 @@
           "expect": {
             "status": "preparing",
             "seq": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-repeated-update-changes-nothing",
+      "title": "A repeated update changes nothing and is announced once",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "preparing"
+          ]
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "preparing"
+          ]
+        },
+        {
+          "expect": {
+            "status": "preparing",
+            "seq": 2
+          }
+        },
+        {
+          "call": "get_history",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "events": [
+              {
+                "status": "placed",
+                "seq": 1
+              },
+              {
+                "status": "preparing",
+                "seq": 2
+              }
+            ]
+          }
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 1
+        }
+      ]
+    },
+    {
+      "id": "a-step-back-is-refused",
+      "title": "A step cannot be taken back",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "preparing"
+          ]
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "picked_up"
+          ]
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "preparing"
+          ]
+        },
+        {
+          "expect": {
+            "error": "bad_transition"
+          }
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "placed"
+          ]
+        },
+        {
+          "expect": {
+            "error": "bad_transition"
+          }
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "picked_up",
+            "seq": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "the-whole-journey",
+      "title": "An order goes through all five statuses",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "preparing"
+          ]
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "picked_up"
+          ]
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "on_the_way"
+          ]
+        },
+        {
+          "expect": {
+            "status": "on_the_way",
+            "seq": 4
+          }
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "delivered"
+          ]
+        },
+        {
+          "expect": {
+            "status": "delivered",
+            "seq": 5
+          }
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "delivered"
+          ]
+        },
+        {
+          "expect": {
+            "status": "delivered",
+            "seq": 5
+          }
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "on_the_way"
+          ]
+        },
+        {
+          "expect": {
+            "error": "bad_transition"
+          }
+        },
+        {
+          "call": "get_history",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "events": [
+              {
+                "status": "placed",
+                "seq": 1
+              },
+              {
+                "status": "preparing",
+                "seq": 2
+              },
+              {
+                "status": "picked_up",
+                "seq": 3
+              },
+              {
+                "status": "on_the_way",
+                "seq": 4
+              },
+              {
+                "status": "delivered",
+                "seq": 5
+              }
+            ]
+          }
+        },
+        {
+          "deliver": true
+        },
+        {
+          "expect_external": "push.send",
+          "times": 4
+        }
+      ]
+    },
+    {
+      "id": "a-refused-order-changes-nothing",
+      "title": "A refused order leaves nothing behind",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_order"
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "expect": {
+            "order_id": "$str",
+            "status": "placed",
+            "seq": 1
+          }
+        },
+        {
+          "call": "get_history",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "events": [
+              {
+                "status": "placed",
+                "seq": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "get-status-while-the-cache-is-down",
+      "title": "A status shows while the cache is down for a few calls",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
+          }
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
+          }
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-change-shows-at-once-when-the-cache-fails",
+      "title": "A change shows at once although the cache fails while it is made",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
+          }
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error"
+          }
+        },
+        {
+          "call": "update_status",
+          "args": [
+            "$o.order_id",
+            "preparing"
+          ]
+        },
+        {
+          "expect": {
+            "status": "preparing",
+            "seq": 2
+          }
+        },
+        {
+          "call": "get_status",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "preparing",
+            "seq": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "place-order-retry-after-a-database-error",
+      "title": "An order sent again after a database error is made once",
+      "hidden": true,
+      "steps": [
+        {
+          "fault": {
+            "fail": "$store",
+            "with": "error"
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "f"
+        },
+        {
+          "expect": {
+            "error": "$any",
+            "orOk": true
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ],
+          "as": "o"
+        },
+        {
+          "expect": {
+            "order_id": "$str",
+            "status": "placed",
+            "seq": 1
+          }
+        },
+        {
+          "call": "get_history",
+          "args": [
+            "$o.order_id"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "events": [
+              {
+                "status": "placed",
+                "seq": 1
+              }
+            ]
+          }
+        },
+        {
+          "call": "place_order",
+          "args": [
+            "c1",
+            "r1",
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "order_id": "$o.order_id",
+            "status": "placed",
+            "seq": 1
           }
         }
       ]
