@@ -19,7 +19,17 @@
     "a-list-is-at-most-5-seconds-old": "the owner's freshness promise: a list is read (so it is cached), a better score is submitted, and 6 seconds later the next read must show it. A cache that keeps a list for a minute shows the old list and fails; one that lives 4 seconds, or is cleared by a submit, passes. A submit and an immediate read are not tested: the list may be 5 seconds old.",
     "only-the-top-100-are-listed": "hidden: the list is the top 100 (the owner's top-100 list). 110 players score 1 to 110 in one game and the list must hold the players with 110 down to 11, so a list that is not cut, or is cut at the wrong end, fails. Too long for a visible test: it is 110 submits.",
     "a-player-who-moves-to-another-game-leaves-the-old-list": "hidden: the owner's 'a player plays in one game at a time' and his table keyed by the player. A player who scored in one game and then in another must no longer be in the first game's list once the cache's seconds have passed; a design that keeps one row for each player and game leaves the old row behind. This is the state an earlier scenario leaves.",
-    "a-list-survives-the-cache-being-emptied": "hidden: the owner's 'it must keep working when the cache restarts'. A list that was read (so cached) must be rebuilt from the scores after the cache loses it, which is true only if the scores are kept somewhere else. The judge's own cache-flush test covers the same ground on every scenario and runs after this one."
+    "a-list-survives-the-cache-being-emptied": "hidden: the owner's 'it must keep working when the cache restarts'. A list that was read (so cached) must be rebuilt from the scores after the cache loses it, which is true only if the scores are kept somewhere else. The judge's own cache-flush test covers the same ground on every scenario and runs after this one.",
+    "http": "Added on 2026-12-20 so the problem has the LLD screen (as url-shortener, paste-bin and image-serving). get_top is GET /games/{game_id}/top and submit_score is POST /games/{game_id}/scores, the game in the path because a top list is the game's and a score is submitted to the game; the player id and the score are in the body. The only error is invalid_score (400): a score below zero. A game nobody has scored in is an empty list, not a 404 (the statement says so), and any text is a player or a game, so no other error exists. A test calls the contract function, found by its route or its name, so a reader may write routes or plain functions.",
+    "one answer": "The judge forces no one answer. Not forced: a table keyed by player with an index on game, or any other layout whose lists are right; a list rebuilt on a miss and kept for its seconds, or cleared by the submit as well; one kind of server for both endpoints or two; a full sort or a heap of the best 100; the cache written by the submit or not. What is forced: the ties (only the statement's: the lower player id first), the 100, the replacing of a score by a new one (even a lower one), zero as a score, the refusal of a score below zero with nothing stored, and a cache that is only a shortcut (a failing cache never fails a list or a submit).",
+    "a-negative-score-is-refused": "visible: the one error of the endpoints. A score below zero answers invalid_score (400). The test checks the code only; that nothing is stored is the hidden a-refused-score-changes-nothing, so a design that writes before it checks fails the hidden test and not this one. The 400 is checked on a design written as a route (a route that raises another status is a Wrong Answer that says both).",
+    "a-refused-score-changes-nothing": "hidden: the order of the checks. A player has a score of 50 in one game and sends -5 for another, and a new player sends -5 for a third: the check must come before the write, or the first player has already left the first game's list (and is in the other's with a negative score) and the second is listed. Six seconds pass so no cached list can hide it.",
+    "zero-is-a-valid-score": "hidden: the boundary of the check, as image-serving's limit of 10,000 exactly. A score of zero is accepted and listed; a check that is <= 0 instead of < 0 refuses it. A new player in a new game starts at zero in a quiz.",
+    "a-lower-score-replaces-the-old": "hidden: 'a new score replaces the old' also when it is lower. A design that keeps the player's best score (a max) passes the visible replace test, where the new score is higher, and fails here. Six seconds pass so a design that lists the cached list is not penalised.",
+    "list-while-the-cache-times-out": "visible, as url-shortener's open-while-the-cache-times-out: the cache times out on the first read of a list, which has been built and may be cached; the list must still show, from the database. The owner's 'must keep working when the cache restarts' is about the cache not answering, and a design that lets Timeout escape serves an error to every viewer.",
+    "list-while-the-cache-is-down": "hidden: the cache fails for three calls (the read of the list, the fill after it and the next read). A design that survives the failed read but not the failed fill fails here, as in url-shortener.",
+    "submit-while-the-cache-is-down": "hidden: for the designs that touch the cache in a submit (they clear the player's lists as soon as a score is accepted, or write the new list). The score is in the database, so a cache that does not answer must not fail the submit (the player would send it again and get the same answer). The reference never touches the cache in a submit and passes trivially; a design that clears the lists without catching the error is the one this is written for.",
+    "submit-retry-after-a-database-error": "hidden, as url-shortener's create-retry-after-a-database-error: the first submit of a score gets a database error and may answer any error or succeed (orOk), the retry gives the same answer as a success, the list shows the player once with that score, and a third send is the same set. submit_score is idempotent because it sets the player's score. No wrong design is stopped by this test alone (it is in UNGUARDED in the design file, with the reason): one store call fails and the next works, so a set that is one call and then another cannot be torn by it."
   },
   "types": {
     "Entry": {
@@ -63,6 +73,12 @@
         "read": 1,
         "cget": 1,
         "cset": 1
+      },
+      "http": {
+        "method": "GET",
+        "path": "/games/{game_id}/top",
+        "status": 200,
+        "errors": []
       }
     },
     {
@@ -80,6 +96,17 @@
       "hld": {
         "read": 1,
         "write": 1
+      },
+      "http": {
+        "method": "POST",
+        "path": "/games/{game_id}/scores",
+        "status": 200,
+        "errors": [
+          {
+            "code": "invalid_score",
+            "status": 400
+          }
+        ]
       }
     }
   ],
@@ -282,6 +309,25 @@
       ]
     },
     {
+      "id": "a-negative-score-is-refused",
+      "title": "A score below zero is refused",
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            -1
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_score"
+          }
+        }
+      ]
+    },
+    {
       "id": "games-keep-their-own-lists",
       "title": "Each game has a list of its own",
       "steps": [
@@ -376,6 +422,55 @@
         },
         {
           "advance": "6s"
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "list-while-the-cache-times-out",
+      "title": "A list still shows when the cache times out",
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            90
+          ]
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "timeout"
+          }
         },
         {
           "call": "get_top",
@@ -1817,6 +1912,449 @@
                 "score": 50
               }
             ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-refused-score-changes-nothing",
+      "title": "A refused score leaves the player, and every list, as they were",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-8",
+            -5
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_score"
+          }
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-9",
+            -5
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_score"
+          }
+        },
+        {
+          "advance": "6s"
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-8"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-8",
+            "entries": []
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-9"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-9",
+            "entries": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "zero-is-a-valid-score",
+      "title": "A score of zero is a score",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            0
+          ]
+        },
+        {
+          "expect": {
+            "player_id": "player-1001",
+            "game_id": "game-7",
+            "score": 0
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-lower-score-replaces-the-old",
+      "title": "A lower score replaces the old one",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            70
+          ]
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 70
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            20
+          ]
+        },
+        {
+          "advance": "6s"
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 70
+              },
+              {
+                "player_id": "player-1001",
+                "score": 20
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "list-while-the-cache-is-down",
+      "title": "A list shows while the cache is down for a few calls",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1002",
+            "game-7",
+            90
+          ]
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1002",
+                "score": 90
+              },
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit-while-the-cache-is-down",
+      "title": "A score is accepted while the cache is down",
+      "hidden": true,
+      "steps": [
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "expect": {
+            "player_id": "player-1001",
+            "game_id": "game-7",
+            "score": 50
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 50
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "submit-retry-after-a-database-error",
+      "title": "A score sent again after a database error is kept once",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            50
+          ]
+        },
+        {
+          "fault": {
+            "fail": "$store",
+            "with": "error"
+          }
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            80
+          ],
+          "as": "f"
+        },
+        {
+          "expect": {
+            "error": "$any",
+            "orOk": true
+          }
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            80
+          ],
+          "as": "s"
+        },
+        {
+          "expect": {
+            "player_id": "player-1001",
+            "game_id": "game-7",
+            "score": 80
+          }
+        },
+        {
+          "advance": "6s"
+        },
+        {
+          "call": "get_top",
+          "args": [
+            "game-7"
+          ]
+        },
+        {
+          "expect": {
+            "game_id": "game-7",
+            "entries": [
+              {
+                "player_id": "player-1001",
+                "score": 80
+              }
+            ]
+          }
+        },
+        {
+          "call": "submit_score",
+          "args": [
+            "player-1001",
+            "game-7",
+            80
+          ]
+        },
+        {
+          "expect": {
+            "player_id": "player-1001",
+            "game_id": "game-7",
+            "score": 80
           }
         }
       ]
