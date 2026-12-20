@@ -1,0 +1,258 @@
+# Why this file exists: the HLD judge needs one honest, sourced number for what a single unit of each
+# component can do, so a design that overloads a part fails for a reason a reader can check (D14).
+# It is the HLD judge's own copy: the LLD judge keeps its own capacity file and the two are never shared.
+# How the engine uses it: capacity of a part = the value here x the number of units the reader gave that
+# part (22-HLD-JUDGE-PLAN.md section 5). Demand above that capacity is dropped as the part passes 100 % busy.
+# What "estimate: true" means: the cloud docs give a range, a soft (adjustable) quota, a figure that is not
+# stated for the default, or no figure at all. The value is then the judge's own derivation, written in
+# `basis`, and the verdict text must show it as an estimate and never as a documented limit.
+# How values were chosen: the lowest firm default among AWS, Azure and Google Cloud, so a design that
+# works on the weakest of the three also works on the others. Pages were read on the date in `read_on`.
+version: 1
+kinds:
+  dns:
+    # Why: DNS is the entry point that turns a name into the first part of the design; its unit is one
+    # hosted zone because every cloud meters records and zones, not query throughput.
+    unit: "one hosted zone (public authoritative DNS zone) for one domain"
+    services:
+      aws:   { name: "Amazon Route 53 (public hosted zone)", docs: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/Welcome.html" }
+      azure: { name: "Azure DNS (public DNS zone)", docs: "https://learn.microsoft.com/en-us/azure/dns/dns-overview" }
+      gcp:   { name: "Cloud DNS (public managed zone)", docs: "https://cloud.google.com/dns/docs/overview" }
+    limits:
+      - name: records_per_zone
+        # Why: a design with one record per service or per tenant can run out of records before anything else.
+        value: 10000
+        unit: "record sets per zone"
+        estimate: true
+        basis: "AWS (10,000 records per hosted zone) and Azure (10,000 record sets per public zone) agree and are soft quotas; Google Cloud does not state a default on the quotas page (its sample output shows 10000), so the value is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Records: 10,000 per hosted zone; a higher quota can be requested." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Record sets per public DNS zone: 10,000 (adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/dns/quotas", read_on: "2026-12-20", says: "Resource record sets per managed zone is a quota; default not stated, sample project output shows 10000." }
+      - name: records_per_record_set
+        # Why: round-robin style answers (many IPs behind one name) are capped per record set, lowest cloud wins.
+        value: 20
+        unit: "records per record set"
+        estimate: true
+        basis: "Azure public zones allow 20 records per record set (adjustable) and are the lowest firm figure; AWS allows 400 and Google Cloud does not state a default."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Records per record set in a public DNS zone: 20 (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Records in a record set: 400 per record set." }
+      - name: zones_per_account
+        # Why: multi-tenant designs that give each tenant a zone hit this account-level cap.
+        value: 250
+        unit: "zones per subscription or account"
+        estimate: true
+        basis: "Azure default is 250 public zones per subscription (adjustable); AWS starts at 500 hosted zones (adjustable); Google Cloud default not stated. Lowest firm default used, and it is a soft quota."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Public DNS zones per subscription: 250 (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Hosted zones: initial quota of 500 per AWS account, higher quota can be requested." }
+      - name: queries_per_second
+        # Why: DNS answers are cached by resolvers for the record's TTL, so real query load is far below client
+        # request load; the engine needs a ceiling but a design should rarely hit it.
+        value: 10000
+        unit: "queries/s per zone"
+        estimate: true
+        basis: "No cloud documents a query-rate limit for public authoritative zones (Google Cloud says there are no quotas for DNS query processing; Route 53 and Azure DNS state none). The only documented figure is Google Cloud's 10,000 queries/s per VPC network per zone (private zones, cannot be raised); it is used as a conservative ceiling."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/dns/quotas", read_on: "2026-12-20", says: "There are no quotas for DNS query processing; maximum query rate per VPC network per zone is 100,000 queries in ten seconds (10,000/s), not increasable." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Page lists no public-zone query-rate quota (only API request throttling and entity quotas)." }
+  waf:
+    # Why: the WAF sits in front of the entry part and inspects every request; its unit is one rule set
+    # (web ACL / policy) because the clouds meter rules and request rate per rule set, not per node.
+    unit: "one web application firewall policy attached to one entry part"
+    services:
+      aws:   { name: "AWS WAF (web ACL)", docs: "https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html" }
+      azure: { name: "Azure Web Application Firewall on Application Gateway / Front Door", docs: "https://learn.microsoft.com/en-us/azure/web-application-firewall/overview" }
+      gcp:   { name: "Google Cloud Armor (security policy)", docs: "https://cloud.google.com/armor/docs/cloud-armor-overview" }
+    limits:
+      - name: requests_per_second
+        # Why: the WAF is inline, so it caps how much traffic the design can accept even when servers are idle.
+        value: 100000
+        unit: "requests/s"
+        estimate: true
+        basis: "AWS documents 100,000 requests/s per web ACL (adjustable); Azure Front Door documents 100,000 requests/s per profile. Google Cloud Armor lists 20,000 requests/s per project but says that limit is not enforced, so it is not used as the value. Soft quotas on the lowest firm figure, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum number of requests per second per protection pack (web ACL): 100,000 (default, increase can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door: maximum requests per second per profile 100,000." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/armor/quotas", read_on: "2026-12-20", says: "Requests per second per project, across all backends: 20,000; the page says this limit is not enforced." }
+      - name: body_inspection_kb
+        # Why: bytes beyond this are not inspected, so a large body can carry an attack past the rules; a design that
+        # expects bodies above it must say so in a rule (size limit) instead of trusting the WAF.
+        value: 64
+        unit: "KB of request body inspected"
+        estimate: false
+        basis: "AWS WAF can be set up to a fixed maximum of 64 KB for ALB, CloudFront and API Gateway (default 8 KB for ALB, 16 KB for the others). Azure Application Gateway WAF allows 128 KB with CRS 3.1 and older, so AWS is the lowest. Google Cloud Armor does not state a figure on its quotas page."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum size of a web request body that can be inspected for ALB, CloudFront, API Gateway ...: 64 KB; default 8 KB for ALB and 16 KB for CloudFront and API Gateway." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway WAF: maximum request size without files 128 KB for V1 or V2 with CRS 3.1 and older." }
+      - name: custom_rules
+        # Why: the rule count bounds how many separate block/allow/rate rules the reader can write in waf.yaml.
+        value: 100
+        unit: "custom rules per policy"
+        estimate: true
+        basis: "Azure WAF allows 100 custom rules per policy; AWS counts rule cost in capacity units (5,000 per web ACL) instead of a rule count; Google Cloud Armor's rules-per-policy default is not listed on its quotas page. Lowest stated count used."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Maximum WAF custom rules per WAF policy: 100." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum web ACL capacity units (WCUs) per web ACL: 5,000 (fixed)." }
+      - name: rate_based_rules
+        # Why: rate limiting is the usual defence against floods; this caps how many separate limits one policy can hold.
+        value: 10
+        unit: "rate-based rules per policy"
+        estimate: true
+        basis: "Only AWS states a figure (10 rate-based rules per web ACL, fixed); Azure and Google Cloud figures were not found on the pages read, so the value is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum number of rate-based rules per web ACL: 10; minimum request rate for a rate-based rule: 10." }
+  load_balancer:
+    # Why: the balancer spreads requests over servers; its unit is one managed balancer node because AWS and Google
+    # scale theirs automatically and publish no per-node figure, while Azure Application Gateway v2 documents
+    # what one instance carries, which gives the only firm per-unit numbers.
+    unit: "one managed layer-7 load balancer node (Azure: one Application Gateway v2 instance, 10 capacity units)"
+    services:
+      aws:   { name: "Application Load Balancer", docs: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html" }
+      azure: { name: "Azure Application Gateway v2", docs: "https://learn.microsoft.com/en-us/azure/application-gateway/overview" }
+      gcp:   { name: "External Application Load Balancer", docs: "https://cloud.google.com/load-balancing/docs/https" }
+    limits:
+      - name: requests_per_second
+        # Why: the engine needs a ceiling per node; none of the three clouds publishes requests/s for a load balancer.
+        value: 10000
+        unit: "requests/s per node"
+        estimate: true
+        basis: "Derived, not documented. One Azure Standard_v2 instance carries 500 Mbps (62.5 MB/s); at about 6 KB of request plus response bytes per call that is about 10,000 requests/s. AWS ALB and Google Cloud scale automatically and state no requests/s ceiling (Google: maximum QPS depends on request size and configuration)."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "Each instance of Application Gateway Standard_v2 can handle 25,000 persistent connections, 500-Mbps throughput and 10 compute units." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Regional external: no fixed QPS number; maximum QPS depends on the size of the requests and the complexity of the configuration." }
+      - name: throughput_mb_s
+        # Why: large responses saturate bandwidth before the request rate does, so the engine checks both.
+        value: 62.5
+        unit: "MB/s per node (500 Mbps)"
+        estimate: true
+        basis: "Only Azure documents a per-instance figure (500 Mbps for Standard_v2 = 62.5 MB/s); AWS and Google Cloud do not."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "Each instance of Application Gateway Standard_v2 can handle ... 500-Mbps throughput." }
+      - name: connections
+        # Why: long-lived clients (keep-alive, streaming) hold connections open; this is how many one node keeps.
+        value: 25000
+        unit: "persistent connections per node"
+        estimate: true
+        basis: "Only Azure documents it (2,500 persistent connections per capacity unit, 10 capacity units per instance = 25,000)."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "A single Capacity Unit consists of 2,500 persistent connections; each Standard_v2 instance handles 25,000 persistent connections." }
+      - name: new_connections_per_second
+        # Why: a flood of new TLS connections costs far more than requests on an open connection, so it is a separate limit.
+        value: 500
+        unit: "new TLS connections/s per node"
+        estimate: true
+        basis: "Azure: each compute unit handles approximately 50 new connections/s with an RSA 2048-bit certificate; 10 compute units per instance = about 500. The doc says 'approximately', so it is an estimate. AWS and Google Cloud publish no figure."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "Standard_v2: each compute unit is capable of approximately 50 connections per second with RSA 2048-bit key TLS certificate; an instance has 10 compute units." }
+      - name: max_nodes
+        # Why: the scaling ceiling of one balancer; beyond it the reader needs a second balancer.
+        value: 125
+        unit: "instances per balancer"
+        estimate: true
+        basis: "Azure Application Gateway v2 allows 125 instances per gateway. AWS ALB and Google Cloud have no instance count a customer sets, so this is the only documented ceiling."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway: instances per gateway V2 SKU 125 (V1 32)." }
+      - name: backend_targets
+        # Why: bounds how many servers one balancer can front, which limits horizontal scaling behind one entry.
+        value: 1000
+        unit: "targets per balancer"
+        estimate: true
+        basis: "AWS ALB default is 1,000 targets per load balancer (adjustable). Google Cloud counts 50 backends (groups) per backend service, each holding up to thousands of endpoints, so the two are not the same measure; the AWS figure is used and flagged as soft."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html", read_on: "2026-12-20", says: "Targets per Application Load Balancer: 1,000 (adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Backends per backend service: 50 (not configurable); endpoints per GCE_VM_IP_PORT zonal NEG: 10,000." }
+      - name: routing_rules
+        # Why: the reader writes one rule per endpoint; this caps how many endpoints one balancer can route by path.
+        value: 100
+        unit: "routing rules per balancer"
+        estimate: true
+        basis: "AWS ALB default is 100 rules (excluding default rules), adjustable. Google Cloud allows 1,000 path rules per path matcher; Azure's figure was not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html", read_on: "2026-12-20", says: "Rules per Application Load Balancer (excluding default rules): 100 (adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Path rules or route rules per path matcher: 1,000." }
+      - name: request_timeout_s
+        # Why: a request that runs longer than this is cut at the balancer, so slow endpoints must answer sooner or go async.
+        value: 240
+        unit: "seconds"
+        estimate: true
+        basis: "Azure Application Gateway allows up to 4 minutes to an external backend (lowest of the clouds read). AWS ALB idle timeout is 60 s by default and configurable 1-4000 s. Google Cloud's backend timeout was not read."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway request timeout: maximum 4 minutes to an external backend, 24 hours to a private backend." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html", read_on: "2026-12-20", says: "Idle timeout default 60 seconds; valid range 1 through 4000 seconds." }
+      - name: max_request_header_kb
+        # Why: oversize cookies or tokens are rejected at the balancer before any server sees them.
+        value: 60
+        unit: "KB of URL plus headers"
+        estimate: false
+        basis: "Google Cloud: combined request URL and headers at most 60 KiB (lowest). AWS ALB allows 64 KB for the entire request header and 16 KB for a single header or the request line."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Global external: combined request URL and headers (including Cookie) must be less than or equal to 60 KiB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html", read_on: "2026-12-20", says: "Entire request header 64 K; single header 16 K; request line 16 K." }
+  api_gateway:
+    # Why: the gateway is the managed front door for APIs (auth, throttling, size limits); its unit is one gateway
+    # (account and region) because the clouds meter request rate per account or project, not per node.
+    unit: "one managed API gateway (one account or project in one region)"
+    services:
+      aws:   { name: "Amazon API Gateway (REST and HTTP APIs)", docs: "https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html" }
+      azure: { name: "Azure API Management", docs: "https://learn.microsoft.com/en-us/azure/api-management/api-management-key-concepts" }
+      gcp:   { name: "API Gateway (Google Cloud)", docs: "https://cloud.google.com/api-gateway/docs/about-api-gateway" }
+    limits:
+      - name: requests_per_second
+        # Why: the account-wide throttle is the first ceiling a high-traffic design meets at this kind.
+        value: 10000
+        unit: "requests/s"
+        estimate: true
+        basis: "AWS default throttle is 10,000 requests/s per account per Region (burst bucket 5,000), adjustable on request. Google Cloud allows 10,000,000 quota units per 100 s (about 100,000/s) per producer project. Azure API Management states no requests/s ceiling on the page read. Soft AWS quota used, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Throttle quota per account, per Region: 10,000 requests per second with burst capacity (bucket of 5,000); can be increased." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "A rate limit of 10,000,000 quota units per 100 seconds per service producer project is enforced by default." }
+      - name: burst_requests
+        # Why: a sudden spike is absorbed by the token bucket only up to this size, then requests get HTTP 429.
+        value: 5000
+        unit: "requests"
+        estimate: true
+        basis: "AWS token bucket capacity 5,000 requests; the burst quota is set by the service team and cannot be changed by the customer. Other clouds state no burst figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum bucket capacity of 5,000 requests; the burst quota is not a quota a customer can control." }
+      - name: max_payload_mb
+        # Why: uploads larger than this must bypass the gateway (for example a pre-signed URL to object storage).
+        value: 10
+        unit: "MB per request"
+        estimate: false
+        basis: "AWS payload size is 10 MB for both REST and HTTP APIs (fixed). Google Cloud allows 32 MB; Azure API Management v2 and Consumption allow 1 GiB. AWS is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html", read_on: "2026-12-20", says: "REST API payload size: 10 MB (not adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "HTTP API payload size: 10 MB (not adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "Request body size: 32 megabytes maximum." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "API Management gateway runtime limits: request payload size 1 GiB (v2 and Consumption), unlimited (classic)." }
+      - name: integration_timeout_s
+        # Why: any backend call slower than this fails at the gateway with a timeout, so slow work must be asynchronous.
+        value: 29
+        unit: "seconds"
+        estimate: true
+        basis: "AWS REST API integration timeout is 29 s (can be raised for Regional and private APIs at the cost of account throttle quota); AWS HTTP API is 30 s (fixed). Azure Consumption total request duration is 30 s. Google Cloud states no timeout on the page read. Lowest default used; REST value is raisable, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html", read_on: "2026-12-20", says: "Integration timeout for Regional APIs: 50 milliseconds - 29 seconds (increase possible)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "Maximum integration timeout: 30 seconds (not adjustable)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "API Management Consumption: total request duration 30 seconds (classic and v2: unlimited)." }
+      - name: routes_per_api
+        # Why: caps how many endpoints one API can expose; large designs may need several APIs.
+        value: 300
+        unit: "routes (resources) per API"
+        estimate: true
+        basis: "AWS: 300 routes per HTTP API and 300 resources per REST API, both adjustable. Azure API Management allows 3,000 operations on Consumption and Developer tiers (lowest tier); not the same measure, so the AWS figure is used and flagged soft."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "Routes per API: 300 (can be increased)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html", read_on: "2026-12-20", says: "Resources per API: 300 (can be increased)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "API operations: 3,000 (Consumption and Developer), 10,000 (Basic), 50,000 (Standard), 75,000 (Premium)." }
+      - name: max_request_header_kb
+        # Why: large tokens or cookies beyond this are rejected before the integration is called.
+        value: 10
+        unit: "KB of request line plus headers"
+        estimate: false
+        basis: "AWS HTTP API: 10,240 bytes for request line and header values combined (fixed); REST API allows 20,480 bytes. Google Cloud allows 60 KB. AWS HTTP API is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "Total combined size of request line and header values: 10240 bytes." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "Request headers: 60 kilobytes maximum." }
