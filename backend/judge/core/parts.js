@@ -1,9 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 3 says what kind of file a canvas part has (from its role), 5.1 says which parts
-// need one, and 5.2 says which calls the arrows allow. All three are questions about the canvas, so one module reads
-// the canvas once into a "layout" and answers them; the compile stage, the static wiring check and the engine's runtime
-// check (options.allow) all use the same layout and the same rule function, so they cannot disagree.
-// Plain JavaScript with no Node-only APIs: the browser builds the same layout.
+// Reads the canvas once into a "layout" and answers three questions from it: which file a part has (JUDGE.md 3), which parts need one (5.1), which calls an arrow allows (5.2).
+// compile.js, the static wiring check and the engine's runtime check (options.allow) share it, so they cannot disagree. No Node-only APIs.
 
 // The file kind of a part, from its block's role (JUDGE.md 3 table); null when the part has no file.
 // spec: { role, block } from the components lookup (API-DESIGN 3.3.3)
@@ -162,6 +159,7 @@ const engineParts = (layout, sources, judge) => {
   return parts
 }
 
+// of the nodes sharing a stem, the one earliest on the canvas, so a message that names one part always names the same one
 const firstOf = (nodes) => (nodes && nodes.length ? nodes.reduce((a, b) => (b.order < a.order ? b : a)) : null)
 
 // The wiring rule of JUDGE.md 5.2 as one function, the same for the static check and for every call at run time.
@@ -174,6 +172,7 @@ const firstOf = (nodes) => (nodes && nodes.length ? nodes.reduce((a, b) => (b.or
 const makeAllow = (layout, externals) => {
   const WANT = { call: 'service', db: 'schema', cache: 'cache', publish: 'topic', on: 'service', schedule: 'service' }
   const FROM_KIND = { on: 'topic', schedule: 'schedule' }
+  // the nodes a call to `name` with this op may reach, or null when the name is not a part of the right kind
   const targetsOf = (name, op) => {
     if (op === 'external') return externals.has(name) ? layout.sinks : null
     const nodes = layout.byStem.get(name)

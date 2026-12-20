@@ -1,9 +1,5 @@
-// Correct designs that differ from the reference (JUDGE.md 8.4): every one a problem lists in CORRECT is Accepted
-// Why this test exists: the judge never forces one answer. A problem's tests and caps could quietly come to accept only the reference's way (random codes, two kinds of
-// server, a cache-aside cache), so each problem keeps designs that choose differently (a counter for the codes, one server with a write-through cache, folders and
-// helper files), and CI keeps all of them Accepted whenever a judge file, a cap or the judge itself changes.
-// Why a file of its own: the designs run in a process of their own. (A run of every calibration design in one process met a crash inside Node's own JIT compiler,
-// in Pyodide's call bridge, with no change to the judge; a separate process runs them as they run alone.)
+// Correct designs that differ from the reference (JUDGE.md 8.4): every one a problem lists in CORRECT must be Accepted.
+// Why: the judge must not force one answer; this catches tests or caps that quietly accept only the reference's way (random codes, a cache-aside cache, one kind of server).
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('path')

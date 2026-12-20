@@ -1,5 +1,5 @@
-// controller: the signed-in reader's workspace (the written answer, the canvas and the files) for one problem
-// Checks the request, answers in the page's JSON shape and ticks the problem attempted; the database side is in repositories/workspaceRepo.js. Used by routes/me.js.
+// controller: the signed-in reader's workspace (the written answer, the canvas and the files) for one problem.
+// Checks the request, answers in the page's JSON shape and ticks the problem attempted; the database side is repositories/workspaceRepo.js. Used by routes/me.js.
 const workspaceRepo = require('../repositories/workspaceRepo')
 const Progress = require('../models/Progress')
 const { MAX_ANSWER_LENGTH } = require('../models/Workspace')
@@ -17,6 +17,7 @@ const answerJson = (a) => {
   const { text = '', version = 0, updatedAt = null } = a || {}
   return JSON.stringify({ text, version, updatedAt })
 }
+// the canvas half is spliced the same way: the stored text goes in as is, and the files half reuses this function
 const canvasJson = (c) => {
   const { doc = null, version = 0, updatedAt = null } = c || {}
   return `{"doc":${doc === null ? 'null' : doc},"version":${version},"updatedAt":${JSON.stringify(updatedAt)}}`
@@ -27,6 +28,7 @@ const filesJson = (f) => canvasJson(f)
 // the same shape for GET and for the 409 body, so the page needs one parser for "the current copy"
 const workspaceJson = (row) => (row ? `{"answer":${answerJson(row.answer)},"canvas":${canvasJson(row.canvas)},"files":${filesJson(row.files)}}` : 'null')
 
+// the body is already JSON text, so it is sent as is with the JSON type; res.json would stringify it a second time
 const sendJson = (res, status, json) => res.status(status).type('application/json').send(json)
 
 // each rule names its field, so an autosave failure tells the page what to fix
@@ -112,6 +114,7 @@ const createWorkspaceController = (problemStore, lookup) => {
   const putCanvas = putDocument('canvas', (canvas) => validateCanvas(canvas, lookup))
   const putFiles = putDocument('files', validateFiles)
 
+  // the answer is plain text with its own length limit, so it skips putDocument's validators; the version check and the save are the same
   const putAnswer = async (req, res) => {
     const { answer, version } = req.body || {}
     if (typeof answer !== 'string') return res.status(400).json({ error: 'answer must be a string' })

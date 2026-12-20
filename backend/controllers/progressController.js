@@ -1,4 +1,5 @@
-// controller: the signed-in reader's ticks on articles and problems
+// controller: the signed-in reader's ticks on articles and problems, plus the judge's Accepted marks beside them (JUDGE.md 9.2).
+// Used by routes/me.js (GET and PUT /v1/me/progress...); the marks are read through services/accepted.js.
 const Progress = require('../models/Progress')
 const { STATUSES } = require('../models/Progress')
 const { signedOutAfterWrite } = require('../services/accountDeletion')

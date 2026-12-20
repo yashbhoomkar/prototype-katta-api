@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 7.1 fixes the order in which stages give a verdict, and 7.2 fixes what may be shown of a
-// hidden test: only its title, as one combined outcome, whatever went wrong in it, because the reader's code can choose how
-// it fails on a given input. Both rules are about turning the stage results into one answer, so they live together, apart
-// from running anything. Pure functions of the results (no Python, no Node-only APIs), shared by the browser and the server.
+// Turns the stage results into one verdict: the stage order of JUDGE.md 7.1, and 7.2's rule that a hidden test shows only its title as one combined outcome.
+// Used by judge.js; pure functions, shared by the browser and the server.
 const C = require('./constants')
 const { firstOf, fileOf, folderOf } = require('./parts')
 
@@ -20,10 +18,12 @@ const VERDICT_OF_STATUS = {
   aborted: 'Judge Error'
 }
 
+// the one wording of a cut-off by the time limit, shared by Time Limit Exceeded and Judge Timeout so the reader gets the same advice
 const TIMEOUT_MESSAGE = 'cut off by the time limit; long built-in work on big data is the usual cause'
 
 // the last frame of a traceback ("order_service.py:14"), which is where the reader's code stopped
 const lastFrame = (traceback) => (traceback && traceback.length ? traceback[traceback.length - 1] : null)
+// the place a failure is shown at, or nothing when the traceback has no frame
 const where = (frame) => (frame ? ` (${frame.file} line ${frame.line})` : '')
 
 // Did this scenario fail? Anything but completed, or a completed one that broke the wiring (JUDGE.md 5.2). Skipped ones never ran.
@@ -38,6 +38,7 @@ const visibleFailure = (res, test, limits, layout) => {
   const stepIndex = res.failedStep === null || res.failedStep === undefined ? null : res.failedStep
   const e = res.error || {}
   const rec = stepIndex === null ? null : res.steps[stepIndex]
+  // the failure record: each case below adds the fields of its own status
   const out = { step: stepIndex === null ? null : stepIndex + 1 }
   switch (res.status) {
     case 'wrong_answer':
@@ -80,6 +81,7 @@ const runtimeWiringError = (layout, v, res) => {
   // a handler or a schedule is declared in a file: the service for @on, the scheduler's file for a schedule; a call is made by the file that makes it
   const part = v.op === 'on' ? v.to : v.from
   const entry = fileOf(layout, part)
+  // the traceback frames of the failing call, to find where in the part's own files the call was made
   const frames = (res.error && res.error.traceback) || []
   // Why any file of the part's folder: a helper runs as the part that imported it (JUDGE.md 3.4), so the call may stand in one, and the line shown is the helper's
   const folder = folderOf(entry)
@@ -126,6 +128,7 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, sc
   const byId = new Map(r.scenarios.map((s) => [s.id, s]))
   const vis = visible.map((test) => ({ test, res: byId.get(test.id) }))
   const hid = hidden.map((test) => ({ test, res: byId.get(test.id) }))
+  // a visible test passes when it completed and broke no wiring rule
   const passedVisible = (x) => x.res && x.res.status === 'completed' && !(x.res.violations && x.res.violations.length)
   const passed = vis.filter(passedVisible).length
 
@@ -146,6 +149,7 @@ const buildResult = ({ r, mode, visible, hidden, layout, hints, options = {}, sc
     return { ...base, status: 'failed', verdict: VERDICT_OF_STATUS[res.status] || 'Runtime Error', message, failure, lines: res.lines, ...(log && { log }) }
   })
 
+  // the shape every verdict of the run stage shares, so each branch below only says what differs
   const out = (verdict, extra = {}) => ({ verdict, stage: 'run', message: null, passed, total, hiddenPassed: false, results, hints, ...extra })
 
   // 2. a call that broke the wiring in any visible test: Wiring Error outranks the other test failures (JUDGE.md 7.1)

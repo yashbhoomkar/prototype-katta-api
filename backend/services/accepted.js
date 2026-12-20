@@ -1,4 +1,5 @@
 // service: the Accepted marks and the judge's convenience tick (JUDGE.md 9.2, 13). Accepted is read from the submissions, never stored on the reader's tick.
+// Used by controllers/progressController.js (the marks on the progress reads) and services/judgeQueue.js (the tick when a result is written).
 const Submission = require('../models/Submission')
 const Progress = require('../models/Progress')
 const { signedOutAfterWrite } = require('./accountDeletion')
@@ -15,6 +16,7 @@ const GROUP_MARKS = {
 }
 // the verdicts that pass the design half (JUDGE.md 5.7, 9.2)
 const HLD_VERDICTS = ['Design Accepted', 'Accepted']
+// one grouped row as a mark: the earliest clean Accepted if there is one, else the earliest of any kind, marked assisted
 const markOf = (r) => ({ at: r.cleanAt || r.at, assisted: !r.cleanAt })
 
 // returns { at: Map slug -> time, assisted: Set of slugs }, where assisted holds the problems whose every Accepted was solved with the solution, so the page can say

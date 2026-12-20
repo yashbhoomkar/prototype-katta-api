@@ -1,4 +1,5 @@
-// controller: the signed-in reader's submissions of one problem (JUDGE.md 6.1, 9.2, 10)
+// controller: the signed-in reader's submissions of one problem (JUDGE.md 6.1, 9.2, 10): checks the body, enforces the quotas, queues the row, reads results back.
+// Used by routes/me.js (POST and GET /v1/me/problems/:slug/submissions); the queue itself is services/judgeQueue.js.
 const Submission = require('../models/Submission')
 const { CLIENT_ID_REGEX, MAX_WAITING, MAX_PER_PROBLEM } = require('../models/Submission')
 const { validateCanvas } = require('../models/Canvas')
@@ -6,7 +7,9 @@ const { validateFiles } = require('../models/Files')
 const { tooMany, createQuota } = require('../middleware/rateLimit')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
 
+// a submission id in the URL must look like a Mongo ObjectId, so a bad one is a 404 and never reaches the database as a CastError (a 500)
 const OBJECT_ID = /^[0-9a-f]{24}$/i
+// the two quota windows of JUDGE.md 13, in milliseconds for createQuota
 const MINUTE_MS = 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 // a hint for the page's retry timer, in seconds: how long a full waiting room usually takes to drain (a run is a few seconds, JUDGE.md 6)

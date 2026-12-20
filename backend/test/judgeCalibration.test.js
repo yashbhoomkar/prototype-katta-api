@@ -1,7 +1,5 @@
-// Calibration of the two real judge files (JUDGE.md 8.4, step 5): content/judges/*.json judged against designs known to be right and known to be wrong
-// Why this test exists: a judge file with a cap that is too tight rejects a good design, one that is too loose accepts a bad one, and a hidden test nobody can fail
-// guards nothing; so every problem ships a reference design, the starting design and wrong designs with the verdict and test each must get, and CI keeps all of
-// them true whenever a judge file, a cap or the judge itself changes.
+// Calibration of the real judge files (JUDGE.md 8.4): content/judges/*.json judged against the reference, the starting design and wrong designs, each with the verdict and test it must get.
+// Why: a cap too tight rejects a good design, one too loose accepts a bad one, so CI keeps every design's verdict true when a judge file, a cap or the judge changes.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('path')
@@ -24,6 +22,7 @@ const PROBLEMS = [require('./calibration/orderStatus'), require('./calibration/r
 const judgeOf = (slug) => structuredClone(judgeStore.bySlug.get(slug).data)
 // the scale tests the judge runs: the file's own, or the generic five when it has none (JUDGE.md 8.9)
 const stress = (judge) => scaleOf(judge).find((t) => t.kind === 'stress')
+// the id of the test that decided a verdict, or undefined when none did, to compare with the one a wrong design must fail
 const failedId = (r) => (r.failed ? r.failed.id : undefined)
 
 // the reference canvas with a wrong design's change applied

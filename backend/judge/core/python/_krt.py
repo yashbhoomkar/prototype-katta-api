@@ -1,7 +1,6 @@
-# _krt: the runtime that loads reader files, runs their functions and counts their lines.
-# Why this module exists: everything the judge needs from Python in one place, so the boundary with JavaScript is a
-# single function (`dispatch`) and a single bridge (JUDGE.md 6): begin a submission, compile the files once, start a
-# scenario in a fresh world, load a file as a module, run one function, and count the lines of reader code only.
+# _krt: the runtime that loads reader files, runs their functions and counts their lines of reader code only.
+# Everything the judge needs from Python sits behind one function (`dispatch`) and one bridge (JUDGE.md 6): begin a submission, compile the files once,
+# start a scenario in a fresh world, load a file as a module, run one function. Called by judge/core/pyinit.js through the Python host.
 import sys
 import types
 import ast
@@ -19,6 +18,7 @@ TOOL = 3
 # The names a file may not take (JUDGE.md 6.1 "Reader files can't shadow the harness"): the harness, katta, contract,
 # the allowed standard-library modules, and the modules that are blocked, so a file name can never be confused with one.
 RESERVED = frozenset(_kviews.IMPORTABLE | {'user', 'harness', 'builtins', 'sys', 'os', 'socket', 'subprocess', 'importlib', 'js', 'pyodide', 'pyodide_js', 'ctypes', 'ast', 'io', 'time', 'string', 'copy', 'secrets', 'abc', 'types', 'inspect', 'traceback'})
+# every reader module is user.c<copy>.<part>, so one prefix finds and unloads all of a copy's modules
 MODULE_PREFIX = 'user.c'
 
 
@@ -32,6 +32,7 @@ class _Exceeded(BaseException):
 # Why sys.monitoring with local events: a LINE event is switched on only for the code objects of reader files, so the
 # harness and the standard library run at full speed ("a trace hook installed only on frames of the reader's modules").
 
+# the line counters: _n counts the whole submission, _limit is the nearest budget (the scenario's or the submission's), _tripped says which one was passed
 _n = 0  # lines executed by reader code, for the whole submission
 _limit = 1 << 62  # the nearest budget: the scenario's or the submission's
 _scen_abs = 1 << 62
@@ -40,6 +41,7 @@ _lines_per_scenario = 200000
 _tripped = None  # 'scenario' or 'submission' once a budget is passed
 
 
+# records which budget was passed the first time only, so a later trip cannot change which limit is reported
 def _trip():
     global _tripped
     if _tripped is None:
@@ -47,6 +49,7 @@ def _trip():
     raise _Exceeded()
 
 
+# called by sys.monitoring for each line of reader code only; kept minimal because it runs for every line
 def _on_line(code, line):
     global _n
     _n += 1
@@ -54,6 +57,7 @@ def _on_line(code, line):
         _trip()
 
 
+# switches the line event on for a code object and every function nested in it, so no reader line escapes the count
 def _watch(code):
     mon.set_local_events(TOOL, code, mon.events.LINE)
     for c in code.co_consts:
@@ -75,16 +79,19 @@ def init(bridge):
     sys.setrecursionlimit(400)
 
 
+# state of one submission, reset by begin_submission
 _files = {}  # 'order_service.py' or 'link_server/routes.py' -> compiled code object
 _parts = {}  # part name -> kind
 _entries = {}  # part name -> the path of its entry file (a part that did not say has '<name>.py')
 
 
+# the nearest budget wins, so the scenario's limit and the submission's are one comparison per line
 def _set_limit():
     global _limit
     _limit = min(_scen_abs, _sub_abs)
 
 
+# starts a submission: resets the counters and the state shared with the engine, and builds the problem's record types once
 def begin_submission(p):
     global _scen_abs, _sub_abs, _lines_per_scenario, _tripped, _n
     _kviews.FIXED_SEED = p['seed']
@@ -114,6 +121,7 @@ def begin_submission(p):
 GUARD_NAME = '$guard'
 
 
+# rewrites every attribute write or delete `a.b = x` into one on `$guard(a)`, so the runtime guard (see _kviews.guard) sees what is written to
 class _StoreGuard(ast.NodeTransformer):
     def visit_Attribute(self, node):
         self.generic_visit(node)
@@ -186,6 +194,7 @@ def _unload(parts=None):
             del sys.modules[k]
 
 
+# a scenario starts from nothing the last one left: modules, library caches, SDK state and counters are all reset
 def begin_scenario(p):
     global _scen_abs, _tripped
     _unload()
@@ -199,6 +208,7 @@ def begin_scenario(p):
     return {}
 
 
+# a restart: drops the modules of the restarted parts and whatever the SDK and the libraries cached, so nothing survives it (JUDGE.md 5.3)
 def unload(p):
     _unload(set(p['parts']))
     _kviews.reset_library_caches()
@@ -255,6 +265,7 @@ def _load_helper(ctx, name):
 _kviews.HELPER_LOADER = _load_helper
 
 
+# imports a part's entry file as a module of one copy and reports what it defines and declares
 def _load(run):
     part = run['part']
     copy = run['copy']
@@ -286,6 +297,7 @@ def _load(run):
     return {'functions': functions, 'handlers': load.handlers, 'tables': load.tables, 'caches': load.caches, 'topics': load.topics, 'schedules': load.schedules}
 
 
+# calls one function of a loaded part with the arguments of the step, converted to the contract's types
 def _invoke(run):
     modname = MODULE_PREFIX + str(run['copy']) + '.' + run['part']
     module = sys.modules.get(modname)
@@ -301,7 +313,7 @@ def _invoke(run):
     sig = run.get('sig')
     if sig:
         # Why the rest is passed on as it came: zip() stops at the shorter list, so an argument beyond the contract's
-        # signature was silently dropped and the function ran with fewer arguments than the test sent. Passing it on
+        # signature would be silently dropped and the function would run with fewer arguments than the test sent. Passing it on
         # lets the function itself accept it or raise the TypeError its own signature gives.
         n = len(sig)
         args = [_ksdk._convert(a, t, _kviews.CONTRACT_TYPES) for a, t in zip(args[:n], sig)] + args[n:]
@@ -312,6 +324,7 @@ def _invoke(run):
     return fn(*args)
 
 
+# traceback frames of reader files only, as data for the verdict
 def _frames(tb):
     # Why only reader frames: the Python traceback shown to a reader names their files and lines, never the harness's
     out = []
@@ -325,8 +338,8 @@ def _frames(tb):
 
 def _safe_str(x):
     # Why every str() of a reader object is guarded: a reader exception (or message object) may define a __str__ that
-    # raises or loops forever. Unguarded, that escaped _execute and the whole submission failed with judge_failed instead
-    # of giving a verdict. A line-budget trip inside it is swallowed here on purpose: _tripped is already set, so
+    # raises or loops forever. Without the guard that would escape _execute and fail the whole submission with judge_failed
+    # instead of giving a verdict. A line-budget trip inside it is swallowed here on purpose: _tripped is already set, so
     # _execute still reports the line limit verdict (JUDGE.md 5.3).
     try:
         return str(x)[:1000]
@@ -334,6 +347,7 @@ def _safe_str(x):
         return '<exception str() failed>'
 
 
+# turns an exception of the reader's code into the data the verdict shows: a UserError by its code, anything else by type, message and own frames
 def _describe(e):
     if isinstance(e, _ksdk.UserError):
         # Why BaseException: e.code can be a reader object whose repr/json conversion misbehaves, same risk as _safe_str
@@ -374,6 +388,7 @@ def _execute(run):
     return '{"t":"returned","ok":true,"lines":' + str(_n) + ',"value":' + text + '}'
 
 
+# the methods JavaScript may call; anything else is a KeyError, so the bridge cannot reach a private function
 _METHODS = {
     'begin_submission': begin_submission,
     'compile': compile_files,

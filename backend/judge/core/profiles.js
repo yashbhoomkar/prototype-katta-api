@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.4 turns what each function did in the correctness tests (the trace) into a profile, the load it puts on every
-// part per call, and 5.4 also says how a cache's own settings limit the hit ratio the scale stage may use. Both are pure functions of the scenario
-// results, the problem's judge file and what the reader's files declared, so they live apart from running anything and are shared by the browser and
-// the server. Computed once per submission (JUDGE.md 5.5: "compute profiles once, not per pass").
+// Profiles (JUDGE.md 5.4): turns the correctness traces into the load each function puts on every part per call, and applies a cache's own settings to the hit ratio.
+// Computed once per submission by scaleStage.js; pure functions, shared by the browser and the server.
 const { SCAN_COST } = require('./constants')
 
 // the key of a profiled class: a contract function is its name; a handler and a scheduled function are told apart by kind, because the same
@@ -24,6 +22,7 @@ const EVENT_KIND = { call: 'call', db_read: 'read', db_write: 'write', cache_get
 const collect = (results) => {
   const classes = new Map()
   const caches = new Map()
+  // one record per cache, made the first time a trace mentions it
   const cacheFact = (name) => {
     let f = caches.get(name)
     if (!f) caches.set(name, (f = { gets: 0, sets: 0, minSetTtl: null }))
@@ -167,6 +166,7 @@ const hitRatios = (raws, functions, settings, facts) => {
   }
   // per cache: the size factor, and the TTL it lives by; both are the cache's own, so they are worked out once per cache and not per function
   const per = new Map()
+  // the factors of one cache, memoised: every function that goes through the cache needs them
   const cacheFactors = (cache) => {
     let p = per.get(cache)
     if (p) return p

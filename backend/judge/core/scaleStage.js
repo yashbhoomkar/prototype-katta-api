@@ -1,7 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.4 to 5.6 turn the correctness stage's traces into profiles, the profiles and the canvas into the scale model, the model
-// into the load, stress and failure results and the review hints. Each step has its own file (profiles, scale, scaleTests, review); this is the one place that
-// wires them in the order the spec fixes, so judge.js (and so Run and Submit) cannot do it two ways. Pure functions of the scenario results.
+// Wires the scale stage in the order JUDGE.md 5.4 to 5.6 fix: profiles, the scale model, the load, stress and failure tests, the review hints.
+// One place for it so judge.js (code judge) and hld.js (design judge) cannot do it two ways; pure functions of the scenario results.
 const { collect, chooseProfiles, mergeCacheFacts, hitRatios } = require('./profiles')
 const { buildScale } = require('./scale')
 const { runScaleTests } = require('./scaleTests')
@@ -74,6 +73,7 @@ const scaleFromProfiles = ({ raws, facts, visibleRaws = null, visibleFacts = nul
   // Why built on demand and kept: a chaos test that kills a cache node needs the design with a lower hit ratio, which changes the profiles' miss costs, so it is a
   // second model; only a design that has such a test and such a cache ever pays for it, and each distinct set of factors is built once
   const cold = new Map()
+  // the model with some caches cold, memoised by which caches, because several failure tests ask for the same one
   const coldModel = (factors) => {
     const key = [...factors].map(([k, v]) => `${k}:${v}`).sort().join(';')
     if (!cold.has(key)) cold.set(key, modelOf({ ...common, raws, facts, cold: factors }))

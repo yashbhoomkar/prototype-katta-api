@@ -1,7 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.3 says every scenario starts from "a fresh world": empty stores, caches and
-// topics, the clock at its start, the id seed reset. One object that owns all of it, built anew per scenario, makes
-// that rule impossible to forget: there is nothing to reset, only a new World.
+// The fresh world of one scenario (JUDGE.md 5.3): empty stores, caches and topics, the clock at its start, the id seed reset.
+// Built anew per scenario, so there is nothing to reset and nothing to forget. Created by engine.js.
 const { Clock } = require('./clock')
 const { IdGenerator } = require('./ids')
 const { Store } = require('./stores')
@@ -13,6 +12,7 @@ const { FIXED_SEED, TRACE_LIMIT, PART_TIMEOUT_MS } = require('./constants')
 // the file a part's code is in, for a message: its entry file (`link_server/routes.py`), or `<name>.py` for a part that did not say
 const fileOfPart = (part) => part.file || `${part.name}.py`
 
+// everything a scenario can change (stores, caches, topics, clock, ids) in one object, so a new World is a full reset
 class World {
   // parts: Map name -> { name, kind: service|store|cache|topic|schedule|external, store?, mode?, copies?, mock? }
   constructor(parts) {
@@ -101,7 +101,7 @@ class World {
     }
   }
 
-  // the services that define a function, in name order; a contract function must have exactly one (checked in step 2)
+  // the services that define a function, in name order; a contract function must have exactly one (checked by the compile stage)
   servicesDefining(fn) {
     return [...this.functions].filter(([, fns]) => fns.has(fn)).map(([name]) => name).sort()
   }
@@ -117,7 +117,7 @@ class World {
     by[op] = (by[op] || 0) + 1
   }
 
-  // what each function did, per call (JUDGE.md 5.4): step 3 builds the profiles from this list
+  // what each function did, per call (JUDGE.md 5.4): the scale stage builds the profiles from this list
   record(event) {
     if (this.trace.length >= TRACE_LIMIT) this.traceDropped += 1
     else this.trace.push(event)

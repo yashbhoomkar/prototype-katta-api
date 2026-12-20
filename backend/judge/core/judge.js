@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5 says Run and Submit are the same code. This is that code: one function that takes
-// the problem's judge, the reader's canvas and files and a mode, runs the stages in order (compile, wiring, correctness)
-// and returns the verdict. It lives in core/ so the browser's Run and the server's Submit cannot differ; the host (the
-// Python side) is passed in, because it is the one thing that differs between them.
+// judgeDesign: Run and Submit are the same code (JUDGE.md 5): it takes the judge file, the canvas, the files and a mode, runs compile, wiring, correctness and scale in order and returns the verdict.
+// Used by judge/runner/job.js (Submit) and by the browser (Run); the Python host is passed in because it is the one thing that differs.
 const { judgeSubmission } = require('./submission')
 const { buildLayout, makeAllow, engineParts } = require('./parts')
 const { classifyParts } = require('./compile')
@@ -110,6 +108,7 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
   const routes = new Map()
   const skip = new Set()
   let unwritten = null
+  // runs once the compile stage has produced its facts: stops the run on an error that still counts, and records which endpoints and tests a partial run skips (JUDGE.md 5.8)
   const afterCompile = (compile) => {
     const c = checkCompiled({ compile, layout, cls, extra, judge, sources, allow, externals, endpoints, partial })
     unwritten = c.unwritten

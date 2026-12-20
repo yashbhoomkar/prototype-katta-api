@@ -1,6 +1,5 @@
-// Tests of the pieces of the judge's step 3 on their own (JUDGE.md 5.4, 5.5, 5.6): profiles from a trace, the problem's hit ratio, the review hints,
-// the shared simulator model, the routing of one pass and the bands. They need no Python: a trace is plain data, so each rule is pinned with a trace
-// written by hand, and the end-to-end verdicts live in judgeScale.test.js
+// Tests of the pieces of the scale stage on their own (JUDGE.md 5.4 to 5.6): profiles from a trace, the hit ratio, review hints, the shared model, routing of a pass, bands.
+// No Python: a trace is plain data, so each rule is pinned with a hand-written trace; the end-to-end verdicts are in judgeScale.test.js.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const C = require('../judge/core/constants')
@@ -13,8 +12,11 @@ const { buildLayout } = require('../judge/core/parts')
 const { lookup } = require('./fixtures/ordersDesign')
 
 // a scenario result as the engine returns it: the runs of profiled kinds and the trace events of everything the code did
+// a profiled run as the engine records it
 const run = (root, kind, part, fn, ok = true) => ({ root, kind, part, fn, ok })
+// a trace event; the function is `f` unless a test says otherwise
 const ev = (root, part, op, target, extra = {}) => ({ root, part, fn: 'f', op, target, ...extra })
+// a scenario result as scaleStage reads it: its runs, its trace and what the reader's files declared
 const scenario = (runs, trace, declared) => ({ runs, trace, ...(declared && { declared }) })
 
 // ---- profiles (JUDGE.md 5.4) ----
@@ -93,7 +95,9 @@ const FUNCTIONS = [
   { name: 'b', hitRatio: 0.5, workingSet: 3000, ttlFullSeconds: 100 },
   { name: 'plain' }
 ]
+// raw profiles of functions that read the cache `c` once and miss once
 const rawsReading = (...names) => new Map(names.map((n) => [n, { cget: new Map([['c', { gets: 1, misses: 1 }]]) }]))
+// what the traces say about the cache `c`: gets, sets and the shortest TTL it was set with
 const facts = (gets, sets, minSetTtl = null) => new Map([['c', { gets, sets, minSetTtl }]])
 
 // Intent: the ratio is the problem's, scaled down by a cache too small for the working sets sharing it and by a TTL shorter than the data stays useful

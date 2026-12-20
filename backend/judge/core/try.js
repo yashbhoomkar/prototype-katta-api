@@ -1,9 +1,6 @@
 'use strict'
-// Why this file exists: the page's "Try an endpoint" panel (JUDGE.md 5.9) lets a reader send a request to the endpoints they have written, advance the clock,
-// empty the caches and restart the services, and see what each request did and which parts it went through. It is not a test and never a verdict, so it
-// is not judge.js: it compiles and checks the files the same way (partial.js, so endpoints not written do not block the ones that are), then replays the
-// whole list of steps in a fresh world, with the scenario runner's own clock, fault and call code. Stateless on purpose: the page sends every step of the
-// session each time, so the same steps always give the same answers. The browser runs this; the server never does.
+// "Try an endpoint" (JUDGE.md 5.9): replays a session of requests, clock moves and faults in a fresh world and says what each did. Never a verdict.
+// Runs in the browser only (the page sends every step each time, so it is stateless); it compiles through partial.js and reuses scenario.js's fault and call code.
 const { Engine } = require('./engine')
 const { ScenarioRunner } = require('./scenario')
 const { buildLayout, makeAllow, engineParts, pathTo, firstOf, fileOf } = require('./parts')
@@ -14,11 +11,14 @@ const { parseDuration } = require('./clock')
 
 // the most steps one session may have; the page sends all of them every time
 const MAX_STEPS = 50
+// the kinds of step a session may have; a step with none of them is refused
 const KINDS = ['request', 'advance', 'fault', 'restart']
+// the faults a Try session may inject (a smaller set than a test's)
 const FAULTS = ['flush_caches']
 
 // "name: type" -> "type" and "name" (JUDGE.md 8.1)
 const typeOfParam = (p) => p.slice(p.indexOf(':') + 1).trim()
+// the parameter name of a "name: type" text, to match the form's fields with the function's parameters
 const nameOfParam = (p) => p.split(':')[0].trim()
 
 // Why a throw: a list of steps that is not one is a bug in the page, not something the reader typed (as judgeDesign does for a wrong `mode`)

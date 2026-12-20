@@ -1,5 +1,5 @@
 // Tests of "Try an endpoint" (JUDGE.md 5.9): a session of requests, clock moves and faults replayed in a fresh world, shown to the reader and never a verdict.
-// Why they run real Python: what a request does (which parts it touches, what it raises) is only known by running the reader's code in the same engine Run uses.
+// They run real Python because what a request does is only known by running the reader's code in the engine Run uses.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { getHost } = require('./judgeKit')
@@ -12,7 +12,9 @@ const session = async (steps, changes = {}, { options, edit } = {}) => {
   if (edit) edit(canvas)
   return tryEndpoints(await getHost(), { judge: judgeFile(), canvas, files: url.files({ 'redirect_service.py': SERVER_REDIRECT, 'link_service.py': SERVER_LINKS, ...changes }), lookup: url.lookup, steps, options })
 }
+// a create_link request with working arguments; `extra` replaces one of them
 const create = (extra = {}) => ({ request: { endpoint: 'create_link', args: { url: 'https://example.com/a', alias: 'promo', expires_in_s: 0, idempotency_key: 'k1', ...extra } } })
+// an open_link request for a code
 const open = (code = 'promo') => ({ request: { endpoint: 'open_link', args: { code } } })
 
 // Intent: the basic story of a short link, with the route and the counts a reader needs to see where the time went

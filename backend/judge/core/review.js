@@ -1,7 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.6 lists the hints every result shows and says they never change the verdict. Most of them are facts about what the
-// visible tests made the code do (a scan, a call nobody waits for, a cache nobody reads), so they are read from the visible scenarios' traces only:
-// a hint taken from hidden inputs could carry them out (JUDGE.md 5.4, 5.5). Pure functions of the results, shared by the browser and the server.
+// The review hints every result shows (JUDGE.md 5.6): a scan, a call nobody waits for, a cache nobody reads. They never change the verdict.
+// Read from the visible scenarios' traces only, so a hint cannot leak a hidden input (5.4, 5.5). Used by scaleStage.js.
 const { classKey, partOf } = require('./profiles')
 
 // how many times busier one client's functions must be than another's for a service serving both to be called a split candidate (JUDGE.md 5.6)
@@ -101,6 +100,7 @@ const splitHints = (judge, raws, fileOf) => {
 const neverRanHints = (declared, raws, mode, fileOf) => {
   const hints = []
   const seen = new Set()
+  // one hint per (kind, service, function), and none when the hidden tests ran it, because the hint speaks only for the visible ones
   const note = (kind, service, fn, file) => {
     const key = classKey(kind, service, fn)
     const raw = raws.get(key)

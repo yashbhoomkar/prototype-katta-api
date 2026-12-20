@@ -1,6 +1,5 @@
-// Tests of a part written as a folder (JUDGE.md 3.4): `link_server/routes.py` is the part link_server, its other files are helpers, and one folder is one machine.
-// Why they run real Python: the import rule is part of the sandbox, and which file a name stands for is decided by the canvas and by Python together; every
-// design test runs a whole design through judgeDesign as Submit does, every sandbox test runs reader code through the real loader.
+// Tests of a part written as a folder (JUDGE.md 3.4): `link_server/routes.py` is the part link_server, its other files are helpers, one folder is one machine.
+// They run real Python because the import rule is part of the sandbox and which file a name means is decided by the canvas and Python together.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('path')
@@ -16,10 +15,12 @@ const url = require('./calibration/urlShortener')
 
 const contentRoot = path.join(__dirname, '..', '..', 'content')
 const judgeStore = loadJudges(path.join(contentRoot, 'judges'), loadProblems(path.join(contentRoot, 'problems'), loadArticles(path.join(contentRoot, 'articles'))))
+// a fresh copy of the real url-shortener judge file, so a test that edits it cannot change another's
 const judgeFile = () => structuredClone(judgeStore.bySlug.get('url-shortener').data)
 
 // ---- the url-shortener reference, rewritten as folders ----
 
+// where each of the reference's four files goes when its part becomes a folder
 const FLAT_TO_FOLDER = {
   'redirect_service.py': 'redirect_service/routes.py',
   'link_service.py': 'link_service/routes.py',
@@ -34,6 +35,7 @@ const canvas = (edit) => {
   if (edit) edit(c)
   return c
 }
+// the canvas node with this id
 const node = (c, id) => c.nodes.find((n) => n.id === id)
 
 // the two servers written with routes (the way readers will write them in folders)
@@ -63,6 +65,7 @@ def free_code(links):
         code = new_id()[3:11]
     return code
 `
+// a helper file of the redirect part: the expiry rule, moved out of routes.py
 const EXPIRY = `from katta import now
 
 
@@ -105,11 +108,15 @@ const folderFiles = (more = {}, base = { 'redirect_service/routes.py': ROUTES_RE
   for (const [k, v] of Object.entries(files)) if (v === null) delete files[k]
   return { language: 'python', files, notes: {} }
 }
+// the whole design with its helper files, which most design tests start from
 const withHelpers = (more = {}) =>
   folderFiles({ 'link_service/codes.py': CODES, 'redirect_service/expiry.py': EXPIRY, ...more }, { 'redirect_service/routes.py': HELPER_REDIRECT, 'link_service/routes.py': HELPER_LINKS })
 
+// one design through the same function Submit uses
 const run = (files, edit) => runDesign({ judge: judgeFile(), canvas: canvas(edit), files, lookup: url.lookup })
+// the error codes of a result, to assert which rules fired
 const codes = (r) => (r.errors || []).map((e) => e.code)
+// the errors of one code
 const ofCode = (r, code) => (r.errors || []).filter((e) => e.code === code)
 
 // Intent: the point of the feature: the reference written as one folder per part, with routes, is Accepted on Submit, hidden and scale tests included
@@ -246,6 +253,7 @@ test('a call with a name built at run time, in a helper, breaks the wiring at ru
 
 // ---- the sandbox: helpers inside the restricted Python ----
 
+// one service whose file is a folder entry, which the sandbox tests put helper files next to
 const PARTS = [{ name: 'svc', kind: 'service', file: 'svc/routes.py' }]
 const FILES = (routes, helpers = {}) => ({ 'svc/routes.py': routes, ...Object.fromEntries(Object.entries(helpers).map(([k, v]) => [`svc/${k}.py`, v])) })
 const go = (routes, helpers, steps = [{ call: 't' }], extra = {}) => judge({ files: FILES(routes, helpers), parts: PARTS, scenarios: [{ id: 's', steps }], ...extra })
@@ -260,6 +268,7 @@ const attempt = async (routes, helpers = {}, steps = [{ call: 't' }]) => {
   return bad ? { how: 'step', type: bad.error.type, message: bad.error.message } : { how: 'ok', value: sc.steps[sc.steps.length - 1].value }
 }
 
+// a helper that keeps state in a module variable, to show whether two copies share it
 const COUNTER = 'hits = []\n\n\ndef bump():\n    hits.append(1)\n    return len(hits)\n'
 
 // Intent: JUDGE.md 3.4: each copy of a part loads its own helpers, so two copies never share a helper's state; a wrong design that keeps state in a helper cannot pass by the copies sharing it
@@ -360,6 +369,7 @@ test('a flat file keeps its refusals: relative imports and other parts are refus
 
 // ---- escape routes through helpers: each must be refused, none may reach the real module ----
 
+// a helper the escape routes below import from, with names a reader must not reach
 const UTIL = { util: 'import json\nfrom katta import db\nsecret = 1\n_private = 2\n\n\ndef f():\n    return 1\n' }
 const ESCAPES = [
   ['the dunder dict of a helper', 'from . import util\n\n\ndef t():\n    return util.__dict__\n', 'compile'],

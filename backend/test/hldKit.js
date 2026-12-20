@@ -1,5 +1,5 @@
-// The reference solution's HLD profiles (JUDGE.md 5.7), shared by scripts/hld-profiles.js (which writes them) and test/judgeHld.test.js (which checks them).
-// Why one helper for both: the numbers the script stores and the numbers the test expects must come from the same run, or the drift check means nothing.
+// The reference solution's HLD profiles (JUDGE.md 5.7), shared by scripts/hld-profiles.js (writes them) and test/judgeHld.test.js (checks them).
+// One helper for both, so the stored numbers and the expected numbers come from the same run.
 const path = require('path')
 const { getHost } = require('./judgeKit')
 const { judgeDesign } = require('../judge/core/judge')
@@ -8,6 +8,7 @@ const { loadComponents } = require('../services/componentStore')
 const { loadSolution } = require('./calibration/kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', 'content', 'components.json')).lookup
+// the kinds of work a profile counts (the same list models/Judge.js checks), in the order the file is written
 const KINDS = ['read', 'write', 'cget', 'cset', 'publish', 'external']
 // two decimals: enough to tell 1.94 reads from 2, few enough that a rounding wobble in the traces doesn't rewrite every file
 const round = (x) => Math.round(x * 100) / 100

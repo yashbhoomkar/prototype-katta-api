@@ -1,4 +1,5 @@
-// model: one Submit of a reader's design (JUDGE.md 9.2). The collection is also the judge queue (JUDGE.md 6.1): a row is `queued`, then `running`, then `done`.
+// One Submit of a reader's design (JUDGE.md 9.2). The collection is also the judge queue (JUDGE.md 6.1): a row is `queued`, then `running`, then `done`.
+// Used by controllers/submissionController.js, services/judgeQueue.js and services/accepted.js.
 const mongoose = require('mongoose')
 
 // every verdict a submission can end with (JUDGE.md 7.1); one list so the result writer refuses an unknown word from the runner instead of storing it
@@ -87,7 +88,7 @@ submissionSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: {
 // Accepted row would be fetched whole, and a row carries a canvas and files of up to 640 KB
 submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1, solvedWithSolution: 1 })
 
-// the profile's recent-accepted list (GET /me/profile-stats): "newest accepted" walks it backwards and stops after ten, reading the index and ten rows. The heat map no longer uses it:
+// the profile's recent-accepted list (GET /me/profile-stats): "newest accepted" walks it backwards and stops after ten, reading the index and ten rows. The heat map does not use it:
 // it reads the userActivity counters (models/UserActivity.js), because these rows are trimmed to 50 per problem and would undercount
 submissionSchema.index({ userId: 1, createdAt: 1, verdict: 1 })
 

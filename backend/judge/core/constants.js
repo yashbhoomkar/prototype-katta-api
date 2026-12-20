@@ -1,9 +1,9 @@
 'use strict'
-// Why this file exists: every number that decides a verdict lives in one place, so the browser build and the server
-// build (the same core, JUDGE.md section 6) can never disagree about a limit.
+// Every number that decides a verdict (limits, caps, bands), in one place, so the browser and the server builds of the core (JUDGE.md 6) cannot disagree.
+// Required by nearly every file in judge/core, by judge/runner and by services/judgeQueue.js.
 
 // Counted limits (JUDGE.md 5.3). They are counted, not timed, so the verdict is the same on any machine.
-// Measured in step 1 with judge/measure.js (4 CPU build machine, Node 22, Pyodide 314.0.8, trace hook on), for the whole
+// Measured with judge/measure.js (4 CPU build machine, Node 22, Pyodide 314.0.8, trace hook on), for the whole
 // per-submission budget of 2,000,000 lines on a real worker with the supervisor split: plain arithmetic lines 0.5 s
 // (0.23 us a line), function-call lines 0.6 s, dict and list building lines 1.6 s, sort-and-format lines 3.1 s (1.5 us
 // a line); a line that is one SDK call through the supervisor costs 59 us, so those are bounded by the SDK call
@@ -58,7 +58,7 @@ const FIXED_SEED = 'katta-fixed-seed-1'
 // in every scenario and in every build.
 const CLOCK_START = 1767225600
 
-// How many events one scenario keeps for the trace (step 3 reads it). A cap so a loop cannot fill the supervisor's memory.
+// How many events one scenario keeps for the trace (the scale stage's profiles read it). A cap so a loop cannot fill the supervisor's memory.
 const TRACE_LIMIT = 50000
 
 // The scale stage (JUDGE.md 5.5, 7.3). A full scan costs as much as this many indexed reads: a teaching number, so a find() on a field with no index

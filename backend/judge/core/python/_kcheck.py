@@ -1,9 +1,6 @@
-# _kcheck: the restricted-Python checker (JUDGE.md section 5.1).
-# Why this module exists: reader code must not reach the interpreter's internals (sys, frames, other modules' state),
-# because that would let it switch off the line count, keep state where a restart does not clear it, or talk to the
-# harness. The rules are checked on the `ast`, before any reader code loads, and each one is a Compile Error that
-# names the file and the line. The operating system is the real boundary (JUDGE.md 6.1); this keeps honest code honest
-# and every escape route we learn of becomes a rule and a CI test.
+# _kcheck: the restricted-Python checker (JUDGE.md 5.1). It refuses code that reaches the interpreter's internals, on the `ast`, before any reader code loads.
+# Each rule is a Compile Error naming the file and line; _krt.compile_files calls it. The operating system is the real boundary (JUDGE.md 6.1): this keeps honest code honest,
+# and every escape route we learn of becomes a rule and a CI test (test/judgeEscape.test.js).
 import ast
 import re
 import string
@@ -26,6 +23,7 @@ _STRING_OK_IN = frozenset(['Literal', 'Annotated'])
 _BAD_NAMES = frozenset(['mro'])
 
 
+# the one form of super() the rules allow, so the clock subclass cannot be skipped by naming a class
 def _is_zero_arg_super(node):
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'super' and not node.args and not node.keywords
 
@@ -66,6 +64,7 @@ def import_refusal(who, target):
     return who + " cannot import " + target + ": parts talk over the network, not by import. Use " + reach.format(target) + " to reach it (it needs an arrow from " + who + ")."
 
 
+# one walk over the ast of one file; every rule adds an error with its place, and none stops the walk, so a file lists all its problems at once
 class _Checker(ast.NodeVisitor):
     # folder: the folder the file is in (JUDGE.md 3.4), or None for a flat file, which has no folder and so no relative import;
     # siblings: the stems of the other files of that folder; others: the names of the other parts, which a folder may not import
@@ -78,9 +77,11 @@ class _Checker(ast.NodeVisitor):
         # the `super` names that are the function of a zero-argument `super()` call; any other use of the name is out
         self.plain_super = set()
 
+    # the place is the node's own line and column, so a clicked error lands on the code
     def error(self, node, message):
         self.errors.append((getattr(node, 'lineno', 1), getattr(node, 'col_offset', 0) + 1, message))
 
+    # collects what is imported first because the attribute rule needs the names of the whole file, whatever order the file imports in
     def run(self, tree):
         # Names bound by an import anywhere in the file: JUDGE.md 5.1 forbids assigning to an attribute of one of them
         for node in ast.walk(tree):
@@ -95,6 +96,7 @@ class _Checker(ast.NodeVisitor):
 
     # ---- names ----
 
+    # a name that starts with __ is one of the interpreter's own; only __name__ and __doc__ may be read
     def _name_ok(self, name, node, ctx=None):
         if name.startswith('__'):
             if isinstance(ctx, ast.Load) and name in _READ_OK:
@@ -141,17 +143,20 @@ class _Checker(ast.NodeVisitor):
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
+    # global and nonlocal bind a name too, so they follow the same name rule as an assignment
     def visit_Global(self, node):
         for n in node.names:
             self._name_ok(n, node)
 
     visit_Nonlocal = visit_Global
 
+    # `except E as __x` binds a name, so it follows the name rule
     def visit_ExceptHandler(self, node):
         if node.name:
             self._name_ok(node.name, node)
         self.generic_visit(node)
 
+    # match patterns bind names too (as, star, mapping rest), so each follows the name rule
     def visit_MatchAs(self, node):
         if node.name:
             self._name_ok(node.name, node)
@@ -177,6 +182,7 @@ class _Checker(ast.NodeVisitor):
 
     # ---- imports ----
 
+    # the module path and an `as` name both follow the name rule; a folder file also gets the import rules
     def visit_Import(self, node):
         for a in node.names:
             if any(part.startswith('__') for part in a.name.split('.')):
@@ -204,7 +210,7 @@ class _Checker(ast.NodeVisitor):
         self.error(node, import_refusal(self.folder, target))
 
     def _absolute(self, module, node):
-        # Why only in a folder: a flat file keeps the message it always had (the import hook says the module is not allowed); a folder file is taught what to write instead
+        # Why only in a folder: a flat file gets the import hook's own message (the module is not allowed); a folder file is taught what to write instead
         if self.folder is None:
             return
         top = module.split('.')[0]
@@ -240,6 +246,7 @@ class _Checker(ast.NodeVisitor):
 
     # ---- attributes ----
 
+    # every attribute read, write or delete passes _attr_problem, and a write to an imported name's attribute is refused
     def visit_Attribute(self, node):
         problem = _attr_problem(node.attr, node.ctx, node.value)
         if problem:
@@ -250,6 +257,7 @@ class _Checker(ast.NodeVisitor):
             self._imported_target(node)
         self.generic_visit(node)
 
+    # `math.table["x"] = 1` changes a shared object through a subscript, so a store or delete is checked like an attribute
     def visit_Subscript(self, node):
         if isinstance(node.ctx, (ast.Store, ast.Del)):
             self._imported_target(node)
@@ -299,6 +307,7 @@ class _Checker(ast.NodeVisitor):
 
     # ---- annotations ----
 
+    # an annotation on an assignment is checked like any other (no strings)
     def visit_AnnAssign(self, node):
         self._annotation(node.annotation)
         self.generic_visit(node)
@@ -319,6 +328,7 @@ class _Checker(ast.NodeVisitor):
             self._annotation(child, in_literal)
 
 
+# the one entry the loader calls (_krt.compile_files): the folder facts decide which import rules apply
 def check_tree(tree, folder=None, siblings=frozenset(), others=frozenset()):
     # returns [(line, col, message), ...] sorted by position, so the first error shown is the first in the file
     return sorted(_Checker(folder, siblings, others).run(tree))

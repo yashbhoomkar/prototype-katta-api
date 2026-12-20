@@ -1,9 +1,5 @@
-# _kinfo: static facts about one reader file, read from the same `ast` the restricted-Python checker walked
-# (JUDGE.md sections 5.1 and 5.2).
-# Why this module exists: the compile stage (the shape each kind of file needs, the contract) and the static wiring
-# check (every SDK call with a literal name needs an arrow) both need to know what a file defines and which SDK calls it
-# makes. Python already parsed the file once for the checker, so the facts are read from that tree and handed to
-# JavaScript as plain data; nothing is parsed a second time, and JavaScript never has to understand Python syntax.
+# _kinfo: static facts about one reader file (what it defines, which SDK calls it makes), read from the `ast` the checker already walked (JUDGE.md 5.1, 5.2).
+# Handed to JavaScript as plain data, so the compile stage and the wiring check never parse Python; _krt.compile_files calls analyse().
 import ast
 
 # the SDK calls that need an arrow on the canvas (JUDGE.md 5.2), plus `on` (the arrow runs the other way)
@@ -12,11 +8,13 @@ _ARROW_CALLS = frozenset(['call', 'db', 'cache', 'publish', 'external', 'on'])
 _DECLARATIONS = frozenset(['Table', 'Cache', 'Topic', 'Every', 'key', 'index', 'unique'])
 # `app`, whose methods are the route decorators of a server written like a small FastAPI app (JUDGE.md 3.1)
 _ROUTING = frozenset(['app'])
+# every name of the SDK that changes what a file is: a call that needs an arrow, a declaration or the route object
 _KATTA_NAMES = _ARROW_CALLS | _DECLARATIONS | _ROUTING
 # the route decorators `app` has, as the HTTP method each one names
 _ROUTE_METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete': 'DELETE'}
 
 
+# only a string literal is a name that can be checked before anything runs; anything else is None, left to the engine
 def _literal_str(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
@@ -35,6 +33,7 @@ def _params(args):
 
 # the statements that run only when their condition says so; a declaration inside one may or may not run (JUDGE.md 8.5)
 _BRANCHING = tuple(t for t in (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With, ast.AsyncWith, ast.IfExp, getattr(ast, 'TryStar', None), getattr(ast, 'Match', None)) if t)
+# the statements whose body is a scope of its own, which the load-time walk does not enter
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
@@ -112,6 +111,7 @@ class _Binder(ast.NodeVisitor):
 
     visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _def
 
+    # a lambda is a scope of its own: only its defaults run in the enclosing one
     def visit_Lambda(self, node):
         for d in node.args.defaults + [k for k in node.args.kw_defaults if k is not None]:
             self.visit(d)
@@ -173,6 +173,7 @@ def _function_scope(node):
     return bound, frozenset(b.globals)
 
 
+# the facts of one file, read in one walk: what it defines, which SDK calls it makes and what it declares at load; analyse() hands them to JavaScript
 class _Info(ast.NodeVisitor):
     def __init__(self, tree):
         self.tree = tree
@@ -195,6 +196,7 @@ class _Info(ast.NodeVisitor):
         self.route_issues = []  # route decorators the compile stage must refuse: { kind: 'path' | 'scope' | 'async', method, line, col, what? }
         self._imports()
 
+    # which local names stand for SDK names, read from the top-level imports; a name the file binds some other way is dropped at the end
     def _imports(self):
         rebound = set()
         for node in self.stmts:
@@ -320,6 +322,7 @@ class _Info(ast.NodeVisitor):
         self.generic_visit(node)
         self.branched -= 1
 
+    # a lambda body runs only when called, so it is one level deeper and its parameters shadow SDK names inside it
     def visit_Lambda(self, node):
         self.depth += 1
         self.visit(node.args)
@@ -354,6 +357,7 @@ class _Info(ast.NodeVisitor):
         self._routes(node, False)
         self.generic_visit(node)
 
+    # SDK calls are recorded wherever they are (they need an arrow in any scope); declarations only when they run at load
     def visit_Call(self, node):
         s = self.sym(node.func)
         line, col = node.lineno, node.col_offset + 1
@@ -439,6 +443,7 @@ class _Info(ast.NodeVisitor):
         return isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name) and base.value.id in self.modules and base.attr == 'Table'
 
 
+# every branching statement counts a declaration inside it as "may or may not run", whatever kind of statement it is
 for _t in _BRANCHING:
     setattr(_Info, 'visit_' + _t.__name__, _Info._branch)
 

@@ -1,5 +1,5 @@
-// service: the judge queue (JUDGE.md 6.1). The queue is the `submissions` rows, not memory: this file hands rows to idle runner instances, writes their results,
-// and puts a row back when a runner fails, so a deploy or a runner crash loses nothing.
+// service: the judge queue (JUDGE.md 6.1). The queue is the `submissions` rows, not memory: it hands rows to idle runner instances, writes their results,
+// and puts a row back when a runner fails, so a deploy or a crash loses nothing. Created by server.js and used by controllers/submissionController.js.
 const crypto = require('node:crypto')
 const Submission = require('../models/Submission')
 const { toStored, judgeErrorStored } = require('./submissionResult')
@@ -14,12 +14,14 @@ const LEASE_MS = 2 * BACKSTOP_MS
 const WATCHDOG_MS = 15 * 1000
 // JUDGE.md 6.1: the second counted failure ends a submission as Judge Error; the third startup put-back does
 const MAX_ATTEMPTS = 2
+// a startup put-back counts as a restart, not a failure; the third one ends the row as Judge Error, so a row that crashes the API every time cannot loop
 const MAX_RESTARTS = 3
 // a busy runner answers `busy` at once; asking again straight away would spin, so the API tries again after a few seconds or when an instance reports a result
 const BUSY_RETRY_MS = 3000
 // after a failure the same instance is left alone for a moment, so a runner that is down is not hammered while a retry waits
 const FAILED_RETRY_MS = 2000
 
+// one id per hand-over (the attempt) and per API process; unguessable, so a late answer from an old attempt cannot match a new one
 const randomId = () => crypto.randomBytes(12).toString('hex')
 
 // the fields a hand-over sets and every put-back or end clears, so a stale answer can never match the row again
@@ -256,6 +258,7 @@ const createJudgeQueue = ({ instances, judgeStore, lookup, runner = callRunner, 
     }
   }
 
+  // ends the watchdog and the retry timer and cuts off every run in flight; used when the server shuts down and by tests
   const stop = () => {
     closed = true
     clearInterval(watchdog)

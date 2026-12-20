@@ -1,10 +1,6 @@
 'use strict'
-// Why this file exists: a problem's functions can be written two ways, as a plain function with the contract's name, or as a small
-// FastAPI-like server whose route decorators (@app.post("/links")) are the contract (JUDGE.md 3.1, 5.1). Which function serves which
-// contract function must be decided once: the static checks (compile.js), the wiring and reachability checks and the run all ask here,
-// so a function the compile stage accepts as serving create_link is the one the run calls, and everything downstream keeps using the
-// contract function's name as its id. Pure functions of the canvas layout, the facts Python read (python/_kinfo.py) and the judge file,
-// with no Python and no Node-only APIs, so the browser runs the same rule.
+// Which function serves which contract function when a problem's functions are written as FastAPI-style routes (JUDGE.md 3.1, 5.1).
+// Decided once here so the static checks (compile.js, partial.js) and the run agree; pure functions of the canvas layout, python/_kinfo.py's facts and the judge file.
 
 // "POST /links": how a route is named in a message and compared (the method is upper case)
 const keyOf = (method, path) => `${method} ${path}`
@@ -15,6 +11,7 @@ const shapeOf = (path) => path.replace(/\{[^}]*\}/g, '{}')
 // "p1: str" -> "p1"; the judge file's params are "name: type" texts (JUDGE.md 8.1)
 const paramName = (p) => p.split(':')[0].trim()
 
+// a contract function as the judge file declares it, for the error that says what is missing or different
 const signature = (fn) => `${fn.name}(${fn.params.join(', ')}) -> ${fn.returns}`
 
 // the error for a route decorator Python could not use (python/_kinfo.py route issues): the file, line and column of the decorator
@@ -65,6 +62,7 @@ const resolveEndpoints = (layout, info, judge, present = null) => {
     for (const issue of facts.routeIssues || []) errors.push(issueError(file, issue))
   }
   const functions = judge.functions || []
+  // only functions the judge file gives a route are endpoints; the rest stay plain functions
   const http = functions.filter((f) => f.http)
   const listed = new Set(http.map((f) => keyOf(f.http.method, f.http.path)))
   // a route the problem does not list is an error wherever it is written, and says what the reader may have meant

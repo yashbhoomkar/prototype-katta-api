@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.3.1 defines a scenario as a list of steps (call, deliver, advance, fault, ...).
-// This is the runner for them. It runs the steps and returns what happened as data (return values, exceptions as
-// structured data, SDK call counts per part), and checks the answers: the `expect` steps and the declared type of what a
-// contract function returns (JUDGE.md 5.3). Turning the results into a verdict is judge.js's job.
+// The scenario runner (JUDGE.md 5.3.1): runs a test's steps (call, deliver, advance, fault, expect...) and returns what happened as data.
+// Also checks the `expect` steps and the declared return types. Used by submission.js (Run and Submit) and try.js; turning results into a verdict is verdict.js.
 const C = require('./constants')
 const { parseDuration } = require('./clock')
 const { clone } = require('./values')
@@ -17,6 +15,7 @@ const REF = /^\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+|\[\d+\])*)$/
 // is checked when there was a result and cannot fail the test when there was none
 const NO_RESULT = Object.freeze({ noResult: true })
 
+// resolves a `$name.path` reference to a value remembered earlier in the scenario; an unknown name is a bug in the test, so it throws
 const lookup = (vars, text) => {
   const m = REF.exec(text)
   if (!m) return { found: false }
@@ -63,6 +62,7 @@ const failure = (out) => {
 // how a raised error is told to the reader: an HTTPException with its status, a UserError with its code
 const raised = (error) => (error.status === undefined ? `UserError(${JSON.stringify(error.code)})` : `HTTPException(${error.status}, ${JSON.stringify(error.code)})`)
 
+// what is recorded of an expected failure of a call, so a later step can still see its code and message
 const userErrorNote = (out, what) => ({ ...what, code: out.error.code, message: out.error.message })
 
 // how a failed run ends the scenario: a UserError is an answer the test can expect; everything else ends it
@@ -85,6 +85,7 @@ const requestOf = (step, args) => {
   return { label: `${http.method} ${label}`, status: http.status }
 }
 
+// runs the steps of one scenario against an engine and returns what happened as data; the verdict is built elsewhere
 class ScenarioRunner {
   // options.types: the problem's record types (judge file `types`), for the declared return type of contract functions
   constructor(engine, { types = null } = {}) {
@@ -101,7 +102,7 @@ class ScenarioRunner {
     }
   }
 
-  // Runs one scenario in a fresh world. The result carries everything step 2 and 3 need and nothing else.
+  // Runs one scenario in a fresh world. The result carries everything the later stages need and nothing else.
   async run(scenario) {
     const e = this.engine
     await e.freshWorld(!scenario.hidden)

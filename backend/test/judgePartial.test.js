@@ -1,5 +1,5 @@
-// Tests of partial runs (JUDGE.md 5.8): a Run of an lld judge whose problem lists its endpoints still runs the tests of the endpoints that are written, and says
-// which are not. Why they run real Python: whether a body is empty is read by Python from the ast, and the tests that can run depend on it.
+// Tests of partial runs (JUDGE.md 5.8): a Run of an lld judge still runs the tests of the endpoints that are written, and says which are not.
+// They run real Python because whether a body is empty is read from the ast, and which tests can run depends on it.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { getHost } = require('./judgeKit')
@@ -15,7 +15,9 @@ const go = async (changes = {}, { mode = 'run', phase = 'lld', canvas, edit } = 
   if (canvas) canvas(c)
   return judgeDesign(await getHost(), { judge: j, canvas: c, files: url.files(changes), mode, phase: phase === null ? undefined : phase, lookup: url.lookup })
 }
+// each endpoint as 'state passed/total', one string to compare
 const states = (r) => Object.fromEntries(r.endpoints.map((e) => [e.name, `${e.state} ${e.passed}/${e.total}`]))
+// the tests a partial run left out, sorted so the order of the file does not matter
 const skippedIds = (r) => r.results.filter((t) => t.status === 'skipped').map((t) => t.id).sort()
 
 // Intent: only the create endpoint is written; the one test that needs nothing else runs and passes, the rest wait, and the scale stage does not run

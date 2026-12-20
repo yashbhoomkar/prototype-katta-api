@@ -1,4 +1,4 @@
-// tests: the canvas validator (models/Canvas.js), a plain function with no database: one valid document, then one failing case per rule
+// tests: the canvas validator (models/Canvas.js), a plain function with no database: one valid document, then one failing case per rule.
 const { test } = require('node:test')
 const assert = require('node:assert')
 const { validateCanvas, MAX_NODES, MAX_GROUPS, MAX_EDGES } = require('../models/Canvas')
@@ -21,6 +21,7 @@ const valid = () => ({
   edges: [{ from: 'n1', to: 'n2', label: 'reads' }],
   view: { target: [0, 0, 0], dist: 30, yaw: 42, pitch: 32 },
 })
+// every case goes through the real validator with the real components, so a rule is tested the way the route uses it
 const check = (doc) => validateCanvas(doc, LOOKUP)
 
 // Intent: the error says where the problem is, so the page and the reader can find it

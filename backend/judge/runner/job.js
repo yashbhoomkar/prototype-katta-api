@@ -1,6 +1,6 @@
 'use strict'
-// Why this file exists: one judge job from start to finish on the runner: take a fresh worker, run the 30 s backstop
-// (JUDGE.md 5.3, 6.1), judge, and always throw the worker away.
+// One judge job on the runner (JUDGE.md 5.3, 6.1): take a fresh worker, race the 30 s backstop, judge, and always throw the worker away.
+// Used by judge/runner/server.js for each request from the API.
 const C = require('../core/constants')
 const { judgeSubmission } = require('../core/submission')
 const { judgeDesign } = require('../core/judge')
@@ -25,6 +25,7 @@ const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) =>
   const host = await pool.acquire()
   // JUDGE.md 5.3: 30 s of wall clock per submission, for what the counts cannot see; started when the worker is ready, so waiting for Pyodide never counts
   const timer = setTimeout(() => host.terminate('timeout'), backstopMs)
+  // the API closed its side (the run was cancelled, e.g. its reader's account was deleted), so the worker is stopped and the runner is free at once
   const onAbort = () => host.terminate('aborted')
   if (signal) {
     if (signal.aborted) onAbort()

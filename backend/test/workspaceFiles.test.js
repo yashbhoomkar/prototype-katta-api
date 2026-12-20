@@ -1,4 +1,4 @@
-// tests: PUT /v1/me/problems/:slug/workspace/files (the files half, JUDGE.md 9.1), the three-half workspace, and the files-half migration
+// tests: PUT /v1/me/problems/:slug/workspace/files (the files half, JUDGE.md 9.1), the three-half workspace, and the files-half migration.
 const { test } = require('node:test')
 const assert = require('node:assert')
 const Workspace = require('../models/Workspace')
@@ -7,19 +7,24 @@ const { validateFiles } = require('../models/Files')
 const { textProblem } = require('../models/rules')
 const { useDatabase, serveApp, signIn, call } = require('./helpers')
 
+// one app over the test database, with the routes this file tests
 const servers = useDatabase()
 const serve = () => serveApp(servers)
 
+// a problem that exists in the loaded content, because the workspace routes refuse unknown ones
 const SLUG = 'restaurant-search'
+// the URL of one half (or of the whole workspace) of a problem
 const route = (slug = SLUG, half = '') => `/problems/${slug}/workspace${half}`
 const saveFiles = (url, cookie, body, slug) => call(url, 'PUT', route(slug, '/files'), { cookie, body })
 const saveCanvas = (url, cookie, body) => call(url, 'PUT', route(SLUG, '/canvas'), { cookie, body })
 const saveAnswer = (url, cookie, body) => call(url, 'PUT', route(SLUG, '/answer'), { cookie, body })
 const get = (url, cookie) => call(url, 'GET', route(), { cookie })
+// the one stored workspace row, for tests that look at what is really in the database
 const rowOf = () => Workspace.findOne({}).lean()
 
 // a small valid files document; `extra` is merged into the files object so a test changes one thing
 const doc = (files = { 'api.py': 'def hello():\n    return 1\n' }, more = {}) => ({ language: 'python', files, ...more })
+// a canvas with one part, small and valid, so a test can change one field of it
 const canvas = () => ({ v: 1, nodes: [{ id: 'c1', component: 'client', pos: [0, 0, 0] }], groups: [], edges: [] })
 
 // Intent: a signed-out or cross-site request must never change anyone's code

@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 6.1 splits the judge into the reader's Python (the worker) and everything that
-// decides (the supervisor: the world, the call stack, the counts, the verdict-relevant checks). This is the
-// supervisor's side. It is plain JavaScript with no Node-only APIs, because in the browser the same code runs in the
-// same Web Worker as Pyodide (JUDGE.md 6.2) and on the server it runs in the main thread of the judge-runner.
+// The supervisor side of the judge (JUDGE.md 6.1): it owns the world, the call stack, the counts and every check, and answers each message the worker's Python sends.
+// Plain JavaScript with no Node-only APIs: in the browser it runs in the same Web Worker as Pyodide (JUDGE.md 6.2), on the server in the judge-runner's main thread.
 //
 // The protocol with Python is the "result or run-this" one of JUDGE.md 6.1: every message Python sends is answered
 // with a result, an error, or "run function f of part X with these arguments". Python runs it and sends back
@@ -32,10 +30,13 @@ const PROFILED_KINDS = new Set(['call', 'handler', 'schedule'])
 // Why checked: the line comes from the worker as data, and a forged message must not put anything but a file and a line into a hint
 const cleanAt = (at) => (Array.isArray(at) && at.length === 2 && typeof at[0] === 'string' && at[0].length <= 80 && Number.isInteger(at[1]) && at[1] > 0 ? [at[0], at[1]] : null)
 
+// the operations a cache has; any other op is counted as invalid and refused to the reader
 const CACHE_OPS = new Set(['get', 'set', 'delete'])
 
+// every answer to Python is one JSON text, so the worker has one format to parse
 const reply = (obj) => JSON.stringify(obj)
 
+// one Engine per run of scenarios (built by submission.js for a judge job and by try.js for a Try session); it owns the world, the stack and the counts
 class Engine {
   // host: { call(method, payload) -> Promise<{ result, mem }> } (the Python side); parts: [{ name, kind, ... }]
   constructor({ host, parts, options = {} }) {
@@ -54,7 +55,7 @@ class Engine {
       maxCallDepth: C.MAX_CALL_DEPTH,
       supervisorMemoryBytes: C.SUPERVISOR_MEMORY_BYTES,
       maxBridgeMessageBytes: C.MAX_BRIDGE_MESSAGE_BYTES,
-      // wiring check: (callerPart, targetPart, op) -> true, or a text saying why the call is not allowed (step 2 passes the canvas rules)
+      // wiring check: (callerPart, targetPart, op) -> true, or a text saying why the call is not allowed (judge.js passes the canvas rules)
       allow: null,
       ...options
     }
@@ -164,7 +165,7 @@ class Engine {
     }
   }
 
-  // wiring: JUDGE.md 5.2 is checked here for calls found at run time (step 2 supplies the canvas rules through options.allow)
+  // wiring: JUDGE.md 5.2 is checked here for calls found at run time (judge.js supplies the canvas rules through options.allow)
   checkArrow(target, op) {
     if (!this.options.allow) return
     const verdict = this.options.allow(this.caller.part, target, op)

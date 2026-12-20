@@ -1,20 +1,23 @@
-// Calibration designs for content/judges/url-shortener.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
-// Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
+// Calibration designs for content/judges/url-shortener.json (JUDGE.md 8.4): the reference design, the starting design, correct alternatives and wrong designs.
+// Used by judgeCalibration, judgeCorrectDesigns, judgeFolders and endpointKit; the wrong designs are test code, never served.
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
 const { templateFiles, loadSolution } = require('./kit')
 
 const lookup = loadComponents(path.join(__dirname, '..', '..', '..', 'content', 'components.json')).lookup
+// the problem these designs belong to; it also names the reference in content/solutions
 const SLUG = 'url-shortener'
 
+// one canvas node with the fields the validator needs, so a wrong design states only what it changes
 const node = (id, component, extra = {}) => ({ id, component, pos: [0, 0, 0], ...extra })
 
 // The reference design (canvas and files) is content, content/solutions/<slug>.json, because readers are shown it once they are signed in
 // Why it is read from there and not written here: one source means CI keeps proving that the design readers are served is Accepted, and the wrong designs
 // below are made from the very text readers see, so the two can never drift apart
 const SOLUTION = loadSolution(SLUG)
+// a fresh copy every time, so a wrong design that edits its canvas cannot change another's
 const canvas = () => structuredClone(SOLUTION.canvas)
+// the reference's files by name, which the wrong and correct designs edit as text
 const SOURCES = SOLUTION.files.files
 
 // the opening side: the hot path. One cache lookup, the database only on a miss.
@@ -60,6 +63,7 @@ def open_link(code):
         raise UserError("gone")
     return {"code": code, "url": row["url"]}
 `
+// the wrong design 'links-only-in-the-cache' (see WRONG): the cache is used as the database, so links are gone when it is emptied
 const CACHE_ONLY_LINKS = `import re
 from katta import cache, new_id, now, UserError
 
@@ -230,6 +234,7 @@ def new_code(links):
         if links.get(code) is None:
             return code
 `
+// (c) the routes file of the one server; its helper is SERVER_CODES, and the other files are copied from the reference (see CORRECT)
 const SERVER_ROUTES = `from katta import db, cache, now, app, HTTPException, Unavailable, Timeout
 from .codes import is_url, is_expired, view, new_code
 
