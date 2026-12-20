@@ -264,6 +264,17 @@ class Engine {
     }
   }
 
+  // Why here, after the wiring check: a call that breaks the wiring is still a wiring error, and only a call that would have reached the part can fail on the way.
+  // The failing call never reaches the part (nothing is stored, nothing is read), and what the reader's code sees is the exception a client library raises.
+  failIfScripted(p, call, ev) {
+    const hit = this.world.takeFailure(p.name, p.kind, call)
+    if (!hit) return
+    ev.fault = hit.with
+    if (hit.ms) ev.ms = hit.ms
+    if (hit.with === 'timeout') throw new SdkError('Timeout', `${p.name} did not answer within ${hit.ms} ms (${call})`)
+    throw new SdkError('Unavailable', `${p.name} is unavailable (${call})`)
+  }
+
   part(name, kind) {
     const p = this.parts.get(String(name))
     if (!p || p.kind !== kind) throw new SdkError('AttributeError', `there is no ${kind} called '${name}'`)
@@ -344,17 +355,20 @@ class Engine {
     if (!Array.isArray(args)) throw new Error('args must be a list')
     s.checkOp(op)
     const t = s.table(table)
+    this.failIfScripted(p, `db.${table}.${op}`, ev)
     // the writing frame is told to the store so an undo log only holds the writes of the frame that opened the transaction
     const out = s.as(this.caller, () => t[op](...args))
     ev.access = out.access // known only after the lookup ran
     return { r: out.value }
   }
 
-  op_tx({ store, action }) {
+  op_tx({ store, action }, ev) {
     const p = this.part(store, 'store')
     this.checkArrow(p.name, 'db')
     const s = this.world.stores.get(p.name)
     // a transaction belongs to the frame that began it (see Store.as): its commit and rollback find it by that frame
+    // Why only the beginning can fail: a client that cannot reach the store cannot start a transaction; one that has started it must be able to end it
+    if (action === 'begin') this.failIfScripted(p, 'db.transaction', ev)
     if (action === 'begin') s.begin(this.caller)
     else if (action === 'commit') s.commit(this.caller)
     else if (action === 'rollback') s.rollback(this.caller)
@@ -366,6 +380,7 @@ class Engine {
     const p = this.part(name, 'cache')
     this.checkArrow(p.name, 'cache')
     const c = this.world.caches.get(p.name)
+    if (CACHE_OPS.has(op)) this.failIfScripted(p, `cache.${op}`, ev)
     if (op === 'get') {
       const out = c.get(key)
       ev.hit = out.hit
@@ -422,10 +437,12 @@ class Engine {
   // Runs one top-level function ("run this") and classifies how it ended. kind says what stopped it, if anything:
   // ok, user_error, error, tle, mle, protocol (the others, timeout and crash, are thrown by the host).
   async runTop(run, frame = {}) {
+    const failuresBefore = this.world ? this.world.failureEvents.length : 0
     const out = await this.runTopInner(run, frame)
     // Why recorded here: the trace holds events by root id, and the profile of a function (JUDGE.md 5.4) averages over its successful runs,
     // so each top-level run must say which function it was and whether it succeeded
-    if (this.world && PROFILED_KINDS.has(run.kind)) this.world.runs.push({ root: this.rootId, kind: run.kind, part: run.part, fn: run.fn, ok: out.kind === 'ok' })
+    // Why `faulted`: a run in which a part was made to fail does something else than an ordinary run (a fallback read, a retry), so the profile of what a function costs leaves it out
+    if (this.world && PROFILED_KINDS.has(run.kind)) this.world.runs.push({ root: this.rootId, kind: run.kind, part: run.part, fn: run.fn, ok: out.kind === 'ok', ...(this.world.failureEvents.length > failuresBefore && { faulted: true }) })
     return out
   }
 

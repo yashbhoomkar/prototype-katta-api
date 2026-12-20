@@ -41,10 +41,18 @@ const visibleFailure = (res, test, limits, layout) => {
   const out = { step: stepIndex === null ? null : stepIndex + 1 }
   switch (res.status) {
     case 'wrong_answer':
-      Object.assign(out, { input: e.input || null, expected: e.expected, got: e.got, at: e.at || null })
+      Object.assign(out, { input: e.input || null, expected: e.expected, got: e.got, at: e.at || null }, rec && rec.fault && { fault: rec.fault })
       return { failure: out, message: e.message }
     case 'runtime_error':
       Object.assign(out, { input: (rec && rec.input) || plainStep(test.steps[stepIndex]), error: { type: e.type, message: e.message, traceback: e.traceback || [] } })
+      if (rec && rec.fault) {
+        // Why its own wording: the code did not answer the request at all, which a client sees as a 500; saying which part failed shows the failure it did not handle
+        const f = rec.fault
+        const when = `${f.part} ${f.with === 'timeout' ? 'timed out' : 'was unavailable'} on ${f.call}`
+        const asked = rec.request ? `${rec.request.label} answered 500 (expected ${rec.request.status})` : `${rec.input ? rec.input.call : 'the call'} stopped with an error`
+        Object.assign(out, { fault: f })
+        return { failure: out, message: `while ${when}, ${asked}: ${e.type}: ${e.message}${where(lastFrame(e.traceback))}` }
+      }
       return { failure: out, message: `${e.type}: ${e.message}${where(lastFrame(e.traceback))}` }
     case 'setup_error':
       // a file failed while it loaded: no step ran, so the failure is the file's own

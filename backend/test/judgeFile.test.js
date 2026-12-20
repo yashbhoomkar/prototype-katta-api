@@ -37,6 +37,14 @@ test('the fixture judge file validates with no errors', () => {
 })
 
 // Intent: every rule of the format is a way for a bad judge file to reach readers; each failing field must be named by its path so the author can find it
+// Intent: the fault that makes a part fail is written as an object, and the three ways to name the part are all fine
+test('a fail fault is accepted for $cache, $store and a named part, with and without calls', () => {
+  const errors = errorsOf((j) => {
+    for (const fail of ['$cache', '$store', 'orders_db']) j.correctness[0].steps.push({ fault: { fail, with: 'timeout', calls: 3 } }, { fault: { fail, with: 'error' } })
+  })
+  assert.deepStrictEqual(errors, [])
+})
+
 test('a bad judge file is refused, and each error starts with the file and names the field', () => {
   const cases = {
     'format must be 1': [(j) => { j.format = 2 }, /^order-status-updates\.json: format must be 1/],
@@ -70,6 +78,10 @@ test('a bad judge file is refused, and each error starts with the file and names
     'a headroom above 100 x': [(j) => { j.scale.find((t) => t.kind === 'stress').minHeadroom = 101 }, /\.minHeadroom must be a number from 1 to 100/],
     'more than 12 scale tests': [(j) => { for (let i = 0; i < 12; i++) j.scale.push({ id: `extra-${i}`, kind: 'load', scale: 1 }) }, /: scale has \d+ tests, at most 12 are allowed/],
     'maxInstances below instances': [(j) => { j.caps.maxInstances = j.caps.instances - 1 }, /: caps\.maxInstances must be at least caps\.instances/],
+    'a fail fault that is not "error" or "timeout"': [(j) => { j.correctness[0].steps.push({ fault: { fail: '$cache', with: 'slow' } }) }, /\.fault\.with must be "error" or "timeout"/],
+    'a fail fault with a part that is not a name': [(j) => { j.correctness[0].steps.push({ fault: { fail: 'Link Cache', with: 'error' } }) }, /\.fault\.fail must be "\$cache", "\$store" or the name/],
+    'a fail fault with no calls': [(j) => { j.correctness[0].steps.push({ fault: { fail: '$store', with: 'error', calls: 0 } }) }, /\.fault\.calls must be a positive integer/],
+    'a fail fault with a field it does not know': [(j) => { j.correctness[0].steps.push({ fault: { fail: '$store', with: 'error', times: 2 } }) }, /\.fault\.times is not a known field/],
     'two tests with one id': [(j) => { j.correctness[1].id = j.correctness[0].id }, /: correctness\[1\]\.id .* is used twice/],
   }
   for (const [what, [edit, pattern]] of Object.entries(cases)) {

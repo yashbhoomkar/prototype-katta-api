@@ -136,6 +136,18 @@ class KattaError(Exception):
     pass
 
 
+class Unavailable(KattaError):
+    # Why: a store or a cache that is down answers a real client library with an error, not with a value; the judge's `fail`
+    # fault (JUDGE.md 5.3.1) raises this inside the reader's own code, so a retry or a fallback is really run. It is a plain
+    # class made here by the harness, never by reader code; `except KattaError` catches it too.
+    pass
+
+
+class Timeout(KattaError):
+    # Why: the same fault when the part does not answer in time; the judge also counts the wait against the request.
+    pass
+
+
 _ERRORS = {
     'DuplicateKeyError': DuplicateKeyError,
     'SchemaError': SchemaError,
@@ -145,6 +157,8 @@ _ERRORS = {
     'WiringError': WiringError,
     'AttributeError': AttributeError,
     'KattaError': KattaError,
+    'Unavailable': Unavailable,
+    'Timeout': Timeout,
     'ValueError': ValueError,  # Why: a bad argument the supervisor refuses (a cache ttl) is the reader's ValueError, as it would be in their own code
 }
 

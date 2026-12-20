@@ -73,6 +73,11 @@ const HEADROOM_BANDS = Object.freeze([1, 1.5, 2, 3, 5, 10, 20, 50, 100])
 // that number (JUDGE.md 8.1: externals are the problem's mocks), and a reader must not be able to make a payment provider fast by drawing it as a different block.
 const EXTERNAL_CALL_MS = 100
 
+// How long a caller waits before a store or a cache that does not answer counts as timed out (JUDGE.md 5.3.1, the `fail` fault with "timeout"): the time a
+// client library waits before it gives up. Teaching numbers, like SCAN_COST: a cache is expected to answer in a few milliseconds, so 250 ms is already a long wait,
+// and a database is allowed four times longer. A timed-out request is slow by this much, whatever else it did.
+const PART_TIMEOUT_MS = Object.freeze({ store: 1000, cache: 250 })
+
 // The chaos simulator (JUDGE.md 8.10): it runs this many simulated seconds in 1 s steps, a fixed length so every problem's timeline lines up with the page's
 // metrics panel and a pass costs the same everywhere; a test's events and deadlines must fit inside it.
 const CHAOS_SECONDS = 60
@@ -94,6 +99,7 @@ module.exports = Object.freeze({
   STRESS_RUNS,
   HEADROOM_BANDS,
   EXTERNAL_CALL_MS,
+  PART_TIMEOUT_MS,
   LINES_PER_SCENARIO,
   LINES_PER_SUBMISSION,
   MAX_SDK_CALLS,

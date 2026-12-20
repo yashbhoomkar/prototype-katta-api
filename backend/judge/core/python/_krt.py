@@ -137,6 +137,7 @@ def compile_files(p):
             folders.setdefault(fname.split('/')[0], set()).add(fname.split('/')[1][:-3])
     others = frozenset((set(_parts) | {f.split('/')[0] if '/' in f else f[:-3] for f in files}) - RESERVED)
     _kviews.PART_NAMES = others
+    _kcheck.PART_KINDS = dict(_parts)
     for fname, source in files.items():
         folder = fname.split('/')[0] if '/' in fname else None
         # Why every name in the path: a folder called json would be as confusing as a file called json

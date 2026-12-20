@@ -75,19 +75,25 @@ const HELPER_LINKS = cut(cut(ROUTES_LINKS, 'def _link(row)', 'def _is_expired'),
   .replace('from katta import db, cache, new_id, now, app, HTTPException', 'from katta import db, cache, now, app, HTTPException\nfrom .codes import link_view, free_code')
   .replace(/\b_link\(/g, 'link_view(')
   .replace(/\b_free_code\(/g, 'free_code(')
-const HELPER_REDIRECT = `from katta import db, cache, app, HTTPException
+const HELPER_REDIRECT = `from katta import db, cache, app, HTTPException, Unavailable, Timeout
 from . import expiry
 
 
 @app.get("/links/{code}")
 def fetch_target(code):
     links = cache("link_cache")
-    row = links.get(code)
+    try:
+        row = links.get(code)
+    except (Unavailable, Timeout):
+        row = None
     if row is None:
         row = db("links_db").Links.get(code)
         if row is None:
             raise HTTPException(404, "not_found")
-        links.set(code, row)
+        try:
+            links.set(code, row)
+        except (Unavailable, Timeout):
+            pass
     if expiry.is_expired(row):
         raise HTTPException(410, "gone")
     return {"code": code, "url": row["url"]}
@@ -311,7 +317,7 @@ test('a missing helper, another part, two dots and a circular import give plain 
   for (const text of ['from ..link_db import x\n', 'from .. import link_db\n', 'import link_db\n', 'from link_db import x\n']) {
     const r = await judge({ files: { ...FILES(`${text}\n\ndef t():\n    return 1\n`), 'link_db/tables.py': url.SOURCES['links_db.py'] }, parts: [...PARTS, { name: 'link_db', kind: 'store', store: 'sql-database', file: 'link_db/tables.py' }], scenarios: [{ id: 's', steps: [{ call: 't' }] }] })
     assert.equal(r.stage, 'compile', text)
-    assert.match(r.errors[0].message, /^svc cannot import from link_db\. Draw an arrow and call it\.$/, text)
+    assert.equal(r.errors[0].message, 'svc cannot import link_db: parts talk over the network, not by import. Use db("link_db") to reach it (it needs an arrow from svc).', text)
   }
   const circ = await attempt('from .a import fa\n\n\ndef t():\n    return fa()\n', { a: 'from .b import fb\n\n\ndef fa():\n    return fb()\n', b: 'from .a import fa\n\n\ndef fb():\n    return 1\n' })
   assert.equal(circ.how, 'load')
@@ -319,6 +325,28 @@ test('a missing helper, another part, two dots and a circular import give plain 
   const self = await attempt('from . import routes\n\n\ndef t():\n    return 1\n')
   assert.equal(self.how, 'load')
   assert.match(self.message, /circular import: svc\/routes\.py is the entry file/)
+})
+
+// Intent: the refusal names the call that reaches a part of that kind, in the static check and at run time alike, and a part of a kind with no call of its own gets the general sentence
+test('an import of another part says which call reaches it, by the part\'s kind (the static check; the import hook at run time uses the same function)', async () => {
+  const kinds = [
+    ['store', 'db("other")'],
+    ['cache', 'cache("other")'],
+    ['service', 'call("other", "function", ...)'],
+    ['topic', 'publish("other", ...)']
+  ]
+  for (const [kind, reach] of kinds) {
+    const parts = [...PARTS, { name: 'other', kind, ...(kind === 'store' && { store: 'sql-database' }), file: 'other.py' }]
+    const want = `svc cannot import other: parts talk over the network, not by import. Use ${reach} to reach it (it needs an arrow from svc).`
+    const files = { 'other.py': 'x = 1\n' }
+    // found before anything runs
+    const early = await judge({ files: { ...FILES('import other\n\n\ndef t():\n    return 1\n'), ...files }, parts, scenarios: [{ id: 's', steps: [{ call: 't' }] }] })
+    assert.equal(early.errors[0].message, want, kind)
+  }
+  // a kind that has no call of its own (a schedule) keeps the general sentence
+  const parts = [...PARTS, { name: 'other', kind: 'schedule', file: 'other.py' }]
+  const r = await judge({ files: { ...FILES('import other\n\n\ndef t():\n    return 1\n'), 'other.py': 'x = 1\n' }, parts, scenarios: [{ id: 's', steps: [{ call: 't' }] }] })
+  assert.equal(r.errors[0].message, 'svc cannot import from other. Draw an arrow and call it.')
 })
 
 // Intent: a flat file has no folder, so what it could not do before it still cannot, with the message it always had
@@ -422,7 +450,7 @@ test('a partial Run of a folder solution (one endpoint a stub, the other written
   const files = withHelpers({ 'redirect_service/routes.py': STUB_REDIRECT, 'redirect_service/expiry.py': null })
   const r = await judgeDesign(await getHost(), { judge: judgeFile(), canvas: canvas(), files, mode: 'run', phase: 'lld', lookup: url.lookup })
   assert.equal(r.verdict, 'Incomplete', r.message || JSON.stringify(r.errors))
-  assert.deepEqual(Object.fromEntries(r.endpoints.map((e) => [e.name, `${e.state} ${e.passed}/${e.total}`])), { open_link: 'not_written 0/6', create_link: 'passed 1/6' })
+  assert.deepEqual(Object.fromEntries(r.endpoints.map((e) => [e.name, `${e.state} ${e.passed}/${e.total}`])), { open_link: 'not_written 0/7', create_link: 'passed 1/7' })
 })
 
 // Intent: a helper of a part that no written code uses does not block a partial Run, as the part's own file does not
