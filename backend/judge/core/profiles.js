@@ -59,7 +59,8 @@ const collect = (results) => {
       else if (kind === 'cset') {
         const f = cacheFact(target)
         f.sets += 1
-        if (ev.op === 'cache_set' && typeof ev.ttl === 'number' && (f.minSetTtl === null || ev.ttl < f.minSetTtl)) f.minSetTtl = ev.ttl
+        // a fill of a "not found" does not set the cache's lifetime: a short ttl there must not scale the hit ratio of the main read path
+        if (ev.op === 'cache_set' && !ev.negative && typeof ev.ttl === 'number' && (f.minSetTtl === null || ev.ttl < f.minSetTtl)) f.minSetTtl = ev.ttl
       }
       const raw = rawOf.get(ev.root)
       if (!raw) continue
@@ -151,7 +152,7 @@ const mergeCacheFacts = (a, b) => {
 
 // The hit ratio a cache earns for each contract function that reads it, exactly as JUDGE.md 5.4 says:
 //   the problem's hitRatio x min(1, max_items / the working sets of the functions sharing the cache) x min(1, ttl / the function's ttlFullSeconds),
-//   where the TTL is the shortest of the file's ttl_seconds and every ttl= passed to set in any trace; no TTL counts as 1, no max_items counts as 1.
+//   where the TTL is the shortest of the file's ttl_seconds and every ttl= passed to set in any trace except a set that stores "not found" (it follows a missed get and a store read that found nothing); no TTL counts as 1, no max_items counts as 1.
 //   A cache that no trace reads, or that no trace fills, earns nothing, and a function without a hitRatio treats every cached read as a miss.
 // raws: Map key -> raw (the chosen profiles); functions: the judge file's contract functions; settings: name -> { ttl, maxItems } (declared by the files);
 // facts: Map name -> cache facts. Returns hitOf(fnName, cacheName) -> 0..1, with every cache's factors worked out once.

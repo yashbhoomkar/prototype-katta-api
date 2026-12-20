@@ -608,7 +608,11 @@ const buildScale = ({ canvas, layout, lookup, judge, raws, hitOf, declared }) =>
     const removable = (i) => !NEVER_REMOVED.has(role[i])
     const all = ids.map((_, i) => i)
     if (!list.length) return [{ id: null, name: 'the whole design (it has no zone drawn)', parts: all.filter(removable) }]
-    return list.map((g) => ({ id: g.id, name: g.label ? `zone "${g.label}"` : `zone ${g.id}`, parts: all.filter((i) => removable(i) && inside(canvas.nodes[i], g.id)) }))
+    const drawn = list.map((g) => ({ id: g.id, name: g.label ? `zone "${g.label}"` : `zone ${g.id}`, parts: all.filter((i) => removable(i) && inside(canvas.nodes[i], g.id)) }))
+    // Zones that hold no part (empty, stacked or drawn beside the parts) protect nothing, because a part is in a zone only by its parent group: when every zone is
+    // empty the design is as good as one with no zone drawn, so it is one failure domain too (JUDGE.md 5.5). Without this a lost empty zone removes nothing and the test passes
+    if (drawn.every((z) => !z.parts.length)) return [{ id: null, name: 'the whole design (no zone holds a part)', parts: all.filter(removable), noZoneHolds: true }]
+    return drawn
   }
 
   // The zone of every part (its innermost zone group's id, or null for a part outside every zone) and the zones' names: what a chaos `split` cuts between

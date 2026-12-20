@@ -186,7 +186,13 @@ const failureVariants = (model, test) => {
   if (test.remove === 'each_zone') {
     for (const z of model.zones()) {
       if (!z.parts.some((i) => path.has(i))) continue
-      list.push({ make: () => model.makeVariant(z.parts), what: `${z.name} is down`, parts: z.parts.map((i) => model.ids[i]) })
+      // when no zone holds a part, the plain advice replaces the usual text: "the whole design is down" does not tell a reader what a zone needs
+      let text
+      if (z.noZoneHolds) {
+        const first = z.parts.find((i) => path.has(i) && model.spec[i].role === 'compute') ?? z.parts.find((i) => path.has(i))
+        text = `no zone holds a copy of ${model.nameOf(first)}: draw two zones and put a copy of each part in each`
+      }
+      list.push({ make: () => model.makeVariant(z.parts), what: `${z.name} is down`, text, parts: z.parts.map((i) => model.ids[i]) })
     }
     return list
   }
@@ -208,7 +214,7 @@ const runFailure = (model, test, ctx) => {
     const variant = v.make()
     const view = model.pass(variant, test.scale, { latency: true })
     const p = problemOf(model, view, { allowBacklog: false, scale: test.scale, exact: ctx.exact, judge: ctx.judge })
-    if (p) return { ok: false, problem: { ...p, text: `${p.text} when ${v.what}`, parts: [...new Set([...(p.parts || []), ...v.parts])] }, detail: { scale: test.scale, runs: variants.length } }
+    if (p) return { ok: false, problem: { ...p, text: v.text || `${p.text} when ${v.what}`, parts: [...new Set([...(p.parts || []), ...v.parts])] }, detail: { scale: test.scale, runs: variants.length } }
   }
   return { ok: true, detail: { scale: test.scale, runs: variants.length } }
 }

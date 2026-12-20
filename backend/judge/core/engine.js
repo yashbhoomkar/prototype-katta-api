@@ -360,6 +360,10 @@ class Engine {
     // the writing frame is told to the store so an undo log only holds the writes of the frame that opened the transaction
     const out = s.as(this.caller, () => t[op](...args))
     ev.access = out.access // known only after the lookup ran
+    // Why remembered per frame: the profile must tell a cache fill of a "not found" (the store read just before it found nothing) from a fill of a real row,
+    // because the model takes the cache's lifetime from the real fills (JUDGE.md 5.4). A write ends the window: what is cached after one is what was written
+    const v = out.value
+    this.caller.emptyRead = !WRITES.has(op) && (v === null || v === undefined || (Array.isArray(v) && v.length === 0))
     return { r: out.value }
   }
 
@@ -387,11 +391,15 @@ class Engine {
       ev.hit = out.hit
       // Why the latest get decides: the store reads after a miss are its cost until the code asks a cache again (a hit ends the window too)
       this.caller.miss = out.hit ? null : p.name
+      this.caller.emptyRead = false // a new lookup starts a new window
       return { r: out.value }
     }
     if (op === 'set') {
       c.set(key, value, ttl)
       ev.ttl = ttl ?? null
+      // Why a fill is called negative: it follows a missed get and a store read that found nothing, so it stores "not found". Its ttl says how long a
+      // miss is remembered, not how long a link lives, so the hit-ratio model leaves it out (JUDGE.md 5.4)
+      if (this.caller.miss && this.caller.emptyRead) ev.negative = true
       return { r: null }
     }
     if (op === 'delete') {

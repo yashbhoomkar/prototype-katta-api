@@ -302,6 +302,39 @@ const serverCanvas = (c) => {
   for (const s of ['s1', 's2']) c.edges.push({ from: 'lb', to: s }, { from: s, to: 'lc' }, { from: s, to: 'db' })
 }
 
+// the opening side of 'negative-cache-60s': a "not found" is remembered for 60 seconds (short, because a link may be made at any moment), a found link for as long as the cache keeps it
+// Why it is a correct design: the 60 s belongs to the "not found" entries only, so the hit ratio of real links must not be scaled by it (JUDGE.md 5.4)
+const NEGATIVE_CACHE_REDIRECT = `from katta import db, cache, now, UserError, Unavailable, Timeout
+
+
+def open_link(code):
+    links = cache("link_cache")
+    try:
+        row = links.get(code)
+    except (Unavailable, Timeout):
+        row = None
+    if row is None:
+        row = db("links_db").Links.get(code)
+        if row is None:
+            try:
+                # a short life, so a link made a minute later is found without the create having to know about this entry
+                links.set(code, {"missing": True}, ttl=60)
+            except (Unavailable, Timeout):
+                pass
+            raise UserError("not_found")
+        try:
+            links.set(code, row)
+        except (Unavailable, Timeout):
+            pass
+    if row.get("missing"):
+        raise UserError("not_found")
+    if row["expires_at"] and now() >= row["expires_at"]:
+        raise UserError("gone")
+    return {"code": code, "url": row["url"]}
+`
+// the create of 'negative-cache-60s': it forgets the code in the cache after every create, so a remembered "not found" never hides the new link
+const NEGATIVE_CACHE_LINKS = swap(swap(LINKS, '        # the cache may still hold the old link (it can keep one for an hour): forget it, so the next open reads the new one\n        cache("link_cache").delete(code)\n', ''), '    return {"code": code, "url": url}\n', '    # the cache may hold the old link of a reused alias, or a "not found" for this code: forget it, so the next open reads the new link\n    cache("link_cache").delete(code)\n    return {"code": code, "url": url}\n')
+
 // Designs that must be Accepted with every test passed, and with no hint but the ones an entry names (the judge never forces one answer).
 // Each file list is the change from the reference: files given are replaced or added, null removes one.
 // The calibration test runs each one the way it runs the reference.
@@ -320,6 +353,11 @@ const CORRECT = [
     id: 'retries-the-database-inside',
     why: 'a create asks the database for its idempotency key twice before it gives up, so a single database error does not reach the client; the other rules are the reference\'s',
     files: { 'link_service.py': RETRYING_LINKS },
+  },
+  {
+    id: 'negative-cache-60s',
+    why: 'an open that finds no link remembers "not found" for 60 seconds (ttl=60 on that set only) and a create forgets the code; the 60 s must not scale the hit ratio of real links, which live as long as the cache keeps them',
+    files: { 'redirect_service.py': NEGATIVE_CACHE_REDIRECT, 'link_service.py': NEGATIVE_CACHE_LINKS },
   },
   {
     id: 'one-server-write-through',
@@ -455,6 +493,12 @@ const WRONG = [
     why: 'a single database with no replica is a single point of failure for every link',
     canvas: (c) => { node1(c, 'db').props = { replicas: 0 } },
     expect: { verdict: 'Not Fault Tolerant', test: 'one-down' },
+  },
+  {
+    id: 'empty-zones',
+    why: 'two zones are drawn but no part is inside either (no part has a zone as its parent), so losing a zone loses nothing and a copy of each part in each zone is the one thing a zone test asks for: the zones protect nothing, and the whole design is one failure domain',
+    canvas: (c) => { for (const n of c.nodes) delete n.parent; for (const g of c.groups) g.pos = [20, 0, 7] },
+    expect: { verdict: 'Not Fault Tolerant', test: 'zone-down', message: 'no zone holds a copy of' },
   },
   {
     id: 'one-small-redirect-server',
