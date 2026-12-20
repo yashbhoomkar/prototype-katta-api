@@ -26,7 +26,8 @@
     "live-alias-stays-taken-until-it-expires": "hidden: reusing an alias is allowed only once its link has expired. An hour into a two-hour link the alias is still taken (alias_taken), and the first link still opens. A design that frees the alias of any link that has an expiry fails here.",
     "no-expiry-never-expires": "hidden: expires_in_s 0 means no expiry. A year later (400 days, past any default a design might pick, such as 30 or 365 days) the link still opens. A design that gives such a link a default lifetime fails here.",
     "http-errors": "create_link lists alias_taken (409) and invalid_url (400); open_link lists not_found (404) and gone (410). Every error a test expects must be listed with its status (JUDGE.md 8.1).",
-    "alias-reuse-design": "the tests ask only for behaviour: random codes or a counter, one server or two, cache-aside or write-through, a cache for 'not found' or none, must all be able to pass; calibration keeps three correct designs that differ in these ways (backend/test/calibration/urlShortener.js, CORRECT)."
+    "alias-reuse-design": "the tests ask only for behaviour: random codes or a counter, one server or two, cache-aside or write-through, a cache for 'not found' or none, must all be able to pass; calibration keeps three correct designs that differ in these ways (backend/test/calibration/urlShortener.js, CORRECT).",
+    "hld": "The hld profiles are written by scripts/hld-profiles.js from the reference, so the design judge pictures what the reference does per call. create_link's cset 0.17 is the reference's cache delete when an expired alias is reused; the HLD model counts cset only after a cget, so it has no effect on the design verdict today and is kept so the profile stays exactly the script's output."
   },
   "types": {
     "Link": {
