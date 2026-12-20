@@ -1105,13 +1105,22 @@ the URL shortener's shape with a different lesson: **the size of an item** (10 K
   The reference's cache (1,000,000 items, 3,600 s) earns the full ratio; a cache of 200,000 items (a fifth, the owner's small cache) earns a fifth of it, and one that expires in 30 s almost none.
 - **Not modelled, so not graded:** the owner's budget (no price per part, §12), his 99.9 % and 95 % availability (the one-down, zone-down and chaos tests stand for them) and the sync of a replica
   (his "async replica: Data Lost" has no counterpart). `create_paste` is not `idempotent`: the owner has no retry promise, so no retry test is derived.
-- **Scenarios.** Visible: `create-then-open`, `unknown-id-is-not-found`, `two-pastes-stay-apart`, `an-opened-paste-opens-again` (open twice, then two hours later, past the cache's hour). Hidden: `ids-never-repeat` (40 creates, each must open to
-  its own text), `a-long-paste-comes-back-whole` (10,000 characters) and `open-after-the-cache-is-emptied`.
+- **Endpoints and rules.** Both functions have `http`, so the problem has the LLD screen: `POST /pastes` (`create_paste`; `empty_body` 400, `too_large` 413) and `GET /pastes/{id}` (`get_paste`; `not_found` 404). The statement has an Endpoints
+  section with every field, response and error. A paste is at most 10,000 characters (the owner's 10 KB, counted in characters) and not empty; exactly 10,000 is kept, only the empty string is empty (a text of spaces is a paste), and the text comes back exactly as written.
+  The judge never forces one answer: random or counted ids, one server or two, cache-aside or write-through. Each new choice has a `_why` entry in the judge file.
+- **Scenarios.** Visible: `create-then-open`, `unknown-id-is-not-found`, `two-pastes-stay-apart`, `an-opened-paste-opens-again` (open twice, then two hours later, past the cache's hour), `empty-paste-is-refused`, `too-large-paste-is-refused` (10,001 characters) and
+  `open-while-the-cache-times-out` (§5.3.1). Hidden: `ids-never-repeat` (40 creates, each must open to its own text), `a-long-paste-comes-back-whole` (10,000 characters, the limit itself), `a-paste-comes-back-exactly` (tabs, trailing spaces, blank lines, non-English letters),
+  `a-paste-of-only-spaces-is-kept`, `open-after-the-cache-is-emptied`, `ids-stay-unique-after-the-cache-is-emptied`, `open-while-the-cache-is-down` (the cache fails for three calls: a read, the fill after it and the next read) and
+  `create-while-the-cache-is-down` (for a design that writes the cache in a create). **No retry-after-a-database-error test:** `create_paste` is not `idempotent` (no key to find the first create again), so a retry cannot be told from a new paste.
 - **Calibration.** The reference (two zones, 20 open servers in each and 2 create servers in each, one SQL database with a replica, a two-node cache of 1,000,000 items) is Accepted with no hint and holds 3 x on Submit (4.47 x on Run).
   Wrong designs and their verdicts: `small-cache` (Doesn't Scale on `rush-hour`, also at the caps), `no-cache` (the same), `cache-expires-in-seconds` (the same), `one-database-no-replica` (Not Fault Tolerant on `one-down`),
   `one-small-open-server` (Doesn't Scale on `peak`), `ids-from-a-tiny-space` (Wrong Answer on `ids-never-repeat`), `ids-counted-in-a-python-variable` (Runtime Error on `two-pastes-stay-apart`: both copies hand out the same id),
-  `pastes-only-in-the-cache` (Wrong Answer on `open-after-the-cache-is-emptied`), `long-paste-cut-short` (Wrong Answer on `a-long-paste-comes-back-whole`) and `missing-open-wiring` (Wiring Error).
-  The generic `restart` and `cacheFlush` tests have no wrong design of their own and say so in `UNGUARDED_GENERIC`, for the same reasons as the URL shortener's.
+  `id-counter-kept-in-the-cache` (Wrong Answer on `ids-stay-unique-after-the-cache-is-emptied`), `pastes-only-in-the-cache` (Runtime Error on `open-while-the-cache-times-out`: no table to fall back on), `long-paste-cut-short` and `limit-one-too-low` (Wrong Answer on `a-long-paste-comes-back-whole`),
+  `size-limit-not-enforced` and `too-large-answered-with-400` (Wrong Answer on `too-large-paste-is-refused`; the second says the status it expected), `empty-paste-accepted` (`empty-paste-is-refused`), `trailing-spaces-trimmed` (`a-paste-comes-back-exactly`),
+  `spaces-only-paste-refused` (`a-paste-of-only-spaces-is-kept`), `no-fallback-when-the-cache-is-down` (Runtime Error on `open-while-the-cache-times-out`), `cache-fill-failure-not-caught` (Wrong Answer on `open-while-the-cache-is-down`),
+  `cache-write-not-caught` (Wrong Answer on `create-while-the-cache-is-down`) and `missing-open-wiring` (Wiring Error).
+  **Correct designs** (`CORRECT`, run by `judgeCorrectDesigns.test.js`): the reference, counter ids in base 62 (a counter row moved with `update_if`), short random ids checked against the table, and one server for both endpoints written as folders with a helper file and a write-through cache (it carries the `split_candidate` hint, which is advice).
+  `open-after-the-cache-is-emptied` is listed in `UNGUARDED`: its one wrong design is stopped earlier by the visible cache-timeout test. The generic `restart` and `cacheFlush` tests have no wrong design of their own and say so in `UNGUARDED_GENERIC`, for the same reasons as the URL shortener's.
 
 #### 8.8.3 rate-limiter (the fifth problem)
 

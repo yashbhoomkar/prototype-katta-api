@@ -8,7 +8,7 @@
     "shares": "get_paste 0.99 and create_paste 0.01: 4,455 opens and 45 saves a second at the peak. The owner's 30 saves at the peak became 45 because 1 % is the nearest round share; opens stay 99 to 1.",
     "latencyMs": "get_paste 80 ms is the owner's incident bar (the stricter of his 100 ms and 80 ms; the judge grades one target, at the peak and at the 3 x rush). At the rush a design of 16 + 16 servers is 83 % busy and queueing pushes an open past 80 ms; 20 + 20 (67 % busy) holds, which is why the caps allow 40 instances. An open is a load balancer, a server and a cache, plus one database read on a miss, about 30 ms with no queueing. create_paste 200 ms is not the owner's (he gives none): a save is a load balancer, a server and a database write, and 200 ms leaves room for the queueing at the rush.",
     "hitRatio": "0.95 over a working set of 1,000,000 pastes (the owner's hot set, 10 GB at 10 KB each) with ttlFullSeconds 3600 (the owner's reference cache lifetime): a cache that holds all of them for an hour earns the full ratio, one that holds a fifth (200,000 items, the owner's small cache) earns a fifth of it, and one that expires in seconds earns almost nothing. This is how the judge turns 'a paste is 10 KB' into a number: it cannot weigh bytes, so max_items stands for the memory.",
-    "idempotent": "none marked: the owner's statement has no retry promise, and a retried save makes a second paste with its own id, which breaks no promise. get_paste only reads. So no retry test is derived.",
+    "idempotent": "none marked: the owner's statement has no retry promise, and a retried save makes a second paste with its own id, which breaks no promise. get_paste only reads. So no retry test is derived, and the url-shortener's 'create retried after a database error' test is left out on purpose: with no key to find the first create again, a retry cannot be told from a new paste, and there is nothing a design could get wrong that the judge can see.",
     "caps": "instances 40 and nodes 3 leave the reference room (20 + 20 open servers, 2 + 2 create servers, 2 cache nodes); replicas 1 and shards 1 are what make the no-cache and small-cache designs fail: more replicas would lift the database's reads to 15,000 and let 13,365 through. One replica is enough for fault tolerance: losing it leaves the primary's 5,000 reads, above the 4,455 opens that reach it when the cache is empty.",
     "scale": "no scale array: the generic five (peak, rush-hour, headroom, one-down, zone-down) and the two chaos tests are the right tests, and the page's headroom of 2 x is their minHeadroom.",
     "create-then-open": "the base case: what create_paste returns is what get_paste opens.",
@@ -17,7 +17,17 @@
     "an-opened-paste-opens-again": "the same paste is opened again and again (the story): the second open comes from the cache and must be the same text; two hours later, past an hour's cache life, it must still open, because it never expires and is stored somewhere else than the cache.",
     "ids-never-repeat": "hidden: forty creates must give forty ids that each open to their own text; an id space too small to be unique overwrites or refuses one of them. Forty is enough that a space of a few hundred ids certainly clashes.",
     "a-long-paste-comes-back-whole": "hidden: the owner's item size. A paste of 10,000 characters must come back whole; a store or a cache that keeps only the first part of a long text (a short column) fails it.",
-    "open-after-the-cache-is-emptied": "hidden: a paste that was opened (so cached) must still open after the cache loses it, which is true only if the paste is stored somewhere else; 'a created paste must never be lost'."
+    "open-after-the-cache-is-emptied": "hidden: a paste that was opened (so cached) must still open after the cache loses it, which is true only if the paste is stored somewhere else; 'a created paste must never be lost'. The one wrong design for it, 'pastes-only-in-the-cache', is stopped earlier by the visible cache-timeout test (it has no table to fall back on), so the test is listed in UNGUARDED; it stays because a design that did survive a timeout and still kept pastes only in the cache would meet it.",
+    "http-errors": "create_paste lists empty_body (400) and too_large (413); get_paste lists not_found (404). Every error a test expects must be listed with its status (JUDGE.md 8.1). The routes are POST /pastes and GET /pastes/{id}, so every function has http and the problem gets its LLD screen; the judge never says how a design makes its ids or whether it is one server or two.",
+    "size-limit": "A paste is at most 10,000 characters (the owner's 'about 10 KB', counted in characters because the judge sees text, not bytes) and not empty. 10,000 exactly is kept (a-long-paste-comes-back-whole) and 10,001 is refused with too_large 413 (too-large-paste-is-refused); the empty string is refused with empty_body 400. A text of only spaces is a paste: only the empty string is empty. Both errors store nothing.",
+    "empty-paste-is-refused": "visible: the rule is on the page, so the reader sees the test that checks it. Stopped by 'empty-paste-accepted'.",
+    "too-large-paste-is-refused": "visible: the size limit is the problem's lesson (a 10 KB item) and a design that never checks it fills the table and the cache with any size. Stopped by 'size-limit-not-enforced' (no check) and 'too-large-answered-with-400' (the wrong status, which the judge names).",
+    "open-while-the-cache-times-out": "visible: the cache times out on the open and the paste must still open from the database (the requirement 'if the cache does not answer, the paste must still open'). Same test as the url-shortener's. Stopped by 'no-fallback-when-the-cache-is-down'.",
+    "open-while-the-cache-is-down": "hidden: the cache fails three calls, the read, the fill after it and the next read, so a design that survives the read but not the fill (or the reverse) is caught. Stopped by 'cache-fill-failure-not-caught'.",
+    "create-while-the-cache-is-down": "hidden: a design that writes the paste into the cache as well (write-through) must not lose or fail the create when the cache does not answer; the reference does not touch the cache in a create, and for it the three failures fall on the opens. Stopped by 'cache-write-not-caught'.",
+    "a-paste-comes-back-exactly": "hidden: 'unchanged' is a requirement; a design that trims the text, or turns letters into something else, changes a log or a config. Trailing spaces on a line (an editor's clean-up on save), tabs, blank lines at the end and non-English letters are what a careless design changes. Stopped by 'trailing-spaces-trimmed'.",
+    "a-paste-of-only-spaces-is-kept": "hidden: only the empty string is an empty paste. A design that checks 'text.strip()' to refuse empty ones refuses a paste that is only spaces and blank lines. Stopped by 'spaces-only-paste-refused'.",
+    "ids-stay-unique-after-the-cache-is-emptied": "hidden: the id must never repeat, also across an emptied cache. A counter kept in the cache restarts at 1 after the flush and hands out the first paste's id again, so the write is refused or the first paste is overwritten. Stopped by 'id-counter-kept-in-the-cache'. It runs before the two cache-down tests, so a counter in the cache is stopped for its id and not for being unable to survive a cache that is down."
   },
   "types": {
     "Paste": {
@@ -55,6 +65,17 @@
         "read": 1,
         "cget": 1,
         "cset": 1
+      },
+      "http": {
+        "method": "GET",
+        "path": "/pastes/{id}",
+        "status": 200,
+        "errors": [
+          {
+            "code": "not_found",
+            "status": 404
+          }
+        ]
       }
     },
     {
@@ -68,6 +89,21 @@
       "latencyMs": 200,
       "hld": {
         "write": 1
+      },
+      "http": {
+        "method": "POST",
+        "path": "/pastes",
+        "status": 200,
+        "errors": [
+          {
+            "code": "empty_body",
+            "status": 400
+          },
+          {
+            "code": "too_large",
+            "status": 413
+          }
+        ]
       }
     }
   ],
@@ -219,6 +255,70 @@
         },
         {
           "advance": "2h"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty-paste-is-refused",
+      "title": "An empty paste is refused",
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            ""
+          ]
+        },
+        {
+          "expect": {
+            "error": "empty_body"
+          }
+        }
+      ]
+    },
+    {
+      "id": "too-large-paste-is-refused",
+      "title": "A paste of more than 10,000 characters is refused",
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:00:00 WARN payments-api retry 01 of 40 for order 1000: upstream timed out after 30000 ms\n2026-12-18 09:00:01 WARN payments-api retry 02 of 40 for order 1001: upstream timed out after 30000 ms\n2026-12-18 09:00:02 WARN payments-api retry 03 of 40 for order 1002: upstream timed out after 30000 ms\n2026-12-18 09:00:03 WARN payments-api retry 04 of 40 for order 1003: upstream timed out after 30000 ms\n2026-12-18 09:00:04 WARN payments-api retry 05 of 40 for order 1004: upstream timed out after 30000 ms\n2026-12-18 09:00:05 WARN payments-api retry 06 of 40 for order 1005: upstream timed out after 30000 ms\n2026-12-18 09:00:06 WARN payments-api retry 07 of 40 for order 1006: upstream timed out after 30000 ms\n2026-12-18 09:00:07 WARN payments-api retry 08 of 40 for order 1007: upstream timed out after 30000 ms\n2026-12-18 09:00:08 WARN payments-api retry 09 of 40 for order 1008: upstream timed out after 30000 ms\n2026-12-18 09:00:09 WARN payments-api retry 10 of 40 for order 1009: upstream timed out after 30000 ms\n2026-12-18 09:00:10 WARN payments-api retry 11 of 40 for order 1010: upstream timed out after 30000 ms\n2026-12-18 09:00:11 WARN payments-api retry 12 of 40 for order 1011: upstream timed out after 30000 ms\n2026-12-18 09:00:12 WARN payments-api retry 13 of 40 for order 1012: upstream timed out after 30000 ms\n2026-12-18 09:00:13 WARN payments-api retry 14 of 40 for order 1013: upstream timed out after 30000 ms\n2026-12-18 09:00:14 WARN payments-api retry 15 of 40 for order 1014: upstream timed out after 30000 ms\n2026-12-18 09:00:15 WARN payments-api retry 16 of 40 for order 1015: upstream timed out after 30000 ms\n2026-12-18 09:00:16 WARN payments-api retry 17 of 40 for order 1016: upstream timed out after 30000 ms\n2026-12-18 09:00:17 WARN payments-api retry 18 of 40 for order 1017: upstream timed out after 30000 ms\n2026-12-18 09:00:18 WARN payments-api retry 19 of 40 for order 1018: upstream timed out after 30000 ms\n2026-12-18 09:00:19 WARN payments-api retry 20 of 40 for order 1019: upstream timed out after 30000 ms\n2026-12-18 09:00:20 WARN payments-api retry 21 of 40 for order 1020: upstream timed out after 30000 ms\n2026-12-18 09:00:21 WARN payments-api retry 22 of 40 for order 1021: upstream timed out after 30000 ms\n2026-12-18 09:00:22 WARN payments-api retry 23 of 40 for order 1022: upstream timed out after 30000 ms\n2026-12-18 09:00:23 WARN payments-api retry 24 of 40 for order 1023: upstream timed out after 30000 ms\n2026-12-18 09:00:24 WARN payments-api retry 25 of 40 for order 1024: upstream timed out after 30000 ms\n2026-12-18 09:00:25 WARN payments-api retry 26 of 40 for order 1025: upstream timed out after 30000 ms\n2026-12-18 09:00:26 WARN payments-api retry 27 of 40 for order 1026: upstream timed out after 30000 ms\n2026-12-18 09:00:27 WARN payments-api retry 28 of 40 for order 1027: upstream timed out after 30000 ms\n2026-12-18 09:00:28 WARN payments-api retry 29 of 40 for order 1028: upstream timed out after 30000 ms\n2026-12-18 09:00:29 WARN payments-api retry 30 of 40 for order 1029: upstream timed out after 30000 ms\n2026-12-18 09:00:30 WARN payments-api retry 31 of 40 for order 1030: upstream timed out after 30000 ms\n2026-12-18 09:00:31 WARN payments-api retry 32 of 40 for order 1031: upstream timed out after 30000 ms\n2026-12-18 09:00:32 WARN payments-api retry 33 of 40 for order 1032: upstream timed out after 30000 ms\n2026-12-18 09:00:33 WARN payments-api retry 34 of 40 for order 1033: upstream timed out after 30000 ms\n2026-12-18 09:00:34 WARN payments-api retry 35 of 40 for order 1034: upstream timed out after 30000 ms\n2026-12-18 09:00:35 WARN payments-api retry 36 of 40 for order 1035: upstream timed out after 30000 ms\n2026-12-18 09:00:36 WARN payments-api retry 37 of 40 for order 1036: upstream timed out after 30000 ms\n2026-12-18 09:00:37 WARN payments-api retry 38 of 40 for order 1037: upstream timed out after 30000 ms\n2026-12-18 09:00:38 WARN payments-api retry 39 of 40 for order 1038: upstream timed out after 30000 ms\n2026-12-18 09:00:39 WARN payments-api retry 40 of 40 for order 1039: upstream timed out after 30000 ms\n2026-12-18 09:00:40 WARN payments-api retry 01 of 40 for order 1040: upstream timed out after 30000 ms\n2026-12-18 09:00:41 WARN payments-api retry 02 of 40 for order 1041: upstream timed out after 30000 ms\n2026-12-18 09:00:42 WARN payments-api retry 03 of 40 for order 1042: upstream timed out after 30000 ms\n2026-12-18 09:00:43 WARN payments-api retry 04 of 40 for order 1043: upstream timed out after 30000 ms\n2026-12-18 09:00:44 WARN payments-api retry 05 of 40 for order 1044: upstream timed out after 30000 ms\n2026-12-18 09:00:45 WARN payments-api retry 06 of 40 for order 1045: upstream timed out after 30000 ms\n2026-12-18 09:00:46 WARN payments-api retry 07 of 40 for order 1046: upstream timed out after 30000 ms\n2026-12-18 09:00:47 WARN payments-api retry 08 of 40 for order 1047: upstream timed out after 30000 ms\n2026-12-18 09:00:48 WARN payments-api retry 09 of 40 for order 1048: upstream timed out after 30000 ms\n2026-12-18 09:00:49 WARN payments-api retry 10 of 40 for order 1049: upstream timed out after 30000 ms\n2026-12-18 09:00:50 WARN payments-api retry 11 of 40 for order 1050: upstream timed out after 30000 ms\n2026-12-18 09:00:51 WARN payments-api retry 12 of 40 for order 1051: upstream timed out after 30000 ms\n2026-12-18 09:00:52 WARN payments-api retry 13 of 40 for order 1052: upstream timed out after 30000 ms\n2026-12-18 09:00:53 WARN payments-api retry 14 of 40 for order 1053: upstream timed out after 30000 ms\n2026-12-18 09:00:54 WARN payments-api retry 15 of 40 for order 1054: upstream timed out after 30000 ms\n2026-12-18 09:00:55 WARN payments-api retry 16 of 40 for order 1055: upstream timed out after 30000 ms\n2026-12-18 09:00:56 WARN payments-api retry 17 of 40 for order 1056: upstream timed out after 30000 ms\n2026-12-18 09:00:57 WARN payments-api retry 18 of 40 for order 1057: upstream timed out after 30000 ms\n2026-12-18 09:00:58 WARN payments-api retry 19 of 40 for order 1058: upstream timed out after 30000 ms\n2026-12-18 09:00:59 WARN payments-api retry 20 of 40 for order 1059: upstream timed out after 30000 ms\n2026-12-18 09:01:00 WARN payments-api retry 21 of 40 for order 1060: upstream timed out after 30000 ms\n2026-12-18 09:01:01 WARN payments-api retry 22 of 40 for order 1061: upstream timed out after 30000 ms\n2026-12-18 09:01:02 WARN payments-api retry 23 of 40 for order 1062: upstream timed out after 30000 ms\n2026-12-18 09:01:03 WARN payments-api retry 24 of 40 for order 1063: upstream timed out after 30000 ms\n2026-12-18 09:01:04 WARN payments-api retry 25 of 40 for order 1064: upstream timed out after 30000 ms\n2026-12-18 09:01:05 WARN payments-api retry 26 of 40 for order 1065: upstream timed out after 30000 ms\n2026-12-18 09:01:06 WARN payments-api retry 27 of 40 for order 1066: upstream timed out after 30000 ms\n2026-12-18 09:01:07 WARN payments-api retry 28 of 40 for order 1067: upstream timed out after 30000 ms\n2026-12-18 09:01:08 WARN payments-api retry 29 of 40 for order 1068: upstream timed out after 30000 ms\n2026-12-18 09:01:09 WARN payments-api retry 30 of 40 for order 1069: upstream timed out after 30000 ms\n2026-12-18 09:01:10 WARN payments-api retry 31 of 40 for order 1070: upstream timed out after 30000 ms\n2026-12-18 09:01:11 WARN payments-api retry 32 of 40 for order 1071: upstream timed out after 30000 ms\n2026-12-18 09:01:12 WARN payments-api retry 33 of 40 for order 1072: upstream timed out after 30000 ms\n2026-12-18 09:01:13 WARN payments-api retry 34 of 40 for order 1073: upstream timed out after 30000 ms\n2026-12-18 09:01:14 WARN payments-api retry 35 of 40 for order 1074: upstream timed out after 30000 ms\n2026-12-18 09:01:15 WARN payments-api retry 36 of 40 for order 1075: upstream timed out after 30000 ms\n2026-12-18 09:01:16 WARN payments-api retry 37 of 40 for order 1076: upstream timed out after 30000 ms\n2026-12-18 09:01:17 WARN payments-api retry 38 of 40 for order 1077: upstream timed out after 30000 ms\n2026-12-18 09:01:18 WARN payments-api retry 39 of 40 for order 1078: upstream timed out after 30000 ms\n2026-12-18 09:01:19 WARN payments-api retry 40 of 40 for order 1079: upstream timed out after 30000 ms\n2026-12-18 09:01:20 WARN payments-api retry 01 of 40 for order 1080: upstream timed out after 30000 ms\n2026-12-18 09:01:21 WARN payments-api retry 02 of 40 for order 1081: upstream timed out after 30000 ms\n2026-12-18 09:01:22 WARN payments-api retry 03 of 40 for order 1082: upstream timed out after 30000 ms\n2026-12-18 09:01:23 WARN payments-api retry 04 of 40 for order 1083: upstream timed out after 30000 ms\n2026-12-18 09:01:24 WARN payments-api retry 05 of 40 for order 1084: upstream timed out after 30000 ms\n2026-12-18 09:01:25 WARN payments-api retry 06 of 40 for order 1085: upstream timed out after 30000 ms\n2026-12-18 09:01:26 WARN payments-api retry 07 of 40 for order 1086: upstream timed out after 30000 ms\n2026-12-18 09:01:27 WARN payments-api retry 08 of 40 for order 1087: upstream timed out after 30000 ms\n2026-12-18 09:01:28 WARN payments-api retry 09 of 40 for order 1088: upstream timed out after 30000 ms\n2026-12-18 09:01:29 WARN payments-api retry 10 of 40 for order 1089: upstream timed out after 30000 ms\n2026-12-18 09:01:30 WARN payments-api retry 11 of 40 for order 1090: upstream timed out after 30000 ms\n2026-12-18 09:01:31 WARN payments-api retry 12 of 40 for order 1091: upstream timed out after 30000 ms\n2026-12-18 09:01:32 WARN payments-api retry 13 of 40 for order 1092: upstream timed out after 30000 ms\n2026-12-18 09:01:33 WARN payments-api retry 14 of 40 for order 1093: upstream timed out after 30000 ms\n2026-12-18 09:01:34 WARN payments-api retry 15 of 40 for order 1094: upstream timed out after 30000 ms\n2026-12-18 09:01:35 WARN payments-api retry 16 of 40 for order 1095: upstream timed out after 30000 ms\n2026-12-18 09:01:36 WARN payments-api retry 17 of 40 for order 1096: upstream timed out after 30000 ms\n2026-12-1!"
+          ]
+        },
+        {
+          "expect": {
+            "error": "too_large"
+          }
+        }
+      ]
+    },
+    {
+      "id": "open-while-the-cache-times-out",
+      "title": "A paste still opens when the cache times out",
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          ],
+          "as": "p"
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "timeout"
+          }
         },
         {
           "call": "get_paste",
@@ -987,6 +1087,72 @@
       ]
     },
     {
+      "id": "a-paste-comes-back-exactly",
+      "title": "A paste comes back exactly as written, spaces and letters included",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "  \tERROR  café ☕ naïve 日本語\n\n\n\tindented line   \n\n"
+          ],
+          "as": "p"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "  \tERROR  café ☕ naïve 日本語\n\n\n\tindented line   \n\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "  \tERROR  café ☕ naïve 日本語\n\n\n\tindented line   \n\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-paste-of-only-spaces-is-kept",
+      "title": "A paste of only spaces is a paste, not an empty one",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "   \n  \t "
+          ],
+          "as": "p"
+        },
+        {
+          "expect": {
+            "id": "$str"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "   \n  \t "
+          }
+        }
+      ]
+    },
+    {
       "id": "open-after-the-cache-is-emptied",
       "title": "A paste still opens after the cache loses it",
       "hidden": true,
@@ -1006,6 +1172,159 @@
         },
         {
           "fault": "flush_caches"
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ids-stay-unique-after-the-cache-is-emptied",
+      "title": "A paste made after the cache is emptied does not take an earlier paste's id",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "first paste\n"
+          ],
+          "as": "a"
+        },
+        {
+          "fault": "flush_caches"
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "second paste\n"
+          ],
+          "as": "b"
+        },
+        {
+          "expect": {
+            "id": "$str"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$a.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "first paste\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$b.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "second paste\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "open-while-the-cache-is-down",
+      "title": "A paste still opens when the cache is down for three calls",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          ],
+          "as": "p"
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "create-while-the-cache-is-down",
+      "title": "A paste is saved and opens when the cache is down for three calls",
+      "hidden": true,
+      "steps": [
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "create_paste",
+          "args": [
+            "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          ],
+          "as": "p"
+        },
+        {
+          "expect": {
+            "id": "$str"
+          }
+        },
+        {
+          "call": "get_paste",
+          "args": [
+            "$p.id"
+          ]
+        },
+        {
+          "expect": {
+            "body": "2026-12-18 09:14:07 ERROR payments-api timeout after 30000 ms\n2026-12-18 09:14:09 INFO retrying (1/3)\n"
+          }
         },
         {
           "call": "get_paste",
