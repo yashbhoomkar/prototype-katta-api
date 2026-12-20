@@ -91,6 +91,7 @@ const ONLY_ADDS_LISTING = swap(swap(LISTING, '    for row in old:\n        listi
 const KEEPS_FIRST_DETAILS_LISTING = `from katta import db, UserError
 
 
+# a listing that deletes the dishes taken off the menu and adds the new ones, and leaves the rows of dishes that stay alone
 def list_restaurant(restaurant_id, name, area, eta_minutes, dishes):
     if eta_minutes < 1:
         raise UserError("invalid_eta")
@@ -144,6 +145,7 @@ class Listings(Table):
 const RANKED_LISTING = `from katta import db, UserError
 
 
+# a listing replaces everything the restaurant had: a delete and one row for each restaurant and term
 def list_restaurant(restaurant_id, name, area, eta_minutes, dishes):
     # both checks come before anything is written: the delete below cannot be undone (a delivery time of 1 minute is valid, below 1 is not)
     if eta_minutes < 1:
@@ -167,6 +169,7 @@ def list_restaurant(restaurant_id, name, area, eta_minutes, dishes):
     return {"restaurant_id": restaurant_id, "dishes": len(wholes), "is_open": is_open}
 
 
+# one flag on every row of the restaurant; a row already as asked is not written again
 def set_open(restaurant_id, is_open):
     listings = db("listings_index").Listings
     rows = listings.find(restaurant_id=restaurant_id)
@@ -218,6 +221,7 @@ const SITE_ROUTES = `from katta import db, cache, app, HTTPException, Unavailabl
 from .rules import normalise, menu_of, rows_of, rank_key
 
 
+# the search endpoint: the hot path, one cache lookup and the engine only on a miss
 @app.get("/restaurants/search")
 def find_restaurants(query, area):
     term = normalise(query)
@@ -247,6 +251,7 @@ def find_restaurants(query, area):
     return found
 
 
+# the listing endpoint: replaces everything the restaurant had, refused before anything is touched
 @app.put("/restaurants/{restaurant_id}")
 def put_restaurant(restaurant_id, name, area, eta_minutes, dishes):
     # both checks first: the delete below cannot be undone
@@ -266,6 +271,7 @@ def put_restaurant(restaurant_id, name, area, eta_minutes, dishes):
     return {"restaurant_id": restaurant_id, "dishes": len(menu), "is_open": is_open}
 
 
+# the open or close endpoint: one flag on every row of the restaurant
 @app.put("/restaurants/{restaurant_id}/open")
 def put_open(restaurant_id, is_open):
     listings = db("listings_index").Listings

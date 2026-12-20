@@ -1,4 +1,12 @@
 {
+  "_why": [
+    "Refined on 2026-12-20 for the LLD screen (the endpoints) and the rules a test has to check, as the leaderboard, rate limiter and image serving pages were. The slug, the title, the difficulty, the topics, the brief, the traffic figures (4,000 requests a second: 3,900 searches, 80 listings, 20 opens or closes), the latency targets, the headroom and the under-a-minute freshness are unchanged; problemJudgeFigures.test.js keeps them equal to the judge file's.",
+    "Requirements rewritten, because a test can only check what the page says: a search matches a whole dish or one word of a dish (the judge's rows are one per whole dish and one per word, since the engine finds by equality only), capitals and extra spaces do not matter, a restaurant is shown once, and the ranking is whole-dish match first, then the soonest delivery, then the name, then the id (the page used to say 'text match, distance and estimated delivery time'; distance is not modelled: a restaurant delivers to one area and the delivery time already carries the distance, which the ranking table now says).",
+    "New rules, each with its error in the Endpoints section and its test in the judge file: a search of nothing but spaces is refused (empty_query, 400); a listing with no dish, blank dishes not counted, is refused (empty_menu, 400); a delivery time below 1 minute is refused (invalid_eta, 400); opening or closing a restaurant nobody listed is refused (unknown_restaurant, 404). A refused listing changes nothing. A new listing replaces everything the restaurant had listed (name, delivery time, area and every dish) and keeps a closed restaurant closed. A dish sent twice, or in other capitals, is one dish, and the listing answers with the number of different dishes. A search that finds nothing is an empty list, not an error, and so is an area nobody delivers to: there is no list of areas or restaurants to look them up in.",
+    "Freshness: the page's 'menu change searchable in under a minute' now also covers a restaurant that opens, closes or moves to another area, because an answer that is kept by the cache shows all three. The cache is only a shortcut: the page now says a search must keep working when it does not answer.",
+    "Uber Eats, never Zotato, and no web addresses: nothing on this page is a link, so the ubereats.example domain is not needed.",
+    "Hints added (the page had none), one for each idea a reader needs and none that gives a design away."
+  ],
   "format": 1,
   "slug": "restaurant-search",
   "number": 2,
@@ -8,7 +16,7 @@
     "search",
     "geo"
   ],
-  "updated": "2026-12-13",
+  "updated": "2026-12-20",
   "related": {
     "articles": [
       "caching"
@@ -25,6 +33,10 @@
         {
           "t": "p",
           "x": "A customer types \"pad thai\" into Uber Eats. Design the search that returns open restaurants that can deliver to their address, ranked by relevance and delivery time."
+        },
+        {
+          "t": "p",
+          "x": "Restaurants **list themselves** in the restaurant app: a name, the area they deliver to, a delivery time and a menu. They **open and close** during the day, and they change their menu all the time. A customer **searches** in the customer app, and at dinner time almost every request is a search."
         }
       ]
     },
@@ -35,9 +47,13 @@
         {
           "t": "list",
           "items": [
-            "Return results within 300 ms",
-            "Only show restaurants that are open and deliver to the customer address",
-            "Rank by text match, distance and estimated delivery time"
+            "Search: return the restaurants that are **open**, **deliver to the customer's area** and have a **dish that matches the words typed**: a dish whose whole name is the words (`pad thai`), or one word of a dish (`thai` finds `pad thai`). Capitals and extra spaces do not matter. A restaurant is shown **once**. A search of nothing but spaces is refused.",
+            "Rank: a restaurant with the words as a **whole dish** comes before one that has them only as a word of a dish; then the **soonest delivery**; then the restaurant's name, then its id, so equal restaurants always come in one order.",
+            "Return results within 300 ms.",
+            "List a restaurant: its name, **one area** it delivers to, its **delivery time** in minutes (1 or more) and its menu (at least one dish). Listing again **replaces everything** it had listed, so a dish taken off the menu stops matching; a restaurant that is closed stays closed. Answer with how many different dishes the menu has.",
+            "Open or close a restaurant: a closed restaurant is not shown, and shows again when it reopens. A restaurant that was never listed is refused.",
+            "A menu change, an opening or closing and a move to another area are **searchable within a minute**.",
+            "The design must keep working when **any one part fails**, and when a whole zone is lost: a search must still be answered when the cache does not answer."
           ]
         }
       ]
@@ -87,7 +103,7 @@
             {
               "label": "Menu change to searchable",
               "value": "under 1 minute",
-              "note": "A sold-out dish should not keep showing up."
+              "note": "A sold-out dish should not keep showing up. The same goes for a restaurant that opens, closes or moves to another area."
             }
           ]
         },
@@ -96,11 +112,11 @@
           "rows": [
             [
               "Text match",
-              "The customer asked for pad thai, not just any food."
+              "The customer asked for pad thai, not just any food: a whole dish ranks above a word of another dish."
             ],
             [
               "Distance",
-              "Far restaurants deliver slower and cost more."
+              "Far restaurants deliver slower and cost more. Here the area stands for the customer's address and the delivery time already carries the distance, so distance is not a separate input."
             ],
             [
               "Estimated delivery time",
@@ -110,6 +126,166 @@
           "columns": [
             "Ranking signal",
             "Why it matters"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "endpoints",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Three endpoints. Requests and responses are JSON. Each success is status 200."
+        },
+        {
+          "t": "p",
+          "x": "`GET /restaurants/search` is what the customer app calls when a customer searches. `query` and `area` are in the query string, for example `/restaurants/search?query=pad+thai&area=a1`."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`query`",
+              "str",
+              "The words typed. Capitals and extra spaces do not matter."
+            ],
+            [
+              "`area`",
+              "str",
+              "The customer's area, which stands for the delivery address. It is compared exactly as sent. Any text is taken: there is no list of areas to look it up in, and an area nobody delivers to has no results."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"query\": str, \"area\": str, \"results\": [ { \"restaurant_id\": str, \"name\": str, \"eta_minutes\": int } ] }`: the words as searched (lower case, single spaces), the area, and the matching restaurants in the order of the ranking. A restaurant matches when it is open, delivers to `area` and has a dish that is the words, or has the words as one of its words (`thai` and `pad` find `pad thai`, `th` does not). A search that finds nothing answers `results: []`. The answer may be up to a minute behind the listings."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`empty_query`",
+              "400",
+              "The `query` has nothing in it but spaces, or nothing."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`PUT /restaurants/{restaurant_id}` lists a restaurant, or lists it again. `restaurant_id` is in the path; the other fields are in the request body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`restaurant_id`",
+              "str",
+              "The restaurant. Any text is taken: there is no list of restaurants to look it up in."
+            ],
+            [
+              "`name`",
+              "str",
+              "The name shown in the results. Any text is taken."
+            ],
+            [
+              "`area`",
+              "str",
+              "The one area the restaurant delivers to."
+            ],
+            [
+              "`eta_minutes`",
+              "int",
+              "The delivery time in minutes, 1 or more."
+            ],
+            [
+              "`dishes`",
+              "list[str]",
+              "The menu: the names of its dishes. Capitals and extra spaces do not matter, and a dish sent twice is one dish."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"restaurant_id\": str, \"dishes\": int, \"is_open\": bool }`: the restaurant, how many **different** dishes its menu now has, and whether it is open. A restaurant listed for the first time is open; one that was closed stays closed. Listing again replaces everything the restaurant had listed: its name, area, delivery time and every dish."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`empty_menu`",
+              "400",
+              "`dishes` has no dish: it is empty, or every dish is blank. Nothing is stored: what the restaurant had listed stays as it was."
+            ],
+            [
+              "`invalid_eta`",
+              "400",
+              "`eta_minutes` is below 1. Nothing is stored: what the restaurant had listed stays as it was."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "A listing that has both mistakes may answer either code."
+        },
+        {
+          "t": "p",
+          "x": "`PUT /restaurants/{restaurant_id}/open` opens or closes a restaurant. `restaurant_id` is in the path and `is_open` is in the request body: `true` to open, `false` to close. Closing a closed restaurant, or opening an open one, is not an error."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"restaurant_id\": str, \"dishes\": int, \"is_open\": bool }` as the listing's: the number of different dishes of its menu and the state it is in now."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`unknown_restaurant`",
+              "404",
+              "The restaurant was never listed (a listing that was refused does not count)."
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hints",
+      "title": "Hints",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A customer types a dish or one word of a dish, and the store finds rows by equality only. What does one row hold, and how many rows does one dish make?",
+            "Thousands of customers in one area type the same words. What is the cache key, and what does an answer for one area do to a customer in another if the area is not in it?",
+            "A change must be searchable within a minute. What lifetime does that allow for a cached answer, and what does a very short one do to the hit ratio when 3,900 searches arrive a second?",
+            "A new listing replaces everything, and an error does not undo a delete. In what order should the checks, the delete and the new rows come?",
+            "The cache is only a shortcut. What must a search do when the cache does not answer, and what when it fails while the answer is being kept?",
+            "When a cache node restarts, its searches all arrive at the engine at once. How many reads a second can the engine take, and what keeps them off it?"
           ]
         }
       ]
