@@ -330,7 +330,8 @@ test('problem routes', async (t) => {
     assert.strictEqual(problem.slug, 'order-status-updates')
     // the detail is the file as-is, so the number is there for the page title
     assert.strictEqual(problem.number, 1)
-    assert.deepStrictEqual(problem.sections.map((s) => s.id), ['brief', 'requirements', 'constraints'])
+    // the page's sections in order: the endpoints and hints are there because the problem has its LLD screen (JUDGE.md 8.8.12)
+    assert.deepStrictEqual(problem.sections.map((s) => s.id), ['brief', 'requirements', 'constraints', 'endpoints', 'hints'])
   })
 
   // the url-shortener file carries a `_why` note for its editors; readers must be served the problem without it, or the page would show an author's working
