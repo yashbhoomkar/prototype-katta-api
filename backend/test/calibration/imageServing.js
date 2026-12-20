@@ -141,11 +141,13 @@ class Counters(Table):
 const COUNTER_UPLOAD = `from katta import db, UserError, DuplicateKeyError
 
 MAX_CHARS = 10_000
+# 62 characters that are safe in a URL path, so a name needs no escaping
 DIGITS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 # the first name is 10 million in base 62, so names start at five characters and never at one
 FIRST = 10_000_000
 
 
+# a counter value written in base 62: short names that never repeat while the counter only goes up
 def _base62(n):
     out = ""
     while True:
