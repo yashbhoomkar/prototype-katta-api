@@ -1,18 +1,35 @@
-"""World: one test's simulated system, as far as L3 goes: the seed, the clock, the random streams, the sandbox.
+"""World: one test's simulated system: the seed, the clock, the random streams, the sandbox and the parts.
 
-Why it exists already: the part simulators of L4 hang off it, and the Environment contract (plan section 9) says a
-fresh World is built per test from a seed. Keeping it this small now means L4 adds parts, not plumbing.
+Why it exists: the Environment contract (plan section 9) says a fresh World is built per test from a seed. L4 adds the
+part simulators here: the world builds them from the problem's files, hands the reader its clients, and is the ONE
+path every call to a part takes, so the clock moves and the trace records in one place.
 """
 
+import contextlib
+
+from . import parts as _parts  # noqa: F401  (importing registers every simulator)
+from .clients.redis import make_redis_client
+from .clients.sql import make_sql_client
 from .clock import Clock
+from .parts.base import CallContext, Failable, PartConfigError, PartEnv, Request, Stateful
+from .parts.registry import part_class
 from .rand import Rand
 from .sandbox.core import Sandbox
 from .sandbox.limits import Limits
-from .trace import Trace
+from .trace import Hop, Trace
+
+# Why a table: a fault is data (`{"part": "link_cache", "action": "kill"}`), and each action names the ability that
+# must exist, so a test cannot kill a part that cannot be killed and the world never asks "what kind is this?".
+_ACTIONS = {
+    "kill": (Failable, "kill"), "restart": (Failable, "restart"), "slow": (Failable, "slow"),
+    "flush": (Stateful, "flush"), "snapshot": (Stateful, "snapshot"),
+}
 
 
+# Why one World per test: parts, clock and seed are all rebuilt, so tests never share state.
 class World:
-    def __init__(self, seed, files, limits=Limits):
+    # Why parts and latency are arguments: the host (browser or server) loads the files and capacity.yaml; Python reads none.
+    def __init__(self, seed, files, limits=Limits, parts=(), latency=None):
         self.seed = seed
         self.clock = Clock()
         self.rand = Rand(seed)
@@ -20,21 +37,105 @@ class World:
         self.sandbox = Sandbox(files, self.clock, self.rand, log_sink=self._on_log, limits=limits)
         self._limits = limits
         self._request_count = 0
+        self._trace = None
+        # Why a carry: latencies may be fractions of a millisecond (a cache hop is 0.5 ms) but the clock counts whole
+        # milliseconds; the remainder is kept, so time stays exact over many calls and still deterministic.
+        self._carry_us = 0
+        self._parts = {}
+        self.part_errors = []
+        self._build_parts(parts, latency or {})
+        self.sandbox.bind_public("sql", make_sql_client(self))
+        self.sandbox.bind_public("redis", make_redis_client(self))
 
     def _on_log(self, text):
         # Why a cap here (not in print): the sink is the one place every captured line passes through.
         if len(self._log) < self._limits.MAX_LOG_LINES:
             self._log.append(text)
 
+    # ---- parts --------------------------------------------------------------------------------------------------
+    def _build_parts(self, specs, latency):
+        """Build each part from its spec; a bad file becomes an entry in `part_errors` (never a crash)."""
+        datetime_cls = self.sandbox.facade_attr("datetime", "datetime")
+        date_cls = self.sandbox.facade_attr("datetime", "date")
+        for spec in specs:
+            name = spec.get("name")
+            try:
+                if name in self._parts:
+                    raise PartConfigError(f"two parts are called {name!r}")
+                cls = part_class(spec["kind"])
+                if spec["kind"] not in latency:
+                    raise ValueError(f"no latency numbers for part kind {spec['kind']!r}")
+                env = PartEnv(self.clock, self.rand, latency[spec["kind"]], datetime_cls, date_cls)
+                self._parts[name] = cls(name, spec, env)
+            except PartConfigError as err:
+                self.part_errors.append({"file": spec.get("file") or str(name), "line": err.line, "column": 0,
+                                         "rule": "part", "message": err.message})
+            except (ValueError, KeyError) as err:
+                self.part_errors.append({"file": spec.get("file") or str(name), "line": 1, "column": 0,
+                                         "rule": "part", "message": str(err.args[0]) if err.args else repr(err)})
+
+    # Why kind is checked too: sql('link_cache') is a wiring mistake and must not hand out the cache.
+    def has_part(self, name, kind):
+        part = self._parts.get(name)
+        return part is not None and part.kind == kind
+
+    # Why a dict by name: the meter and the result screen read every part's counters together.
+    def part_stats(self):
+        return {name: part.stats() for name, part in self._parts.items()}
+
+    def perform(self, name, action, args=None):
+        """Apply a fault or a test-setup action to a part (`kill`, `restart`, `slow`, `flush`, `snapshot`)."""
+        part = self._parts.get(name)
+        if part is None:
+            raise ValueError(f"no part called {name!r}")
+        if action not in _ACTIONS:
+            raise ValueError(f"unknown action {action!r}; known: {', '.join(sorted(_ACTIONS))}")
+        ability, method = _ACTIONS[action]
+        if not isinstance(part, ability):
+            raise ValueError(f"part {name!r} ({part.kind}) cannot {action}")
+        return getattr(part, method)(**(args or {}))
+
+    # Why divmod with a carry: exact over many calls and still whole milliseconds on the clock.
+    def _advance_us(self, us):
+        self._carry_us += us
+        ms, self._carry_us = divmod(self._carry_us, 1000)
+        if ms:
+            self.clock.advance(ms)
+
+    def call_part(self, name, op, args=(), kwargs=None):
+        """The one path from a reader's client to a part: open a hop, run the part, advance the clock, close the hop."""
+        part = self._parts[name]
+        ctx = CallContext(self.clock, self.rand)
+        if self._trace is not None:
+            scope = self._trace.hop(name, part.copy, op)
+        else:  # a call outside a request (nothing records it): same path, no trace
+            scope = contextlib.nullcontext(Hop(name, part.copy, op, self.clock.now_ms))
+        with scope as hop:
+            try:
+                return part.handle(Request(op, args, kwargs), ctx)
+            finally:
+                # Why in `finally`: a failed call still took time and still has facts (the statement that violated a
+                # constraint, its plan); the error itself keeps propagating to the reader's code.
+                self._advance_us(ctx.latency_us)
+                if ctx.operation:
+                    hop.operation = ctx.operation
+                if ctx.detail is not None:
+                    hop.detail = ctx.detail
+
+    # ---- requests -----------------------------------------------------------------------------------------------
     def request(self, module, function, args=(), kwargs=None, request_id=None):
         """Run one request through the reader's `module.function` and return its Trace."""
         self._request_count += 1
         rid = request_id if request_id is not None else f"r{self._request_count}"
         trace = Trace(self.clock, rid)
+        self._trace = trace
         self._log.clear()
-        with trace.hop(module, 1, function) as hop:
-            ok, _ = self.sandbox.call(trace, module, function, args, kwargs)
-            hop.outcome = "ok" if ok else trace.error["kind"]
+        try:
+            with trace.hop(module, 1, function) as hop:
+                ok, _ = self.sandbox.call(trace, module, function, args, kwargs)
+                hop.outcome = "ok" if ok else trace.error["kind"]
+        finally:
+            self._trace = None
         trace.logs = list(self._log)
         trace.finish()
         return trace

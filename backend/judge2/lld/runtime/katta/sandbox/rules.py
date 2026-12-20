@@ -4,6 +4,8 @@ Why one file: the static check (before running) and the runtime guards (getattr,
 things; if they had separate lists, a name fixed in one would stay open in the other.
 """
 
+from ..errors import PUBLIC_ERRORS
+
 # Why an allow-list of dunder attributes instead of a block-list: nearly every escape from a Python sandbox goes
 # through a dunder (`__class__`, `__mro__`, `__subclasses__`, `__globals__`, `__builtins__`, `__import__`,
 # `__code__`, `__closure__`, `__dict__`, `__getattribute__`, `__reduce__`, ...). Refusing all of them by default
@@ -106,9 +108,10 @@ BLOCKED_MODULES = {
     "logging": "writes to handlers outside the sandbox; use print",
 }
 
-# Why this set is empty for now: `import katta` is the reader's door to the platform (24-FORMATS.md: `from katta
-# import APIRouter, HTTPException, http, sql, redis, ...`). The door must exist from the start, but it may hold
-# only names the reader is meant to use. L4 fills it with the clients (http, sql, redis, kv, ...) and L6 with the
-# front-door names (APIRouter, HTTPException, ...). The real runtime package is never handed out: the reader gets a
-# facade holding just these names, so `katta.clock`, `katta.world` or `katta.sandbox` cannot be reached.
-PUBLIC_NAMES = frozenset()
+# Why these names (and only these): `import katta` is the reader's door to the platform (24-FORMATS.md: `from katta
+# import APIRouter, HTTPException, http, sql, redis, ...`). The door holds only names the reader is meant to use. L4
+# adds the clients `sql` and `redis` and the error classes of psycopg and redis-py (errors.py); L6 adds the front-door
+# names (APIRouter, HTTPException, ...). The real runtime package is never handed out: the reader gets a facade
+# holding just these names, so `katta.clock`, `katta.world` or `katta.sandbox` cannot be reached.
+PUBLIC_CLIENTS = frozenset({"sql", "redis"})
+PUBLIC_NAMES = PUBLIC_CLIENTS | frozenset(PUBLIC_ERRORS)
