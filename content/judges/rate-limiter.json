@@ -18,8 +18,16 @@
     "forty-users-stay-apart": "hidden: forty users, two calls each, so a design that shares a counter between users (a code of sixteen, a bucket) is caught, which two users in a visible test might not do.",
     "a-blocked-user-is-let-in-next-minute": "hidden: a user far over the limit (120 calls) must be let in and counted from one after the minute, which the visible test of a user at exactly 100 does not cover: a design that turns a user away before it looks at the minute passes that and fails this.",
     "usage-is-zero-after-the-minute-passes": "hidden: the dashboard must not show last minute's count as this minute's.",
-    "idempotent": "none: the owner counts every call, so a retried check is a second call by design; there is no retry test.",
-    "topics": "none: there is no queue and no outside service."
+    "idempotent": "none: the owner counts every call, so a retried check is a second call by design; there is no retry test, and so no test of a check retried after a database error (url-shortener has one because a create retried must make one link).",
+    "topics": "none: there is no queue and no outside service.",
+    "http-errors": "check lists no error code and get_usage lists none: a refused call is a normal answer (status 200, allowed false), not a 429 or an error code, so the gateway reads the count with a refusal as with an allowed call and turns it into its own 429. Every error a test expects must be listed (JUDGE.md 8.1), and no test expects one.",
+    "http-paths": "POST /users/{user_id}/check: the gateway asks for a decision about one user and the call changes the count, so it is a POST, with the user in the path because the user is what the limiter is keyed by. GET /users/{user_id}/usage: a read of the same user. Neither has a body.",
+    "minute-edges": "the judge never forces one way to cut the minute: whole clock minutes (a window number in the row or in the key) and the last 60 seconds counted back from each call (a list of call times) are both correct, and every test makes its calls at one moment or advances more than a minute (61 s, 2 m), so a clock-minute edge and a sliding window give the same answers. A token bucket is out by the page's text: its number is not a count of calls and a refused call must count. Calibration keeps correct designs of both kinds (backend/test/calibration/rateLimiter.js, CORRECT).",
+    "correct-designs": "four designs that differ in a real way must all pass: the reference (one row a user with the minute's number); a list of call times a user keeps (the last 60 seconds, no clock edge); one kind of server for both endpoints, written as folders with a helper file, with a row for each user and minute; and the reference with a cache in front of the dashboard's read that lives 60 seconds (the page lets the dashboard be a minute old). The counter itself cannot be in the cache: every check is a write, the SDK's cache has no increment, and a count that lives only there is lost when it is emptied.",
+    "usage-while-the-cache-times-out": "visible: the one cache a design may have is in front of the dashboard's read, so a cache that times out must not stop the read: it is answered from the database. One cache call fails, the read of the cached count. A design with no cache passes it, which is correct.",
+    "usage-while-the-cache-is-down": "hidden: the cache fails three calls in a row (the read of the cached count, the keeping of what was read, and the next read), so a design that catches the failure of the first call only, or only one kind of failure, is caught. The count is the same in all three answers.",
+    "the-dashboard-is-at-most-a-minute-old": "hidden: the page lets the dashboard be a minute old and no more, so a cache in front of it must not keep a count for longer than 60 seconds: 61 seconds later the calls of the new minute are shown, not the five of the old one. It advances 61 s, not a minute and a bit past a clock edge: after 61 s a clock-minute design and a last-60-seconds design have both dropped the old calls, whatever second the run started at.",
+    "reading-usage-is-not-a-call": "hidden: reading the dashboard must not count as a call (a design that reuses the check for the dashboard would add one each time). It reads twice in a row, and only after that checks again, because the dashboard may be a minute old and a read after a check could show the old count."
   },
   "types": {
     "Check": {
@@ -49,6 +57,12 @@
         "user_id: str"
       ],
       "returns": "Check",
+      "http": {
+        "method": "POST",
+        "path": "/users/{user_id}/check",
+        "status": 200,
+        "errors": []
+      },
       "share": 0.995,
       "latencyMs": 100,
       "hld": {
@@ -63,6 +77,12 @@
         "user_id: str"
       ],
       "returns": "Usage",
+      "http": {
+        "method": "GET",
+        "path": "/users/{user_id}/usage",
+        "status": 200,
+        "errors": []
+      },
       "share": 0.005,
       "latencyMs": 200,
       "hld": {
@@ -1469,6 +1489,48 @@
           "expect": {
             "user_id": "user-9999",
             "calls": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "usage-while-the-cache-times-out",
+      "title": "The dashboard still shows the count when the cache times out",
+      "steps": [
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "timeout"
+          }
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "user_id": "user-1001",
+            "calls": 3
           }
         }
       ]
@@ -3011,6 +3073,208 @@
         {
           "expect": {
             "calls": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "usage-while-the-cache-is-down",
+      "title": "The dashboard still shows the count when the cache is down for three calls",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "user_id": "user-1001",
+            "calls": 3
+          }
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "user_id": "user-1001",
+            "calls": 3
+          }
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "user_id": "user-1001",
+            "calls": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "the-dashboard-is-at-most-a-minute-old",
+      "title": "The dashboard shows this minute's calls, not a count older than a minute",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "calls": 5
+          }
+        },
+        {
+          "advance": "61s"
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "user_id": "user-1001",
+            "calls": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "reading-usage-is-not-a-call",
+      "title": "Reading the dashboard does not count as a call",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "calls": 2
+          }
+        },
+        {
+          "call": "get_usage",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "calls": 2
+          }
+        },
+        {
+          "call": "check",
+          "args": [
+            "user-1001"
+          ]
+        },
+        {
+          "expect": {
+            "allowed": true,
+            "calls": 3
           }
         }
       ]

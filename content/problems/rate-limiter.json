@@ -1,6 +1,6 @@
 {
   "_why": [
-    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/003-rate-limiter.json): the slug, the title, the difficulty (easy), the Zotato story, the requirements (100 calls a minute, every check a write, a dashboard read that may be a minute old, no cache as the answer) and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/003-rate-limiter.json): the slug, the title, the difficulty (easy), the Uber Eats story (the owner's source says Zotato), the requirements (100 calls a minute, every check a write, a dashboard read that may be a minute old, no cache as the answer) and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
     "Number: 5, the next free place in this site's list (the owner's source file is number 3 in its own list).",
     "Peak traffic: the owner's 12,000 checks a second is kept as the whole peak, 11,940 checks and 60 dashboard reads, because the judge splits the peak by a share and 0.5 % is the nearest round share to the owner's 20 to 50 reads a second (the owner's reads are 'rare'; 60 a second still is). The page and the judge must state one peak (problemJudgeFigures.test.js).",
     "Latency: the owner's 100 ms at the 99th percentile for a check is kept. The owner gives no latency for the dashboard's read, and the judge needs one, so 200 ms is added (the same as the other problems' writes); a read is a load balancer, a server and one store read, about 40 ms with no queueing.",
@@ -8,7 +8,9 @@
     "Store figures: the owner's 'a SQL primary takes 10,000 writes a second' is the prototype's 1,000 writes a second for one SQL shard (JUDGE.md 7.3), and the owner's 'four nodes serve 20,000 calls a second' is the wide-column cluster's own model (a check is one read and one write of the user's row, 10,000 reads and 20,000 writes a second a node). So the reference is 6 nodes, not the owner's 4, and the SQL mistake still fails at the caps (4 shards, 4,000 writes a second).",
     "Left out, because the judge has no way to grade them: the owner's 'how many copies a write waits for' (rf and w; the judge does not model a quorum, so the 'write to all copies: Unavailable' wrong design has no counterpart), the 99.9 % and 99 % availability figures (the one-down, zone-down and chaos tests stand for them), the budget of 1.8 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it the 'huge cluster: Over Budget' wrong design.",
     "The rule that a route must end at a database and not at a cache is kept as a graded rule: a counter kept only in a cache is lost when the cache is emptied, and the judge's own cache-flush test fails such a design (a user's count of 3 comes back as 0). The owner's 'a lost count now and then is fine' is why one node dying does not matter, not why a whole cache may be emptied.",
-    "Added: nothing to the requirements. A check is not marked idempotent: the owner counts every call, so a retried check is a second call by design."
+    "Added: nothing to the requirements. A check is not marked idempotent: the owner counts every call, so a retried check is a second call by design.",
+    "Added on 2026-12-20, the Endpoints section (the owner's G1: a page must show every field, the response and the error codes the tests expect), and the Uber Eats name in the story (the owner's source says Zotato). `POST /users/{user_id}/check` is `check`, the call the API gateway makes for every request, and `GET /users/{user_id}/usage` is `get_usage`, the dashboard's read. A refused call is a normal answer (status 200, `allowed` false) and not a 429 or an error code: the gateway needs the count with a refusal as much as with an allowed call, the owner's rule that a refused call counts is easiest to read from a normal answer, and the gateway turns it into its own 429 for the API user. So neither endpoint has an error code, and the page says so. Not added to the answer: `remaining` (it is 100 minus `calls`) and a retry-after (it depends on where a design cuts the minute, which the page leaves open, so a correct design could not agree on it).",
+    "The minute's edges are left open on purpose (2026-12-20): the owner's text says only that a count starts again each minute, so whole clock minutes and a sliding last 60 seconds are both correct, and the judge's tests never put two calls on the two sides of a clock-minute edge (they make calls at one moment, or advance more than a minute). A token bucket is not allowed by this text: its number is not a count of calls (a refused call counts here, and the answer says how many calls were made), so the page asks for a count. The dashboard 'may be a minute old' (the owner's) is what lets a cache in front of the dashboard's read live up to 60 seconds, and no longer."
   ],
   "format": 1,
   "slug": "rate-limiter",
@@ -20,7 +22,7 @@
     "partitioning",
     "counters"
   ],
-  "updated": "2026-12-18",
+  "updated": "2026-12-20",
   "related": {
     "articles": [],
     "problems": [
@@ -35,7 +37,7 @@
       "blocks": [
         {
           "t": "p",
-          "x": "Every call to Zotato's public API first asks one question: has this user made more than **100 calls this minute**? If yes, the call is refused."
+          "x": "Every call to Uber Eats' public API first asks one question: has this user made more than **100 calls this minute**? If yes, the call is refused."
         },
         {
           "t": "p",
@@ -54,12 +56,12 @@
         {
           "t": "list",
           "items": [
-            "Check a call for a user: count it, and answer at once whether the user is still within **100 calls a minute**. The 100th call of a minute is allowed and the 101st is refused.",
+            "Check a call for a user: count it, and answer at once whether the user is still within **100 calls a minute**. Of the calls a user makes within one minute, the 100th is allowed and the 101st is refused.",
             "Every check counts, a refused call too, so the answer also says how many calls the user has made this minute.",
-            "A user's count **starts again each minute**. A user who made 150 calls is counted from zero in the next minute.",
-            "Show a user's calls this minute on the partner dashboard. It is read rarely and may be a minute old. A user with no calls this minute shows zero.",
+            "A user's count **starts again each minute**: calls made more than a minute ago do not count. A user who made 150 calls is counted from zero in the next minute. How the minute is cut is yours to choose, whole clock minutes or the last 60 seconds counted back from each call. Calls made together are in one minute either way.",
+            "Show a user's calls this minute on the partner dashboard. It is read rarely and may be up to a minute old. A user with no calls this minute shows zero. Reading the dashboard is not a call and is never counted.",
             "A check must keep working when a machine dies. A count that is lost now and then is fine: a counter lives only a minute.",
-            "The counts end in a database. A counter kept only in a cache is lost as soon as the cache is emptied."
+            "The counts end in a database. A counter kept only in a cache is lost as soon as the cache is emptied, and a cache that is slow or down must never stop a check or a dashboard read."
           ]
         }
       ]
@@ -107,6 +109,55 @@
               "note": "Not graded yet: the judge does not price parts."
             }
           ]
+        }
+      ]
+    },
+    {
+      "id": "endpoints",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Two endpoints. Requests and responses are JSON. Each success is status 200."
+        },
+        {
+          "t": "p",
+          "x": "`POST /users/{user_id}/check` is the call the API gateway makes for every request an API user sends. It counts the call and answers at once. `user_id` is in the path and the request has no body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`user_id`",
+              "str",
+              "The API user whose call this is. Any text is taken: there is no list of users to look it up in."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"allowed\": bool, \"calls\": int }`. `allowed` is `true` for the 1st to the 100th call of the user's minute and `false` from the 101st. `calls` is how many calls the user has made this minute, this one included, and a refused call is included too: the 101st call answers `calls: 101`."
+        },
+        {
+          "t": "p",
+          "x": "This endpoint has no error code. A refused call is a normal answer, status 200 with `allowed: false`, not a 429: the gateway needs the count with a refusal as much as with an allowed call, and it turns the refusal into its own 429 for the API user."
+        },
+        {
+          "t": "p",
+          "x": "`GET /users/{user_id}/usage` reads a user's calls this minute for the partner dashboard. `user_id` is in the path."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"user_id\": str, \"calls\": int }`: the user and the calls counted for them this minute, refused ones included. It may be up to a minute old. A user with no calls this minute answers `calls: 0`. Reading does not count as a call."
+        },
+        {
+          "t": "p",
+          "x": "This endpoint has no error code: any `user_id` is a user, so there is no `not_found`."
         }
       ]
     },
