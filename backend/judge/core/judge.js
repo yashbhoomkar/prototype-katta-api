@@ -20,6 +20,7 @@ const nameOfPart = (layout, id) => {
 
 // "name: type" -> "type" (JUDGE.md 8.1)
 const typeOfParam = (p) => p.slice(p.indexOf(':') + 1).trim()
+const nameOfParam = (p) => p.split(':')[0].trim()
 
 // Where the correctness tests are. The full judge file (server) holds them as `correctness`, with a hidden flag; the public
 // one (GET /problems/:slug/judge, JUDGE.md 10) holds the visible ones among `tests.visible`, told from the scale tests by
@@ -32,7 +33,7 @@ const prepareSteps = (steps, functions) =>
   steps.map((step) => {
     const name = step.call !== undefined ? step.call : step.expect_query
     const fn = name !== undefined ? functions.get(name) : null
-    return fn ? { ...step, sig: fn.params.map(typeOfParam), returns: fn.returns, ...(fn.http && { http: fn.http }) } : step
+    return fn ? { ...step, sig: fn.params.map(typeOfParam), names: fn.params.map(nameOfParam), returns: fn.returns, ...(fn.http && { http: fn.http }) } : step
   })
 
 // Judges one design.

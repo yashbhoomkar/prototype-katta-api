@@ -408,6 +408,39 @@
       ]
     },
     {
+      "id": "open-while-the-cache-times-out",
+      "title": "A link still opens when the cache times out",
+      "steps": [
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "",
+            0,
+            "k1"
+          ],
+          "as": "l"
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "timeout"
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "$l.code"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        }
+      ]
+    },
+    {
       "id": "codes-never-repeat",
       "title": "Forty links get forty different codes",
       "hidden": true,
@@ -1494,6 +1527,132 @@
         },
         {
           "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        }
+      ]
+    },
+    {
+      "id": "open-while-the-cache-is-down",
+      "title": "A link still opens when the cache is down for three calls",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "",
+            0,
+            "k1"
+          ],
+          "as": "l"
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "$l.code"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "$l.code"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "$l.code"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        }
+      ]
+    },
+    {
+      "id": "create-retry-after-a-database-error",
+      "title": "A create that hit a database error can be retried",
+      "hidden": true,
+      "steps": [
+        {
+          "fault": {
+            "fail": "$store",
+            "with": "error"
+          }
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "",
+            0,
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "$any"
+          }
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "",
+            0,
+            "k1"
+          ],
+          "as": "l"
+        },
+        {
+          "expect": {
+            "code": "$str",
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "$l.code"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "",
+            0,
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "code": "$l.code",
             "url": "https://zotato.example/offers/diwali-sale"
           }
         }

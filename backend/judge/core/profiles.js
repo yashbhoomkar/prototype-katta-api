@@ -31,7 +31,9 @@ const collect = (results) => {
   }
   for (const res of results) {
     if (!res || !res.trace || !res.runs) continue
-    const runOf = new Map(res.runs.map((r) => [r.root, r]))
+    // Why a faulted run is left out entirely (its events too, which are found by the run): a part was made to fail in it, so what it did is not what the function costs
+    const runs = res.runs.filter((r) => !r.faulted)
+    const runOf = new Map(runs.map((r) => [r.root, r]))
     // the raw accumulator of each profiled run that succeeded, made on its first event (or at its end when it has none)
     const rawOf = new Map()
     const rawFor = (run) => {
@@ -40,7 +42,7 @@ const collect = (results) => {
       if (!raw) classes.set(key, (raw = { key, kind: run.kind, part: run.part, fn: run.fn, runs: 0, inv: new Map(), events: new Map(), cget: new Map() }))
       return raw
     }
-    for (const run of res.runs) {
+    for (const run of runs) {
       if (!run.ok) continue
       const raw = rawFor(run)
       raw.runs += 1

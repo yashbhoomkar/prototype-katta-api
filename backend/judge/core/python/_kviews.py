@@ -14,6 +14,7 @@ import datetime as _dt
 import uuid as _uuid
 import math, json, re, dataclasses, typing, enum, collections, collections.abc, itertools, functools, heapq, bisect, decimal  # noqa: E401,F401  (preloaded so reader imports never touch the file system)
 import _ksdk
+import _kcheck
 
 # the __name__ of every view starts with this, so no key of sys.modules can ever be built from it (see Ctx.view)
 VIEW_NAME_PREFIX = 'view:'
@@ -573,7 +574,7 @@ def _guarded_specials():
 # ---- the harness's own modules ----
 
 def _katta_special():
-    names = ('call', 'db', 'cache', 'publish', 'on', 'external', 'new_id', 'now', 'log', 'UserError', 'HTTPException', 'app', 'Every', 'Cache', 'Topic', 'Table', 'key', 'index', 'unique', 'Record', 'RemoteError', 'DuplicateKeyError', 'ExternalError', 'ExternalTimeout')
+    names = ('call', 'db', 'cache', 'publish', 'on', 'external', 'new_id', 'now', 'log', 'UserError', 'HTTPException', 'app', 'Every', 'Cache', 'Topic', 'Table', 'key', 'index', 'unique', 'Record', 'RemoteError', 'DuplicateKeyError', 'ExternalError', 'ExternalTimeout', 'KattaError', 'Unavailable', 'Timeout')
     return {n: (lambda ctx, n=n: getattr(_ksdk, n)) for n in names}
 
 
@@ -676,7 +677,7 @@ def _refusal(ctx, name):
         if top in ctx.siblings:
             return "'" + top + "' is a file of this folder, so write it with one dot: from . import " + top
         if top in PART_NAMES:
-            return ctx.part + " cannot import from " + top + ". Draw an arrow and call it."
+            return _kcheck.import_refusal(ctx.part, top)
     return "import of '" + str(name) + "' is not allowed; the allowed modules are " + ', '.join(sorted(IMPORTABLE))
 
 
@@ -687,7 +688,7 @@ def _relative_import(ctx, name, fromlist, level):
         raise ImportError("relative imports are not allowed")
     if level != 1 or not isinstance(name, str):
         target = (name or (fromlist[0] if fromlist else '')).split('.')[0] if isinstance(name, str) else ''
-        raise ImportError(ctx.part + " cannot import from " + (target or 'outside its own folder') + ". Draw an arrow and call it.")
+        raise ImportError(_kcheck.import_refusal(ctx.part, target) if target else ctx.part + " cannot import from outside its own folder. Draw an arrow and call it.")
     entries = [e for e in (fromlist or ()) if isinstance(e, str)]
     if '*' in entries:
         raise ImportError("import * is not allowed from a file of the folder: name what you import")

@@ -8,7 +8,7 @@ const { Store } = require('./stores')
 const { CacheState } = require('./caches')
 const { SdkError } = require('./errors')
 const { createMock } = require('./mocks')
-const { FIXED_SEED, TRACE_LIMIT } = require('./constants')
+const { FIXED_SEED, TRACE_LIMIT, PART_TIMEOUT_MS } = require('./constants')
 
 // the file a part's code is in, for a message: its entry file (`link_server/routes.py`), or `<name>.py` for a part that did not say
 const fileOfPart = (part) => part.file || `${part.name}.py`
@@ -30,6 +30,10 @@ class World {
     this.duplicate = new Map() // topic -> how many more messages are delivered twice
     this.rr = new Map() // service -> how many calls it has had, for the round-robin over its copies
     this.loaded = new Set() // `${service}#${copy}` of every service copy whose file has finished loading
+    // Why on the world: a scripted failure belongs to one scenario and must be gone when it ends, and a new World per scenario is how every other
+    // piece of state is cleared (see the top of this file)
+    this.failures = [] // scripted failures not used up yet: { part (a name, or "$cache" / "$store" until a call picks one), with, remaining }
+    this.failureEvents = [] // every call that was made to fail, in order: { part, with, call, n, ms }
     this.counts = { sdkCalls: 0, byPart: {} }
     this.trace = []
     this.traceDropped = 0
@@ -128,6 +132,36 @@ class World {
       caches: Object.fromEntries([...this.caches].map(([name, c]) => [name, { ttl: c.ttl, maxItems: c.maxItems }])),
       topics: Object.fromEntries([...this.topics].map(([name, t]) => [name, t.mode]))
     }
+  }
+
+  // The `fail` fault (JUDGE.md 5.3.1): the next `calls` calls to `part` fail. `$cache` and `$store` mean the first cache or store a call reaches, so one test fits
+  // every design (the reader names their own parts); the name is fixed by the first call that uses it and stays.
+  // Returns a text when the part is not one that can fail, else null.
+  failNext({ part, with: how, calls }) {
+    if (part !== '$cache' && part !== '$store') {
+      const p = this.parts.get(part)
+      if (!p || (p.kind !== 'store' && p.kind !== 'cache')) return `no store or cache called ${part}`
+    }
+    this.failures.push({ part, with: how, remaining: calls, used: 0 })
+    return null
+  }
+
+  // Does this call to a store or a cache fail? kind is 'store' or 'cache'; call says what was asked, for the result ("cache.get").
+  // Why the first scripted failure that fits: two `fail` steps for one part are used in the order they were written.
+  takeFailure(name, kind, call) {
+    for (const f of this.failures) {
+      if (f.remaining <= 0) continue
+      const wanted = f.part === '$cache' ? (kind === 'cache' ? name : null) : f.part === '$store' ? (kind === 'store' ? name : null) : f.part
+      if (wanted !== name) continue
+      f.part = name
+      f.remaining -= 1
+      f.used += 1
+      // a timeout also costs the wait, a failure that is reported at once does not
+      const ev = { part: name, with: f.with, call, n: f.used, ms: f.with === 'timeout' ? PART_TIMEOUT_MS[kind] : 0 }
+      this.failureEvents.push(ev)
+      return ev
+    }
+    return null
   }
 
   flushCaches() {

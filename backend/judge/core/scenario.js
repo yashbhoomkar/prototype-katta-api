@@ -67,6 +67,19 @@ const FATAL = { error: 'runtime_error', tle: 'tle', mle: 'mle', protocol: 'proto
 // carries what was expected and what came back (JUDGE.md 7.2 shows these for visible tests only)
 const wrongAnswer = (error) => ({ ok: false, fatal: 'wrong_answer', error: { kind: 'mismatch', ...error } })
 
+// What a failed call is called in a message: "link_cache timed out on cache.get" (the part, how it failed, and which call)
+const faultText = (ev) => `${ev.part} ${ev.with === 'timeout' ? 'timed out' : 'was unavailable'} on ${ev.call}`
+
+// The request as a client would write it, when the problem lists a route for the function: "GET /links/abc". A path parameter is filled from the
+// argument of the same name; null when the function has no route.
+const requestOf = (step, args) => {
+  const http = step.http
+  if (!http || !http.method || !http.path) return null
+  const names = step.names || []
+  const label = http.path.replace(/\{(\w+)\}/g, (m, name) => (names.includes(name) && names.indexOf(name) < args.length ? encodeURIComponent(String(args[names.indexOf(name)])) : m))
+  return { label: `${http.method} ${label}`, status: http.status }
+}
+
 class ScenarioRunner {
   // options.types: the problem's record types (judge file `types`), for the declared return type of contract functions
   constructor(engine, { types = null } = {}) {
@@ -102,13 +115,20 @@ class ScenarioRunner {
         // the validator's rule (steps.js), so an `expect_query` is run as one even though it carries an `expect` too
         const type = stepKind(step).kind || Object.keys(step)[0]
         const handler = this.handlers[type]
+        ctx.nextStep = scenario.steps[i + 1]
         let out
         // Why checked before the next step: a call that ends in a UserError is an answer the test must say it expects
         // (`expect {error: ...}`); a test that goes on without looking at it is not checking what it thinks it is
         const unchecked = this.uncheckedError(ctx)
-        if (unchecked && type !== 'expect') out = unchecked
-        else if (!handler) out = { ok: false, fatal: 'harness', error: { kind: 'harness', message: `unknown step ${JSON.stringify(type)}` } }
-        else out = await handler(step, ctx)
+        if (unchecked && type !== 'expect') {
+          out = unchecked
+          this.noteFaults(out, step, type, ctx, null)
+        } else if (!handler) out = { ok: false, fatal: 'harness', error: { kind: 'harness', message: `unknown step ${JSON.stringify(type)}` } }
+        else {
+          const failuresBefore = e.world.failureEvents.length
+          out = await handler(step, ctx)
+          this.noteFaults(out, step, type, ctx, failuresBefore)
+        }
         const rec = { i, type, ...out }
         delete rec.fatal
         result.steps.push(rec)
@@ -141,6 +161,32 @@ class ScenarioRunner {
     return result
   }
 
+  // Why the step result says it: when a part was made to fail during a step (the `fail` fault, JUDGE.md 5.3.1), the reader must be told which call of which part
+  // it was, and a wrong answer after it must say it came with that failure. `fault` is the first call that failed in the step; `timeMs` is the wait
+  // that timeouts added to it; `request` is the request in the problem's own words, for the message of an uncaught exception.
+  noteFaults(out, step, type, ctx, before) {
+    // before is null when the step did not run (the test left an error unchecked): nothing new failed, and the call before it is still the one to name
+    const events = before === null ? [] : this.engine.world.failureEvents.slice(before)
+    const asksOne = before !== null && (type === 'call' || type === 'expect_query')
+    if (events.length) {
+      const first = events[0]
+      out.fault = { part: first.part, with: first.with, call: first.call, n: first.n }
+      const ms = events.reduce((sum, ev) => sum + ev.ms, 0)
+      if (ms) out.timeMs = ms
+      if (asksOne) {
+        const request = requestOf(step, (ctx.lastCall && ctx.lastCall.args) || [])
+        if (request) out.request = request
+        ctx.lastFault = { ...out.fault, text: faultText(first) }
+      }
+    } else if (asksOne) ctx.lastFault = null
+    // a wrong answer that came after a failure says so, in plain words, whichever step noticed it
+    if (out.fatal === 'wrong_answer' && ctx.lastFault && out.error && typeof out.error.message === 'string') {
+      const { text, ...fault } = ctx.lastFault
+      out.error = { ...out.error, message: `while ${text}, ${out.error.message}` }
+      if (!out.fault) out.fault = fault
+    }
+  }
+
   // the last call raised a UserError and nothing has looked at it yet
   uncheckedError(ctx) {
     const last = ctx.last
@@ -166,8 +212,16 @@ class ScenarioRunner {
       part = owners[0]
     }
     const copy = e.world.nextCopy(part)
+    const failuresBefore = e.world.failureEvents.length
     const out = await e.runTop({ kind: 'call', part, copy, fn: step.call, args, top: true, sig: step.sig })
     let res = this.settle(out)
+    // Why an uncaught exception may count as "an error" here: a request that hit a failing part may fail, and a server answers that with a 500. When the test says it
+    // expects `{error: "$any"}` right after a call in which a part was made to fail (JUDGE.md 5.3.1), the exception is that answer, so the test can go on to check
+    // the retry. It never covers a failure the test did not cause, a limit, or a test that expects anything else.
+    const wanted = step.expect !== undefined ? step.expect : ctx.nextStep && ctx.nextStep.expect
+    if (out.kind === 'error' && e.world.failureEvents.length > failuresBefore && wanted && wanted.error === '$any') {
+      res = { ok: false, error: { kind: 'user', code: 'internal_error', message: `${out.error.type}: ${out.error.message}`, status: 500 } }
+    }
     ctx.lastCall = { call: step.call, args }
     // Why kept on the context and not on the result: the result is shown to the reader, and the endpoint is only needed by the status check of the next expect
     ctx.lastHttp = step.http || null
@@ -233,7 +287,7 @@ class ScenarioRunner {
 
   // expect_query: calls a contract read function and compares in one step, for checks like "the history shows every status in order"
   async stepExpectQuery(step, ctx) {
-    const out = await this.stepCall({ call: step.expect_query, args: step.args, sig: step.sig, returns: step.returns, http: step.http }, ctx)
+    const out = await this.stepCall({ call: step.expect_query, args: step.args, sig: step.sig, returns: step.returns, http: step.http, expect: step.expect }, ctx)
     if (!out.ok && out.fatal) return out
     ctx.last.checked = true
     return this.verify(resolveExpected(step.expect, ctx.vars), ctx.last, ctx)
@@ -308,10 +362,21 @@ class ScenarioRunner {
     return { ok: true, value }
   }
 
-  // fault: restart_services, flush_caches, duplicate_delivery, external (scripted behaviour)
+  // fault: restart_services, flush_caches, duplicate_delivery, external (scripted behaviour), or { fail, with, calls }
   async stepFault(step) {
     const e = this.engine
     const w = e.world
+    // Why an object: the other faults are one word, but this one needs to say which part, how it fails and how many calls
+    if (step.fault !== null && typeof step.fault === 'object') {
+      const f = step.fault
+      const how = f.with
+      const calls = f.calls === undefined ? 1 : f.calls
+      if (typeof f.fail !== 'string' || (how !== 'error' && how !== 'timeout') || !Number.isInteger(calls) || calls < 1) {
+        return { ok: false, fatal: 'harness', error: { kind: 'harness', message: `a fail fault needs { fail: a part, with: "error" or "timeout", calls: a whole number from 1 }, not ${JSON.stringify(f)}` } }
+      }
+      const problem = w.failNext({ part: f.fail, with: how, calls })
+      return problem ? { ok: false, fatal: 'harness', error: { kind: 'harness', message: problem } } : { ok: true, value: null }
+    }
     switch (step.fault) {
       case 'restart_services': {
         const out = await e.restartServices()

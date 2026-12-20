@@ -356,7 +356,7 @@ const checkHttpErrors = (tests, functions, fail) => {
       const expected = Object.hasOwn(step, 'expect_query') ? step.expect : isObject(next) && Object.hasOwn(step, 'call') && !Object.hasOwn(next, 'expect_query') ? next.expect : undefined
       const name = Object.hasOwn(step, 'expect_query') ? step.expect_query : step.call
       const fn = typeof name === 'string' ? functions.get(name) : null
-      if (!fn || !isObject(fn.http) || !isErrorExpect(expected) || typeof expected.error !== 'string') return
+      if (!fn || !isObject(fn.http) || !isErrorExpect(expected) || typeof expected.error !== 'string' || expected.error === '$any') return
       const listed = Array.isArray(fn.http.errors) ? fn.http.errors : []
       if (!listed.some((e) => isObject(e) && e.code === expected.error)) fail(`correctness[${i}].steps[${j}]`, `expects the error "${expected.error}" from ${name}, which functions[].http.errors of ${name} does not list`)
     })
@@ -575,6 +575,17 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
 }
 
 const faultProblems = (step, at, externals, fail, only) => {
+  // Why an object: `{ "fail": part, "with": how, "calls": n }` says which part fails, how and for how many calls (JUDGE.md 5.3.1); the other faults are one word
+  if (isObject(step.fault)) {
+    only(step, ['fault'], at)
+    const f = step.fault
+    const here = `${at}.fault`
+    for (const key of Object.keys(f)) if (!['fail', 'with', 'calls'].includes(key)) fail(`${here}.${key}`, 'is not a known field (fail, with, calls)')
+    if (f.fail !== '$cache' && f.fail !== '$store' && !(typeof f.fail === 'string' && NAME_REGEX.test(f.fail))) fail(`${here}.fail`, 'must be "$cache", "$store" or the name of a store or cache file')
+    if (f.with !== 'error' && f.with !== 'timeout') fail(`${here}.with`, 'must be "error" or "timeout"')
+    if (f.calls !== undefined && !isPositiveInt(f.calls)) fail(`${here}.calls`, 'must be a positive integer')
+    return
+  }
   if (!FAULTS.includes(step.fault)) return fail(`${at}.fault`, `must be one of ${FAULTS.join(', ')}`)
   if (step.fault === 'duplicate_delivery') {
     only(step, ['fault', 'topic', 'count'], at)

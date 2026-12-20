@@ -176,7 +176,11 @@ no `..`, no leading `/`. The limits are the same: 40 files, 20 KB a file, 200 KB
 - **Helpers.** Any other file in a used part's folder is a helper of that part. A file in a folder imports a helper with one
   dot: `from .codes import make_code` or `from . import codes`. One dot always means "this folder", so it never clashes
   with a module of Python's own (`json`, `random`). A flat file has no folder, so a relative import in it is still refused.
-- **No other import.** Two dots, or the name of another part, is refused: `link_server cannot import from link_db. Draw an arrow and call it.`
+- **No other import.** Two dots, or the name of another part, is refused, and the message names the call that reaches a part of that kind (parts talk over the
+  network, not by import): `link_server cannot import link_db: parts talk over the network, not by import. Use db("link_db") to reach it (it needs an arrow from link_server).`
+  The calls are `db("x")` for a store, `cache("x")` for a cache, `call("x", "function", ...)` for a service and `publish("x", ...)` for a topic; a part of
+  another kind, or two dots with no name, gets `link_server cannot import from link_db. Draw an arrow and call it.` The static check (`_kcheck.py`) and the import hook
+  of the run (`_kviews.py`) use the same function, so the words are the same. The part kinds come from the canvas, as the run is told them.
   A missing helper says which file it looked for (`there is no file link_server/codes.py`). A circular import says the
   chain (`circular import: link_server/routes.py imports link_server/a.py imports link_server/b.py imports link_server/a.py`).
   `from . import *` and `import *` from a helper are refused: name what you import.
@@ -209,6 +213,7 @@ The only way the reader's code reaches other parts. The same names in the browse
 | `log(*args)` | Shown in the results of **visible** tests, at most 64 KB per run; dropped in hidden tests (§7.2) | none |
 | `UserError(code)` | An expected failure the tests can check for (`{"error": "payment_failed"}`) | none |
 | `app.get/post/put/patch/delete(path)` | A route decorator: the function under it serves the problem's endpoint with that method and path (§3.1) | none |
+| `Unavailable`, `Timeout` | What a call to a store or a cache raises **when the judge makes that part fail** (`fail` fault, §5.3.1): `Unavailable` is an error answer, `Timeout` is no answer in time. Both are subclasses of `KattaError`, which `except KattaError` catches too. Importable from `katta` like `UserError`; raised by the harness, never built by reader code | none |
 | `HTTPException(status_code, detail)` | A `UserError` that also has a status; `detail` is the error code, so a test still expects `{"error": "not_found"}`. It crosses `call(...)` like a `UserError` and is caught by `except UserError` | none |
 
 - Values crossing a call, a store, a cache or a topic are **copied** (as JSON-like data), as they would be over a
@@ -391,12 +396,46 @@ back), **Runtime Error**, **Time Limit Exceeded** or **Memory Limit Exceeded**.
 | `expect` | On the last result: a partial match (`{status: "paid"}`), a type (`"$str"`), or an error code (`{error: "payment_failed"}`) |
 | `deliver` | Delivers waiting messages until none are left (handlers can publish more), at most 1,000; a `UserError` from a handler (or from a schedule during `advance`) is recorded in the step's `userErrors` and the step carries on |
 | `advance` | Moves the virtual clock (`"10m"`): TTLs expire, schedules fire (at most 1,000 runs per step; after that the schedules jump past the end of the step and the result carries a harness note, which is not the reader's failure) |
-| `fault` | Scripts the next behaviour of an external mock, makes a topic deliver twice, **flushes every cache**, or **restarts every service** (module globals reset; the services load again in the same order as at the start of the scenario) |
+| `fault` | Scripts the next behaviour of an external mock, makes a topic deliver twice, **flushes every cache**, **restarts every service** (module globals reset; the services load again in the same order as at the start of the scenario), or **makes a store or a cache fail** for the next calls (below) |
 | `expect_external` | How many times an external function was called, optionally with matching arguments |
 | `expect_query` | Calls a contract read function and compares, for checks like "the history shows every status in order" |
 
 Flushing caches and restarting services are how **durability** is tested: data that only lived in a cache or a global
 is gone after the fault, and the next `expect` fails.
+
+**A part that fails in the middle of a request.** `{ "fault": { "fail": "<part>", "with": "error" | "timeout", "calls": N } }` makes the next N SDK calls
+from the reader's code to that part (a store or a cache) raise **inside the reader's code**, as a client library does when a database or a cache is down, so a
+retry or a fallback is really run. `calls` defaults to 1.
+
+- `"error"` raises `katta.Unavailable`; `"timeout"` raises `katta.Timeout` and also adds the part's timeout (`PART_TIMEOUT_MS`: 250 ms for a cache, 1000 ms for a
+  store, teaching numbers like §7.3) to the request's measured time. Both are subclasses of `KattaError` (§4).
+- The failing call never reaches the part: nothing is read, stored or counted by it. Which calls can fail: every `db(...).Table.op(...)`, the start of a
+  `transaction()` (a commit or rollback of one already started cannot fail), and `get`, `set` and `delete` of a cache. `db("x")` itself, which only looks the store
+  up, does not. A wiring error is still raised first, so a missing arrow is a Wiring Error, whatever is scripted.
+- Faults are counted **per part**, in the order the steps were written, and are gone when the scenario ends (a new world per scenario). A fault no call uses is
+  not an error.
+- The part is a part's name (`link_cache`), or `"$cache"` / `"$store"`: **the first cache / store a call reaches** after the step, fixed by that call and kept
+  for the rest of its N calls. So one test fits every design, because readers name their own parts. A name that is no store or cache is a harness error, not a pass.
+- **The result says which call failed.** The step result of a request that ran under a fault carries `fault: { part, with, call, n }` (`call` is what was asked,
+  `cache.get` or `db.Links.insert`; `n` counts the failures of this fault step, from 1), and, when a timeout was among them, `timeMs`. When the problem lists a route for the
+  function, the step also carries `request: { label: "GET /links/abc", status: 200 }`. A visible test that fails after a failure says it in plain words:
+  `while link_cache timed out on cache.get, GET /links/abc answered 500 (expected 200): Timeout: ... (redirect_service.py line 5)` for an exception the code did not
+  catch, and `while link_cache timed out on cache.get, <the usual message>` for a wrong answer. A hidden test keeps §7.2.
+- **An error is an allowed answer.** Right after a call in which a part was made to fail, `{ "expect": { "error": "$any" } }` accepts any failure of that
+  call, an uncaught exception included (a server answers it with a 500), so a test can go on to the retry. It does not apply to a call that no fault touched, to a limit, or to
+  a test that expects another code. `{error: "$any"}` needs no listing in `http.errors`.
+- **Profiles.** A run in which a part was made to fail does something else than an ordinary run (a fallback read, a retry), so it is left out of the profiles
+  of §5.4, and its events with it.
+
+```json
+{ "id": "open-while-the-cache-times-out", "title": "A link still opens when the cache times out",
+  "steps": [
+    { "call": "create_link", "args": ["https://example.test/a", "", 0, "k1"], "as": "l" },
+    { "fault": { "fail": "$cache", "with": "timeout" } },
+    { "call": "open_link", "args": ["$l.code"] },
+    { "expect": { "url": "https://example.test/a" } }
+  ] }
+```
 
 ### 5.4 Trace
 
@@ -1018,18 +1057,23 @@ it has no queue, no outside service and no search. The page's `_why` says which 
 - **Latency 100 ms to open, 200 ms to create** (the owner's), **headroom 2 x**, the default. **Cache**: `hitRatio` 0.95, `workingSet` 1,000,000 (the owner's hot links) and `ttlFullSeconds` 3,600
   (the owner's hour of freshness), so the reference's cache (3,600 s, 1,000,000 items) earns the full ratio and a smaller or shorter-lived one earns less.
 - **Scenarios.** Visible: `create-then-open`, `unknown-code-is-not-found` (404), `custom-alias`, `alias-taken-is-refused` (409), `link-expires` (410), `invalid-url-is-refused` (`invalid_url`, 400: not http or https with a host) and
-  `expired-alias-can-be-taken-again` (an alias whose link has expired is free). Hidden: `codes-never-repeat` (40 creates, each must open to its own URL), `expired-link-is-gone-even-when-cached`, `alias-taken-keeps-the-first-link`,
+  `expired-alias-can-be-taken-again` (an alias whose link has expired is free) and `open-while-the-cache-times-out` (the cache times out on the open; the link still opens, §5.3.1). Hidden: `codes-never-repeat` (40 creates, each must open to its own URL), `expired-link-is-gone-even-when-cached`, `alias-taken-keeps-the-first-link`,
   `open-after-the-cache-is-emptied` (the redirect after a miss), `alias-made-after-a-miss-opens` (a code looked up before it existed opens once it is made, whatever the design does about remembering a miss),
-  `live-alias-stays-taken-until-it-expires` and `no-expiry-never-expires` (400 days later). The statement lists every endpoint's fields, response and error codes. `create_link` is `idempotent` (a marketing tool retries);
+  `live-alias-stays-taken-until-it-expires`, `no-expiry-never-expires` (400 days later), `open-while-the-cache-is-down` (the cache fails for three calls: a read, the fill after it and the next read) and
+  `create-retry-after-a-database-error` (the first create gets a database error and may answer any error; the retry with the same key succeeds, the link opens, and a second retry returns the same code). The statement lists every endpoint's fields, response and error codes. `create_link` is `idempotent` (a marketing tool retries);
   there is no topic, so the duplicate-delivery test is not derived. Click counts are left out: the owner's statement has no write per open, and one would put 3,960 writes a second on the store.
 - **Calibration.** The reference (two zones, 18 redirect servers in each and 2 link servers in each, one SQL database with a replica, a two-node cache) is Accepted with no hint and holds 3 x on Submit (4.5 x on Run). Wrong designs and their
   verdicts: `aliases-in-a-python-set` (Runtime Error on `alias-taken-is-refused`: the other copy writes the same key), `alias-overwrites-the-first-link` (Wrong Answer), `codes-from-a-tiny-space` (Wrong Answer on
   `codes-never-repeat`), `expiry-ignored-on-a-cached-link` (Wrong Answer), `no-idempotency-check` (Wrong Answer, generic retry), `links-only-in-the-cache` (Wrong Answer), `no-cache`
   (Doesn't Scale on `rush-hour`, also at the caps), `one-database-no-replica` (Not Fault Tolerant on `one-down`), `one-small-redirect-server` (Doesn't Scale on `peak`) and `missing-redirect-wiring` (Wiring Error).
+  Chaos wrong designs: `no-fallback-when-the-cache-is-down` (Runtime Error on `open-while-the-cache-times-out`, message `while link_cache timed out on cache.get, GET /links/<code> answered 500 (expected 200)`),
+  `cache-fill-failure-not-caught` (Wrong Answer on `open-while-the-cache-is-down`: the read is survived, the fill after it is not) and `claim-before-write` (Wrong Answer on `create-retry-after-a-database-error`: a create marks its key before the link is written, so its retry is refused).
+  The reference, and every correct design below, catches `Unavailable` and `Timeout` from the cache and reads the database instead. `no-idempotency-check` is now stopped by `create-retry-after-a-database-error` (it runs before the generic retry test),
+  and `links-only-in-the-cache` by the visible cache-timeout test (a Runtime Error: it has no database to fall back on), so `open-after-the-cache-is-emptied` is listed in `UNGUARDED` with that reason.
   Later wrong designs: `invalid-url-accepted`, `invalid-url-stored-then-refused`, `expired-alias-refused`, `reused-alias-opens-the-old-link`, `not-found-remembered-for-good`, `alias-of-an-expiring-link-is-free` and `default-expiry-of-30-days`.
   **Correct designs** (`CORRECT` in the design file, run by `judgeCorrectDesigns.test.js`): the reference, counter codes in base 62 (a counter row moved with `update_if`), and one server for both endpoints written as folders with a write-through cache that also
   remembers a miss (it carries the `split_candidate` hint, which is advice). The judge never forces one answer.
-  The generic `restart` and `cacheFlush` tests have no wrong design of their own (the first is caught earlier by two copies, the second by the problem's own hidden test), and say so in `UNGUARDED_GENERIC`.
+  The generic `restart`, `cacheFlush` and `retry` tests have no wrong design of their own (the first is caught earlier by two copies, the others by the problem's own hidden tests), and say so in `UNGUARDED_GENERIC`.
 - **`_why`.** JSON has no comments, so a judge file may carry a top-level `_why` object (one reason per figure or scenario id). It is validated as text, never served (`publicJudge` copies fields by name),
   and a problem file's `_why` is dropped by the problem store before it is served.
 

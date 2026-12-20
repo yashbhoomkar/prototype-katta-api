@@ -50,6 +50,22 @@ def _attr_problem(attr, ctx, value):
 _HELPER_NAME = re.compile(r'[a-z][a-z0-9_]{0,40}\Z')
 
 
+# part name -> kind (store, cache, service, topic, ...), set by _krt when a submission begins: it lets the refusal of an import say what to write instead
+PART_KINDS = {}
+
+# how a part of each kind is reached from code: the SDK call that stands for the arrow (JUDGE.md 4)
+_REACH = {'store': 'db("{}")', 'cache': 'cache("{}")', 'service': 'call("{}", "function", ...)', 'topic': 'publish("{}", ...)'}
+
+
+def import_refusal(who, target):
+    # Why one function for the static check and the import hook: both must say the same words, and the words must tell the reader what to write
+    # (parts talk over the network, as on a real system), not only what is wrong. A part of a kind with no call of its own gets the general sentence.
+    reach = _REACH.get(PART_KINDS.get(target))
+    if reach is None:
+        return who + " cannot import from " + target + ". Draw an arrow and call it."
+    return who + " cannot import " + target + ": parts talk over the network, not by import. Use " + reach.format(target) + " to reach it (it needs an arrow from " + who + ")."
+
+
 class _Checker(ast.NodeVisitor):
     # folder: the folder the file is in (JUDGE.md 3.4), or None for a flat file, which has no folder and so no relative import;
     # siblings: the stems of the other files of that folder; others: the names of the other parts, which a folder may not import
@@ -185,7 +201,7 @@ class _Checker(ast.NodeVisitor):
 
     def _cannot_import(self, target, node):
         # Why this one sentence: JUDGE.md 3.4 says the way to another part is an arrow and a call, as on a real network
-        self.error(node, self.folder + " cannot import from " + target + ". Draw an arrow and call it.")
+        self.error(node, import_refusal(self.folder, target))
 
     def _absolute(self, module, node):
         # Why only in a folder: a flat file keeps the message it always had (the import hook says the module is not allowed); a folder file is taught what to write instead

@@ -108,6 +108,8 @@ for (const p of PROBLEMS) {
       const r = await runDesign({ judge, canvas: canvasOf(p, w), files: p.files(w.files), lookup: p.lookup })
       assert.equal(r.verdict, w.expect.verdict, `${w.why}: ${r.message}`)
       if (w.expect.test) assert.equal(failedId(r), w.expect.test, r.message)
+      // a wrong design may also say how its message must read, for the ones whose plain words are the point (a part that failed, JUDGE.md 5.3.1)
+      if (w.expect.message) assert.ok(r.message.includes(w.expect.message), `the message must say "${w.expect.message}": ${r.message}`)
       if (w.atCaps) {
         // Intent: a design wrong by its shape must not be rescued by a bigger setting: with every setting at the cap it fails the same way
         const big = await runDesign({ judge, canvas: raiseToCaps(canvasOf(p, w), judge.caps, p.lookup), files: p.files(w.files), lookup: p.lookup })

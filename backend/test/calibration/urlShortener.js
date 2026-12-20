@@ -82,6 +82,34 @@ def create_link(url, alias, expires_in_s, idempotency_key):
     return result
 `
 
+// the expiry check of an open, as the reference writes it (several wrong designs move or drop it)
+const CHECK_EXPIRY = '    # checked on every open, cached or not: the cache may keep a link for an hour, but an expired link must stop at once\n    if row["expires_at"] and now() >= row["expires_at"]:\n        raise UserError("gone")\n'
+swap(REDIRECT, CHECK_EXPIRY, CHECK_EXPIRY)
+
+// the opening side without the cache: every open reads the database (the other rules are the reference's)
+const NO_CACHE_REDIRECT = `from katta import db, now, UserError
+
+
+def open_link(code):
+    row = db("links_db").Links.get(code)
+    if row is None:
+        raise UserError("not_found")
+${CHECK_EXPIRY}    return {"code": code, "url": row["url"]}
+`
+
+// the reference's opening side without the fallback: a cache that does not answer ends the open with an error, as a design that treats the cache as always there does
+const NO_FALLBACK_REDIRECT = swap(
+  swap(swap(REDIRECT, '    try:\n        row = links.get(code)\n    except (Unavailable, Timeout):\n        # the cache is only a shortcut: when it does not answer, the database still has the link, so this open goes on as a miss\n        row = None\n', '    row = links.get(code)\n'),
+    '        try:\n            links.set(code, row)\n        except (Unavailable, Timeout):\n            # the customer is served all the same; the next open tries to keep the link again\n            pass\n', '        links.set(code, row)\n'),
+  ', Unavailable, Timeout', ''
+)
+
+// the reference's opening side that goes on without the cache when a read fails, but not when the fill after the read fails
+const FILL_NOT_CAUGHT_REDIRECT = swap(REDIRECT, '        try:\n            links.set(code, row)\n        except (Unavailable, Timeout):\n            # the customer is served all the same; the next open tries to keep the link again\n            pass\n', '        links.set(code, row)\n')
+
+// the making side that marks the idempotency key as taken before the link is written, so a create that failed half way blocks its own retry
+const CLAIM_FIRST_LINKS = swap(LINKS, '    links = db("links_db").Links\n', '    claims = cache("link_cache")\n    if claims.get("claim:" + idempotency_key):\n        raise UserError("in_progress")\n    claims.set("claim:" + idempotency_key, 1, ttl=3600)\n    links = db("links_db").Links\n')
+
 // ---- correct designs: each differs from the reference in a way a real engineer would choose ----
 
 // (b) counter codes: a counter row in the database, written in base 62. The counter is moved with update_if, so two servers never take the same number
@@ -193,7 +221,7 @@ def new_code(links):
         if links.get(code) is None:
             return code
 `
-const SERVER_ROUTES = `from katta import db, cache, now, app, HTTPException
+const SERVER_ROUTES = `from katta import db, cache, now, app, HTTPException, Unavailable, Timeout
 from .codes import is_url, is_expired, view, new_code
 
 @app.post("/links")
@@ -219,17 +247,29 @@ def make_link(url, alias, expires_in_s, idempotency_key):
     return view(row)
 
 
+def _remember(cached, code, row):
+    try:
+        cached.set(code, row)
+    except (Unavailable, Timeout):
+        # the open is answered all the same; the next one tries to keep the link again
+        pass
+
+
 @app.get("/links/{code}")
 def open_link(code):
     cached = cache("link_cache")
-    row = cached.get(code)
+    try:
+        row = cached.get(code)
+    except (Unavailable, Timeout):
+        # the cache is a shortcut: when it does not answer, the open goes on as a miss
+        row = None
     if row is None:
         row = db("link_db").Links.get(code)
         if row is None:
             # remember "not found" like any link, for as long as the cache keeps entries; a create for this code replaces it
-            cached.set(code, {"missing": True})
+            _remember(cached, code, {"missing": True})
             raise HTTPException(404, "not_found")
-        cached.set(code, row)
+        _remember(cached, code, row)
     if row.get("missing"):
         raise HTTPException(404, "not_found")
     if is_expired(row):
@@ -300,14 +340,14 @@ const WRONG = [
   {
     id: 'expiry-ignored-on-a-cached-link',
     why: 'the expiry is checked only when the link is read from the database, so a link that was cached while it was alive keeps opening after it expired',
-    files: { 'redirect_service.py': swap(swap(REDIRECT, '        links.set(code, row)\n    # checked on every open, cached or not: the cache may keep a link for an hour, but an expired link must stop at once\n    if row["expires_at"] and now() >= row["expires_at"]:\n        raise UserError("gone")\n', '        if row["expires_at"] and now() >= row["expires_at"]:\n            raise UserError("gone")\n        links.set(code, row)\n'), 'row = links.get(code)\n', 'row = links.get(code)\n    if row is not None:\n        return {"code": code, "url": row["url"]}\n') },
+    files: { 'redirect_service.py': swap(swap(swap(REDIRECT, CHECK_EXPIRY, ''), '        try:\n            links.set(code, row)\n', '        if row["expires_at"] and now() >= row["expires_at"]:\n            raise UserError("gone")\n        try:\n            links.set(code, row)\n'), '    if row is None:\n        # a miss', '    if row is not None:\n        return {"code": code, "url": row["url"]}\n    if row is None:\n        # a miss') },
     expect: { verdict: 'Wrong Answer', test: 'expired-link-is-gone-even-when-cached' },
   },
   {
     id: 'no-idempotency-check',
     why: 'a retried create is not recognised, so it makes a second link with a second code',
     files: { 'link_service.py': swap(LINKS, '    seen = links.find_one(idempotency_key=idempotency_key)\n    if seen:\n        return _link(seen)\n', '') },
-    expect: { verdict: 'Wrong Answer', test: 'generic-retry-create-then-open' },
+    expect: { verdict: 'Wrong Answer', test: 'create-retry-after-a-database-error' },
   },
   {
     id: 'invalid-url-accepted',
@@ -336,7 +376,7 @@ const WRONG = [
   {
     id: 'not-found-remembered-for-good',
     why: 'a code that was looked up and does not exist is cached as "missing" and a create never clears it, so an alias made afterwards does not open',
-    files: { 'redirect_service.py': swap(REDIRECT, '            raise UserError("not_found")\n        links.set(code, row)\n', '            links.set(code, {"missing": True, "expires_at": 0, "url": ""})\n            raise UserError("not_found")\n        links.set(code, row)\n    if row.get("missing"):\n        raise UserError("not_found")\n') },
+    files: { 'redirect_service.py': swap(swap(REDIRECT, '            raise UserError("not_found")\n        try:\n', '            links.set(code, {"missing": True, "expires_at": 0, "url": ""})\n            raise UserError("not_found")\n        try:\n'), '    # checked on every open', '    if row.get("missing"):\n        raise UserError("not_found")\n    # checked on every open') },
     expect: { verdict: 'Wrong Answer', test: 'alias-made-after-a-miss-opens' },
   },
   {
@@ -352,16 +392,35 @@ const WRONG = [
     expect: { verdict: 'Wrong Answer', test: 'no-expiry-never-expires' },
   },
   {
+    id: 'no-fallback-when-the-cache-is-down',
+    why: 'the cache is treated as always there: when it does not answer, the open ends with an error, although the database still has the link',
+    files: { 'redirect_service.py': NO_FALLBACK_REDIRECT },
+    expect: { verdict: 'Runtime Error', test: 'open-while-the-cache-times-out', message: 'while link_cache timed out on cache.get, GET /links/' },
+  },
+  {
+    id: 'cache-fill-failure-not-caught',
+    why: 'a failed cache read is survived, but a failed cache fill after the read ends the open with an error (it only shows when the cache is down for more than one call)',
+    files: { 'redirect_service.py': FILL_NOT_CAUGHT_REDIRECT },
+    expect: { verdict: 'Wrong Answer', test: 'open-while-the-cache-is-down' },
+  },
+  {
+    id: 'claim-before-write',
+    why: 'a create marks its idempotency key as taken before the link is written, so a create that hit a database error is refused when it is retried',
+    files: { 'link_service.py': CLAIM_FIRST_LINKS },
+    expect: { verdict: 'Wrong Answer', test: 'create-retry-after-a-database-error' },
+  },
+  {
     id: 'links-only-in-the-cache',
     why: 'the cache is used as the database, so a link is gone when the cache is emptied',
     files: { 'redirect_service.py': CACHE_ONLY_REDIRECT, 'link_service.py': CACHE_ONLY_LINKS, 'links_db.py': null },
     canvas: (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'db'); c.edges = c.edges.filter((e) => e.from !== 'db' && e.to !== 'db') },
-    expect: { verdict: 'Wrong Answer', test: 'open-after-the-cache-is-emptied' },
+    // Runtime Error and not Wrong Answer: the visible test that makes the cache fail comes first, and a design with no database has nothing to fall back on
+    expect: { verdict: 'Runtime Error', test: 'open-while-the-cache-times-out' },
   },
   {
     id: 'no-cache',
     why: 'every open goes to the database, which at the rush (3 x the peak) must answer more reads a second than one primary and its one allowed replica can',
-    files: { 'link_service.py': LINKS_NO_CACHE, 'redirect_service.py': swap(swap(swap(REDIRECT, '    links = cache("link_cache")\n    row = links.get(code)\n    if row is None:\n', '    row = None\n    if row is None:\n'), '        links.set(code, row)\n', ''), 'from katta import db, cache, now, UserError', 'from katta import db, now, UserError') },
+    files: { 'link_service.py': LINKS_NO_CACHE, 'redirect_service.py': NO_CACHE_REDIRECT },
     canvas: (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'lc'); c.edges = c.edges.filter((e) => e.to !== 'lc') },
     expect: { verdict: "Doesn't Scale", test: 'rush-hour' },
     atCaps: true,
@@ -387,10 +446,13 @@ const WRONG = [
 ]
 
 // hidden tests no wrong design above is stopped by, each with the reason (the calibration test checks this list is exact)
-const UNGUARDED = {}
+const UNGUARDED = {
+  'open-after-the-cache-is-emptied': 'a design that keeps its links only in the cache is now stopped earlier, by the visible test that makes the cache fail (it has no database to fall back on), and a design that does keep them in the database survives an emptied cache'
+}
 
 // the kinds of generic test (JUDGE.md 8.9) no wrong design above is stopped by, each with the reason; same exactness check as UNGUARDED
 const UNGUARDED_GENERIC = {
+  retry: 'a design that does not recognise a retried create is already stopped by the problem\'s own hidden test create-retry-after-a-database-error, which retries the same create twice and runs before the generic one',
   restart: 'only a design whose state lives in the service itself loses a link at a restart, and two copies already fail it on the first open (links made on one copy are opened on the other)',
   cacheFlush: 'only a design that keeps links in the cache loses them when it is emptied, and the problem\'s own hidden test open-after-the-cache-is-emptied is written for exactly that and runs before the generic one',
 }
