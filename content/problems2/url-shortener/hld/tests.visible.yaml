@@ -1,0 +1,27 @@
+# The URL shortener's problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: these two are requirements the reader can read in problem.yaml (the alias rule and the "never lost"
+# rule), so Run in the browser shows them, with the failing part named.
+# Every test has an id that is never reused, a reason (why), and at least one wrong drawing that must fail it (catches).
+
+# Why a rule and not a load: "never lost, even if one zone is lost" is a property of the drawing's paths, not of its traffic.
+- id: H-S-us-02
+  title: A created link survives the loss of a zone
+  why: The create rule in problem.yaml says a link is never lost; a create must reach a store that has a copy in another zone, or losing one zone loses links.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /links" }
+  expect: { rule_holds: true }
+  # Why not_fault_tolerant: the drawing is fine until a zone dies, so it is a fault-tolerance verdict, as in 21 section 6.1.
+  on_fail: not_fault_tolerant
+  # Why two witnesses: one has no store at all, the other has a store in one zone with no copy elsewhere.
+  catches: [wrong/no-durable-store, wrong/db-single-zone]
+
+# Why a rule: two creates of one alias at the same moment must give one winner, which needs a store that can write only
+# if the code is free (SQL, or a key-value store with conditions); a cache alone cannot.
+- id: H-S-us-03
+  title: An alias is given to one link only
+  why: The create rule says a taken alias is refused with 409; that needs a store with atomic conditional writes on the create path, and a cache alone fails.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /links" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [wrong/no-durable-store]
