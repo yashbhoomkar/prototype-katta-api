@@ -16,6 +16,7 @@ const GROUP_MARKS = {
 }
 // the verdicts that pass the design half (JUDGE.md 5.7, 9.2)
 const HLD_VERDICTS = ['Design Accepted', 'Accepted']
+// one grouped row as a mark: the earliest clean Accepted if there is one, else the earliest of any kind, marked assisted
 const markOf = (r) => ({ at: r.cleanAt || r.at, assisted: !r.cleanAt })
 
 // returns { at: Map slug -> time, assisted: Set of slugs }, where assisted holds the problems whose every Accepted was solved with the solution, so the page can say

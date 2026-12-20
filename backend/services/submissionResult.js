@@ -10,7 +10,9 @@ const JUDGE_ERROR_MESSAGE = 'the judge failed; please submit again'
 // a stored result may not grow without bound whatever the reader's code printed or returned: the logs are capped per test by core, this is the whole
 const MAX_RESULT_BYTES = 512 * 1024
 
+// a count that is not a non-negative integer is stored as 0, so a forged figure never reaches the row
 const count = (v) => (Number.isInteger(v) && v >= 0 ? v : 0)
+// only strings pass; anything else is null, so an object cannot smuggle fields through a text slot
 const text = (v) => (typeof v === 'string' ? v : null)
 
 // the group a test belongs to (JUDGE.md 8.9); anything else is the problem's own
@@ -48,7 +50,9 @@ const scoreOf = (score) => {
 // profiles include the hidden scenarios, so only the bands of JUDGE.md 7.2 may be stored (busy 0-2, backlog 0-1, latency 0-1, errors 0-1); exact series exist only on Run,
 // and a result that carries them (or any series for a hidden test, which the caller filters out by id) is dropped rather than trusted.
 const SERIES_SECONDS = C.CHAOS_SECONDS
+// a band series keeps only 0, 1 or 2 (JUDGE.md 7.2), cut to the length of a test; any exact figure becomes 0
 const bandsOf = (a) => (Array.isArray(a) ? a.slice(0, SERIES_SECONDS).map((v) => (v === 1 || v === 2 ? v : 0)) : [])
+// see the comment above: field by field, bands only, or null
 const seriesOf = (s) => {
   if (!isObject(s) || s.bands !== true) return null
   const parts = (Array.isArray(s.parts) ? s.parts : []).filter(isObject).slice(0, 200).map((p) => ({ part: text(p.part), name: text(p.name), busy: bandsOf(p.busy), ...(Array.isArray(p.queue) && { queue: bandsOf(p.queue) }) }))

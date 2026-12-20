@@ -100,6 +100,7 @@ const splitHints = (judge, raws, fileOf) => {
 const neverRanHints = (declared, raws, mode, fileOf) => {
   const hints = []
   const seen = new Set()
+  // one hint per (kind, service, function), and none when the hidden tests ran it, because the hint speaks only for the visible ones
   const note = (kind, service, fn, file) => {
     const key = classKey(kind, service, fn)
     const raw = raws.get(key)

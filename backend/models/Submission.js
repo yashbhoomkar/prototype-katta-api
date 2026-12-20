@@ -88,7 +88,7 @@ submissionSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: {
 // Accepted row would be fetched whole, and a row carries a canvas and files of up to 640 KB
 submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1, solvedWithSolution: 1 })
 
-// the profile's recent-accepted list (GET /me/profile-stats): "newest accepted" walks it backwards and stops after ten, reading the index and ten rows. The heat map no longer uses it:
+// the profile's recent-accepted list (GET /me/profile-stats): "newest accepted" walks it backwards and stops after ten, reading the index and ten rows. The heat map does not use it:
 // it reads the userActivity counters (models/UserActivity.js), because these rows are trimmed to 50 per problem and would undercount
 submissionSchema.index({ userId: 1, createdAt: 1, verdict: 1 })
 

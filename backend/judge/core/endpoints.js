@@ -11,6 +11,7 @@ const shapeOf = (path) => path.replace(/\{[^}]*\}/g, '{}')
 // "p1: str" -> "p1"; the judge file's params are "name: type" texts (JUDGE.md 8.1)
 const paramName = (p) => p.split(':')[0].trim()
 
+// a contract function as the judge file declares it, for the error that says what is missing or different
 const signature = (fn) => `${fn.name}(${fn.params.join(', ')}) -> ${fn.returns}`
 
 // the error for a route decorator Python could not use (python/_kinfo.py route issues): the file, line and column of the decorator
@@ -61,6 +62,7 @@ const resolveEndpoints = (layout, info, judge, present = null) => {
     for (const issue of facts.routeIssues || []) errors.push(issueError(file, issue))
   }
   const functions = judge.functions || []
+  // only functions the judge file gives a route are endpoints; the rest stay plain functions
   const http = functions.filter((f) => f.http)
   const listed = new Set(http.map((f) => keyOf(f.http.method, f.http.path)))
   // a route the problem does not list is an error wherever it is written, and says what the reader may have meant

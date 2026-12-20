@@ -16,7 +16,9 @@ const DEFAULT_WRITE = { write: 1 }
 // a consumer's work per message when the problem has no `hldHandler`: one write, the usual reason a message is queued
 const DEFAULT_HANDLER = { write: 1 }
 
+// how a part is called in a message: the label the reader gave it, else its id
 const nameOf = (node) => node.label || node.id
+// a profile figure counts only when it is a positive number, so a missing or bad figure means "none" and never NaN in the scale model
 const num = (v) => (typeof v === 'number' && v > 0 ? v : 0)
 
 // The canvas the HLD judge works on: every part that would hold a file gets a name of its own if it has none, so each part is its own stem.
@@ -57,6 +59,7 @@ const reachFrom = (layout, startIds, pass) => {
 // Why misses equal gets: compile charges the work behind a miss as (n / misses) x (gets / runs) x (1 - hit); with both 1 per call that is n x (1 - hit),
 // "every call misses at the cold rate the problem gives, the rest hit", which is exactly what the reference's profile says per call.
 const newRaw = (key, kind, part, fn) => ({ key, kind, part, fn, runs: 1, inv: new Map([[part, 1]]), events: new Map(), cget: new Map() })
+// events are merged by (part, kind, target, behind), so the scale model gets one row per kind of work and not one per call
 const addEvent = (raw, stem, t, target, n, behind = '') => {
   if (!(n > 0)) return
   const k = `${stem}\u0000${t}\u0000${target}\u0000${behind}`
@@ -70,6 +73,7 @@ const addEvent = (raw, stem, t, target, n, behind = '') => {
 const layProfile = ({ raw, layout, servers, profile, label, facts }) => {
   const stem = servers[0].stem
   const near = reachFrom(layout, servers.map((s) => s.id), PASS)
+  // the stems, each once, of the parts the server reaches (through proxies only) that match a test
   const stems = (role) => [...new Set(near.filter((n) => role(n) && n.stem).map((n) => n.stem))]
   const stores = stems((n) => n.role === 'store')
   const caches = stems((n) => n.role === 'cache')
@@ -115,6 +119,7 @@ const layProfile = ({ raw, layout, servers, profile, label, facts }) => {
 // How many of the kinds of work a profile needs a server reaches (a database, a cache, a queue, an outside service), to pick the server of a function
 const fitOf = (layout, stem, profile) => {
   const near = reachFrom(layout, layout.byStem.get(stem).map((n) => n.id), PASS)
+  // does any part this function can reach look like what the profile says it does? one fit point per kind of work
   const has = (test) => near.some(test)
   let fit = 0
   if ((num(profile.read) || num(profile.write)) && has((n) => n.role === 'store')) fit++

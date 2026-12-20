@@ -174,6 +174,7 @@ const contractErrors = (layout, info, judge) => resolveEndpoints(layout, info, j
 
 // what each SDK call needs its literal name to be (JUDGE.md 5.2: "a name that is not a file of the right kind is an error")
 const KIND_OF_OP = { call: 'service', db: 'schema', cache: 'cache', publish: 'topic', on: 'topic' }
+// how a wiring error names what a call needed and what it wrote, so the message reads like the reader's own code
 const KIND_WORD = { service: 'a service', schema: 'a store', cache: 'a cache', topic: 'a topic' }
 const CALL_TEXT = (op, name, fn) => (op === 'on' ? `@on("${name}")` : op === 'call' ? `call("${name}"${fn ? `, "${fn}"` : ', ...'})` : `${op}("${name}")`)
 

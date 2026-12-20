@@ -10,15 +10,20 @@ const { MAX_FILE_BYTES, APP_REGEX } = require('./Workspace')
 const { STRESS_MAX, CHAOS_SECONDS, CHAOS_MAX_EVENTS } = require('../judge/core/constants')
 const { genericTests, scaleOf, KINDS: GENERIC_KINDS, SCALE_DEFAULTS, PROBLEM, CHAOS_AT } = require('../judge/core/generic')
 
+// the one file format this validator knows; a file with another number is refused rather than half read
 const FORMAT = 1
 // the client id is the pattern a canvas node's `app` must match, so every client of a judge file can be set on a client part; a function or outside-service name follows the file-name pattern, since it becomes a name in Python
 const CLIENT_ID_REGEX = APP_REGEX
+// the shapes of names: NAME_REGEX for functions and outside services (they become names in Python), IDENT_REGEX for type and field names,
+// TEST_ID_REGEX for test ids (they appear in results and URLs)
 const NAME_REGEX = /^[a-z][a-z0-9_]{0,40}$/
 const IDENT_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/
 const TEST_ID_REGEX = /^[a-z0-9][a-z0-9-]{0,63}$/
 // at most 12 contract functions keep one scale pass well under a second (JUDGE.md 5.5)
 const MAX_FUNCTIONS = 12
+// every list in the file is bounded, so a content mistake cannot make a test (and so a run) huge
 const MAX_STEPS = 200
+// titles appear in every result and in the public judge file, so they are bounded
 const TITLE_MAX = 120
 // Why a reserved prefix: the judge derives its own tests with ids that start with it (JUDGE.md 8.9), so a hand-written test must not take one
 const GENERIC_ID_PREFIX = 'generic-'
@@ -26,14 +31,19 @@ const GENERIC_ID_PREFIX = 'generic-'
 const SHARE_TOLERANCE = 1e-9
 // `_why` is the one place a judge file says why its figures and scenarios are what they are (JSON has no comments); it is never served (publicJudge lists its fields)
 const TOP_KEYS = ['_why', 'format', 'slug', 'version', 'language', 'types', 'clients', 'functions', 'traffic', 'externals', 'topics', 'generic', 'caps', 'templates', 'correctness', 'scale', 'hldHandler']
+// the keys a function may have: an unknown one is refused, so a typo cannot silently leave a figure at its default
 const FUNCTION_KEYS = ['name', 'client', 'params', 'returns', 'share', 'latencyMs', 'hitRatio', 'workingSet', 'ttlFullSeconds', 'idempotent', 'http', 'hld']
 // the `http` of a function (JUDGE.md 8.1): the endpoint a reader may serve it as
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+// the keys of an `http` and the shape of its path; a path parameter is a {name}, which must be a parameter of the function (checked below)
 const HTTP_KEYS = ['method', 'path', 'status', 'errors']
 const PATH_REGEX = /^\/[A-Za-z0-9._~\-/{}]{0,199}$/
 const PATH_PARAM_REGEX = /\{([^{}]*)\}/g
+// the capacity caps (JUDGE.md 8.3.1): each setting a design may choose is clamped to one of these, and each is required, so no setting is left unlimited
 const CAP_KEYS = ['instances', 'maxInstances', 'replicas', 'shards', 'nodes', 'partitions']
+// the kinds of file a problem may give a starting template for
 const TEMPLATE_KINDS = ['service', 'schema', 'cache', 'topic', 'schedule']
+// the one-word faults a step may inject; the object form (a part that fails) is checked apart
 const FAULTS = ['restart_services', 'flush_caches', 'duplicate_delivery', 'external']
 // the keys each scale test may have (JUDGE.md 8.3): a typo in one would silently leave a test without its threshold
 const SCALE_KEYS = {
@@ -44,10 +54,13 @@ const SCALE_KEYS = {
 }
 // chaos tests (JUDGE.md 8.10): the kinds of event, the traffic shapes with the fields each takes, the pass criteria, and the figures `generic.chaos` may tune
 const CHAOS_EVENT_KINDS = ['kill', 'slow', 'timeout', 'split']
+// the keys of a chaos event and the fields each traffic shape takes, so a field of the wrong shape is refused by name
 const CHAOS_EVENT_KEYS = ['at', 'until', 'kind', 'target', 'factor']
 const CHAOS_SHAPES = { flat: ['shape', 'scale'], ramp: ['shape', 'from', 'to'], spike: ['shape', 'scale', 'at', 'for', 'by'] }
+// the pass criteria of a chaos test, and the figures `generic.chaos` may tune for each generic one
 const CHAOS_PASS_KEYS = ['maxErrorRate', 'recoverWithinS', 'drainWithinS']
 const GENERIC_CHAOS = { partDies: ['maxErrorRate', 'recoverWithinS'], slowStore: ['factor', 'forS', 'drainWithinS'] }
+// what a failure test may take away: one part at a time, or a whole zone
 const REMOVE_MODES = ['each_part', 'each_zone']
 // Why these limits: a stress test searches the range between the peak and STRESS_MAX x the peak (JUDGE.md 5.5), so a load, failure or headroom beyond it could
 // never be told apart from "holds at least 100 x"; and every scale test is a pass over the whole design, so their number is bounded as the functions' is
@@ -56,7 +69,9 @@ const MAX_SCALE_TESTS = 12
 // a slow event multiplies a part's latency and busy figure; beyond this it is no longer a slowdown but an outage (use kill)
 const MAX_SLOW_FACTOR = 100
 
+// finite only: NaN and Infinity pass `typeof number` but would break every figure computed from them
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
+// counts (instances, calls, times) must be whole and above zero
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0
 
 // the `$name.path` a step may use to refer to a remembered result (scenario.js); only the name is checked here
@@ -444,6 +459,7 @@ const checkScale = (obj, { claimId, fail }) => {
 // file is the path under the judge folder, like "restaurant-search.json"
 const validateJudge = (obj, file) => {
   const errors = []
+  // every problem is collected with its file and path, so one run of the validator lists all of them
   const fail = (path, msg) => errors.push(`${file}: ${path} ${msg}`)
   if (!isObject(obj)) return [`${file}: must be a JSON object`]
   if (obj.hldHandler !== undefined) checkHldProfile(obj.hldHandler, 'hldHandler', fail)
@@ -473,6 +489,7 @@ const validateJudge = (obj, file) => {
   checkTemplates(obj, fail)
 
   const testIds = new Set()
+  // a test id is unique in the file and never starts with the prefix the judge's own tests use, so a result names exactly one test
   const claimId = (id, p) => {
     if (typeof id !== 'string' || !TEST_ID_REGEX.test(id)) return fail(`${p}.id`, `must match ${TEST_ID_REGEX.source}`)
     if (id.startsWith(GENERIC_ID_PREFIX)) return fail(`${p}.id`, `must not start with "${GENERIC_ID_PREFIX}", which the judge's own tests use`)
@@ -500,12 +517,14 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
   // Why a second set: the runner remembers a result only when the call succeeded, so a name given to a call that is expected to
   // fail never holds anything; it is kept apart only to say that in the message, not "no earlier call" (which is also false)
   const failing = new Set()
+  // a `$name` in a step must refer to a name an earlier call remembered, so the mistake is found at load and not when a reader runs it
   const checkRefs = (value, at) =>
     eachString(value, (text) => {
       const m = REF.exec(text)
       if (!m || isTypeWord(text) || remembered.has(m[1])) return
       fail(at, failing.has(m[1]) ? `refers to ${text}, but the call remembered as ${m[1]} is expected to fail, so it returns nothing to remember` : `refers to ${text}, but no earlier call was remembered as ${m[1]}`)
     })
+  // a call must name a function of the problem and give as many arguments as it has parameters
   const callOk = (name, args, at) => {
     const fn = typeof name === 'string' ? functions.get(name) : null
     if (!fn) return fail(at, `calls ${JSON.stringify(name)}, which is not one of the problem's functions`)
@@ -513,6 +532,7 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
     if (Array.isArray(fn.params) && args.length !== fn.params.length) fail(`${at}.args`, `must have ${fn.params.length} argument${fn.params.length === 1 ? '' : 's'}, as ${name} has`)
     checkRefs(args, `${at}.args`)
   }
+  // a step has only the keys of its own kind, so a misplaced key is refused instead of ignored
   const only = (step, keys, at) => {
     for (const key of Object.keys(step)) if (!keys.includes(key)) fail(`${at}.${key}`, 'is not a field of this step')
   }
@@ -575,6 +595,7 @@ const validateSteps = (steps, p, { functions, externals, fail, called, visible }
   })
 }
 
+// checks one fault step: the object form (a part that fails) or one of the one-word faults with its own keys
 const faultProblems = (step, at, externals, fail, only) => {
   // Why an object: `{ "fail": part, "with": how, "calls": n }` says which part fails, how and for how many calls (JUDGE.md 5.3.1); the other faults are one word
   if (isObject(step.fault)) {
@@ -607,6 +628,7 @@ const faultProblems = (step, at, externals, fail, only) => {
 const publicJudge = (j) => {
   const scale = scaleOf(j)
   const visibleCorrectness = j.correctness.filter((t) => t.hidden !== true)
+  // a test with no group is the problem's own
   const groupOf = (t) => t.group || PROBLEM
   const visibleTests = [...visibleCorrectness, ...scale.filter((t) => t.hidden !== true)].map((t) => ({ ...t, group: groupOf(t) }))
   // the generic correctness tests are hidden and derived from the visible scenarios, so the public file lists them without their steps

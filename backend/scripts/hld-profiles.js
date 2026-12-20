@@ -4,9 +4,12 @@ const fs = require('fs')
 const path = require('path')
 const { referenceProfiles } = require('../test/hldKit')
 
+// where the judge files live; the script rewrites them in place
 const DIR = path.join(__dirname, '..', '..', 'content', 'judges')
+// --check only reports a stale profile and exits 1 (CI), it never writes
 const check = process.argv.includes('--check')
 
+// async because running the reference solution to measure it is
 ;(async () => {
   let stale = 0
   for (const name of fs.readdirSync(DIR).filter((f) => f.endsWith('.json'))) {

@@ -22,6 +22,7 @@ const EVENT_KIND = { call: 'call', db_read: 'read', db_write: 'write', cache_get
 const collect = (results) => {
   const classes = new Map()
   const caches = new Map()
+  // one record per cache, made the first time a trace mentions it
   const cacheFact = (name) => {
     let f = caches.get(name)
     if (!f) caches.set(name, (f = { gets: 0, sets: 0, minSetTtl: null }))
@@ -165,6 +166,7 @@ const hitRatios = (raws, functions, settings, facts) => {
   }
   // per cache: the size factor, and the TTL it lives by; both are the cache's own, so they are worked out once per cache and not per function
   const per = new Map()
+  // the factors of one cache, memoised: every function that goes through the cache needs them
   const cacheFactors = (cache) => {
     let p = per.get(cache)
     if (p) return p

@@ -11,11 +11,14 @@ const { parseDuration } = require('./clock')
 
 // the most steps one session may have; the page sends all of them every time
 const MAX_STEPS = 50
+// the kinds of step a session may have; a step with none of them is refused
 const KINDS = ['request', 'advance', 'fault', 'restart']
+// the faults a Try session may inject (a smaller set than a test's)
 const FAULTS = ['flush_caches']
 
 // "name: type" -> "type" and "name" (JUDGE.md 8.1)
 const typeOfParam = (p) => p.slice(p.indexOf(':') + 1).trim()
+// the parameter name of a "name: type" text, to match the form's fields with the function's parameters
 const nameOfParam = (p) => p.split(':')[0].trim()
 
 // Why a throw: a list of steps that is not one is a bug in the page, not something the reader typed (as judgeDesign does for a wrong `mode`)

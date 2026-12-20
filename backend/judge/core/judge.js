@@ -108,6 +108,7 @@ const judgeByPhase = async (host, { judge, canvas, files, mode, phase, lookup, o
   const routes = new Map()
   const skip = new Set()
   let unwritten = null
+  // runs once the compile stage has produced its facts: stops the run on an error that still counts, and records which endpoints and tests a partial run skips (JUDGE.md 5.8)
   const afterCompile = (compile) => {
     const c = checkCompiled({ compile, layout, cls, extra, judge, sources, allow, externals, endpoints, partial })
     unwritten = c.unwritten

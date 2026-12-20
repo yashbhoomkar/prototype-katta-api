@@ -25,6 +25,7 @@ const unwrittenOf = (judge, ep) => {
 const liveParts = (layout, info, ep, sources) => {
   const stems = new Set()
   const queue = []
+  // each used part is queued once; the queue is then walked along the arrows, so only parts the written code can really reach count as used
   const add = (stem) => {
     if (!layout.byStem.has(stem) || stems.has(stem)) return
     stems.add(stem)
@@ -53,6 +54,7 @@ const liveParts = (layout, info, ep, sources) => {
 
 // the codes of the errors about what one file declares (compile.js shapeErrors), and of the wiring errors read from one file's calls: they only count for a used file
 const FILE_SHAPE = new Set(['helper_declares', 'schema_shape', 'cache_shape', 'topic_shape', 'schedule_shape', 'schedule_service', 'schedule_function'])
+// the codes of wiring errors read from one file's calls; like FILE_SHAPE, they only count when the file is used
 const FILE_WIRING = new Set(['wiring_name', 'wiring_arrow'])
 
 // Does a compile-stage error still stop a partial run? Not "an endpoint is not served", not the wrong parameters of a function with no body, and not a part
@@ -150,6 +152,7 @@ const endpointStates = (judge, visible, results, unwritten) => {
 
 // what the verdict of a partial run says: which endpoints wait, and how many of the tests that could run did
 const incompleteMessage = (judge, unwritten, ran, total) => {
+  // the endpoints still to write, named the way the reader sees them
   const names = (judge.functions || []).filter((f) => unwritten.has(f.name)).map(labelOf)
   const tests = ran === 0 ? 'no test could run yet' : `the ${ran} of ${total} tests that use only written endpoints passed`
   return `not finished: ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not written yet; ${tests}`

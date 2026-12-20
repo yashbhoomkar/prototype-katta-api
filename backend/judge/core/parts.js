@@ -159,6 +159,7 @@ const engineParts = (layout, sources, judge) => {
   return parts
 }
 
+// of the nodes sharing a stem, the one earliest on the canvas, so a message that names one part always names the same one
 const firstOf = (nodes) => (nodes && nodes.length ? nodes.reduce((a, b) => (b.order < a.order ? b : a)) : null)
 
 // The wiring rule of JUDGE.md 5.2 as one function, the same for the static check and for every call at run time.
@@ -171,6 +172,7 @@ const firstOf = (nodes) => (nodes && nodes.length ? nodes.reduce((a, b) => (b.or
 const makeAllow = (layout, externals) => {
   const WANT = { call: 'service', db: 'schema', cache: 'cache', publish: 'topic', on: 'service', schedule: 'service' }
   const FROM_KIND = { on: 'topic', schedule: 'schedule' }
+  // the nodes a call to `name` with this op may reach, or null when the name is not a part of the right kind
   const targetsOf = (name, op) => {
     if (op === 'external') return externals.has(name) ? layout.sinks : null
     const nodes = layout.byStem.get(name)

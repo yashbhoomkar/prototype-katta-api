@@ -25,6 +25,7 @@ const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) =>
   const host = await pool.acquire()
   // JUDGE.md 5.3: 30 s of wall clock per submission, for what the counts cannot see; started when the worker is ready, so waiting for Pyodide never counts
   const timer = setTimeout(() => host.terminate('timeout'), backstopMs)
+  // the API closed its side (the run was cancelled, e.g. its reader's account was deleted), so the worker is stopped and the runner is free at once
   const onAbort = () => host.terminate('aborted')
   if (signal) {
     if (signal.aborted) onAbort()

@@ -8,6 +8,7 @@ const { runChaos } = require('./chaosTests')
 
 // how busy a part is, in the bands a Submit shows (JUDGE.md 5.5)
 const busyBand = (u) => (u >= OVERLOADED_AT ? 'over 100 %' : u >= HOT_AT ? '70-100 %' : 'under 70 %')
+// rounds a figure shown to the reader, so a message never prints 1.2000000000000002
 const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d
 // the traffic of a test in words: the peak, or a multiple of it
 const when = (scale) => (scale === 1 ? 'the peak' : `${round(scale, 2)} x the peak`)
@@ -100,6 +101,7 @@ const runLoad = (model, test, ctx) => {
 const runStress = (model, test, ctx) => {
   let runs = 0
   let breaking = null
+  // one pass of the stress search at multiplier m: does the design hold, and which part breaks first if not
   const ok = (m) => {
     runs += 1
     const view = model.pass(model.base, m)
@@ -163,6 +165,7 @@ const runStress = (model, test, ctx) => {
     firstToBreak: first ? { part: model.ids[first.node], name: model.nameOf(first.node), side: first.side } : null,
   }
   if (passes) return { ok: true, detail, m, band, first }
+  // requests a second with thousands separators, the same in every locale
   const fmtRps = (v) => Math.round(v).toLocaleString('en-US')
   const holds = ctx.exact ? `${exactM} x the peak (${fmtRps(m * peak)} requests a second)` : band > 0 ? `${band} x the peak (${fmtRps(band * peak)} requests a second)` : 'less than the peak'
   const brk = first ? `; first to break: ${model.nameOf(first.node)}${first.side ? ` (${first.side})` : ''}${first.fn ? `, for ${first.fn}` : ''}` : ''
@@ -198,6 +201,7 @@ const failureVariants = (model, test) => {
   return list
 }
 
+// the failure test: the design with a part (or a zone) removed must still hold the traffic of the test
 const runFailure = (model, test, ctx) => {
   const variants = failureVariants(model, test)
   for (const v of variants) {
@@ -221,6 +225,7 @@ const KINDS = {
 // Why a default and Object.hasOwn: a kind the table does not name (a judge file is checked when it loads, so none should reach here) keeps behaving as it always
 // did, as a failure test with the load verdict, and a name such as "constructor" must not find a function on Object.prototype
 const UNKNOWN_KIND = { run: runFailure, verdict: "Doesn't Scale", rank: 0 }
+// looks the kind up with hasOwn, so an unknown or odd name falls to the load verdict instead of finding something on Object.prototype
 const kindOf = (t) => (Object.hasOwn(KINDS, t.kind) ? KINDS[t.kind] : UNKNOWN_KIND)
 
 // Runs the scale tests in the order of JUDGE.md 7.1: the load and stress tests first (Doesn't Scale), then the failure tests (Not Fault Tolerant), visible before
@@ -233,6 +238,7 @@ const kindOf = (t) => (Object.hasOwn(KINDS, t.kind) ? KINDS[t.kind] : UNKNOWN_KI
 const runScaleTests = (model, tests, { mode, judge, coldModel }) => {
   const exact = mode === 'run'
   const ctx = { exact, judge, coldModel }
+  // a message names a test by its title, or its id when it has none
   const titleOf = (t) => t.title || t.id
   // Why a copy: sort works in place and the caller's list must keep the file's order; the sort is stable, so tests of one rank keep the file's order
   const order = [...tests].sort((a, b) => kindOf(a).rank - kindOf(b).rank)

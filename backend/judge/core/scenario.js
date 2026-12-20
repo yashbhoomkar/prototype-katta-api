@@ -15,6 +15,7 @@ const REF = /^\$([A-Za-z_][A-Za-z0-9_]*)((?:\.[A-Za-z0-9_]+|\[\d+\])*)$/
 // is checked when there was a result and cannot fail the test when there was none
 const NO_RESULT = Object.freeze({ noResult: true })
 
+// resolves a `$name.path` reference to a value remembered earlier in the scenario; an unknown name is a bug in the test, so it throws
 const lookup = (vars, text) => {
   const m = REF.exec(text)
   if (!m) return { found: false }
@@ -61,6 +62,7 @@ const failure = (out) => {
 // how a raised error is told to the reader: an HTTPException with its status, a UserError with its code
 const raised = (error) => (error.status === undefined ? `UserError(${JSON.stringify(error.code)})` : `HTTPException(${error.status}, ${JSON.stringify(error.code)})`)
 
+// what is recorded of an expected failure of a call, so a later step can still see its code and message
 const userErrorNote = (out, what) => ({ ...what, code: out.error.code, message: out.error.message })
 
 // how a failed run ends the scenario: a UserError is an answer the test can expect; everything else ends it
@@ -83,6 +85,7 @@ const requestOf = (step, args) => {
   return { label: `${http.method} ${label}`, status: http.status }
 }
 
+// runs the steps of one scenario against an engine and returns what happened as data; the verdict is built elsewhere
 class ScenarioRunner {
   // options.types: the problem's record types (judge file `types`), for the declared return type of contract functions
   constructor(engine, { types = null } = {}) {
@@ -99,7 +102,7 @@ class ScenarioRunner {
     }
   }
 
-  // Runs one scenario in a fresh world. The result carries everything step 2 and 3 need and nothing else.
+  // Runs one scenario in a fresh world. The result carries everything the later stages need and nothing else.
   async run(scenario) {
     const e = this.engine
     await e.freshWorld(!scenario.hidden)
