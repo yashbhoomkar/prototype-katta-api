@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://techkatta.example/schemas/hld.schema.json",
+  "title": "HLD judge files for one problem (content/problems2/<slug>/hld/hld.yaml)",
+  "description": "Why this schema exists: hld.yaml holds everything only the HLD judge needs about a problem (22-HLD-JUDGE-PLAN.md sections 2 and 3): the work per request as counts (DeclaredCosts), the hidden numbers, the generic-test settings or skips with reasons, and the tests version. It is kept out of problem.yaml so the reader never sees it and the LLD judge never depends on it (D14). Closed objects: a typo must fail CI, not be ignored by the engine. Whether an endpoint key exists in problem.yaml is checked by the HLD calibrate command, not here (this file is validated alone).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tests_version", "costs"],
+  "properties": {
+    "tests_version": {
+      "description": "Raised whenever the problem's tests, counts or hidden numbers change (22 section 7, rule 4). Why required: every result records the version it was judged on, so old marks stay labelled and a missing version would make a result unattributable.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "problem_version": {
+      "description": "The problem.yaml version these counts were written against. Why optional: it lets a later check warn that the description moved on while the counts did not.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "costs": {
+      "description": "DeclaredCosts: for each endpoint, keyed 'METHOD path' exactly as in problem.yaml, the work one request does as rows of part role, operation and count. Why by role and not by part name: the reader names parts freely, so the engine maps a role to whichever part of a compatible kind the path reaches. Written and reviewed by us, never measured from a reference solution (21 section 6.3).",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "pattern": "^(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_./{}-]*$" },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "$ref": "#/$defs/costRow" }
+      }
+    },
+    "hidden": {
+      "description": "Numbers the reader never sees (for example the cache hit ratio), by name. Why each has a 'why': a hidden number is a judgement call, and a reviewer must be able to see the reason without reading engine code.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+      "additionalProperties": { "$ref": "#/$defs/hiddenNumber" }
+    },
+    "generic": {
+      "description": "Per-problem settings or skips for generic tests, keyed by test id (H-G01 ...). Why by id and not by name: ids never change or get reused (22 section 6), names may be reworded. Each entry needs a reason because a skipped or retuned generic test is a weakening of the judge and must be reviewable.",
+      "type": "object",
+      "propertyNames": { "pattern": "^H-G[0-9]{2}$" },
+      "additionalProperties": { "$ref": "#/$defs/genericOverride" }
+    }
+  },
+  "$defs": {
+    "costRow": {
+      "description": "One line of work, like 'cache.get x1' or 'db.read x0.1'. role is a closed list so a typo ('cach') fails here; adding a role is one line here plus its mapping in the engine. count is a number, or an object that scales by a hidden number (the miss share of a cache).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "op", "count"],
+      "properties": {
+        "role": { "enum": ["server", "cache", "db", "queue", "topic", "stream", "object_store", "search", "worker", "function", "external", "cdn"] },
+        "op": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "count": {
+          "oneOf": [
+            { "type": "number", "minimum": 0 },
+            { "$ref": "#/$defs/scaledCount" }
+          ]
+        },
+        "note": { "type": "string" }
+      }
+    },
+    "scaledCount": {
+      "description": "times x factor, or times x (1 - factor) when complement is true, where factor is the name of a number in 'hidden'. Why: 'a database read on a cache miss' must follow the hit ratio, or the ratio would be written twice and drift. That the name exists in 'hidden' is checked by the HLD calibrate command.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["factor"],
+      "properties": {
+        "times": { "type": "number", "exclusiveMinimum": 0 },
+        "factor": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "complement": { "type": "boolean" }
+      }
+    },
+    "hiddenNumber": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "why"],
+      "properties": {
+        "value": { "type": "number" },
+        "unit": { "type": "string" },
+        "why": { "type": "string", "minLength": 1 }
+      }
+    },
+    "genericOverride": {
+      "description": "Either skip: true or settings, never both and never neither. Why exclusive: a skipped test has no settings to apply, and an entry with neither does nothing and would only hide a mistake.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["why"],
+      "properties": {
+        "why": { "type": "string", "minLength": 1 },
+        "skip": { "const": true },
+        "settings": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
+          "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }] }
+        }
+      },
+      "oneOf": [
+        { "required": ["skip"], "not": { "required": ["settings"] } },
+        { "required": ["settings"], "not": { "required": ["skip"] } }
+      ]
+    }
+  }
+}

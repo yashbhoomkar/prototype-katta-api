@@ -1,0 +1,352 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://techkatta.example/schemas/problem.schema.json",
+  "title": "Tech Katta problem description (content/problems2/<slug>/problem.yaml)",
+  "description": "Why this schema exists: problem.yaml is the one description of a problem that the page, main.py, the HLD judge and the LLD judge all read (21-JUDGE-REWRITE.md section 3), and neither judge owns it. A typo in it would be read differently by each of them, so every object is closed (additionalProperties false): an unknown key is an error, not silently ignored. HLD-only things (hit ratio, work per request as counts, tests, calibration designs) and LLD-only things (tests, behaviour model, solutions) are NOT here; they live in <slug>/hld/ and <slug>/lld/. Cross-field rules that JSON Schema cannot say (shares sum to 1, examples match their shapes, ...) are in backend/scripts/check-problem.js.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "slug", "title", "difficulty", "story", "callers", "endpoints", "traffic", "data", "key_skew", "targets", "caps", "rules"],
+  "properties": {
+    "version": {
+      "description": "Version of this description, starting at 1 and raised on every change a reader or a judge could notice. Why: judges and saved submissions record which description they were judged against, so an edit never silently re-judges old work.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "slug": {
+      "description": "URL and folder name. Why: it must equal the folder name (checked by the script) so a copied folder cannot keep another problem's identity.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "title": { "description": "Name shown on the problem page.", "type": "string", "minLength": 1, "maxLength": 80 },
+    "difficulty": {
+      "description": "Shown on the problem list. Why an enum: the list sorts and filters by it, so free text would break the filter.",
+      "enum": ["easy", "medium", "hard"]
+    },
+    "story": {
+      "description": "Markdown shown above the endpoints: who uses the system and what they need. Why only the story: a problem opens with its callers and endpoints, never with hints about the design (owner, 2026-12-19).",
+      "type": "string",
+      "minLength": 1
+    },
+    "callers": {
+      "description": "Who sends requests (a phone, a partner's server). Why a list with ids: the reader must draw each one on the canvas (HLD test H-G01), and endpoints name them by id in called_by.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/caller" }
+    },
+    "endpoints": {
+      "description": "Every endpoint, stated in full (21 section 3.1). Why required in full: main.py is built from them and the LLD judge checks responses against them, so none of the fields may be left to a judge's own guess.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/endpoint" }
+    },
+    "traffic": { "$ref": "#/$defs/traffic" },
+    "data": { "$ref": "#/$defs/data" },
+    "key_skew": { "$ref": "#/$defs/keySkew" },
+    "targets": { "$ref": "#/$defs/targets" },
+    "caps": { "$ref": "#/$defs/caps" },
+    "rules": {
+      "description": "Problem-wide rules in words, for example 'an expired alias may be taken again'. Why: a test may check only what a rule says (21 section 3.1), so every behaviour a test relies on has to be written here where the reader can see it. May be empty.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "caller": {
+      "description": "One kind of caller. Why an id separate from the name: the name is display text and may be reworded without breaking endpoints and tests that refer to the id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" }
+      }
+    },
+    "endpoint": {
+      "description": "One endpoint with every field of 21 section 3.1. Identity is 'METHOD path' (unique, checked by the script), which is also the key the HLD costs and tests use. Share of traffic lives here, once, so it cannot disagree with a second copy elsewhere.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "method", "path", "called_by", "traffic_share", "target", "request", "response", "errors", "examples", "safe_to_retry", "work_per_request"],
+      "properties": {
+        "title": { "description": "Display name, for example 'Open a link'.", "type": "string", "minLength": 1 },
+        "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+        "path": {
+          "description": "Path template; {name} is a path parameter. Why a pattern: main.py builds FastAPI routes from it, so it must be a plain path.",
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9_./{}-]*$"
+        },
+        "called_by": {
+          "description": "Caller ids. Why: the HLD judge needs a path from each of these callers to a part that serves the endpoint.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "traffic_share": {
+          "description": "Share of all requests at the peak, 0 to 1. Why a share, not a rate: the peak rate is stated once in traffic.peak_rps, and the shares of all endpoints sum to 1 (script).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "target": {
+          "description": "Speed target. Why p99: a slow tail is what callers feel, and both judges compare an endpoint's p99 with this number.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p99_ms"],
+          "properties": { "p99_ms": { "type": "number", "exclusiveMinimum": 0 } }
+        },
+        "request": { "$ref": "#/$defs/request" },
+        "response": { "$ref": "#/$defs/response" },
+        "errors": {
+          "description": "Every error this endpoint may return; the body is always { \"error\": code } (21 section 3.2), so only the status, the code and when it happens are listed. May be empty for an endpoint that cannot fail.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/error" }
+        },
+        "examples": {
+          "description": "At least one worked request and response. Why: the page shows it, and the script checks it against the shapes, so the example can never drift from the contract.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/example" }
+        },
+        "safe_to_retry": {
+          "description": "True when a retried request gives the same answer and causes no second effect. Why a boolean: a client or a queue redelivery will retry exactly when this is true, and the LLD judge tests it.",
+          "type": "boolean"
+        },
+        "rules": {
+          "description": "Endpoint-specific rules in words that tests may rely on.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "work_per_request": {
+          "description": "What one request must do, in words, never how ('one lookup by code', not 'cache first'). Why words only: the HLD judge turns it into counts in its own hld.yaml, written by us and never measured from a reference solution (21 section 6.3).",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "request": {
+      "description": "What a caller sends. Path and query parameters are scalars; the body is any shape. Why three places: they are the three places a FastAPI route reads input from.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path_params": { "$ref": "#/$defs/params" },
+        "query": { "$ref": "#/$defs/params" },
+        "body": { "$ref": "#/$defs/shape" }
+      }
+    },
+    "params": {
+      "description": "Named scalar parameters. Why scalars only: a path or query value is text on the wire, so a list or object there would have no single agreed encoding.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": {
+        "allOf": [
+          { "$ref": "#/$defs/shape" },
+          { "type": "object", "properties": { "type": { "enum": ["string", "integer", "number", "boolean"] } } }
+        ]
+      }
+    },
+    "response": {
+      "description": "The success response. A missing body means the response has none (for example 204).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "integer", "minimum": 200, "maximum": 299 },
+        "body": { "$ref": "#/$defs/shape" }
+      }
+    },
+    "error": {
+      "description": "One error: status, code and when it happens. Why all three required: the page lists them, the checker verifies the status/code pair, and the LLD judge returns exactly this pair for the failing request.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "code", "when"],
+      "properties": {
+        "status": { "type": "integer", "minimum": 400, "maximum": 599 },
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "when": { "type": "string", "minLength": 1 }
+      }
+    },
+    "example": {
+      "description": "One worked call. Request values and the response body are plain JSON; the script validates them against the endpoint's shapes. An error response is an example too, with the error body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request", "response"],
+      "properties": {
+        "name": { "type": "string" },
+        "request": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": { "type": "object" },
+            "query": { "type": "object" },
+            "body": {}
+          }
+        },
+        "response": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {
+            "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+            "body": {}
+          }
+        }
+      }
+    },
+    "shape": {
+      "description": "The payload shape language (21 section 3.2): string, integer, number, boolean, list, object, null; optional fields; limits (length, range, pattern). Why a type-switch with if/then: each type allows only its own limits, and a failure then names the exact wrong key instead of a pile of 'oneOf' errors.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["string", "integer", "number", "boolean", "list", "object", "null"] }
+      },
+      "allOf": [
+        { "if": { "type": "object", "required": ["type"], "properties": { "type": { "const": "string" } } }, "then": { "$ref": "#/$defs/stringShape" } },
+        { "if": { "type": "object", "required": ["type"], "properties": { "type": { "enum": ["integer", "number"] } } }, "then": { "$ref": "#/$defs/numberShape" } },
+        { "if": { "type": "object", "required": ["type"], "properties": { "type": { "enum": ["boolean", "null"] } } }, "then": { "$ref": "#/$defs/plainShape" } },
+        { "if": { "type": "object", "required": ["type"], "properties": { "type": { "const": "list" } } }, "then": { "$ref": "#/$defs/listShape" } },
+        { "if": { "type": "object", "required": ["type"], "properties": { "type": { "const": "object" } } }, "then": { "$ref": "#/$defs/objectShape" } }
+      ]
+    },
+    "plainShape": {
+      "description": "boolean and null have no limits. 'optional' is allowed on every shape: it is read only when the shape is a field of an object (or the request body).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "optional": { "type": "boolean" }
+      }
+    },
+    "stringShape": {
+      "description": "A string with optional length limits, a regular expression (script checks it compiles) and an enum of allowed values.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "optional": { "type": "boolean" },
+        "min_length": { "type": "integer", "minimum": 0 },
+        "max_length": { "type": "integer", "minimum": 0 },
+        "pattern": { "type": "string" },
+        "enum": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } }
+      }
+    },
+    "numberShape": {
+      "description": "integer or number with an inclusive range.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "optional": { "type": "boolean" },
+        "min": { "type": "number" },
+        "max": { "type": "number" }
+      }
+    },
+    "listShape": {
+      "description": "A list of one item shape, with optional size limits. Why one item shape: JSON lists in these APIs are homogeneous, which keeps the matcher simple for the page, main.py and both judges.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "items"],
+      "properties": {
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "optional": { "type": "boolean" },
+        "items": { "$ref": "#/$defs/shape" },
+        "min_items": { "type": "integer", "minimum": 0 },
+        "max_items": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "objectShape": {
+      "description": "An object with named fields; a field is required unless it says optional: true. Extra fields in a real response pass, a missing or wrong one fails (21 section 3.2, settled question 12).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "fields"],
+      "properties": {
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "optional": { "type": "boolean" },
+        "fields": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "additionalProperties": { "$ref": "#/$defs/shape" }
+        }
+      }
+    },
+    "traffic": {
+      "description": "The peak load. Why a single peak rate: both judges scale it (rush hour, headroom) themselves, and each endpoint's own rate is peak_rps times its traffic_share. Hit ratios and costs are not here: they are the HLD judge's own hidden numbers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["peak_rps"],
+      "properties": {
+        "peak_rps": { "type": "number", "exclusiveMinimum": 0 },
+        "note": { "type": "string" }
+      }
+    },
+    "data": {
+      "description": "Data size and growth. Why per entity and a horizon: the HLD judge checks that the data after the horizon still fits the stores (H-G11), which needs a record size, a starting count and a daily growth for each kind of record.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["horizon_days", "entities"],
+      "properties": {
+        "horizon_days": { "type": "integer", "minimum": 1 },
+        "entities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "record_bytes", "initial_records", "growth_per_day"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "record_bytes": { "type": "integer", "minimum": 1 },
+              "initial_records": { "type": "integer", "minimum": 0 },
+              "growth_per_day": { "type": "number", "minimum": 0 },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "keySkew": {
+      "description": "How popular the most-used keys are: the top_fraction of keys take top_share of requests (1% of keys take 80%). Why two numbers: it is the simplest form that says 'uniform' (both 1) and 'very hot' alike, and the hot-key test needs only this. The script checks top_share is at least top_fraction (skew cannot be flatter than uniform).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["top_fraction", "top_share"],
+      "properties": {
+        "top_fraction": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "top_share": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "note": { "type": "string" }
+      }
+    },
+    "targets": {
+      "description": "Problem-wide limits that tests compare against: the error rate allowed during a failure, how fast errors must recover, and (problems with a queue) how fast a backlog must drain. Why here: they are part of the problem the reader sees, not a judge's private choice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_error_rate", "recover_within_s"],
+      "properties": {
+        "max_error_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "recover_within_s": { "type": "number", "exclusiveMinimum": 0 },
+        "queue_drain_within_s": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "caps": {
+      "description": "The most units a part may have; an oversize design is a Design Error (H-G05). Why all four required: a missing cap would mean 'unlimited' to one judge and 'default' to the other.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["copies", "replicas", "nodes", "shards"],
+      "properties": {
+        "copies": { "type": "integer", "minimum": 1 },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "nodes": { "type": "integer", "minimum": 1 },
+        "shards": { "type": "integer", "minimum": 1 },
+        "parts": { "description": "Most parts on the canvas, optional.", "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

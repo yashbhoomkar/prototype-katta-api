@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://techkatta.example/schemas/hld-tests.schema.json",
+  "title": "HLD judge problem-specific tests (<slug>/hld/tests.visible.yaml and tests.hidden.yaml)",
+  "description": "Why this schema exists: problem-specific tests are data rows of kinds the judge already has (22 section 6.2), so a bad row must be caught by CI and not by the engine at judging time. One schema serves both files because they differ only in who may see them (visible goes to the browser, hidden stays on the server). Rule 1 of 22 section 7 is enforced here as far as a schema can: every test has a witness in 'catches' and a reason in 'why'. That each witness exists in designs/wrong/ and really fails is checked by the calibrate command.",
+  "type": "array",
+  "items": { "$ref": "#/$defs/test" },
+  "$defs": {
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "why", "kind", "expect", "catches"],
+      "anyOf": [{ "required": ["load"] }, { "required": ["fault"] }, { "required": ["rule"] }],
+      "properties": {
+        "id": {
+          "description": "Never changes and is never reused (22 section 6); H-S-<short slug>-<number>.",
+          "type": "string",
+          "pattern": "^H-S-[a-z0-9]+-[0-9]{2,}$"
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "why": { "description": "Why the test exists; shown to reviewers so a test nobody can justify gets retired.", "type": "string", "minLength": 1 },
+        "kind": {
+          "description": "A test kind the judge implements (hot_key, burst, durable_write ...). A pattern, not an enum: a new kind is one new file in the judge and must not need a schema edit; an unknown kind is reported by the loader.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "load": { "$ref": "#/$defs/load" },
+        "fault": { "$ref": "#/$defs/fault" },
+        "rule": { "$ref": "#/$defs/rule" },
+        "expect": { "$ref": "#/$defs/expect" },
+        "on_fail": {
+          "description": "The verdict this test gives when it fails; left out, the kind's stage decides. Names are the verdicts of 21 section 6.1.",
+          "enum": ["design_error", "doesnt_scale", "not_fault_tolerant"]
+        },
+        "catches": {
+          "description": "The wrong designs, named 'wrong/<file name without .yaml>', that this test must fail. Why at least one: a test that catches nothing proves nothing, and CI fails it (22 section 7, rule 1).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^wrong/[a-z0-9][a-z0-9_-]*$" }
+        },
+        "retired": {
+          "description": "Date the test was retired (YYYY-MM-DD). Why kept in the file: ids are never reused, so a retired test stays as a tombstone.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      }
+    },
+    "load": {
+      "description": "A traffic shape: which endpoint ('METHOD path'), how much, for how long. Fields are the ones the engine's scenarios know; a new one is a schema line next to the engine code.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "endpoint": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_./{}-]*$" },
+        "multiplier": { "type": "number", "exclusiveMinimum": 0 },
+        "share": { "description": "Share of the endpoint's requests that go to one key (hot key).", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "start_s": { "type": "number", "minimum": 0 },
+        "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+        "minutes": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "fault": {
+      "description": "A failure on the timeline: what, where, when. target is a part role or a selector such as busiest_db; the engine resolves it against the reader's drawing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "target": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "at_s": { "type": "number", "minimum": 0 },
+        "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+        "factor": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "rule": {
+      "description": "A requirement rule (durable_write, atomic_write, fanout_within ...): a property of the drawing's paths, not of its load, so it has no numbers except an optional time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "endpoint": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_./{}-]*$" },
+        "seconds": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "expect": {
+      "description": "What a correct design must show. Closed list so a misspelt limit fails here instead of silently never being checked; at least one entry so a test cannot expect nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "max_busy": { "description": "Highest allowed busy share of any part, 0 to 1.", "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "p99_within_target": { "type": "boolean" },
+        "max_error_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "recover_within_s": { "type": "number", "exclusiveMinimum": 0 },
+        "queue_drain_within_s": { "type": "number", "exclusiveMinimum": 0 },
+        "rule_holds": { "type": "boolean" }
+      }
+    }
+  }
+}
