@@ -18,12 +18,18 @@ const SERVER_REDIRECT = REDIRECT.replace('import db, cache, now, UserError', 'im
   .replace('def open_link(code):', '@app.get("/links/{code}")\ndef fetch_target(code):')
   .replace('UserError("not_found")', 'HTTPException(404, "not_found")')
   .replace('UserError("gone")', 'HTTPException(410, "gone")')
-const SERVER_LINKS = LINKS.replace('import db, new_id, now, UserError', 'import db, new_id, now, app, HTTPException')
+const SERVER_LINKS = LINKS.replace('import db, cache, new_id, now, UserError', 'import db, cache, new_id, now, app, HTTPException')
   .replace('def create_link(url, alias, expires_in_s, idempotency_key):', '@app.post("/links")\ndef make_short_link(idempotency_key, expires_in_s, alias, url):')
-  .replace('UserError("alias_taken")', 'HTTPException(409, "alias_taken")')
+  .replaceAll('UserError("alias_taken")', 'HTTPException(409, "alias_taken")')
+  .replaceAll('UserError("invalid_url")', 'HTTPException(400, "invalid_url")')
+
+// the same two without the cache, for tests about a part no written code uses: the create of the reference clears the cache when it hands an expired alias over, so it uses it
+const noCache = (text) => text.replace('import db, cache, new_id', 'import db, new_id').replace(/        # the cache may still hold[^\n]*\n        cache\("link_cache"\)\.delete\(code\)\n/, '')
+const LINKS_NO_CACHE = noCache(LINKS)
+const SERVER_LINKS_NO_CACHE = noCache(SERVER_LINKS)
 
 // the two endpoints with no code yet, as a reader leaves them while planning: a signature and a docstring, or `pass`
 const STUB_REDIRECT = 'from katta import app\n\n\n@app.get("/links/{code}")\ndef fetch_target(code):\n    """show the link, or say why not"""\n'
 const STUB_LINKS = 'from katta import app\n\n\n@app.post("/links")\ndef make_short_link(idempotency_key, expires_in_s, alias, url):\n    pass\n'
 
-module.exports = { judgeFile, url, REDIRECT, LINKS, SERVER_REDIRECT, SERVER_LINKS, STUB_REDIRECT, STUB_LINKS }
+module.exports = { judgeFile, url, REDIRECT, LINKS, SERVER_REDIRECT, SERVER_LINKS, LINKS_NO_CACHE, SERVER_LINKS_NO_CACHE, STUB_REDIRECT, STUB_LINKS }

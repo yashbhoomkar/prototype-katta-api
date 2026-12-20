@@ -21,7 +21,7 @@ const ofCode = (r, code) => (r.errors || []).filter((e) => e.code === code)
 test('the url-shortener judge file lists its two endpoints, and the public judge serves them', () => {
   const pub = publicJudge(judgeFile())
   const http = Object.fromEntries(pub.functions.map((f) => [f.name, f.http]))
-  assert.deepEqual(http.create_link, { method: 'POST', path: '/links', status: 200, errors: [{ code: 'alias_taken', status: 409 }] })
+  assert.deepEqual(http.create_link, { method: 'POST', path: '/links', status: 200, errors: [{ code: 'alias_taken', status: 409 }, { code: 'invalid_url', status: 400 }] })
   assert.deepEqual(http.open_link, { method: 'GET', path: '/links/{code}', status: 200, errors: [{ code: 'not_found', status: 404 }, { code: 'gone', status: 410 }] })
 })
 

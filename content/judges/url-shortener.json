@@ -19,7 +19,15 @@
     "codes-never-repeat": "hidden: forty creates must give forty codes that each open to their own URL; a code space too small to be unique overwrites or refuses one of them. Forty is enough that a space of a few hundred codes certainly clashes.",
     "expired-link-is-gone-even-when-cached": "hidden: the cache may keep a link for an hour (the problem's freshness) but an expiry must stop it at once; a design that checks the expiry only on a miss serves it after it expired.",
     "alias-taken-keeps-the-first-link": "hidden: refusing the second create is not enough if the first link was changed on the way; the first must still open to its own URL.",
-    "open-after-the-cache-is-emptied": "hidden: a link that was opened (so cached) must still open after the cache loses it, which is true only if the link is stored somewhere else; the redirect after a miss."
+    "open-after-the-cache-is-emptied": "hidden: a link that was opened (so cached) must still open after the cache loses it, which is true only if the link is stored somewhere else; the redirect after a miss.",
+    "invalid-url-is-refused": "visible: the URL has to be one a browser can open (http:// or https:// and a host), or the customer lands on an error page; the refusal is `invalid_url`, 400. Three kinds of bad input (another scheme, no host, no scheme), and an alias in the last, which must stay free, so a refused create writes nothing. Visible because a reader cannot guess the error's name.",
+    "expired-alias-can-be-taken-again": "visible: an expired link no longer needs its alias, so a new create may take it, and the alias then opens to the new URL. The old link is opened once and then 11 minutes pass, past its 10-minute expiry but well inside the cache's hour, so a design that caches links must forget the old one when the alias is taken. A design that refuses the alias, or leaves the old link in the cache, fails here. Visible because the rule is easy to read the other way round.",
+    "alias-made-after-a-miss-opens": "hidden: a code that was looked up while it did not exist must open once the alias is made. A design that remembers 'not found' (a negative cache) must clear it, or let the create write the cache; one that never remembers a miss passes without doing either. The judge asks for the behaviour and forces no cache design.",
+    "live-alias-stays-taken-until-it-expires": "hidden: reusing an alias is allowed only once its link has expired. An hour into a two-hour link the alias is still taken (alias_taken), and the first link still opens. A design that frees the alias of any link that has an expiry fails here.",
+    "no-expiry-never-expires": "hidden: expires_in_s 0 means no expiry. A year later (400 days, past any default a design might pick, such as 30 or 365 days) the link still opens. A design that gives such a link a default lifetime fails here.",
+    "http-errors": "create_link lists alias_taken (409) and invalid_url (400); open_link lists not_found (404) and gone (410). Every error a test expects must be listed with its status (JUDGE.md 8.1).",
+    "alias-reuse-design": "the tests ask only for behaviour: random codes or a counter, one server or two, cache-aside or write-through, a cache for 'not found' or none, must all be able to pass; calibration keeps three correct designs that differ in these ways (backend/test/calibration/urlShortener.js, CORRECT).",
+    "hld": "The hld profiles are written by scripts/hld-profiles.js from the reference, so the design judge pictures what the reference does per call. create_link's cset 0.17 is the reference's cache delete when an expired alias is reused; the HLD model counts cset only after a cget, so it has no effect on the design verdict today and is kept so the profile stays exactly the script's output."
   },
   "types": {
     "Link": {
@@ -89,6 +97,10 @@
           {
             "code": "alias_taken",
             "status": 409
+          },
+          {
+            "code": "invalid_url",
+            "status": 400
           }
         ]
       },
@@ -97,7 +109,8 @@
       "idempotent": true,
       "hld": {
         "read": 2,
-        "write": 1
+        "write": 1,
+        "cset": 0.17
       }
     }
   ],
@@ -275,6 +288,121 @@
         {
           "expect": {
             "error": "gone"
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalid-url-is-refused",
+      "title": "A URL that is not http or https is refused and takes no code",
+      "steps": [
+        {
+          "call": "create_link",
+          "args": [
+            "ftp://zotato.example/offers/diwali-sale",
+            "",
+            0,
+            "k1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_url"
+          }
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "https://",
+            "",
+            0,
+            "k2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_url"
+          }
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "zotato.example/offers/diwali-sale",
+            "diwali",
+            0,
+            "k3"
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_url"
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "diwali"
+          ]
+        },
+        {
+          "expect": {
+            "error": "not_found"
+          }
+        }
+      ]
+    },
+    {
+      "id": "expired-alias-can-be-taken-again",
+      "title": "An alias whose link has expired can be taken again",
+      "steps": [
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/flash-sale",
+            "diwali",
+            600,
+            "k1"
+          ]
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "diwali"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/flash-sale"
+          }
+        },
+        {
+          "advance": "11m"
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "diwali",
+            0,
+            "k2"
+          ]
+        },
+        {
+          "expect": {
+            "code": "diwali",
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "diwali"
+          ]
+        },
+        {
+          "expect": {
+            "code": "diwali",
+            "url": "https://zotato.example/offers/diwali-sale"
           }
         }
       ]
@@ -1232,6 +1360,131 @@
         },
         {
           "fault": "flush_caches"
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "$l.code"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        }
+      ]
+    },
+    {
+      "id": "alias-made-after-a-miss-opens",
+      "title": "A code that was looked up before it existed opens once it is made",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "open_link",
+          "args": [
+            "diwali"
+          ]
+        },
+        {
+          "expect": {
+            "error": "not_found"
+          }
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "diwali",
+            0,
+            "k1"
+          ]
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "diwali"
+          ]
+        },
+        {
+          "expect": {
+            "code": "diwali",
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        }
+      ]
+    },
+    {
+      "id": "live-alias-stays-taken-until-it-expires",
+      "title": "An alias is still refused after time passes, until its link expires",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "diwali",
+            7200,
+            "k1"
+          ]
+        },
+        {
+          "advance": "1h"
+        },
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/holi-sale",
+            "diwali",
+            0,
+            "k2"
+          ]
+        },
+        {
+          "expect": {
+            "error": "alias_taken"
+          }
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "diwali"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-expiry-never-expires",
+      "title": "A link made with no expiry still opens a year later",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "create_link",
+          "args": [
+            "https://zotato.example/offers/diwali-sale",
+            "",
+            0,
+            "k1"
+          ],
+          "as": "l"
+        },
+        {
+          "call": "open_link",
+          "args": [
+            "$l.code"
+          ]
+        },
+        {
+          "expect": {
+            "url": "https://zotato.example/offers/diwali-sale"
+          }
+        },
+        {
+          "advance": "400d"
         },
         {
           "call": "open_link",

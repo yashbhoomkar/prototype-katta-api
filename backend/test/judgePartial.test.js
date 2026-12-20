@@ -4,7 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { getHost } = require('./judgeKit')
 const { judgeDesign } = require('../judge/core/judge')
-const { judgeFile, url, SERVER_REDIRECT, SERVER_LINKS, STUB_REDIRECT, STUB_LINKS } = require('./endpointKit')
+const { judgeFile, url, SERVER_REDIRECT, SERVER_LINKS, SERVER_LINKS_NO_CACHE, STUB_REDIRECT, STUB_LINKS } = require('./endpointKit')
 
 // one design through judgeDesign as the lld phase; `canvas` changes the canvas, `edit` the judge file (fresh copies every time)
 const go = async (changes = {}, { mode = 'run', phase = 'lld', canvas, edit } = {}) => {
@@ -24,21 +24,21 @@ test('only create_link written: Incomplete, the tests that call only it ran, the
   assert.equal(r.verdict, 'Incomplete', r.message)
   assert.equal(r.phase, 'lld')
   assert.equal(r.stage, 'run')
-  assert.match(r.message, /^not finished: GET \/links\/\{code\} is not written yet; the 1 of 5 tests/)
+  assert.match(r.message, /^not finished: GET \/links\/\{code\} is not written yet; the 1 of 7 tests/)
   assert.equal(r.passed, 1)
-  assert.equal(r.total, 5)
-  assert.deepEqual(skippedIds(r), ['create-then-open', 'custom-alias', 'link-expires', 'unknown-code-is-not-found'])
+  assert.equal(r.total, 7)
+  assert.deepEqual(skippedIds(r), ['create-then-open', 'custom-alias', 'expired-alias-can-be-taken-again', 'invalid-url-is-refused', 'link-expires', 'unknown-code-is-not-found'])
   assert.equal(r.scale, undefined)
-  assert.deepEqual(states(r), { open_link: 'not_written 0/4', create_link: 'passed 1/4' })
-  assert.deepEqual(r.endpoints[0], { name: 'open_link', method: 'GET', path: '/links/{code}', state: 'not_written', passed: 0, total: 4 })
+  assert.deepEqual(states(r), { open_link: 'not_written 0/6', create_link: 'passed 1/6' })
+  assert.deepEqual(r.endpoints[0], { name: 'open_link', method: 'GET', path: '/links/{code}', state: 'not_written', passed: 0, total: 6 })
 })
 
 // Intent: the other side; a stub with `pass` and one with only a docstring are both "not written"
 test('only open_link written: Incomplete, and a `pass` body is not written either', async () => {
   const r = await go({ 'redirect_service.py': SERVER_REDIRECT, 'link_service.py': STUB_LINKS })
   assert.equal(r.verdict, 'Incomplete', r.message)
-  assert.deepEqual(states(r), { open_link: 'passed 1/4', create_link: 'not_written 0/4' })
-  assert.deepEqual(skippedIds(r), ['alias-taken-is-refused', 'create-then-open', 'custom-alias', 'link-expires'])
+  assert.deepEqual(states(r), { open_link: 'passed 1/6', create_link: 'not_written 0/6' })
+  assert.deepEqual(skippedIds(r), ['alias-taken-is-refused', 'create-then-open', 'custom-alias', 'expired-alias-can-be-taken-again', 'invalid-url-is-refused', 'link-expires'])
 })
 
 // Intent: nothing written; no test can run, and a part nobody uses (the table, the cache) is not an error, because no written code uses it
@@ -46,16 +46,16 @@ test('both empty: Incomplete with nothing run, and unused parts do not block', a
   const r = await go({ 'redirect_service.py': STUB_REDIRECT, 'link_service.py': STUB_LINKS, 'links_db.py': 'from katta import Table, key\n', 'link_cache.py': null })
   assert.equal(r.verdict, 'Incomplete', r.message)
   assert.equal(r.passed, 0)
-  assert.equal(skippedIds(r).length, 5)
-  assert.deepEqual(states(r), { open_link: 'not_written 0/4', create_link: 'not_written 0/4' })
+  assert.equal(skippedIds(r).length, 7)
+  assert.deepEqual(states(r), { open_link: 'not_written 0/6', create_link: 'not_written 0/6' })
   assert.match(r.message, /^not finished: GET \/links\/\{code\}, POST \/links are not written yet; no test could run yet$/)
 })
 
 // Intent: a file nothing is written in yet does not exist, and neither does the part's file; the written endpoint still runs
 test('a missing file of a part that no written code uses does not block', async () => {
-  const r = await go({ 'redirect_service.py': null, 'link_cache.py': null, 'link_service.py': SERVER_LINKS })
+  const r = await go({ 'redirect_service.py': null, 'link_cache.py': null, 'link_service.py': SERVER_LINKS_NO_CACHE })
   assert.equal(r.verdict, 'Incomplete', r.message)
-  assert.deepEqual(states(r), { open_link: 'not_written 0/4', create_link: 'passed 1/4' })
+  assert.deepEqual(states(r), { open_link: 'not_written 0/6', create_link: 'passed 1/6' })
 })
 
 // Intent: a part that written code uses is still needed; the error names it as it always did
@@ -80,14 +80,14 @@ test('a written endpoint that fails is the verdict while the other is empty', as
   const r = await go({ 'redirect_service.py': STUB_REDIRECT, 'link_service.py': SERVER_LINKS.replace('HTTPException(409, "alias_taken")', 'HTTPException(409, "taken")') })
   assert.equal(r.verdict, 'Wrong Answer', r.message)
   assert.equal(r.failed.id, 'alias-taken-is-refused')
-  assert.deepEqual(states(r), { open_link: 'not_written 0/4', create_link: 'failed 0/4' })
+  assert.deepEqual(states(r), { open_link: 'not_written 0/6', create_link: 'failed 0/6' })
 })
 
 // Intent: the complete design is judged as before, and its endpoints are all passed
 test('a complete design is Accepted on Run and every endpoint has passed all its tests', async () => {
   const r = await go({ 'redirect_service.py': SERVER_REDIRECT, 'link_service.py': SERVER_LINKS })
   assert.equal(r.verdict, 'Accepted', r.message)
-  assert.deepEqual(states(r), { open_link: 'passed 4/4', create_link: 'passed 4/4' })
+  assert.deepEqual(states(r), { open_link: 'passed 6/6', create_link: 'passed 6/6' })
 })
 
 // Intent: Submit judges the whole design; an endpoint with no body is a Compile Error with a message that says why
@@ -97,7 +97,7 @@ test('Submit: an empty body is a Compile Error, and the endpoint is not written'
   assert.equal(r.errors[0].code, 'contract_empty')
   assert.equal(r.errors[0].file, 'redirect_service.py')
   assert.match(r.message, /^GET \/links\/\{code\} \(open_link\) has no code yet: fetch_target in redirect_service\.py has only a docstring, pass or \.\.\. in its body$/)
-  assert.equal(states(r).open_link, 'not_written 0/4')
+  assert.equal(states(r).open_link, 'not_written 0/6')
   const missing = await go({ 'redirect_service.py': null, 'link_service.py': SERVER_LINKS }, { mode: 'submit' })
   assert.equal(missing.verdict, 'Compile Error')
 })
@@ -111,7 +111,7 @@ test('hidden tests do not change the endpoints', async () => {
   assert.equal(submit.verdict, 'Accepted', submit.message)
   assert.deepEqual(submit.endpoints, run.endpoints)
   assert.deepEqual(without.endpoints, run.endpoints)
-  assert.equal(submit.endpoints.every((e) => e.total === 4), true)
+  assert.equal(submit.endpoints.every((e) => e.total === 6), true)
 })
 
 // Intent: a problem without routes, and a call that names no phase, behave exactly as before: no endpoints, no Incomplete

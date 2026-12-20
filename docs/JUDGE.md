@@ -1017,13 +1017,18 @@ it has no queue, no outside service and no search. The page's `_why` says which 
   all fault tolerance needs: with the replica gone the primary still reads 5,000, above the 3,960 opens that reach it when the cache is empty.
 - **Latency 100 ms to open, 200 ms to create** (the owner's), **headroom 2 x**, the default. **Cache**: `hitRatio` 0.95, `workingSet` 1,000,000 (the owner's hot links) and `ttlFullSeconds` 3,600
   (the owner's hour of freshness), so the reference's cache (3,600 s, 1,000,000 items) earns the full ratio and a smaller or shorter-lived one earns less.
-- **Scenarios.** Visible: `create-then-open`, `unknown-code-is-not-found` (404), `custom-alias`, `alias-taken-is-refused` (409) and `link-expires` (410). Hidden: `codes-never-repeat` (40 creates, each must open to its
-  own URL), `expired-link-is-gone-even-when-cached`, `alias-taken-keeps-the-first-link` and `open-after-the-cache-is-emptied` (the redirect after a miss). `create_link` is `idempotent` (a marketing tool retries);
+- **Scenarios.** Visible: `create-then-open`, `unknown-code-is-not-found` (404), `custom-alias`, `alias-taken-is-refused` (409), `link-expires` (410), `invalid-url-is-refused` (`invalid_url`, 400: not http or https with a host) and
+  `expired-alias-can-be-taken-again` (an alias whose link has expired is free). Hidden: `codes-never-repeat` (40 creates, each must open to its own URL), `expired-link-is-gone-even-when-cached`, `alias-taken-keeps-the-first-link`,
+  `open-after-the-cache-is-emptied` (the redirect after a miss), `alias-made-after-a-miss-opens` (a code looked up before it existed opens once it is made, whatever the design does about remembering a miss),
+  `live-alias-stays-taken-until-it-expires` and `no-expiry-never-expires` (400 days later). The statement lists every endpoint's fields, response and error codes. `create_link` is `idempotent` (a marketing tool retries);
   there is no topic, so the duplicate-delivery test is not derived. Click counts are left out: the owner's statement has no write per open, and one would put 3,960 writes a second on the store.
 - **Calibration.** The reference (two zones, 18 redirect servers in each and 2 link servers in each, one SQL database with a replica, a two-node cache) is Accepted with no hint and holds 3 x on Submit (4.5 x on Run). Wrong designs and their
   verdicts: `aliases-in-a-python-set` (Runtime Error on `alias-taken-is-refused`: the other copy writes the same key), `alias-overwrites-the-first-link` (Wrong Answer), `codes-from-a-tiny-space` (Wrong Answer on
   `codes-never-repeat`), `expiry-ignored-on-a-cached-link` (Wrong Answer), `no-idempotency-check` (Wrong Answer, generic retry), `links-only-in-the-cache` (Wrong Answer), `no-cache`
   (Doesn't Scale on `rush-hour`, also at the caps), `one-database-no-replica` (Not Fault Tolerant on `one-down`), `one-small-redirect-server` (Doesn't Scale on `peak`) and `missing-redirect-wiring` (Wiring Error).
+  Later wrong designs: `invalid-url-accepted`, `invalid-url-stored-then-refused`, `expired-alias-refused`, `reused-alias-opens-the-old-link`, `not-found-remembered-for-good`, `alias-of-an-expiring-link-is-free` and `default-expiry-of-30-days`.
+  **Correct designs** (`CORRECT` in the design file, run by `judgeCorrectDesigns.test.js`): the reference, counter codes in base 62 (a counter row moved with `update_if`), and one server for both endpoints written as folders with a write-through cache that also
+  remembers a miss (it carries the `split_candidate` hint, which is advice). The judge never forces one answer.
   The generic `restart` and `cacheFlush` tests have no wrong design of their own (the first is caught earlier by two copies, the second by the problem's own hidden test), and say so in `UNGUARDED_GENERIC`.
 - **`_why`.** JSON has no comments, so a judge file may carry a top-level `_why` object (one reason per figure or scenario id). It is validated as text, never served (`publicJudge` copies fields by name),
   and a problem file's `_why` is dropped by the problem store before it is served.
