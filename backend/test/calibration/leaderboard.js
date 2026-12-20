@@ -25,6 +25,14 @@ const SCORE_SERVICE = SOURCES['score_service.py']
 
 const SCHEMA = SOURCES['scores_db.py']
 
+// the reference's check of a score and the guards of its list read, cut out of its own text so a wrong design removes exactly one of them
+// Why they are sliced and not retyped: if the reference's wording changes, these still match it, or swap() fails loudly here and not quietly in a verdict
+const SCORE_CHECK = SCORE_SERVICE.slice(SCORE_SERVICE.indexOf('    # checked before'), SCORE_SERVICE.indexOf('    scores = db('))
+const READ_GUARD = '    try:\n        top = lists.get(game_id)\n    except (Unavailable, Timeout):\n        # the cache is only a shortcut: when it does not answer, the database still has every score, so this read goes on as a miss\n        top = None\n'
+const FILL_GUARD = '        try:\n            # no clearing on a submit: the cache\'s 4 seconds are the page\'s 5 seconds less the second a replica may be behind\n            lists.set(game_id, top)\n        except (Unavailable, Timeout):\n            # the viewer is served all the same; the next read tries to keep the list again\n            pass\n'
+// the short form of the check, for the wrong designs that write their own whole submit and still must refuse a negative score (so the visible tests never stop them first)
+const SHORT_CHECK = '    # a score below zero is refused first, as the page says, so this design fails only for its own mistake\n    if score < 0:\n        raise UserError("invalid_score")\n'
+
 // which template each file starts as (its part decides, JUDGE.md 3)
 const KINDS = { 'top_service.py': 'service', 'score_service.py': 'service', 'scores_db.py': 'schema', 'top_cache.py': 'cache' }
 
@@ -73,12 +81,12 @@ def get_top(game_id):
     ranked = sorted([r for r in rows if r is not None], key=lambda r: (-r["score"], r["player_id"]))[:TOP]
     return {"game_id": game_id, "entries": [{"player_id": r["player_id"], "score": r["score"]} for r in ranked]}
 `
-const CACHE_ONLY_SCORE = `from katta import cache
+const CACHE_ONLY_SCORE = `from katta import cache, UserError
 
 FOR_EVER = 10_000_000  # seconds: long enough that nothing expires inside a test
 
 def submit_score(player_id, game_id, score):
-    store = cache("top_cache")
+${SHORT_CHECK}    store = cache("top_cache")
     old = store.get("player:" + player_id)
     if old is not None and old["game_id"] != game_id:
         left = [p for p in (store.get("game:" + old["game_id"]) or []) if p != player_id]
@@ -93,7 +101,9 @@ def submit_score(player_id, game_id, score):
 const cacheOnlyCanvas = (c) => { c.nodes = c.nodes.filter((n) => n.id !== 'db'); c.edges = c.edges.filter((e) => e.from !== 'db' && e.to !== 'db'); c.edges.push({ from: 's1', to: 'tc' }, { from: 's2', to: 'tc' }) }
 
 // the Python-variable mistake: the scores are a dict inside the service, which runs as two copies, and each copy has its own
-const MEMORY_SERVICE = `TOP = 100
+const MEMORY_SERVICE = `from katta import UserError
+
+TOP = 100
 SCORES = {}
 
 def get_top(game_id):
@@ -101,7 +111,7 @@ def get_top(game_id):
     return {"game_id": game_id, "entries": sorted(rows, key=lambda r: (-r["score"], r["player_id"]))[:TOP]}
 
 def submit_score(player_id, game_id, score):
-    SCORES[player_id] = (game_id, score)
+${SHORT_CHECK}    SCORES[player_id] = (game_id, score)
     return {"player_id": player_id, "game_id": game_id, "score": score}
 `
 // the canvas of that design: the score servers are gone (the list servers take submits too) and so are the store and the cache nobody uses
@@ -120,10 +130,10 @@ class Scores(Table):
     game_id: str = index()
     score: int
 `
-const COMPOSITE_SCORE = `from katta import db
+const COMPOSITE_SCORE = `from katta import db, UserError
 
 def submit_score(player_id, game_id, score):
-    scores = db("scores_db").Scores
+${SHORT_CHECK}    scores = db("scores_db").Scores
     row_id = player_id + ":" + game_id
     if scores.get(row_id) is None:
         scores.insert({"id": row_id, "player_id": player_id, "game_id": game_id, "score": score})
@@ -131,6 +141,162 @@ def submit_score(player_id, game_id, score):
         scores.update(row_id, score=score)
     return {"player_id": player_id, "game_id": game_id, "score": score}
 `
+
+
+// ---------- correct designs that differ from the reference (JUDGE.md 8.4)
+
+// (b) the submit also clears the lists it changed: the cached list of the game the score is in and, for a player who moved, of the game they left
+const CLEARING_SCORE = `from katta import db, cache, UserError, Unavailable, Timeout
+
+
+def submit_score(player_id, game_id, score):
+    # refused before anything is read or written, so a refused score leaves the player where they were (zero is a score)
+    if score < 0:
+        raise UserError("invalid_score")
+    scores = db("scores_db").Scores
+    old = scores.get(player_id)
+    if old is None:
+        scores.insert({"player_id": player_id, "game_id": game_id, "score": score})
+    else:
+        scores.update(player_id, game_id=game_id, score=score)
+    # the lists this score changes: the game's own and, for a player who moved, the one they left (a set, so a score in the same game clears one list)
+    changed = {game_id} | ({old["game_id"]} if old is not None else set())
+    lists = cache("top_cache")
+    for game in changed:
+        try:
+            lists.delete(game)
+        except (Unavailable, Timeout):
+            # the score is safe in the database, so a cache that does not answer must not fail the submit; the list's 4 seconds still bound how long the old one shows
+            pass
+    return {"player_id": player_id, "game_id": game_id, "score": score}
+`
+// the canvas of (b): the same design, with an arrow from each score server to the cache it clears
+const clearingCanvas = (c) => { c.edges.push({ from: 's1', to: 'tc' }, { from: 's2', to: 'tc' }) }
+
+// (c) one kind of server for both endpoints, written as folders with a helper file; the best 100 are taken with a heap, not a full sort
+const BOARD_RULES = `import heapq
+
+TOP = 100  # the page's list: the 100 best players of a game
+
+
+def check_score(score):
+    # one place for the rule of a score, so no route can forget it (zero is a score; only below zero is refused)
+    return score >= 0
+
+
+def best_hundred(rows):
+    # a heap of the best 100 reads each row once and keeps 100 of them, where a full sort orders every score of a game that may have thousands
+    # the key is the page's order: highest score first, the lower player id first on equal scores, so the same scores always give the same list
+    return heapq.nsmallest(TOP, rows, key=lambda r: (-r["score"], r["player_id"]))
+`
+const BOARD_ROUTES = `from katta import db, cache, app, HTTPException, Unavailable, Timeout
+from .rules import check_score, best_hundred
+
+
+@app.post("/games/{game_id}/scores")
+def submit(game_id, player_id, score):
+    if not check_score(score):
+        # 400 as the contract lists, before anything is written
+        raise HTTPException(400, "invalid_score")
+    scores = db("scores_db").Scores
+    if scores.get(player_id) is None:
+        scores.insert({"player_id": player_id, "game_id": game_id, "score": score})
+    else:
+        scores.update(player_id, game_id=game_id, score=score)
+    return {"player_id": player_id, "game_id": game_id, "score": score}
+
+
+@app.get("/games/{game_id}/top")
+def top(game_id):
+    lists = cache("top_cache")
+    try:
+        found = lists.get(game_id)
+    except (Unavailable, Timeout):
+        # the cache is a shortcut: when it does not answer, the list is built from the database as a miss
+        found = None
+    if found is None:
+        rows = db("scores_db").Scores.find(game_id=game_id)
+        found = {"game_id": game_id, "entries": [{"player_id": r["player_id"], "score": r["score"]} for r in best_hundred(rows)]}
+        try:
+            lists.set(game_id, found)
+        except (Unavailable, Timeout):
+            # the viewer is served all the same; the next read tries to keep the list again
+            pass
+    return found
+`
+// the canvas of (c): the same load balancer, zones, store and cache, with one kind of server in each zone
+// 40 + 40 (the caps' 60): the same servers take the 36 list servers' reads and the 4 score servers' writes of the reference, in each zone
+const boardCanvas = (c) => {
+  const keep = new Set(['viewer', 'player', 'lb', 'db', 'tc'])
+  c.nodes = c.nodes.filter((n) => keep.has(n.id))
+  node1(c, 'db').file = 'scores_db/tables.py'
+  node1(c, 'tc').file = 'top_cache/cache.py'
+  c.nodes.push(node('b1', 'server', { pos: [20, 0, 4], parent: 'za', props: { instances: 40 }, file: 'board_server/routes.py' }), node('b2', 'server', { pos: [20, 0, 20], parent: 'zb', props: { instances: 40 }, file: 'board_server/routes.py' }))
+  c.edges = c.edges.filter((e) => keep.has(e.from) && keep.has(e.to))
+  for (const s of ['b1', 'b2']) c.edges.push({ from: 'lb', to: s }, { from: s, to: 'tc' }, { from: s, to: 'db' })
+}
+
+// Designs that must be Accepted with every test passed, and with no hint but the ones an entry names (the judge never forces one answer).
+// Each file list is the change from the reference: files given are replaced or added, null removes one. The correct-designs test runs each one the way it runs the reference.
+const CORRECT = [
+  {
+    id: 'reference',
+    why: 'the reference: a table keyed by the player with an index on the game, a list rebuilt from the index on a miss and kept for 4 seconds, two kinds of server, and a cache that is only a shortcut',
+    files: {},
+  },
+  {
+    id: 'submit-clears-the-lists',
+    why: 'a score that is accepted also clears the cached list of its game (and of the game a player left), so the player sees it at once; the cache\'s 4 seconds stay as the bound, and a cache that does not answer never fails a submit',
+    files: { 'score_service.py': CLEARING_SCORE },
+    canvas: clearingCanvas,
+  },
+  {
+    id: 'one-server-heap-in-folders',
+    why: 'one kind of server for both endpoints, written as folders with a helper file, and the best 100 taken with a heap and not a full sort; the rules are the reference\'s',
+    files: { 'top_service.py': null, 'score_service.py': null, 'scores_db.py': null, 'top_cache.py': null, 'board_server/routes.py': BOARD_ROUTES, 'board_server/rules.py': BOARD_RULES, 'scores_db/tables.py': SOURCES['scores_db.py'], 'top_cache/cache.py': SOURCES['top_cache.py'] },
+    canvas: boardCanvas,
+    // advice, not a verdict: the judge notes that one server carries both a hot read and a rare write, which is the design's own choice
+    hints: ['split_candidate'],
+  },
+]
+
+// ---------- wrong designs added with the endpoints
+
+// a submit that answers a score below zero with the wrong status (422, not the 400 the contract lists): written as a route, so its status is its own to choose
+const WRONG_STATUS_SCORE = `from katta import db, app, HTTPException
+
+
+@app.post("/games/{game_id}/scores")
+def submit(game_id, player_id, score):
+    if score < 0:
+        # 422 is "I understood but cannot process it"; the contract says 400, "a bad request", and a client may treat the two differently
+        raise HTTPException(422, "invalid_score")
+    scores = db("scores_db").Scores
+    if scores.get(player_id) is None:
+        scores.insert({"player_id": player_id, "game_id": game_id, "score": score})
+    else:
+        scores.update(player_id, game_id=game_id, score=score)
+    return {"player_id": player_id, "game_id": game_id, "score": score}
+`
+// a submit that writes first and checks afterwards: the refused score is already kept when the error is raised
+const CHECK_AFTER_WRITE_SCORE = `from katta import db, UserError
+
+
+def submit_score(player_id, game_id, score):
+    scores = db("scores_db").Scores
+    if scores.get(player_id) is None:
+        scores.insert({"player_id": player_id, "game_id": game_id, "score": score})
+    else:
+        scores.update(player_id, game_id=game_id, score=score)
+    # too late: the row is already changed, so a refused score still moves the player and shows in a list
+    if score < 0:
+        raise UserError("invalid_score")
+    return {"player_id": player_id, "game_id": game_id, "score": score}
+`
+// the same submit as CLEARING_SCORE, but the cache's failure is not expected: the score is stored and then the submit ends in an error
+const CLEARING_NOT_CAUGHT_SCORE = swap(swap(CLEARING_SCORE, '        try:\n            lists.delete(game)\n        except (Unavailable, Timeout):\n            # the score is safe in the database, so a cache that does not answer must not fail the submit; the list\'s 4 seconds still bound how long the old one shows\n            pass\n', '        lists.delete(game)\n'), 'from katta import db, cache, UserError, Unavailable, Timeout', 'from katta import db, cache, UserError')
+// a list that is an error for a game nobody has scored in, where the page says it is an empty list
+const UNKNOWN_GAME_TOP = swap(swap(TOP_SERVICE, 'from katta import db, cache, Unavailable, Timeout\n', 'from katta import db, cache, UserError, Unavailable, Timeout\n'), '        ranked = sorted(', '        if not rows:\n            # a game with no scores is not "not found": the page promises an empty list (a match that has just begun is opened by every player)\n            raise UserError("not_found")\n        ranked = sorted(')
 
 // Each wrong design is the reference with one mistake. expect is the verdict and, for a failed correctness test, the id of the test that must be named.
 // atCaps: the design must still fail when every setting is raised to the judge file's caps (it is wrong by design, not by size)
@@ -237,6 +403,61 @@ const WRONG = [
     expect: { verdict: 'Not Fault Tolerant', test: 'zone-down' },
   },
   {
+    id: 'negative-score-accepted',
+    why: 'the submit never checks the score, so a score below zero is kept and answered as if it were fine',
+    files: { 'score_service.py': swap(SCORE_SERVICE, SCORE_CHECK, '') },
+    expect: { verdict: 'Wrong Answer', test: 'a-negative-score-is-refused' },
+  },
+  {
+    id: 'invalid-score-answered-with-422',
+    why: 'the score is checked, but the answer carries the status 422 and not the 400 the contract lists, so a client cannot tell it from any other bad request',
+    files: { 'score_service.py': WRONG_STATUS_SCORE },
+    expect: { verdict: 'Wrong Answer', test: 'a-negative-score-is-refused' },
+  },
+  {
+    id: 'zero-refused',
+    why: 'the check is "not above zero" and not "below zero", so a score of zero, which a quiz player starts at, is refused',
+    files: { 'score_service.py': swap(SCORE_SERVICE, 'if score < 0:', 'if score <= 0:') },
+    expect: { verdict: 'Wrong Answer', test: 'zero-is-a-valid-score' },
+  },
+  {
+    id: 'refused-score-checked-after-the-write',
+    why: 'the check comes after the write, so a refused score has already moved the player to the other game, or put a new player in a list with a negative score',
+    files: { 'score_service.py': CHECK_AFTER_WRITE_SCORE },
+    expect: { verdict: 'Wrong Answer', test: 'a-refused-score-changes-nothing' },
+  },
+  {
+    id: 'best-score-kept',
+    why: 'a player in the same game keeps the better of the old and the new score, so a lower new score does not replace the old one, which the page says it does',
+    files: { 'score_service.py': swap(swap(SCORE_SERVICE, '    if scores.get(player_id) is None:', '    old = scores.get(player_id)\n    if old is None:'), 'scores.update(player_id, game_id=game_id, score=score)', 'scores.update(player_id, game_id=game_id, score=max(score, old["score"]) if old["game_id"] == game_id else score)') },
+    expect: { verdict: 'Wrong Answer', test: 'a-lower-score-replaces-the-old' },
+  },
+  {
+    id: 'empty-game-is-not-found',
+    why: 'a game nobody has scored in answers an error, where the page promises an empty list, so a match that has just begun fails for everyone who opens it',
+    files: { 'top_service.py': UNKNOWN_GAME_TOP },
+    expect: { verdict: 'Wrong Answer', test: 'an-empty-game-has-an-empty-list' },
+  },
+  {
+    id: 'no-fallback-when-the-cache-is-down',
+    why: 'the list read treats the cache as always there: when it does not answer, the read ends in an error although every score is in the database',
+    files: { 'top_service.py': swap(swap(swap(TOP_SERVICE, READ_GUARD, '    top = lists.get(game_id)\n'), FILL_GUARD, '        lists.set(game_id, top)\n'), ', Unavailable, Timeout', '') },
+    expect: { verdict: 'Runtime Error', test: 'list-while-the-cache-times-out', message: 'while top_cache timed out on cache.get, GET /games/' },
+  },
+  {
+    id: 'cache-fill-failure-not-caught',
+    why: 'the read survives a failed cache read but not the failed write that keeps the list for the next read, so a cache that is down for a few calls fails the read after all',
+    files: { 'top_service.py': swap(TOP_SERVICE, FILL_GUARD, '        lists.set(game_id, top)\n') },
+    expect: { verdict: 'Wrong Answer', test: 'list-while-the-cache-is-down' },
+  },
+  {
+    id: 'clearing-failure-not-caught',
+    why: 'the submit clears the cached lists it changed and does not expect that to fail: with the cache down the score is stored but the submit answers an error, and the player sends it again',
+    files: { 'score_service.py': CLEARING_NOT_CAUGHT_SCORE },
+    canvas: clearingCanvas,
+    expect: { verdict: 'Wrong Answer', test: 'submit-while-the-cache-is-down' },
+  },
+  {
     id: 'missing-cache-wiring',
     why: 'the list service reads the cache but the canvas has no arrow to it',
     canvas: (c) => { dropEdge(c, 't1', 'tc'); dropEdge(c, 't2', 'tc') },
@@ -245,7 +466,9 @@ const WRONG = [
 ]
 
 // hidden tests no wrong design above is stopped by, each with the reason (the calibration test checks this list is exact)
-const UNGUARDED = {}
+const UNGUARDED = {
+  'submit-retry-after-a-database-error': 'a set of one row is one store call, and the fault fails one call and then lets the retry through, so there is no step between two calls for a design to be torn at; a design that swallows the error and answers as if it had stored the score is not seen by a test that is allowed to see an error or a success (orOk), and the retry then stores it',
+}
 
 // the kinds of generic test (JUDGE.md 8.9) no wrong design above is stopped by, each with the reason; same exactness check as UNGUARDED
 const UNGUARDED_GENERIC = {

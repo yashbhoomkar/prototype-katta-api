@@ -1,6 +1,6 @@
 {
   "_why": [
-    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/007-leaderboard.json): the slug, the title, the difficulty (medium), the topics, the Zotato story (a quiz game during cricket matches, a thousand games at once, players submit scores, everyone keeps the top-100 list open), the requirements (a top list at most 5 seconds old, kept working when the cache restarts, a lost score is not a disaster) and the two things the owner leaves out (no in-memory sorted set, and a single-column index standing for the index on game and score) are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/007-leaderboard.json): the slug, the title, the difficulty (medium), the topics, the Uber Eats story (the owner's source says Zotato; the page says Uber Eats, the owner's rule of 2026-12-20) (a quiz game during cricket matches, a thousand games at once, players submit scores, everyone keeps the top-100 list open), the requirements (a top list at most 5 seconds old, kept working when the cache restarts, a lost score is not a disaster) and the two things the owner leaves out (no in-memory sorted set, and a single-column index standing for the index on game and score) are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
     "Number: 9, the next free place in this site's list (the owner's source file is number 7 in its own list).",
     "Peak traffic: the page says 8,400 requests a second (about 8,000 top-list reads and 400 score submits), not the owner's peak of 24,000 reads and 1,200 submits a second (25,200). A server is rated 500 requests a second and the judge allows 60 instances a part, so the owner's figure sent at the judge's rush of 3 x could not be served by any design it accepts. His figure is exactly 3 x the page's, so the busiest-minute row of the page and the judge's rush-hour test send his 24,000 reads and 1,200 submits a second. The page and the judge must state one peak (problemJudgeFigures.test.js).",
     "Latency: the top list's 120 ms is the owner's 99th percentile, kept. The submit's 200 ms is not his (he gives none) and is added because the judge needs one for each function.",
@@ -8,7 +8,8 @@
     "Freshness: the owner's 5 seconds are kept and graded by a scenario (a list is read, a better score is submitted, 6 seconds pass, the list must show it). His 'minute ttl: Wrong Answer' is the same verdict here.",
     "Verdicts that differ from his: 'no index: Too Slow' is Doesn't Scale on the rush-hour test (a miss with no index is a full scan, 100 reads, and at the busiest minute the store is over 100 % busy). 'medium db: Overloaded' is Doesn't Scale on the rush-hour test (the one-shard wrong design: a shard takes 1,000 writes a second and the busiest minute submits 1,200). 'no cache: Overloaded' is Doesn't Scale on the rush-hour test.",
     "Left out, because the judge has no way to grade them: the budget of 4 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12) and with it his 'big everything: Over Budget' wrong design; how many copies a write waits for (his sync=false: the judge does not model a replica that is behind, so the second the page's lifetime of 4 seconds leaves for it is only in the cache's file); the median latency (he gives none for the list); his 99.9 % and 95 % availability figures (the one-down, zone-down and cache-restart tests stand for them).",
-    "Related articles: caching (the owner's editorial points to database indexing and Redis, which the prototype does not have as articles). Related problems: the news feed (a short cache lifetime and what it does to the hit ratio) and the URL shortener (a cache in front of a database with a replica)."
+    "Related articles: caching (the owner's editorial points to database indexing and Redis, which the prototype does not have as articles). Related problems: the news feed (a short cache lifetime and what it does to the hit ratio) and the URL shortener (a cache in front of a database with a replica).",
+    "Added on 2026-12-20, the Endpoints section (the owner's G1: a page must show every field, the response and the error codes the tests expect). `POST /games/{game_id}/scores` is `submit_score` and `GET /games/{game_id}/top` is `get_top`. The one error is `invalid_score` (400) for a score below zero: the owner's statement has no validation, but a quiz score is never negative, and a design that stores one would put a player below the players who have not played. Zero is a score. There is no unknown-game error because a game nobody has scored in has an empty list (the requirements already say so), and no error for a player id, which any text may be. The traffic numbers are unchanged."
   ],
   "format": 1,
   "slug": "leaderboard",
@@ -37,7 +38,7 @@
       "blocks": [
         {
           "t": "p",
-          "x": "Zotato runs a quiz game during cricket matches. Players **submit scores** after every question, and everyone keeps the **top-100 list** of their game open, refreshing it all the time."
+          "x": "Uber Eats runs a quiz game during cricket matches. Players **submit scores** after every question, and everyone keeps the **top-100 list** of their game open, refreshing it all the time."
         },
         {
           "t": "p",
@@ -60,7 +61,7 @@
         {
           "t": "list",
           "items": [
-            "Submit a score: record a player's **new score** in the game they play. A player has **one score**: a new one replaces the old, and a player who starts another game leaves the first game's list. Answer with the player, the game and the score.",
+            "Submit a score: record a player's **new score** in the game they play. A player has **one score**: a new one replaces the old (even a lower one), and a player who starts another game leaves the first game's list. A score is a whole number, **zero or more**: a score below zero is refused. Answer with the player, the game and the score.",
             "Get the top list of a game: the **100 highest scores**, highest first, each with its player. Players with equal scores are listed by player id, the lower first. A game with fewer than 100 players lists all of them, and a game nobody has scored in has an **empty list**, not an error.",
             "A top list may be at most **5 seconds old**: a score that has been accepted shows in its game's list within 5 seconds.",
             "The design must keep working **when the cache restarts**: the lists are rebuilt from the scores, so the scores are kept in a database, not only in a cache.",
@@ -117,6 +118,76 @@
               "note": "Not graded yet: the judge does not price parts."
             }
           ]
+        }
+      ]
+    },
+    {
+      "id": "endpoints",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Two endpoints. Requests and responses are JSON. Each success is status 200."
+        },
+        {
+          "t": "p",
+          "x": "`POST /games/{game_id}/scores` submits a score. `game_id` is in the path; `player_id` and `score` are in the request body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`game_id`",
+              "str",
+              "The game the player is playing. Any text is taken: there is no list of games to look it up in."
+            ],
+            [
+              "`player_id`",
+              "str",
+              "The player. Any text is taken."
+            ],
+            [
+              "`score`",
+              "int",
+              "The player's new score, zero or more. It replaces the player's old score, even when it is lower."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"player_id\": str, \"game_id\": str, \"score\": int }`: the player, the game and the score that is now kept."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`invalid_score`",
+              "400",
+              "The `score` is below zero. Nothing is stored: the player's old score and game stay as they were."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`GET /games/{game_id}/top` reads the top list of a game. `game_id` is in the path."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"game_id\": str, \"entries\": [ { \"player_id\": str, \"score\": int } ] }`: the game and at most 100 entries, highest score first, the lower player id first on equal scores. A game nobody has scored in answers `entries: []`."
+        },
+        {
+          "t": "p",
+          "x": "This endpoint has no error code: any `game_id` is a game, so there is no `not_found`."
         }
       ]
     },
