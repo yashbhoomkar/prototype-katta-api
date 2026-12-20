@@ -14,6 +14,7 @@ const PARTS = [
 ]
 const FILES = { 'orders_db.py': ORDERS_DB, 'menu_cache.py': CACHE, 'other_cache.py': CACHE }
 
+// one scenario against one service file and the shared store and caches, so each test states only its code and its steps
 const run = async (source, steps, extra = {}) => {
   const r = await judge({ files: { 'svc.py': source, ...FILES }, parts: PARTS, scenarios: [{ id: 's', steps }], ...extra })
   assert.equal(r.internalError, null, 'no bug in the harness itself')
