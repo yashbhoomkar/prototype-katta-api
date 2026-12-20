@@ -351,7 +351,8 @@ const WRONG = [
     why: 'the cache is used as the database, so every score is gone when the cache is emptied',
     files: { 'top_service.py': CACHE_ONLY_TOP, 'score_service.py': CACHE_ONLY_SCORE, 'scores_db.py': null },
     canvas: cacheOnlyCanvas,
-    expect: { verdict: 'Wrong Answer', test: 'a-list-survives-the-cache-being-emptied' },
+    // with no database to fall back on, the scores are lost as soon as the cache does not answer: the visible cache-timeout test stops it before the hidden test of an emptied cache runs
+    expect: { verdict: 'Runtime Error', test: 'list-while-the-cache-times-out' },
   },
   {
     id: 'scores-kept-in-a-python-variable',
@@ -467,14 +468,15 @@ const WRONG = [
 
 // hidden tests no wrong design above is stopped by, each with the reason (the calibration test checks this list is exact)
 const UNGUARDED = {
+  'a-list-survives-the-cache-being-emptied': 'the one design it was written for keeps the scores only in the cache and has no store to fall back on, so the visible cache-timeout test (a Runtime Error) stops it first; a design that survived a timeout and still kept its scores only in the cache would meet this test',
   'submit-retry-after-a-database-error': 'a set of one row is one store call, and the fault fails one call and then lets the retry through, so there is no step between two calls for a design to be torn at; a design that swallows the error and answers as if it had stored the score is not seen by a test that is allowed to see an error or a success (orOk), and the retry then stores it',
 }
 
 // the kinds of generic test (JUDGE.md 8.9) no wrong design above is stopped by, each with the reason; same exactness check as UNGUARDED
 const UNGUARDED_GENERIC = {
   restart: 'only a design whose state lives in the service itself loses a score at a restart, and two copies already fail it on the very first scenario (a score submitted to one copy is not seen by a list built on the other)',
-  cacheFlush: 'only a design that keeps the scores in the cache loses them when it is emptied, and the problem\'s own hidden test a-list-survives-the-cache-being-emptied is written for exactly that and runs before the generic one',
+  cacheFlush: 'only a design that keeps the scores in the cache loses them when it is emptied, and the one wrong design that does (scores-only-in-the-cache) has no store, so the visible cache-timeout test stops it before any hidden or generic test runs',
   retry: 'a submit sets the player\'s score, so a repeat is the same set and nothing remains to break but adding scores up, which the visible test a-new-score-replaces-the-old already fails and runs before the derived ones',
 }
 
-module.exports = { UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }
+module.exports = { CORRECT, UNGUARDED, UNGUARDED_GENERIC, slug: SLUG, lookup, canvas, files, SOURCES, WRONG, startingFiles: (judge) => templateFiles(judge, files(), (name) => KINDS[name]), swap, node: node1 }
