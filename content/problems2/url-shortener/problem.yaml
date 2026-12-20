@@ -1,0 +1,174 @@
+# The URL shortener, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it: no cache, no database, no hit ratio
+# (decision of 2026-12-20: the reader sees what a request must do, the HLD judge keeps its own counts in hld/hld.yaml).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: url-shortener
+title: Design a URL shortener
+# Why easy: it is the same level as the problem it replaces (content/problems/url-shortener.json).
+difficulty: easy
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  **Zotato** sends crores of promo SMS a month. Each one carries a short link such as `zt.to/a8Kq2`, and opening it
+  must take the customer to the long offer page at once.
+
+  Design the service behind those links:
+  - **Marketing** creates a short code for a long URL. They may ask for their own name for the link (an alias such as
+    `diwali`) and for a link that stops working after some days.
+  - **Customers** open a code on their phone. They do this all day, about a hundred times for every link marketing
+    creates, with an evening peak when the SMS go out.
+
+# Why ids: the reader draws each caller on the canvas (HLD test H-G01) and endpoints name them by id.
+callers:
+  - id: customer
+    name: Customer's phone
+    description: Opens the short link from an SMS.
+  - id: marketing
+    name: Marketing tool
+    description: Creates the short links for a campaign.
+
+# Why both endpoints in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is 99 % of the traffic, so it decides most of the design.
+  - title: Open a link
+    method: GET
+    path: /links/{code}
+    called_by: [customer]
+    # Claude's choice, owner to confirm: 99 % opens, 1 % creates (the old statement said 100 opens for every create).
+    traffic_share: 0.99
+    target: { p99_ms: 100 }
+    request:
+      path_params:
+        # Why 4 to 16: the shortest generated code is 4 characters and an alias may be up to 16.
+        code: { type: string, min_length: 4, max_length: 16, pattern: "^[A-Za-z0-9]+$", description: The short code of the link }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          code: { type: string, description: The code that was opened }
+          url: { type: string, description: The long URL the customer must be sent to }
+    errors:
+      - { status: 400, code: invalid_code, when: the code is not 4 to 16 letters and digits }
+      - { status: 404, code: not_found, when: no link was ever made with this code }
+      - { status: 410, code: gone, when: the link has expired }
+    examples:
+      - name: an open link
+        request: { path: { code: abc123 } }
+        response: { status: 200, body: { code: abc123, url: "https://zotato.example/offers/flash-sale" } }
+      - name: a code that was never made
+        request: { path: { code: zzzz99 } }
+        response: { status: 404, body: { error: not_found } }
+      - name: an expired link
+        request: { path: { code: old2020 } }
+        response: { status: 410, body: { error: gone } }
+    # Why true: opening a link changes nothing, so a retry gives the same answer.
+    safe_to_retry: true
+    rules:
+      - An expired link answers 410 gone and never gives its URL.
+    # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
+    work_per_request:
+      - One lookup of the link by its code.
+      - Check that the link has not expired.
+
+  - title: Create a link
+    method: POST
+    path: /links
+    called_by: [marketing]
+    traffic_share: 0.01
+    target: { p99_ms: 200 }
+    request:
+      body:
+        type: object
+        fields:
+          url: { type: string, max_length: 2048, pattern: "^https?://[^/\\s]+", description: The long URL; it starts with http:// or https:// and then a host }
+          alias: { type: string, min_length: 4, max_length: 16, pattern: "^[A-Za-z0-9]+$", optional: true, description: The name marketing wants for the code }
+          expires_in_days: { type: integer, min: 1, max: 365, optional: true, description: "Days until the link expires; left out, it never expires" }
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          code: { type: string, description: The code of the new link }
+          url: { type: string, description: The long URL it points to }
+          expires_at: { type: string, optional: true, description: "When the link expires (UTC, ISO 8601); left out when it never expires" }
+    errors:
+      - { status: 400, code: invalid_url, when: the URL does not start with http:// or https:// and then a host }
+      - { status: 400, code: invalid_alias, when: the alias is not 4 to 16 letters and digits }
+      - { status: 400, code: invalid_expiry, when: expires_in_days is not a whole number from 1 to 365 }
+      - { status: 409, code: alias_taken, when: a link that has not expired already has this alias }
+    examples:
+      - name: a link with an alias that expires
+        request: { body: { url: "https://zotato.example/offers/diwali", alias: diwali, expires_in_days: 30 } }
+        response: { status: 201, body: { code: diwali, url: "https://zotato.example/offers/diwali", expires_at: "2027-01-19T00:00:00Z" } }
+      - name: a link without an alias
+        request: { body: { url: "https://zotato.example/offers/flash-sale" } }
+        response: { status: 201, body: { code: a8Kq2, url: "https://zotato.example/offers/flash-sale" } }
+      - name: an alias that is taken
+        request: { body: { url: "https://zotato.example/offers/other", alias: diwali } }
+        response: { status: 409, body: { error: alias_taken } }
+    # Why false: a retried create without an alias makes a second link, so a retry is not harmless.
+    safe_to_retry: false
+    rules:
+      - Without an alias the service picks the code, and no code is ever given to two links.
+      - An alias that is taken is refused with 409 alias_taken and the first link stays as it was. Once that link has expired, the alias may be taken again.
+      - A link that was created is never lost, even if one machine or one whole zone is lost.
+    work_per_request:
+      - Make sure the code, or the alias, is not used by a link that is still live.
+      - Keep the new link so that it survives the loss of any one machine or zone.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom); each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Claude's choice, owner to confirm: 4,000 requests a second at the evening peak (the old statement's figure),
+  # about 3,960 opens and 40 creates.
+  peak_rps: 4000
+  note: Evening, when the promo SMS go out. About 99 of every 100 requests open a link.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: a campaign link may live a year, and the owners plan for a few years of growth.
+  horizon_days: 1095
+  entities:
+    - name: link
+      # Why 500: a code plus a long URL of about 500 bytes (from the old statement).
+      record_bytes: 500
+      initial_records: 100000000
+      # Claude's choice, owner to confirm: 300,000 new links a day on average (the old statement gave no growth).
+      growth_per_day: 300000
+      note: A code, its long URL and its expiry.
+
+# Why: the hot-key tests need to know how uneven the opens are.
+key_skew:
+  # Why these numbers: the old statement says 10 lakh hot links out of 10 crore (1 %) take most opens;
+  # "most" is written as 90 %. Claude's choice, owner to confirm.
+  top_fraction: 0.01
+  top_share: 0.9
+  note: A promo link is opened by thousands of people in the same hour.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm. 64 server copies are needed because one copy does about 200 requests a second
+# (capacity.yaml) and rush hour is 3 x the peak (12,000 a second needs 60 copies).
+caps:
+  copies: 64
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 16
+  shards: 8
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A code points at one URL for as long as its link lives.
+  # Claude's choice, owner to confirm: the old statement allowed a cache to keep an answer for up to an hour but wanted an
+  # expired link to stop at once. Both cannot hold if a cache sits in front, so one number covers both.
+  - Any cache may keep an answer, a not_found answer included, for at most 60 seconds. A link that was just created, has changed or has expired is therefore seen correctly within 60 seconds.
