@@ -1,4 +1,4 @@
-// tests: the judge file format (JUDGE.md 8), loading judge files at startup, and GET /problems/:slug/judge
+// tests: the judge file format (JUDGE.md 8), loading judge files at startup, and GET /problems/:slug/judge.
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')

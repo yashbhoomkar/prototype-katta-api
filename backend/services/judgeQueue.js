@@ -1,5 +1,5 @@
-// service: the judge queue (JUDGE.md 6.1). The queue is the `submissions` rows, not memory: this file hands rows to idle runner instances, writes their results,
-// and puts a row back when a runner fails, so a deploy or a runner crash loses nothing.
+// service: the judge queue (JUDGE.md 6.1). The queue is the `submissions` rows, not memory: it hands rows to idle runner instances, writes their results,
+// and puts a row back when a runner fails, so a deploy or a crash loses nothing. Created by server.js and used by controllers/submissionController.js.
 const crypto = require('node:crypto')
 const Submission = require('../models/Submission')
 const { toStored, judgeErrorStored } = require('./submissionResult')

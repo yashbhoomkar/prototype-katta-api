@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: a reader writes a problem's endpoints one at a time, and Run must be useful before all of them exist (JUDGE.md 5.8). Which endpoints are
-// "not written" (no function serves them, or the function has no body yet), which parts the written code really uses, which errors still stop the run and which
-// tests can run are all questions of the same facts, so they are answered here once for both callers: Run (judge.js) and the page's "Try an endpoint"
-// (try.js). Pure functions of the layout, the facts Python read (python/_kinfo.py) and the judge file, with no Python and no Node-only APIs.
+// Partial runs (JUDGE.md 5.8): which endpoints are not written yet, which parts the written code uses, which errors still stop the run and which tests can run.
+// Answered once here for both callers, judge.js (Run) and try.js (Try an endpoint); pure functions, no Python.
 const { resolveEndpoints, routedBy } = require('./endpoints')
 const { shapeErrors, wiringErrors } = require('./compile')
 const { helpersOf } = require('./parts')

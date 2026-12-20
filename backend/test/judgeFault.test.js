@@ -1,5 +1,5 @@
 // Tests of the `fail` fault (JUDGE.md 5.3.1): a store or a cache that raises inside the reader's own code, while a request runs.
-// Why they run real Python: the point is that the exception reaches the reader's `except`, so a retry or a fallback is really run.
+// They run real Python because the point is that the exception reaches the reader's `except`, so a retry or fallback really runs.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { judge } = require('./judgeKit')

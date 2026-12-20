@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.3.1 defines a scenario as a list of steps (call, deliver, advance, fault, ...).
-// This is the runner for them. It runs the steps and returns what happened as data (return values, exceptions as
-// structured data, SDK call counts per part), and checks the answers: the `expect` steps and the declared type of what a
-// contract function returns (JUDGE.md 5.3). Turning the results into a verdict is judge.js's job.
+// The scenario runner (JUDGE.md 5.3.1): runs a test's steps (call, deliver, advance, fault, expect...) and returns what happened as data.
+// Also checks the `expect` steps and the declared return types. Used by submission.js (Run and Submit) and try.js; turning results into a verdict is verdict.js.
 const C = require('./constants')
 const { parseDuration } = require('./clock')
 const { clone } = require('./values')

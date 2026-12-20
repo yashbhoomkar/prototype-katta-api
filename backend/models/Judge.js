@@ -1,4 +1,5 @@
-// model: the problem's judge file format (JUDGE.md 8) and a plain validator (no database, no Mongoose)
+// The problem's judge file format (JUDGE.md 8) and a plain validator for it (no database, no Mongoose).
+// Used at startup by services/judgeStore.js and by the tests, so a bad content/judges/*.json stops the server before it serves.
 const { isText, isObject, isSlug, textProblem } = require('./rules')
 const { parseType, namedIn } = require('../judge/core/types')
 const { parseDuration } = require('../judge/core/clock')

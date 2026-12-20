@@ -1,7 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.4 to 5.6 turn the correctness stage's traces into profiles, the profiles and the canvas into the scale model, the model
-// into the load, stress and failure results and the review hints. Each step has its own file (profiles, scale, scaleTests, review); this is the one place that
-// wires them in the order the spec fixes, so judge.js (and so Run and Submit) cannot do it two ways. Pure functions of the scenario results.
+// Wires step 3 in the order JUDGE.md 5.4 to 5.6 fix: profiles, the scale model, the load, stress and failure tests, the review hints.
+// One place for it so judge.js (code judge) and hld.js (design judge) cannot do it two ways; pure functions of the scenario results.
 const { collect, chooseProfiles, mergeCacheFacts, hitRatios } = require('./profiles')
 const { buildScale } = require('./scale')
 const { runScaleTests } = require('./scaleTests')

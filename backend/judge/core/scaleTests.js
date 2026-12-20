@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.5 and 8.3 say what the three scale tests (load, stress, failure) ask of the scale model, in which order they decide a verdict,
-// and how much of the answer a Submit may show (fixed bands, because the profiles include the hidden scenarios). The model (scale.js) only answers passes; this
-// is where a pass becomes "Doesn't Scale" or "Not Fault Tolerant" with a message that names the function, the part and the number. Pure functions, no Node-only APIs.
-// Used by scaleStage.js (runScaleTests, once per judged design) and by the unit tests (busyBand, bandOf).
+// The three scale tests (load, stress, failure; JUDGE.md 5.5, 8.3): turns a pass of the scale model into "Doesn't Scale" or "Not Fault Tolerant" with a message naming the function, part and number.
+// Also fixes how much a Submit may show (bands, because profiles include hidden scenarios). Used by scaleStage.js; busyBand and bandOf are also used by the unit tests.
 const C = require('./constants')
 const { HOT_AT, OVERLOADED_AT } = require('./simModel')
 const { SINK } = require('./scale')

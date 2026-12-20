@@ -1,10 +1,5 @@
-// Writes each problem's HLD profiles into its judge file (JUDGE.md 5.7): what the reference solution does per call of each contract function, and per
-// message its consumers handle, by kind (reads, writes, cache gets and fills, publishes, outside calls).
-// Why generated and not written by hand: the HLD judge must charge a design without code what the problem's own working code costs, so the numbers come
-// from running that code. Why stored and not worked out at startup: the browser's Run needs them too, and running Python on every start would be slow.
-// test/judgeHld.test.js fails when a stored profile no longer matches the reference, so a changed solution can't leave stale numbers behind.
-//   node scripts/hld-profiles.js            write every judge file
-//   node scripts/hld-profiles.js --check    exit 1 when any stored profile differs (what the test runs)
+// Writes each problem's HLD profiles into its judge file (JUDGE.md 5.7): what the reference solution does per call and per consumed message.
+// Run by hand (`node scripts/hld-profiles.js`, `--check` in CI via test/judgeHld.test.js); stored because the browser's Run needs them and running Python at every start is slow.
 const fs = require('fs')
 const path = require('path')
 const { referenceProfiles } = require('../test/hldKit')

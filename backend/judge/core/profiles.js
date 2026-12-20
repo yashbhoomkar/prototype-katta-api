@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.4 turns what each function did in the correctness tests (the trace) into a profile, the load it puts on every
-// part per call, and 5.4 also says how a cache's own settings limit the hit ratio the scale stage may use. Both are pure functions of the scenario
-// results, the problem's judge file and what the reader's files declared, so they live apart from running anything and are shared by the browser and
-// the server. Computed once per submission (JUDGE.md 5.5: "compute profiles once, not per pass").
+// Profiles (JUDGE.md 5.4): turns the correctness traces into the load each function puts on every part per call, and applies a cache's own settings to the hit ratio.
+// Computed once per submission by scaleStage.js; pure functions, shared by the browser and the server.
 const { SCAN_COST } = require('./constants')
 
 // the key of a profiled class: a contract function is its name; a handler and a scheduled function are told apart by kind, because the same

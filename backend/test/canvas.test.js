@@ -1,4 +1,4 @@
-// tests: the canvas validator (models/Canvas.js), a plain function with no database: one valid document, then one failing case per rule
+// tests: the canvas validator (models/Canvas.js), a plain function with no database: one valid document, then one failing case per rule.
 const { test } = require('node:test')
 const assert = require('node:assert')
 const { validateCanvas, MAX_NODES, MAX_GROUPS, MAX_EDGES } = require('../models/Canvas')

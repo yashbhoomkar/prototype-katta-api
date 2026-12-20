@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 7.1 fixes the order in which stages give a verdict, and 7.2 fixes what may be shown of a
-// hidden test: only its title, as one combined outcome, whatever went wrong in it, because the reader's code can choose how
-// it fails on a given input. Both rules are about turning the stage results into one answer, so they live together, apart
-// from running anything. Pure functions of the results (no Python, no Node-only APIs), shared by the browser and the server.
+// Turns the stage results into one verdict: the stage order of JUDGE.md 7.1, and 7.2's rule that a hidden test shows only its title as one combined outcome.
+// Used by judge.js; pure functions, shared by the browser and the server.
 const C = require('./constants')
 const { firstOf, fileOf, folderOf } = require('./parts')
 

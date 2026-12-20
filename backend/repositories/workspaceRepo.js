@@ -1,5 +1,5 @@
 // repository: every read and write of the `workspaces` collection (one row per reader and problem, three halves: answer, canvas, files).
-// Used by controllers/workspaceController.js, which keeps the HTTP side (checks, status codes, the JSON text of the answer) and leaves the database here.
+// Used by controllers/workspaceController.js, which keeps the HTTP side; the versioned save is here.
 const Workspace = require('../models/Workspace')
 
 // only these fields are read, so userId and _id never leak and the version of the other half costs nothing extra

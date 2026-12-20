@@ -1,6 +1,6 @@
 'use strict'
-// Why this file exists: every number that decides a verdict lives in one place, so the browser build and the server
-// build (the same core, JUDGE.md section 6) can never disagree about a limit.
+// Every number that decides a verdict (limits, caps, bands), in one place, so the browser and the server builds of the core (JUDGE.md 6) cannot disagree.
+// Required by nearly every file in judge/core, by judge/runner and by services/judgeQueue.js.
 
 // Counted limits (JUDGE.md 5.3). They are counted, not timed, so the verdict is the same on any machine.
 // Measured in step 1 with judge/measure.js (4 CPU build machine, Node 22, Pyodide 314.0.8, trace hook on), for the whole

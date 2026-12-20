@@ -1,6 +1,5 @@
-// Tests of a part written as a folder (JUDGE.md 3.4): `link_server/routes.py` is the part link_server, its other files are helpers, and one folder is one machine.
-// Why they run real Python: the import rule is part of the sandbox, and which file a name stands for is decided by the canvas and by Python together; every
-// design test runs a whole design through judgeDesign as Submit does, every sandbox test runs reader code through the real loader.
+// Tests of a part written as a folder (JUDGE.md 3.4): `link_server/routes.py` is the part link_server, its other files are helpers, one folder is one machine.
+// They run real Python because the import rule is part of the sandbox and which file a name means is decided by the canvas and Python together.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('path')

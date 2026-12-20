@@ -1,10 +1,6 @@
 'use strict'
-// Why this file exists: a problem's functions can be written two ways, as a plain function with the contract's name, or as a small
-// FastAPI-like server whose route decorators (@app.post("/links")) are the contract (JUDGE.md 3.1, 5.1). Which function serves which
-// contract function must be decided once: the static checks (compile.js), the wiring and reachability checks and the run all ask here,
-// so a function the compile stage accepts as serving create_link is the one the run calls, and everything downstream keeps using the
-// contract function's name as its id. Pure functions of the canvas layout, the facts Python read (python/_kinfo.py) and the judge file,
-// with no Python and no Node-only APIs, so the browser runs the same rule.
+// Which function serves which contract function when a problem's functions are written as FastAPI-style routes (JUDGE.md 3.1, 5.1).
+// Decided once here so the static checks (compile.js, partial.js) and the run agree; pure functions of the canvas layout, python/_kinfo.py's facts and the judge file.
 
 // "POST /links": how a route is named in a message and compared (the method is upper case)
 const keyOf = (method, path) => `${method} ${path}`

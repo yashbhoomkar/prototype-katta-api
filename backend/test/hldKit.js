@@ -1,5 +1,5 @@
-// The reference solution's HLD profiles (JUDGE.md 5.7), shared by scripts/hld-profiles.js (which writes them) and test/judgeHld.test.js (which checks them).
-// Why one helper for both: the numbers the script stores and the numbers the test expects must come from the same run, or the drift check means nothing.
+// The reference solution's HLD profiles (JUDGE.md 5.7), shared by scripts/hld-profiles.js (writes them) and test/judgeHld.test.js (checks them).
+// One helper for both, so the stored numbers and the expected numbers come from the same run.
 const path = require('path')
 const { getHost } = require('./judgeKit')
 const { judgeDesign } = require('../judge/core/judge')

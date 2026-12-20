@@ -1,6 +1,6 @@
 'use strict'
-// Why this file exists: one judge job from start to finish on the runner: take a fresh worker, run the 30 s backstop
-// (JUDGE.md 5.3, 6.1), judge, and always throw the worker away.
+// One judge job on the runner (JUDGE.md 5.3, 6.1): take a fresh worker, race the 30 s backstop, judge, and always throw the worker away.
+// Used by judge/runner/server.js for each request from the API.
 const C = require('../core/constants')
 const { judgeSubmission } = require('../core/submission')
 const { judgeDesign } = require('../core/judge')

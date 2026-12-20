@@ -1,6 +1,5 @@
-// Tests of the endpoints of a judge file (JUDGE.md 3.1, 5.1, 5.3.1, 8.1): a reader may write a problem's functions as a small FastAPI-like server,
-// where the routes are the contract. Why they run real Python: which function serves a route is read by Python from the same ast the checker walks,
-// and the run must call what the static checks accepted; every test runs a whole design through judgeDesign, the way Submit does.
+// Tests of a judge file's endpoints (JUDGE.md 3.1, 5.1, 5.3.1, 8.1): functions written as a small FastAPI-like server, where the routes are the contract.
+// They run real Python because which function serves a route is read from the ast, and the run must call what the static checks accepted.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { publicJudge, validateJudge } = require('../models/Judge')

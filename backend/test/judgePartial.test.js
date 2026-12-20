@@ -1,5 +1,5 @@
-// Tests of partial runs (JUDGE.md 5.8): a Run of an lld judge whose problem lists its endpoints still runs the tests of the endpoints that are written, and says
-// which are not. Why they run real Python: whether a body is empty is read by Python from the ast, and the tests that can run depend on it.
+// Tests of partial runs (JUDGE.md 5.8): a Run of an lld judge still runs the tests of the endpoints that are written, and says which are not.
+// They run real Python because whether a body is empty is read from the ast, and which tests can run depends on it.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { getHost } = require('./judgeKit')

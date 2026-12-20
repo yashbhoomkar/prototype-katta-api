@@ -1,6 +1,5 @@
-// Tests of the judge's step 2 (JUDGE.md 5.1 to 5.3, 7.1, 7.2): compile, wiring and correctness, and the verdict built from them
-// Why they run real Python: the facts about each file (what it defines, which SDK calls it makes) are read by Python from the same
-// ast the restricted-Python checker walks, so the checks are only as good as that reading; every test runs a whole design through judgeDesign
+// Tests of the judge's step 2 (JUDGE.md 5.1 to 5.3, 7.1, 7.2): compile, wiring, correctness and the verdict built from them.
+// They run real Python because the facts about each file are read from the same ast the checker walks; each test runs a whole design through judgeDesign.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { getHost } = require('./judgeKit')

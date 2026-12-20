@@ -1,6 +1,5 @@
-// tests: Submit (JUDGE.md 6.1, 9.2, 10, 13): the routes, the judge queue, the redaction of hidden tests, Accepted marking a problem solved, and account deletion
-// Why a fake runner for most of them: the queue's rules (one pending, leases, two failures, busy) are about what happens around a runner, not inside it, and a
-// fake can fail, hang and lie on cue; the last tests use the real runner server and a real worker, so the job shape between the two is proved end to end
+// tests: Submit (JUDGE.md 6.1, 9.2, 10, 13): the routes, the judge queue, redaction of hidden tests, Accepted marking a problem solved, and account deletion.
+// Most use a fake runner because the queue's rules are about what happens around a runner and a fake can fail, hang and lie on cue; the last use the real runner and worker.
 const { test, after } = require('node:test')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')

@@ -1,5 +1,6 @@
 'use strict'
-// Why this file exists: the frontend copies backend/judge/core (JUDGE.md 6) and needs one door into it.
+// The one door into judge/core for the frontend, which copies this folder (JUDGE.md 6); it only re-exports.
+// The backend requires the files directly.
 module.exports = {
   ...require('./constants'),
   constants: require('./constants'),

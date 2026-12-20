@@ -1,7 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.3 says every scenario starts from "a fresh world": empty stores, caches and
-// topics, the clock at its start, the id seed reset. One object that owns all of it, built anew per scenario, makes
-// that rule impossible to forget: there is nothing to reset, only a new World.
+// The fresh world of one scenario (JUDGE.md 5.3): empty stores, caches and topics, the clock at its start, the id seed reset.
+// Built anew per scenario, so there is nothing to reset and nothing to forget. Created by engine.js.
 const { Clock } = require('./clock')
 const { IdGenerator } = require('./ids')
 const { Store } = require('./stores')

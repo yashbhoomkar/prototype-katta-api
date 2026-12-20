@@ -1,9 +1,5 @@
-// CI escape tests of JUDGE.md 6.1: every known route past the restricted Python is tried, and none may reach the host,
-// the hidden tests, the verdict, or state that survives a restart.
-// Why this file exists: the sandbox is the operating system (JUDGE.md 6.1), but the restricted Python is what keeps
-// reader code away from the bridge and from the line counter, so each route found, by us or by anyone, is pinned here
-// as a test; a change to the checker or the views that reopens one fails CI. The worker-level routes (process.env,
-// sockets, the file system) are in judgeRunner.test.js, where a real worker exists.
+// CI escape tests of JUDGE.md 6.1: every known route past the restricted Python is tried, and none may reach the host, the hidden tests, the verdict, or state that survives a restart.
+// Why: the sandbox is the operating system, but the restricted Python keeps reader code from the bridge and the line counter; each route found is pinned here.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { judge, runService, getHost } = require('./judgeKit')

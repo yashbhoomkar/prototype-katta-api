@@ -1,5 +1,5 @@
-// Shared by the endpoint tests (judgeEndpoints, judgePartial, judgeTry): the url-shortener judge file and its reference solution written as a small server
-// Why one file: the three test files judge the same design, and a second copy of the rewritten reference would drift from the first.
+// Shared by the endpoint tests (judgeEndpoints, judgePartial, judgeTry): the url-shortener judge file and its reference solution written as a small server.
+// One file so the three tests judge the same design and the rewritten reference cannot drift between them.
 const path = require('path')
 const { loadArticles } = require('../services/articleStore')
 const { loadProblems } = require('../services/problemStore')

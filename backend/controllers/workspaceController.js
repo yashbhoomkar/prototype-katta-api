@@ -1,5 +1,5 @@
-// controller: the signed-in reader's workspace (the written answer, the canvas and the files) for one problem
-// Checks the request, answers in the page's JSON shape and ticks the problem attempted; the database side is in repositories/workspaceRepo.js. Used by routes/me.js.
+// controller: the signed-in reader's workspace (the written answer, the canvas and the files) for one problem.
+// Checks the request, answers in the page's JSON shape and ticks the problem attempted; the database side is repositories/workspaceRepo.js. Used by routes/me.js.
 const workspaceRepo = require('../repositories/workspaceRepo')
 const Progress = require('../models/Progress')
 const { MAX_ANSWER_LENGTH } = require('../models/Workspace')

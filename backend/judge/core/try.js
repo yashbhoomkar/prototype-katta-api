@@ -1,9 +1,6 @@
 'use strict'
-// Why this file exists: the page's "Try an endpoint" panel (JUDGE.md 5.9) lets a reader send a request to the endpoints they have written, advance the clock,
-// empty the caches and restart the services, and see what each request did and which parts it went through. It is not a test and never a verdict, so it
-// is not judge.js: it compiles and checks the files the same way (partial.js, so endpoints not written do not block the ones that are), then replays the
-// whole list of steps in a fresh world, with the scenario runner's own clock, fault and call code. Stateless on purpose: the page sends every step of the
-// session each time, so the same steps always give the same answers. The browser runs this; the server never does.
+// "Try an endpoint" (JUDGE.md 5.9): replays a session of requests, clock moves and faults in a fresh world and says what each did. Never a verdict.
+// Runs in the browser only (the page sends every step each time, so it is stateless); it compiles through partial.js and reuses scenario.js's fault and call code.
 const { Engine } = require('./engine')
 const { ScenarioRunner } = require('./scenario')
 const { buildLayout, makeAllow, engineParts, pathTo, firstOf, fileOf } = require('./parts')

@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 6.1 splits the judge into the reader's Python (the worker) and everything that
-// decides (the supervisor: the world, the call stack, the counts, the verdict-relevant checks). This is the
-// supervisor's side. It is plain JavaScript with no Node-only APIs, because in the browser the same code runs in the
-// same Web Worker as Pyodide (JUDGE.md 6.2) and on the server it runs in the main thread of the judge-runner.
+// The supervisor side of the judge (JUDGE.md 6.1): it owns the world, the call stack, the counts and every check, and answers each message the worker's Python sends.
+// Plain JavaScript with no Node-only APIs: in the browser it runs in the same Web Worker as Pyodide (JUDGE.md 6.2), on the server in the judge-runner's main thread.
 //
 // The protocol with Python is the "result or run-this" one of JUDGE.md 6.1: every message Python sends is answered
 // with a result, an error, or "run function f of part X with these arguments". Python runs it and sends back

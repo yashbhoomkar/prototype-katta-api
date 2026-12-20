@@ -1,6 +1,5 @@
-// Calibration designs for content/judges/url-shortener.json (JUDGE.md 8.4): a reference design, the starting design and wrong designs
-// Why this file exists: same as orderStatus.js; the judge file's tests and caps are measured against real designs, so a known-right design is Accepted and
-// each known mistake gets exactly its verdict and test. The wrong designs are test code, never served; the reference is the one design that is (content/solutions).
+// Calibration designs for content/judges/url-shortener.json (JUDGE.md 8.4): the reference design, the starting design, correct alternatives and wrong designs.
+// Used by judgeCalibration, judgeCorrectDesigns, judgeFolders and endpointKit; the wrong designs are test code, never served.
 const path = require('path')
 const { loadComponents } = require('../../services/componentStore')
 const { templateFiles, loadSolution } = require('./kit')

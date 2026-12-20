@@ -1,6 +1,5 @@
 // The HLD judge (JUDGE.md 5.7): a design with no code, judged on its canvas alone with the problem's own profiles.
-// Why these tests: the HLD verdict is only worth showing if the problem's reference passes it, the canvas mistakes the code judge catches on scale are caught
-// here too, a canvas that can't carry a function says why, and the stored profiles are the reference's own.
+// Why: the verdict is only worth showing if the reference passes it, the canvas mistakes the code judge catches on scale are caught here too, and the stored profiles are the reference's own.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')

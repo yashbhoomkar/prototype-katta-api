@@ -1,4 +1,4 @@
-// tests: PUT /v1/me/problems/:slug/workspace/files (the files half, JUDGE.md 9.1), the three-half workspace, and the files-half migration
+// tests: PUT /v1/me/problems/:slug/workspace/files (the files half, JUDGE.md 9.1), the three-half workspace, and the files-half migration.
 const { test } = require('node:test')
 const assert = require('node:assert')
 const Workspace = require('../models/Workspace')

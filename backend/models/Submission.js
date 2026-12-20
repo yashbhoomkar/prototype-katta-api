@@ -1,4 +1,5 @@
-// model: one Submit of a reader's design (JUDGE.md 9.2). The collection is also the judge queue (JUDGE.md 6.1): a row is `queued`, then `running`, then `done`.
+// One Submit of a reader's design (JUDGE.md 9.2). The collection is also the judge queue (JUDGE.md 6.1): a row is `queued`, then `running`, then `done`.
+// Used by controllers/submissionController.js, services/judgeQueue.js and services/accepted.js.
 const mongoose = require('mongoose')
 
 // every verdict a submission can end with (JUDGE.md 7.1); one list so the result writer refuses an unknown word from the runner instead of storing it

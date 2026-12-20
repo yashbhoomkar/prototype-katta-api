@@ -1,7 +1,5 @@
-// service: turns what a judge run returned into what is stored and shown (JUDGE.md 7.2, 9.2). Pure functions, no database.
-// WHY a second line of defence here: judge/core already collapses a hidden failure to its title (verdict.js), but the stored row and the response are where a
-// leak would last, so this file rebuilds the result from an allowlist and refuses anything it does not know; a future change in core cannot widen what a reader sees
-// without a change here and a test that fails.
+// service: turns what a judge run returned into what is stored and shown (JUDGE.md 7.2, 9.2), from an allowlist so a hidden-test leak cannot last in the row.
+// Pure functions, no database. Used by services/judgeQueue.js when it writes a result.
 const { VERDICTS } = require('../models/Submission')
 const C = require('../judge/core/constants')
 const { isObject } = require('../models/rules')

@@ -1,8 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.1 and 5.2 are the checks that come before any test runs. They read two things: the
-// canvas (which part has which file, which arrows exist) and the facts Python read from each file's ast (what it
-// defines, which SDK calls it makes). Everything here is a pure function of those, with no Python and no Node-only APIs,
-// so the browser runs the same checks. Every function returns a list of errors; the caller decides what to do with them.
+// The compile and wiring checks (JUDGE.md 5.1, 5.2) that run before any test: which parts need code, what each file must define, which calls the arrows allow.
+// Pure functions of the canvas and the facts Python read, so the browser and the server run the same checks. Used by judge.js, partial.js and try.js.
 //
 // An error is { code, message, file?, line?, col?, part?, parts?, call?, arrow? }: the file, line and column where the
 // error has them, and the canvas part ids to highlight where it is about a part (JUDGE.md 2: "clicking a failure jumps to the

@@ -1,4 +1,5 @@
 // service: the Accepted marks and the judge's convenience tick (JUDGE.md 9.2, 13). Accepted is read from the submissions, never stored on the reader's tick.
+// Used by controllers/progressController.js (the marks on the progress reads) and services/judgeQueue.js (the tick when a result is written).
 const Submission = require('../models/Submission')
 const Progress = require('../models/Progress')
 const { signedOutAfterWrite } = require('./accountDeletion')

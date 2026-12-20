@@ -1,9 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 3 says what kind of file a canvas part has (from its role), 5.1 says which parts
-// need one, and 5.2 says which calls the arrows allow. All three are questions about the canvas, so one module reads
-// the canvas once into a "layout" and answers them; the compile stage, the static wiring check and the engine's runtime
-// check (options.allow) all use the same layout and the same rule function, so they cannot disagree.
-// Plain JavaScript with no Node-only APIs: the browser builds the same layout.
+// Reads the canvas once into a "layout" and answers three questions from it: which file a part has (JUDGE.md 3), which parts need one (5.1), which calls an arrow allows (5.2).
+// compile.js, the static wiring check and the engine's runtime check (options.allow) share it, so they cannot disagree. No Node-only APIs.
 
 // The file kind of a part, from its block's role (JUDGE.md 3 table); null when the part has no file.
 // spec: { role, block } from the components lookup (API-DESIGN 3.3.3)

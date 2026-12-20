@@ -1,4 +1,5 @@
-// controller: the signed-in reader's submissions of one problem (JUDGE.md 6.1, 9.2, 10)
+// controller: the signed-in reader's submissions of one problem (JUDGE.md 6.1, 9.2, 10): checks the body, enforces the quotas, queues the row, reads results back.
+// Used by routes/me.js (POST and GET /v1/me/problems/:slug/submissions); the queue itself is services/judgeQueue.js.
 const Submission = require('../models/Submission')
 const { CLIENT_ID_REGEX, MAX_WAITING, MAX_PER_PROBLEM } = require('../models/Submission')
 const { validateCanvas } = require('../models/Canvas')
