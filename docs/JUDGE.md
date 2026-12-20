@@ -1350,7 +1350,7 @@ The workspace row (§3.3) gets `files: { doc, version, updatedAt }`, saved on it
   (not the existing canvas migration, whose filter and pipeline are for rows from before the canvas half), and in step 2 the Mongoose schema in `backend/models/Workspace.js` gains
   `files: { doc: String (default null), version: Number (default 0), updatedAt: Date (default null) }` (the schema is
   strict, so without it Mongoose would strip every `files` write and the migration), and `files` joins `HALVES` in
-  `workspaceController.js` (each half's `otherDefaults` gains the files defaults, and `files` gets its own entry), the
+  `repositories/workspaceRepo.js` (each half's `otherDefaults` gains the files defaults, and `files` gets its own entry), the
   fields read and `workspaceJson`, so a first save with version 0 matches the row.
 - **Everywhere the workspace has halves, it now has three:** the `409 version_conflict` body returns all three, and
   "Start over" clears all three.
