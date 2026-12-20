@@ -511,6 +511,12 @@ Tests (§8.3):
 Verdict: **Doesn't Scale** (load and stress) or **Not Fault Tolerant** (failure), naming the function, the part and the
 number ("place_order: orders_db is over 100 % busy at the peak").
 
+A failing `each_part` test does not stop at the first weak part: it runs every part (the loop is done anyway, so no extra
+simulation) and its message is the first part's sentence followed by the list, in canvas order: "place_order has no path
+from api1 to orders_db when db is removed (it has no second unit). Every part whose loss breaks the design: db, notif
+(each one alone stops place_order, on_order_event)". Its `parts` (the canvas highlight) are all of them. With one weak part
+the text is unchanged, and an `each_zone` test still stops at the first zone.
+
 The stress result is also the reader's **score** on an Accepted design: "Holds at least 40,000 req/s, 2 x the peak;
 first to break: orders_db (writes)".
 
@@ -1339,7 +1345,7 @@ once; a (state, traffic) pair is analysed once, so a flat run costs a few passes
   holds its unit 5 x as long); `timeout` makes an outside service fail its calls (a function that calls it fails with that share of
   its runs; a handler that calls it stops, so its queue grows); `split` cuts the arrows between parts drawn in different zones (all of
   them, or those touching the zone named as target; a design with no zones has nothing to cut).
-- **`target`**: `each_part` (one run per part on a request path that has a unit to lose, the first failing run ends the test), a part's id or
+- **`target`**: `each_part` (one run per part on a request path that has a unit to lose, every failing run is named in the message), a part's id or
   name, a zone's id or label, a role or block (`store`, `cache`, `sql-database`), `busiest_<role or block>` (the busiest at the test's traffic)
   or, for `timeout`, an outside service of the judge file.
 - **Pass criteria**: `maxErrorRate` (a share, 0.01 = 1 %, on **each function**) with `recoverWithinS`: after the first event starts, a

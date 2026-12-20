@@ -200,23 +200,42 @@ const failureVariants = (model, test) => {
     const loss = model.lossOf(i, baseView)
     if (!loss) continue
     const name = model.nameOf(i)
-    if (loss.whole) list.push({ make: () => model.makeVariant([i]), what: `${name} is removed (it has no second unit)`, parts: [model.ids[i]] })
+    if (loss.whole) list.push({ make: () => model.makeVariant([i]), what: `${name} is removed (it has no second unit)`, name, parts: [model.ids[i]] })
     // a lost unit changes no route, so it reuses the design's visits and only changes the part's settings
-    else list.push({ make: () => ({ ...model.base, patch: new Map([[i, loss.patch]]) }), what: `one ${loss.word} of ${name} is lost`, parts: [model.ids[i]] })
+    else list.push({ make: () => ({ ...model.base, patch: new Map([[i, loss.patch]]) }), what: `one ${loss.word} of ${name} is lost`, name, parts: [model.ids[i]] })
   }
   return list
 }
 
 // the failure test: the design with a part (or a zone) removed must still hold the traffic of the test
+// Why each_part runs on after the first failure: the loop over the parts is done anyway, so naming every weak part costs no extra simulation and saves the reader one
+// Run per weak part (19-FIRST-USER-TEST.md pain point 4). A zone test keeps stopping at the first zone: its zones overlap, so one list of "weak" zones says little.
 const runFailure = (model, test, ctx) => {
   const variants = failureVariants(model, test)
+  const all = test.remove !== 'each_zone'
+  const detail = { scale: test.scale, runs: variants.length }
+  // the failing runs, in canvas order (the order onPath gives the variants)
+  const weak = []
   for (const v of variants) {
     const variant = v.make()
     const view = model.pass(variant, test.scale, { latency: true })
     const p = problemOf(model, view, { allowBacklog: false, scale: test.scale, exact: ctx.exact, judge: ctx.judge })
-    if (p) return { ok: false, problem: { ...p, text: v.text || `${p.text} when ${v.what}`, parts: [...new Set([...(p.parts || []), ...v.parts])] }, detail: { scale: test.scale, runs: variants.length } }
+    if (!p) continue
+    weak.push({ v, p })
+    if (!all) break
   }
-  return { ok: true, detail: { scale: test.scale, runs: variants.length } }
+  if (!weak.length) return { ok: true, detail }
+  const { v, p } = weak[0]
+  let text = v.text || `${p.text} when ${v.what}`
+  // Why the first part's sentence stays and the others are only named: it is the detail the reader already knows, and the rest is the list they need before the next Run
+  if (weak.length > 1) {
+    const names = weak.map((w) => w.v.name).join(', ')
+    const fns = [...new Set(weak.map((w) => w.p.fn).filter(Boolean))]
+    text += `. Every part whose loss breaks the design: ${names} (each one alone ${fns.length ? `stops ${fns.join(', ')}` : 'breaks it'})`
+  }
+  // Why a Set: a part can come back as the blamed part of another variant's failure, and the canvas highlights each part once
+  const parts = [...new Set(weak.flatMap((w) => [...(w.p.parts || []), ...w.v.parts]))]
+  return { ok: false, problem: { ...p, text, parts }, detail }
 }
 
 // What differs between the kinds of scale test, in one place: how it runs, the verdict its failure gives (JUDGE.md 7.1: Doesn't Scale is load and stress, Not

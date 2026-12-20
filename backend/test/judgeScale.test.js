@@ -183,6 +183,29 @@ test('one database without a replica is Not Fault Tolerant, naming the function 
   assert.ok(r.hints.some((h) => h.code === 'SINGLE_POINT_OF_FAILURE' && h.part === 'db'), 'the simulator warns about it as well')
 })
 
+// Intent: pain point 4 of the first-user test: a failure test names every part whose loss breaks the design in one result, so one Run shows all the weak parts
+// (the loop over the parts is done anyway). Here the database has no replica and the notifier has one instance: both are single points of failure.
+test('a failure test with two weak parts names both, keeps the first sentence, and highlights both', async () => {
+  const single = (c) => {
+    node(c, 'notif2').parent = undefined
+    c.nodes = c.nodes.filter((n) => n.id !== 'notif2')
+    c.edges = c.edges.filter((e) => e.from !== 'notif2' && e.to !== 'notif2')
+    node(c, 'notif').props = { instances: 1 }
+    node(c, 'db').props = { replicas: 0 }
+  }
+  const r = await run({ canvas: single })
+  assert.equal(r.verdict, 'Not Fault Tolerant')
+  assert.equal(r.failed.id, 'one-down')
+  assert.match(r.message, /^place_order has no path from api[12] to orders_db when db is removed \(it has no second unit\)\. Every part whose loss breaks the design: .*, .* \(each one alone stops .*\)$/, r.message)
+  assert.ok(r.parts.includes('db') && r.parts.includes('notif'), JSON.stringify(r.parts))
+})
+
+// Intent: with one weak part the message is exactly what it was before (nothing appended)
+test('a failure test with one weak part gives the same text as before', async () => {
+  const r = await run({ canvas: (c) => { node(c, 'db').props = { replicas: 0 } } })
+  assert.match(r.message, /^place_order has no path from api[12] to orders_db when db is removed \(it has no second unit\)$/)
+})
+
 // Intent: a lost instance of a server that has two must not break the design, but one that is the only server of a service must (each part loses one unit)
 test('a service on one single-instance server is Not Fault Tolerant; with two instances the same design passes', async () => {
   const single = (c) => {
