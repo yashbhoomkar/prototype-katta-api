@@ -179,6 +179,7 @@ def place_order(customer_id, restaurant_id, idempotency_key):
     return _status(order)
 
 
+# the cache first, then the order's one row in the store, which holds the status and the history together
 def get_status(order_id):
     statuses = cache("status_cache")
     try:
@@ -224,6 +225,7 @@ def _keep(order_id, result):
             pass
 
 
+# the row is moved only if it still holds the step it was read with, so two couriers never both advance it
 def update_status(order_id, status):
     if status not in STEPS:
         raise UserError("invalid_status")
@@ -295,6 +297,7 @@ def place(customer_id, restaurant_id, idempotency_key):
     return status_of(order)
 
 
+# routes in one server: the customer's read goes through the same cache-or-store rule as the two-server design
 @app.get("/orders/{order_id}/status")
 def current(order_id):
     statuses = cache("status_cache")
@@ -316,6 +319,7 @@ def current(order_id):
     return result
 
 
+# the history is in the store only, so it is read there and never from the cache
 @app.get("/orders/{order_id}/history")
 def history(order_id):
     events = db("orders_db").StatusEvents.find(order_id=order_id)
@@ -324,6 +328,7 @@ def history(order_id):
     return {"order_id": order_id, "events": [{"status": e["status"], "seq": e["seq"]} for e in sorted(events, key=lambda e: e["seq"])]}
 
 
+# a courier's update, checked against the next step before anything is written
 @app.put("/orders/{order_id}/status")
 def move(order_id, status):
     if status not in STEPS:
