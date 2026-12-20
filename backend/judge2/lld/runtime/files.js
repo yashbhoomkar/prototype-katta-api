@@ -19,6 +19,8 @@ const RUNTIME_FILES = [
   'katta/sandbox/rules.py',
   'katta/sandbox/astcheck.py',
   'katta/sandbox/counted.py',
+  'katta/sandbox/owned.py',
+  'katta/sandbox/rewrite.py',
   'katta/sandbox/guard.py',
   'katta/sandbox/imports.py',
   'katta/sandbox/restricted_builtins.py',

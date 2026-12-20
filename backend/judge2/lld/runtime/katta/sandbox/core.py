@@ -17,7 +17,10 @@ neither the statement budget nor the memory check can interrupt it.
 import types
 
 from . import imports as _imports
+import ast
+from . import owned
 from .astcheck import check_source
+from .rewrite import rewrite_attribute_stores
 from .errors import SandboxLimitError, SandboxViolation
 from .guard import RequestGuard, checked_response
 from .limits import Limits
@@ -109,12 +112,14 @@ class Sandbox:
             return module
         path = self._local[name]
         source = self._sources[path]
-        module = types.ModuleType(name)
+        module = owned.mark_module(types.ModuleType(name))
         module.__dict__["__builtins__"] = self._builtins
         # Why register before running: a circular import then sees the half-built module, as in Python.
         self._loaded[name] = module
         try:
-            code = compile(source, path, "exec")
+            # Why parse again instead of reusing the check's tree: the rewrite changes the tree, and loading
+            # happens once per module per world.
+            code = compile(rewrite_attribute_stores(ast.parse(source, filename=path)), path, "exec")
             exec(code, module.__dict__)
         except BaseException:
             del self._loaded[name]

@@ -26,6 +26,7 @@ import heapq as _heapq
 import hmac as _hmac
 import itertools as _itertools
 import json as _json
+import keyword as _keyword
 import math as _math
 import operator as _operator
 import random as _random
@@ -37,8 +38,10 @@ import urllib.parse as _urllib_parse
 import uuid as _uuid
 
 from . import counted as _counted
+from .errors import SandboxViolation
 from .limits import Limits
 from .rules import PUBLIC_NAMES
+from . import owned
 
 
 def _facade(name, real, names, extra=None):
@@ -72,6 +75,85 @@ def _own(cls):
         return cls
 
 
+def _field_name_refusal(name):
+    """Why `name` cannot be a dataclass field name, or None. Plain identifiers only."""
+    if not isinstance(name, str) or not name.isidentifier() or _keyword.iskeyword(name):
+        return f"{name!r} is not a plain identifier"
+    if name.startswith("__") and name.endswith("__"):
+        return f"{name!r} is a special name"
+    return None
+
+
+def _checked_dataclass(cls=None, /, **options):
+    """`dataclasses.dataclass` that first refuses field names that are not plain identifiers.
+
+    Why: the real `dataclass` writes each field name into source text and runs it with `exec` and the REAL
+    builtins (generating `__init__`, `__eq__`, ...). A class built with a hostile name, such as
+    "x,setattr(self,'leak',__import__('os'))", would therefore run attacker code outside the sandbox. Classes written
+    with a `class` statement cannot have such names, so only classes built another way are refused here. This is the
+    second layer behind refusing 3-argument `type()`.
+    """
+    def decorate(target):
+        # Why only the reader's own classes: `dataclass(uuid.UUID)` would replace the shared class's __init__,
+        # __eq__ and __repr__ for every later request.
+        owned.require_reader_class(target, "dataclass")
+        names = set(getattr(target, "__annotations__", None) or ())
+        names.update(k for k, v in vars(target).items() if isinstance(v, _dataclasses.Field))
+        for name in sorted(names, key=str):
+            reason = _field_name_refusal(name)
+            if reason:
+                raise SandboxViolation(f"dataclass field {reason}; declare fields in a class statement", rule="dataclass")
+        # Why mark the result: `slots=True` returns a NEW class, which is still the reader's.
+        return owned.mark_class(_dataclasses.dataclass(target, **options))
+
+    return decorate if cls is None else decorate(cls)
+
+
+def _enum_name_refusal(name):
+    if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
+        return f"{name!r} is not a plain identifier (no leading underscore)"
+    return None
+
+
+def _functional_member_names(names):
+    """The member names a functional Enum call would create, from the same forms Enum accepts."""
+    if isinstance(names, str):
+        return names.replace(",", " ").split()
+    if hasattr(names, "keys"):
+        return list(names.keys())
+    out = []
+    for item in names:
+        # an item is a name, or a (name, value) pair
+        out.append(item if isinstance(item, str) else (item[0] if isinstance(item, (tuple, list)) and item else item))
+    return out
+
+
+class _SafeEnumType(_enum.EnumType):
+    """Metaclass of the facade's Enum classes: the functional call form checks its member names.
+
+    Why: `Enum("S", {"__exit__": lambda self, *a: True, ...})` creates members and methods from dict KEYS, which the
+    static check never sees. A `__exit__` that returns True swallowed a time limit (code review round 2). Names must
+    be plain identifiers without a leading underscore, so no special method can be created this way. Looking a member
+    up by value (`Color(1)`) has no names and passes straight through.
+    """
+
+    def __call__(cls, value, *args, **kwargs):
+        names = args[0] if args else kwargs.get("names", None)
+        if names is not None and names is not _enum._not_given:
+            for name in _functional_member_names(names):
+                reason = _enum_name_refusal(name)
+                if reason:
+                    raise SandboxViolation(f"enum member {reason}; declare members in a class statement", rule="enum")
+        result = super().__call__(value, *args, **kwargs)
+        # a functional call returns a NEW class, which is the reader's
+        return owned.mark_class(result) if isinstance(result, type) else result
+
+
+def _own_enum(cls):
+    return _types.new_class(cls.__name__, (cls,), {"metaclass": _SafeEnumType}, lambda ns: ns.update(
+        {"__module__": cls.__module__, "__qualname__": cls.__qualname__}))
+
+
 def _public(real):
     """Every public name of a pure C module such as math or itertools (no imports of other modules inside)."""
     return [n for n in dir(real) if not n.startswith("_")]
@@ -102,13 +184,19 @@ def _plain_modules():
         "Inexact", "Rounded", "ROUND_CEILING", "ROUND_DOWN", "ROUND_FLOOR", "ROUND_HALF_DOWN",
         "ROUND_HALF_EVEN", "ROUND_HALF_UP", "ROUND_UP", "ROUND_05UP"])
 
-    # collections: the containers handlers use most (counters, queues, ordered maps, records).
+    # collections: the containers handlers use most (counters, queues, ordered maps, records). `namedtuple` also
+    # generates source and runs it with exec, but it checks every type and field name with `str.isidentifier()` and
+    # `keyword.iskeyword()` first (verified by a test), so it needs no wrapper. `typing.NamedTuple` goes through it.
     mods["collections.abc"] = _facade("collections.abc", _collections_abc, [
         "Mapping", "MutableMapping", "Sequence", "MutableSequence", "Set", "MutableSet", "Iterable",
         "Iterator", "Callable", "Hashable", "Sized", "Container", "Collection", "Generator"])
+    def namedtuple(*args, **kwargs):
+        # Why mark the result: the class is built for the reader, so the reader may add class attributes to it.
+        return owned.mark_class(_collections.namedtuple(*args, **kwargs))
+
     mods["collections"] = _facade("collections", _collections, [
-        "namedtuple", "deque", "defaultdict", "OrderedDict"],
-        extra={"abc": mods["collections.abc"], "Counter": _own(_collections.Counter),
+        "deque", "defaultdict", "OrderedDict"],
+        extra={"namedtuple": namedtuple, "abc": mods["collections.abc"], "Counter": _own(_collections.Counter),
                "ChainMap": _own(_collections.ChainMap)})
 
     # itertools: lazy iteration helpers; the three that never end are replaced by counted versions (counted.py).
@@ -119,13 +207,27 @@ def _plain_modules():
     mods["itertools"] = _facade("itertools", _itertools, [], extra=its)
 
     # functools: partial, reduce, caching and ordering helpers; `singledispatch` and `wraps`' internals use `sys`.
+    # `wraps` and `total_ordering` assign attributes and special methods onto the object they are given, so they are
+    # limited to the reader's own classes (and functions), like every other store.
+    def wraps(wrapped, *args, **kwargs):
+        decorate = _functools.wraps(wrapped, *args, **kwargs)
+
+        def apply(wrapper):
+            return decorate(owned.require_reader_class(wrapper, "functools.wraps"))
+        return apply
+
+    def total_ordering(cls):
+        return _functools.total_ordering(owned.require_reader_class(cls, "functools.total_ordering"))
+
     mods["functools"] = _facade("functools", _functools, [
-        "partial", "reduce", "lru_cache", "cache", "wraps", "cmp_to_key", "total_ordering", "cached_property"])
+        "partial", "reduce", "lru_cache", "cache", "cmp_to_key", "cached_property"],
+        extra={"wraps": wraps, "total_ordering": total_ordering})
 
     # dataclasses: plain records; `make_dataclass` is left out because it builds classes from strings.
     mods["dataclasses"] = _facade("dataclasses", _dataclasses, [
-        "dataclass", "field", "asdict", "astuple", "fields", "replace", "is_dataclass", "MISSING",
-        "FrozenInstanceError", "InitVar", "KW_ONLY"])
+        "field", "asdict", "astuple", "fields", "replace", "is_dataclass", "MISSING",
+        "FrozenInstanceError", "InitVar", "KW_ONLY"],
+        extra={"dataclass": _checked_dataclass})
 
     # typing: annotations only. `get_type_hints` and `ForwardRef` are left out because they evaluate strings.
     mods["typing"] = _facade("typing", _typing, [
@@ -135,7 +237,7 @@ def _plain_modules():
 
     # enum: named constants (status codes, states).
     mods["enum"] = _facade("enum", _enum, ["auto", "unique"], extra={
-        name: _own(getattr(_enum, name)) for name in ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag")})
+        name: _own_enum(getattr(_enum, name)) for name in ("Enum", "IntEnum", "StrEnum", "Flag", "IntFlag")})
 
     # string: constants and Template. `Formatter` is left out: it reads attributes named by a format string.
     mods["string"] = _facade("string", _string, [

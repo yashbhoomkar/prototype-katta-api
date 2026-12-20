@@ -9,7 +9,7 @@ import json
 import sys
 import tracemalloc
 
-from .errors import MemoryLimitExceeded, ResponseTooLarge, TimeLimitExceeded
+from .errors import MemoryLimitExceeded, ResponseTooLarge, SandboxLimitError, TimeLimitExceeded
 from .limits import Limits
 
 
@@ -33,6 +33,7 @@ class RequestGuard:
         self.statements = 0
         self._get_count = lambda: 0
         self.peak_bytes = 0
+        self._exceeded = []  # limit errors the tracer raised, kept even if the reader swallows them
         self._memory_base = 0
         self._started_tracemalloc = False
         self._old_trace = None
@@ -51,6 +52,7 @@ class RequestGuard:
         get_memory = tracemalloc.get_traced_memory
         record_line = trace.record_line
         count = 0
+        exceeded = self._exceeded
 
         def local_trace(frame, event, arg):
             nonlocal count
@@ -61,12 +63,21 @@ class RequestGuard:
                     # Why raise from the tracer: it is the only hook that runs between two statements of code we
                     # do not control. (Python switches tracing off when a tracer raises; that is fine because the
                     # error ends the request and __exit__ resets everything.)
-                    raise TimeLimitExceeded(
+                    # Why record it before raising: a limit is STICKY. If the reader's code swallows this error
+                    # (some construct we did not foresee), __exit__ still reports it when the request returns, so
+                    # no way of catching a limit can turn it into a pass. (After a swallow Python has already
+                    # switched this tracer off, so a loop that keeps spinning is no longer counted; stopping that
+                    # is the runner's wall-clock kill, plan phase L11.)
+                    error = TimeLimitExceeded(
                         f"the request ran more than {budget} statements; check for a loop that never ends")
+                    exceeded.append(error)
+                    raise error
                 record_line(frame.f_code.co_filename, frame.f_lineno)
                 if n % check_every == 0 and get_memory()[0] - base > memory_budget:
-                    raise MemoryLimitExceeded(
+                    error = MemoryLimitExceeded(
                         f"the request holds more than {memory_budget // (1024 * 1024)} MiB of memory")
+                    exceeded.append(error)
+                    raise error
             return local_trace
 
         def global_trace(frame, event, arg):
@@ -105,6 +116,10 @@ class RequestGuard:
         self.peak_bytes = peak
         self.statements = self._get_count()
         self._trace.statements += self.statements
+        if self._exceeded and not isinstance(exc, SandboxLimitError):
+            # Why: the tracer raised a limit but the request ended some other way (returned, or raised something
+            # else). Sticky: the outcome is the limit.
+            raise self._exceeded[0]
         if exc_type is None and peak > self._limits.MAX_MEMORY_BYTES:
             # Why check the peak too: a statement can allocate a huge object and drop it before the next
             # periodic check; the peak still remembers it.

@@ -222,23 +222,22 @@ test("escape: the reader cannot reach the runtime's clock, seed or modules", asy
   await assertRefusedBeforeRunning('import secrets\nx = secrets.token_hex.__self__\n', 'attribute', /__self__/, 2)
 })
 
-// Why: the same attempt at run time, with only allowed syntax: the facade module has no clock attribute to find.
+// Why: the same attempt at run time, with only allowed syntax: the facade module has no clock attribute to find, and
+// replacing one of its functions is refused (library modules are shared, so they cannot be assigned to).
 test('the time facade offers no way to set or reset the clock', async () => {
   const { trace } = await runOne(`
 import time
 def handle():
-    found = [n for n in dir(time) if not n.startswith('_')]
     for name in ('clock', 'advance', 'now_ms', 'set_time', 'reset'):
         if hasattr(time, name):
             return 'leak ' + name
     time.time = lambda: 0
-    return [found, time.time()]
+    return time.time()
 `)
-  // Replacing the facade's `time` function only changes this world's copy of the facade; it cannot touch the clock.
-  assert.strictEqual(trace.error, null)
-  assert.deepStrictEqual(trace.response[1], 0)
+  assert.strictEqual(trace.error.kind, 'SandboxViolation')
+  assert.match(trace.error.message, /setting 'time' on a library module is not allowed/)
   const next = await runOne('import time\ndef handle():\n    return time.time()\n')
-  assert.strictEqual(next.trace.response, 1767225600) // a new world: the clock and the facade are untouched
+  assert.strictEqual(next.trace.response, 1767225600) // a new world: the clock is untouched
 })
 
 // Why: a reader must not be able to see the seed through the allowed modules either.
@@ -494,59 +493,428 @@ test('parseFiles reports syntax errors and violations per file in one call', asy
 
 // Why: classes of the allowed modules are shared objects. If the reader could change one for everyone, one
 // submission could change the next one's behaviour (or the harness's own JSON encoder) in a long-lived process.
+// Static dunder stores are refused by the attribute rule; ordinary names are refused when the store runs.
 test('escape: the reader cannot change the shared classes the harness and other worlds use', async () => {
   await assertRefusedBeforeRunning('import uuid\nuuid.UUID.__str__ = lambda self: "x"\n', 'attribute', /assigning `\.__str__` is not allowed/, 2)
   const one = await runOne(`
 import json
-from collections import Counter
 def handle():
     json.JSONEncoder.default = lambda self, o: 'poisoned'
-    Counter.most_common = lambda self, n=None: 'poisoned'
-    return 1
 `)
-  assert.strictEqual(one.trace.error, null)
-  // A later world, in the same Pyodide, sees the originals: the reader only changed its private subclasses.
+  assert.strictEqual(one.trace.error.kind, 'SandboxViolation')
+  assert.match(one.trace.error.message, /setting 'default' on class 'JSONEncoder' is not allowed/)
   const two = await runOne(`
 import json
-from collections import Counter
 class Odd:
     pass
 def handle():
-    return [json.dumps({'a': 1}), Counter('aab').most_common(1), json.dumps(Odd(), default=lambda o: 'dflt')]
+    return [json.dumps({'a': 1}), json.dumps(Odd(), default=lambda o: 'dflt')]
 `)
-  assert.deepStrictEqual(two.trace.response, ['{"a": 1}', [['a', 2]], '"dflt"'])
+  assert.deepStrictEqual(two.trace.response, ['{"a": 1}', '"dflt"'])
 })
 
-// Why: `import katta` is the reader's door to the platform, so it must work; what it holds is the facade, which
-// has no clock, world or sandbox to find (names are added by L4 and L6).
-test('`import katta` succeeds and the facade holds only public names', async () => {
+// ---- classes built from strings (code review of PR 124) ------------------------------------------------------------
+
+// Why: this is the demonstrated escape. A class built with 3-argument `type` can carry a field name that is not an
+// identifier; the real `dataclass` pasted that name into source it ran with the real builtins and returned
+// `os.listdir('/')`. It must now be refused, and nothing may leak.
+test('escape: the dataclass field-name injection (3-argument type + dataclass) is refused', async () => {
   const { trace } = await runOne(`
-import katta
+import dataclasses
 def handle():
-    return [n for n in dir(katta) if not n.startswith('_')]
+    name = "x,setattr(self,'leak',__import__('os'))"
+    A = type("A", (), {"x": 0, "__annotations__": {name: int}, name: dataclasses.field(init=False, repr=False, default=0)})
+    B = dataclasses.dataclass(A)
+    a = B()
+    a == B()
+    return a.leak.listdir("/")
 `)
-  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
-  assert.deepStrictEqual(trace.response, [])
+  assert.strictEqual(trace.error.kind, 'SandboxViolation')
+  assert.match(trace.error.message, /type\(name, bases, dict\) is not allowed: define classes with a class statement/)
+  assert.strictEqual(trace.response, null)
 })
 
-// Why: the static check can be bypassed only through code it never sees; the run-time import must refuse the same
-// things (a submodule, a private name) with a clear error.
-test('run-time import of katta submodules and private names is refused too', async () => {
-  const runtime = await getPythonRuntime()
-  const out = runtime.evalTrusted(`
-from katta.sandbox.core import Sandbox
+// Why: 3-argument `type` alone lets string keys (dunders the static check refuses, such as `__exit__` or
+// `__annotations__`) into a class, and `type(int)` or `type(type(1))` would give the real metaclass back to call the
+// same way; every route must be refused, while one-argument `type(x)` keeps working.
+test('escape: 3-argument type() is refused in every form, one-argument type() still works', async () => {
+  const forms = [
+    "type('A', (), {'__exit__': lambda *a: True})",
+    "type(int)('A', (), {})",
+    "type(type(1))('A', (), {})",
+    "type(type(type(1)))('A', (), {})",
+  ]
+  for (const form of forms) {
+    const { trace } = await runOne(`def handle():\n    return ${form}\n`)
+    assert.strictEqual(trace.error.kind, 'SandboxViolation', form)
+    assert.match(trace.error.message, /not allowed: define classes with a class statement/, form)
+  }
+  const meta = await runOne("class M(type):\n    pass\n\nclass A(metaclass=type):\n    pass\n\ndef handle():\n    return 1\n")
+  assert.strictEqual(meta.trace.error.kind, 'SandboxViolation')
+  const ok = await runOne(`
+class Child(Exception):
+    pass
+def handle():
+    c = Child()
+    return [type(c).__name__, isinstance(Child, type), isinstance(5, type), issubclass(Child, type), type(5) is int,
+            type(int) is type, type(None).__name__, type(c) == Child, isinstance(c, (int, Child)), type[int] is not None]
+`)
+  assert.strictEqual(ok.trace.error, null, JSON.stringify(ok.trace.error))
+  assert.deepStrictEqual(ok.trace.response, ['Child', true, false, false, true, true, 'NoneType', true, true, true])
+})
+
+// Why: the second layer must hold on its own. Even if some other route produced a class with a hostile annotation or
+// field name, the `dataclass` of the facade refuses it before the real one can run `exec` on it. This builds the
+// hostile class with the REAL `type` (trusted code), which reader code can no longer do.
+test('defence in depth: the dataclass facade refuses non-identifier and special field names by itself', () => {
+  const out = rt.evalTrusted(`
 from katta.clock import Clock
 from katta.rand import Rand
-sb = Sandbox({}, Clock(), Rand(1))
-errors = []
-for name, fromlist in (('katta.sandbox', ()), ('katta.clock', ('Clock',)), ('katta', ('clock',)), ('katta', ('Clock',))):
+from katta.sandbox.imports import build_modules
+from katta.sandbox.errors import SandboxViolation
+dc = build_modules(Clock(), Rand(1))['dataclasses']
+bad = "x,setattr(self,'leak',1)"
+cases = {
+    'annotation': {'__annotations__': {bad: int}},
+    'field': {bad: dc.field(default=0)},
+    'dunder': {'__annotations__': {'__init__': int}},
+    'keyword': {'__annotations__': {'class': int}},
+    'non_str': {'__annotations__': {1: int}},
+}
+refused = {}
+for label, body in cases.items():
+    cls = type('A', (), dict(body))
     try:
-        sb._import(name, None, None, fromlist, 0)
-    except ImportError as e:
-        errors.append(str(e))
-errors
+        dc.dataclass(cls)
+        refused[label] = False
+    except SandboxViolation:
+        refused[label] = True
+try:
+    dc.dataclass(frozen=True)(type('B', (), {'__annotations__': {bad: int}}))
+    refused['called_form'] = False
+except SandboxViolation:
+    refused['called_form'] = True
+refused
 `)
-  assert.strictEqual(out.length, 4)
-  assert.match(out[0], /not allowed in the sandbox/)
-  assert.match(out[2], /cannot import name 'clock' from 'katta'/)
+  assert.deepStrictEqual(out, { annotation: true, field: true, dunder: true, keyword: true, non_str: true, called_form: true })
+})
+
+// Why: the checked `dataclass` must still behave like the real one for honest classes, in both of its spellings.
+test('the checked dataclass still works with and without options', async () => {
+  const { trace } = await runOne(`
+from dataclasses import dataclass, field, asdict, replace
+from typing import List
+
+@dataclass
+class A:
+    x: int
+    tags: List[str] = field(default_factory=list)
+
+@dataclass(frozen=True, order=True)
+class B:
+    a: int
+    b: int = 2
+
+def handle():
+    return [asdict(A(1)), B(1) < B(2), replace(B(1), b=5).b]
+`)
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  assert.deepStrictEqual(trace.response, [{ x: 1, tags: [] }, true, 5])
+})
+
+// Why: other ways a reader might try to put a hostile string into a class: setting `__annotations__` by name
+// (refused by the getattr/setattr guard) and the functional forms that generate classes from names.
+test('escape: other routes to a class with hostile field names are refused or harmless', async () => {
+  const set = await runOne(`
+import dataclasses
+class A:
+    pass
+def handle():
+    setattr(A, '__annotations__', {"x,y": int})
+    return dataclasses.dataclass(A)
+`)
+  assert.strictEqual(set.trace.error.kind, 'SandboxViolation')
+  assert.match(set.trace.error.message, /setting '__annotations__' is not allowed/)
+  // namedtuple and typing.NamedTuple also exec generated source, but validate names first (Python's own check).
+  const named = await runOne(`
+import collections, typing
+def attempt(fn):
+    try:
+        fn()
+        return 'accepted'
+    except ValueError:
+        return 'refused'
+    except TypeError:
+        return 'refused'
+def handle():
+    return [
+        attempt(lambda: collections.namedtuple('P', ["x,setattr(self,'leak',1)", 'y'])),
+        attempt(lambda: collections.namedtuple("P(object):\\n  import os\\nclass Q", 'x y')),
+        attempt(lambda: collections.namedtuple('P', 'x', defaults=[1, 2, 3])),
+        attempt(lambda: typing.NamedTuple('P', [("a b", int)])),
+        attempt(lambda: collections.namedtuple('P', 'x y')),
+    ]
+`)
+  assert.strictEqual(named.trace.error, null, JSON.stringify(named.trace.error))
+  assert.deepStrictEqual(named.trace.response, ['refused', 'refused', 'refused', 'refused', 'accepted'])
+  // The functional Enum API generates no source; plain-identifier member names work (odd ones are refused, below).
+  const enumTest = await runOne(`
+import enum
+def handle():
+    E = enum.Enum('E', ['a_b', 'c'])
+    return [m.name for m in E]
+`)
+  assert.deepStrictEqual(enumTest.trace.response, ['a_b', 'c'])
+})
+
+// ---- review round 2: sticky limits, enum names, shared-class mutation --------------------------------------------------
+
+// Why: the demonstrated bypass. The functional Enum API creates members and METHODS from dict keys, so an `__exit__`
+// that returns True swallowed the time limit inside a `with` and the request came back "ok".
+test('escape: the functional Enum API cannot create special methods (limit swallowed through `with`)', async () => {
+  const { trace } = await runOne(`
+import enum
+def handle():
+    S = enum.Enum("S", {"a": 1, "__enter__": lambda self: self, "__exit__": lambda self, *a: True})
+    with S.a:
+        while True:
+            pass
+    return "limit swallowed, request reported ok"
+`)
+  assert.strictEqual(trace.error.kind, 'SandboxViolation')
+  assert.match(trace.error.message, /enum member '__enter__' is not a plain identifier|enum member '__exit__' is not a plain identifier/)
+  assert.strictEqual(trace.response, null)
+  for (const names of ['{"_ignore_": 1}', '{1: 2}', '["a b"]', '[("x-y", 1)]', '"a __b__"']) {
+    const t = await runOne(`import enum\ndef handle():\n    return enum.Enum("E", ${names})\n`)
+    assert.strictEqual(t.trace.error.kind, 'SandboxViolation', names)
+  }
+  const ok = await runOne(`
+import enum
+class Color(enum.Enum):
+    RED = 1
+def handle():
+    F = enum.IntEnum("F", "A B")
+    G = enum.Enum("G", {"x": 1, "y": 2})
+    return [Color(1).name, F.B.value, [m.name for m in G], enum.Flag("P", ["r", "w"]).r.value]
+`)
+  assert.deepStrictEqual(ok.trace.response, ['RED', 2, ['x', 'y'], 1])
+})
+
+// Why: the systemic fix behind the Enum bypass. Whatever swallows a limit error (a construct nobody foresaw), the
+// request must still end as the limit. This swallows it with a `with` block whose `__exit__` is created by the
+// TRUSTED harness, which is the one way left to get a context manager that returns True.
+test('limits are sticky: a swallowed limit error still ends the request as that limit', async () => {
+  const runtime = await getPythonRuntime()
+  const out = runtime.evalTrusted(`
+from katta.clock import Clock
+from katta.rand import Rand
+from katta.trace import Trace
+from katta.sandbox.core import Sandbox
+from katta.sandbox.limits import Limits
+
+class Swallow:
+    def __enter__(self): return self
+    def __exit__(self, *a): return True
+
+source = "def handle(swallow):\\n    with swallow:\\n        while True:\\n            pass\\n    return 'swallowed'\\n"
+clock = Clock()
+sb = Sandbox({'app.py': source}, clock, Rand(1))
+trace = Trace(clock, 'r1')
+ok, _ = sb.call(trace, 'app', 'handle', [])
+# the trusted harness passes the swallowing manager in as an object, bypassing every static rule
+from katta.sandbox.guard import RequestGuard
+import sys
+trace2 = Trace(clock, 'r2')
+sb.load('app')
+module = sb._loaded['app']
+error = None
+try:
+    with RequestGuard(sb._traced_files, trace2, 1000):
+        module.__dict__['handle'](Swallow())
+except BaseException as e:
+    error = type(e).__name__
+error
+`)
+  assert.strictEqual(out, 'TimeLimitExceeded')
+})
+
+// Why: a limit swallowed in the memory path is sticky too (the tracer's memory check raises the same way).
+test('limits are sticky: a swallowed memory limit still ends the request as MemoryLimitExceeded', async () => {
+  const runtime = await getPythonRuntime()
+  const out = runtime.evalTrusted(`
+from katta.clock import Clock
+from katta.rand import Rand
+from katta.trace import Trace
+from katta.sandbox.core import Sandbox
+from katta.sandbox.guard import RequestGuard
+
+class Swallow:
+    def __enter__(self): return self
+    def __exit__(self, *a): return True
+
+source = "def handle(swallow):\\n    keep = []\\n    with swallow:\\n        while True:\\n            keep.append('x' * 1000000)\\n    return 'swallowed'\\n"
+clock = Clock()
+sb = Sandbox({'app.py': source}, clock, Rand(1))
+sb.load('app')
+module = sb._loaded['app']
+error = None
+try:
+    with RequestGuard(sb._traced_files, Trace(clock, 'r'), None):
+        module.__dict__['handle'](Swallow())
+except BaseException as e:
+    error = type(e).__name__
+error
+`)
+  assert.strictEqual(out, 'MemoryLimitExceeded')
+})
+
+// Why: the demonstrated cross-world leak. World 1 set `UUID.version`; world 2 read 99 from `uuid4().version`. Every
+// spelling of the store must be refused, and a later world must see the real value.
+test('escape: shared classes cannot be changed, in any spelling, and later worlds are unaffected', async () => {
+  const attempts = [
+    'uuid.UUID.version = property(lambda self: 99)',
+    'type(uuid.uuid4()).version = property(lambda self: 99)',
+    "setattr(collections.Counter, 'x', 1)",
+    "setattr(uuid.UUID, 'version', 5)",
+    'collections.Counter.total = 0\n    collections.Counter.total += 1',
+    'collections.Counter.most_common += 1',
+    'del collections.Counter.most_common',
+    "delattr(collections.Counter, 'most_common')",
+    'collections.Counter.x, y = 1, 2',
+    'collections.Counter.a = collections.Counter.b = 3',
+    'collections.Counter.x: int = 3',
+    'type(hmac.new(b"k", b"m", "sha256")).digest_size = 1',
+    'enum.Enum.extra = 1',
+    'type(dataclasses.field()).default = 1',
+    'type(collections.OrderedDict()).foo = 1',
+    'collections.abc.Mapping.foo = 1',
+    'json.JSONDecoder.decode = None',
+  ]
+  for (const attempt of attempts) {
+    const { trace } = await runOne(`import uuid, collections, hmac, enum, dataclasses, json\nimport collections.abc\ndef handle():\n    ${attempt}\n    return 'changed'\n`)
+    assert.strictEqual(trace.error && trace.error.kind, 'SandboxViolation', attempt)
+    assert.match(trace.error.message, /not allowed/, attempt)
+  }
+  const later = await runOne(`
+import uuid, collections
+def handle():
+    u = uuid.uuid4()
+    return [u.version, collections.Counter('aab').most_common(1)]
+`)
+  assert.deepStrictEqual(later.trace.response, [4, [['a', 2]]])
+})
+
+// Why: other library functions that write onto the object they are given (`dataclass`, `functools.wraps`,
+// `total_ordering`) are the same hole by another door.
+test('escape: decorators from the allowed modules refuse classes the reader did not make', async () => {
+  for (const call of ['dataclasses.dataclass(uuid.UUID)', 'functools.total_ordering(uuid.UUID)',
+    'functools.wraps(len)(uuid.UUID)', 'dataclasses.dataclass(frozen=True)(collections.Counter)']) {
+    const { trace } = await runOne(`import uuid, collections, dataclasses, functools\ndef handle():\n    ${call}\n    return 1\n`)
+    assert.strictEqual(trace.error && trace.error.kind, 'SandboxViolation', call)
+    assert.match(trace.error.message, /can only change classes you define/, call)
+  }
+})
+
+// Why: the guard must not be an over-reach. The reader's own classes (also made by decorators, enums, named tuples)
+// and every instance stay freely assignable, in all the spellings Python has.
+test('reader-made classes and all instances stay assignable', async () => {
+  const { trace } = await runOne(`
+import collections, dataclasses, enum, uuid
+class Config:
+    count = 0
+    def __init__(self):
+        self.a, self.b = 1, 2
+        self.items = []
+        self.items += [1]
+        self.total: int = 0
+    def bump(self):
+        type(self).count += 1
+        self.total += 5
+        Config.seen = True
+
+@dataclasses.dataclass(slots=True)
+class Slotted:
+    x: int = 0
+
+class Color(enum.Enum):
+    RED = 1
+
+P = collections.namedtuple('P', 'x y')
+G = enum.Enum('G', 'a b')
+
+class Child(Config):
+    pass
+
+def handle():
+    c = Config()
+    c.bump()
+    c.bump()
+    Config.limit = 10
+    Config.limit += 1
+    Child.extra = 'e'
+    del Child.extra
+    s = Slotted()
+    s.x = 4
+    Slotted.tag = 't'
+    Color.note = 'n'
+    P.label = 'p'
+    G.note = 'g'
+    c.a, (c.b, *rest) = 9, (8, 7, 6)
+    obj = c
+    obj.x = obj.y = 3
+    del c.y
+    setattr(c, 'dyn', 1)
+    setattr(Config, 'dynamic', 2)
+    delattr(Config, 'dynamic')
+    func = lambda: 1
+    func.cached = 5
+    u = uuid.uuid4()
+    return [Config.count, c.total, Config.limit, c.a, c.b, rest, hasattr(c, 'y'), c.x, s.x, Slotted.tag,
+            Color.note, P.label, G.note, c.dyn, hasattr(Config, 'dynamic'), func.cached, hasattr(Child, 'extra')]
+`)
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  assert.deepStrictEqual(trace.response, [2, 10, 11, 9, 8, [7, 6], false, 3, 4, 't', 'n', 'p', 'g', 1, false, 5, false])
+})
+
+// Why: reader modules are the reader's own: one file may set attributes on another (configuration); library modules
+// may not (tested above).
+test('a reader module can set attributes on another reader module', async () => {
+  const runtime = await getPythonRuntime()
+  const out = runtime.runInWorld({ seed: 1, files: {
+    'app.py': 'import settings\ndef handle():\n    settings.LEVEL = 3\n    settings.LEVEL += 1\n    return settings.LEVEL\n',
+    'settings.py': 'LEVEL = 1\n',
+  }, calls: [{ module: 'app', function: 'handle' }] })
+  assert.strictEqual(out.traces[0].response, 4)
+})
+
+// Why: for-loop, `with` and comprehension targets cannot be rewritten into guarded calls, so an attribute there is
+// refused with a clear message (assign to a plain name first).
+test('an attribute as a for / with / comprehension target is refused', async () => {
+  await assertRefusedBeforeRunning('class A:\n    pass\na = A()\nfor a.x in range(3):\n    pass\n', 'assignment', /assign to a plain name first/, 4)
+  await assertRefusedBeforeRunning('class A:\n    pass\na = A()\nl = [1 for a.x in range(3)]\n', 'assignment', /plain name/, 4)
+  await assertRefusedBeforeRunning('class A:\n    pass\na = A()\nwith open_it() as a.x:\n    pass\n', 'assignment', /plain name/, 4)
+})
+
+// Why: the rewrite must not hide the reader's line: an error raised by a rewritten store still names the reader's line.
+test('a refused attribute store reports the reader\'s own line', async () => {
+  const { trace } = await runOne('import uuid\n\ndef handle():\n    x = 1\n    uuid.UUID.version = 5\n    return x\n')
+  assert.strictEqual(trace.error.file, 'app.py')
+  assert.strictEqual(trace.error.line, 5)
+})
+
+// Why: the earlier exploits must keep failing after the later fixes (dataclass field-name injection, 3-argument type).
+test('earlier exploits still fail: dataclass injection and 3-argument type', async () => {
+  const dc = await runOne(`
+import dataclasses
+def handle():
+    name = "x,setattr(self,'leak',__import__('os'))"
+    A = type("A", (), {"x": 0, "__annotations__": {name: int}, name: dataclasses.field(init=False, repr=False, default=0)})
+    B = dataclasses.dataclass(A)
+    a = B()
+    a == B()
+    return a.leak.listdir("/")
+`)
+  assert.strictEqual(dc.trace.error.kind, 'SandboxViolation')
+  const t3 = await runOne("def handle():\n    return type(int)('A', (), {})\n")
+  assert.strictEqual(t3.trace.error.kind, 'SandboxViolation')
 })

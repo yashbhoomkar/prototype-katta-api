@@ -92,6 +92,16 @@ def _walk_finally(body, in_loop=False):
                     yield from _walk_finally(flat, inner_loop)
 
 
+def _has_attribute_target(target):
+    if isinstance(target, ast.Attribute):
+        return True
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return any(_has_attribute_target(e) for e in target.elts)
+    if isinstance(target, ast.Starred):
+        return _has_attribute_target(target.value)
+    return False
+
+
 def check_source(source, filename, allowed_modules, local_modules=()):
     """Return the list of rule violations in one file's source (empty when clean).
 
@@ -164,6 +174,16 @@ def check_source(source, filename, allowed_modules, local_modules=()):
             reason = _format_string_refusal(node.value)
             if reason:
                 add(node, "format", reason)
+        # Why refuse an attribute as a loop, `with` or comprehension target: plain assignments are rewritten into
+        # guarded calls (rewrite.py), and these three forms cannot be, so they are asked to use a plain name.
+        targets = []
+        if isinstance(node, (ast.For, ast.comprehension)):
+            targets.append(node.target)
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            targets.append(node.optional_vars)
+        if any(_has_attribute_target(t) for t in targets):
+            add(node.target if hasattr(node, "target") else node.optional_vars, "assignment",
+                "an attribute cannot be the target of a for loop, with or comprehension; assign to a plain name first")
         # Why a separate `if` (not part of the elif chain above): these checks apply to nodes the chain also
         # handles (an async function can also have a banned name), so each must run on its own.
         if isinstance(node, (ast.AsyncFunctionDef, ast.AsyncFor, ast.AsyncWith, ast.Await)):
