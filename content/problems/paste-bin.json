@@ -1,13 +1,14 @@
 {
   "_why": [
-    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/002-paste-bin.json): the slug, the title, the difficulty (easy), the Zotato story, the requirements and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
+    "Taken from the owner's statement for tech.katta.cc (tech-katta-api content/problems2/002-paste-bin.json): the slug, the title, the difficulty (easy), the story (the company is now named Uber Eats), the requirements and the promises are kept; only the format (sections, a numbers table) and the figures below changed. The judge file's _why says why each figure is what it is.",
     "Number: 4, the next free place in this site's list (the owner's source file is number 2 in its own list).",
     "Peak traffic: the owner's 4,500 opens a second is kept as the whole peak, 4,455 opens and 45 saves, still 99 to 1. The owner's 30 saves a second at the peak (about 4,530 calls) became 45 because the judge splits the peak by a share and 1 % is the nearest round share; 45 saves a second is still 'a few hundred a minute' at rush and does not change what the design needs. The page and the judge must state one peak (problemJudgeFigures.test.js), and the judge's rush-hour test (3 x the peak) must overload a design with no cache: one SQL primary and its one allowed replica read 10,000 a second, and 3 x 4,455 opens is 13,365.",
     "Latency: the owner has two figures for an open, 100 ms in a quiet hour and 80 ms when the incident link goes round. The judge has one target per function and grades it at the peak and at 3 x the peak (the rush-hour test), so the stricter 80 ms is the one stated; it needs 20 servers in each zone (at 16 + 16 the servers are 83 % busy at the rush and queueing pushes an open past 80 ms). The owner gives no latency for a save; 200 ms is added (the same as the URL shortener's create) because the judge needs one, and a save is an id, a database write and a load balancer, about 40 ms with no queueing.",
     "Item size (10 KB, the owner's lesson): the judge cannot weigh bytes, so it is the cache's max_items that carries it. The hot set is 10 lakh pastes (the owner's distinct keys, 10 GB at 10 KB each); a cache that holds 2 lakh of them (a fifth, the owner's 'small cache') earns a fifth of the hit ratio, and the page says how to size it in the hints.",
     "Freshness: the owner's day (86,400 s) is how stale an opened paste may be. Nothing changes, so no design can serve a wrong paste; the judge's cache lifetime for the full hit ratio stays the owner's reference hour (3,600 s), because the same incident pastes are opened again and again within it. A cache that expires pastes in seconds earns almost no hits.",
     "Left out, because the judge has no way to grade them: the 99.9 % and 95 % availability figures (the judge's one-down, zone-down and part-dies tests check that the design survives losing any one part), 'no data loss' during a database failover (a design that loses a created paste when a cache is emptied is caught; the sync of a replica is not modelled), and the owner's budget of 1.5 lakh a month (kept as a line, not graded: the judge has no price per part yet, JUDGE.md 12), so the owner's over-budget 'huge cache' wrong design has no counterpart.",
-    "Added: nothing to the requirements. A save is not marked idempotent: the owner's statement has no retry promise and a retried save makes a second paste, which breaks no promise (each is a new, never-changing paste)."
+    "Added: nothing to the requirements. A save is not marked idempotent: the owner's statement has no retry promise and a retried save makes a second paste, which breaks no promise (each is a new, never-changing paste).",
+    "Endpoints: each endpoint's request fields, response and error codes are written out (the judge's contract has the same names, types and statuses). Added rules, decided by the owners: a paste is at most 10,000 characters (the owner's 10 KB, counted in characters) and not empty (too_large 413, empty_body 400); the text comes back exactly as written, spaces and all. The traffic numbers are unchanged."
   ],
   "format": 1,
   "slug": "paste-bin",
@@ -19,7 +20,7 @@
     "item-size",
     "ids"
   ],
-  "updated": "2026-12-18",
+  "updated": "2026-12-20",
   "related": {
     "articles": [
       "caching",
@@ -37,7 +38,7 @@
       "blocks": [
         {
           "t": "p",
-          "x": "Zotato's engineers paste logs and config snippets to share in chats. A paste is about **10 KB** of text with a short id, and it never changes after it is created."
+          "x": "Uber Eats engineers paste logs and config snippets to share in chats. A paste is about **10 KB** of text with a short id, and it never changes after it is created."
         },
         {
           "t": "p",
@@ -52,11 +53,11 @@
         {
           "t": "list",
           "items": [
-            "Create a paste: save its text and give back a short id.",
-            "Open a paste by its id: return its text, unchanged, within 80 ms. An id that was never made is not found.",
+            "Create a paste: save its text and give back a short id. The text is at most 10,000 characters (about 10 KB) and not empty; anything else is refused and nothing is stored.",
+            "Open a paste by its id: return its text, exactly as it was written, within 80 ms. An id that was never made is not found.",
             "Ids must never repeat, even when two servers create a paste at the same moment.",
             "A created paste must never be lost, even if a machine dies or a cache is emptied.",
-            "A paste never changes, so an opened paste may come from a cache and be up to a day old."
+            "A paste never changes, so an opened paste may come from a cache and be up to a day old. If the cache does not answer, the paste must still open."
           ]
         }
       ]
@@ -113,6 +114,82 @@
       ]
     },
     {
+      "id": "endpoints",
+      "title": "Endpoints",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "Two endpoints. Requests and responses are JSON. Each success is status 200."
+        },
+        {
+          "t": "p",
+          "x": "`POST /pastes` saves a paste. The field is in the request body."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Field",
+            "Type",
+            "Meaning"
+          ],
+          "rows": [
+            [
+              "`body`",
+              "str",
+              "The text to save. At most 10,000 characters and not empty. It comes back exactly as written: spaces, tabs, blank lines and non-English letters are kept, and a text of only spaces is a paste."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"id\": str }`: the short id to share. No two pastes ever get the same id."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`empty_body`",
+              "400",
+              "The `body` is the empty string. Nothing is stored."
+            ],
+            [
+              "`too_large`",
+              "413",
+              "The `body` is longer than 10,000 characters. Nothing is stored. A text of exactly 10,000 characters is saved."
+            ]
+          ]
+        },
+        {
+          "t": "p",
+          "x": "`GET /pastes/{id}` opens a paste. `id` is in the path: the id from the create."
+        },
+        {
+          "t": "p",
+          "x": "The response is `{ \"id\": str, \"body\": str }`: the id that was asked for and the text, exactly as it was saved."
+        },
+        {
+          "t": "table",
+          "columns": [
+            "Error",
+            "Status",
+            "When"
+          ],
+          "rows": [
+            [
+              "`not_found`",
+              "404",
+              "No paste was ever made with this id."
+            ]
+          ]
+        }
+      ]
+    },
+    {
       "id": "hints",
       "title": "Hints",
       "blocks": [
@@ -122,7 +199,9 @@
             "A paste is 10 KB. How many of the day's hot pastes fit in your cache? A cache that holds a fifth of them misses four opens in five.",
             "What happens to the database when most opens miss the cache, and how much does it take at 3 x the peak?",
             "A paste never changes, so the cache may keep it for a long time. Where is the paste kept for good, if the cache can be emptied?",
-            "Short random ids can repeat. What makes an id that cannot, even when two servers make one at the same moment?"
+            "Short random ids can repeat. What makes an id that cannot, even when two servers make one at the same moment?",
+            "The cache can time out or be down. Where does an open find the paste then, and does a create still work?",
+            "Where is the size checked: before the paste is written, or after?"
           ]
         }
       ]
