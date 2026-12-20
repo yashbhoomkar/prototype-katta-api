@@ -4,11 +4,25 @@
 # How the engine uses it: for a limit with `scope: unit`, capacity of a part = the value here x the number of units the
 # reader gave that part (22-HLD-JUDGE-PLAN.md section 5). Demand above that capacity is dropped as the part passes 100 % busy.
 # What `scope` means: `unit` scales with the part's unit count (the default); `account` is one limit per cloud account and
-# Region, shared by all parts of that kind; `namespace` is one limit per namespace, shared by the parts in it. `account` and
-# `namespace` limits cap the total across all parts that share them. `part` (a fixed ceiling per part that does not grow
-# with units: payload sizes, timeouts, max counts) and `pop` (per point of presence) are fixed ceilings, never multiplied.
-# What `shared_pool` means (optional): the quota is one budget shared across kinds; the engine sums the demand of every limit
-# with the same pool id against the lowest value among them.
+# Region, shared by all parts of that kind; `namespace` is one limit per namespace, shared by the parts in it. A drawing is one
+# account, one Region and one namespace (decision of api #125, H3), so `account` and `namespace` limits cap the total across all
+# parts that share them. `part` (a fixed ceiling per part that does not grow with units: payload sizes, timeouts, max counts)
+# and `pop` (per point of presence) are fixed ceilings, never multiplied.
+# What `shared_pool` means (optional): the quota is one budget shared across kinds. Limits with the same pool id and the same
+# `pool_budget` (optional, default `rate`) draw from one budget whose value is the lowest among them. A pool may hold more than
+# one budget when its members are measured differently: AWS's throttle is a rate (requests/s) and a burst bucket (requests),
+# so the bucket says `pool_budget: burst` and is compared with a surge, never with the rate. Members of one budget must share
+# a unit of measure (the load/ lookup refuses a pool that mixes units inside one budget).
+# What `scales_with` means (optional, only with `scope: unit`): which size of the part multiplies the value. Left out, the kind's
+# `units_from` decides. `replicas` is 1 + the part's replicas (every replica adds a full copy), `partitions` is the part's
+# `shards` (a partition holds a slice of the data), `units` is the same as leaving it out. Search is the case that needs it: an
+# Azure search unit is one replica x one partition, replicas add queries/s and partitions add storage.
+# What `units_from` means (every kind has one, load/ reads it): how a part's sizes become the number of units it has. `one` is
+# 1 whatever the reader sets; `copies`, `nodes` and `shards` are that size (1 when left out); `one_plus_replicas` is 1 + replicas
+# (a primary and its read replicas, each node a unit); `search_units` is (1 + replicas) x shards. `canvas_kind` is the canvas
+# component the row describes, `role` its name in hld.yaml's work rows (null: none), `route` is front, code or callee (see route/).
+# Limits that count things (max_units, max_schedules) are checked against the SUM of the same count over all parts sharing the
+# budget, not against one part (the caps check, phase H6).
 # What "estimate: true" means: the cloud docs give a range, a soft (adjustable) quota, a figure that is not
 # stated for the default, or no figure at all. The value is then the judge's own derivation, written in
 # `basis`, and the verdict text must show it as an estimate and never as a documented limit.
@@ -20,6 +34,11 @@ kinds:
     # Why: DNS is the entry point that turns a name into the first part of the design; its unit is one
     # hosted zone because every cloud meters records and zones, not query throughput.
     unit: "one hosted zone (public authoritative DNS zone) for one domain"
+    # Why: a name lookup comes before the first part, so it forwards every request and does no work of its own.
+    canvas_kind: dns
+    role: null
+    route: front
+    units_from: one
     services:
       aws:   { name: "Amazon Route 53 (public hosted zone)", docs: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/Welcome.html" }
       azure: { name: "Azure DNS (public DNS zone)", docs: "https://learn.microsoft.com/en-us/azure/dns/dns-overview" }
@@ -71,6 +90,11 @@ kinds:
     # Why: the WAF sits in front of the entry part and inspects every request; its unit is one rule set
     # (web ACL / policy) because the clouds meter rules and request rate per rule set, not per node.
     unit: "one web application firewall policy attached to one entry part"
+    # Why: the firewall is inline, so every request passes through it on the way to the servers.
+    canvas_kind: waf
+    role: null
+    route: front
+    units_from: one
     services:
       aws:   { name: "AWS WAF (web ACL)", docs: "https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html" }
       azure: { name: "Azure Web Application Firewall on Application Gateway / Front Door", docs: "https://learn.microsoft.com/en-us/azure/web-application-firewall/overview" }
@@ -122,6 +146,11 @@ kinds:
     # scale theirs automatically and publish no per-node figure, while Azure Application Gateway v2 documents
     # what one instance carries, which gives the only firm per-unit numbers.
     unit: "one managed layer-7 load balancer node (Azure: one Application Gateway v2 instance, 10 capacity units)"
+    # Why: it spreads requests over the servers that serve the endpoint; the reader sizes it in nodes.
+    canvas_kind: load-balancer
+    role: null
+    route: front
+    units_from: nodes
     services:
       aws:   { name: "Application Load Balancer", docs: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html" }
       azure: { name: "Azure Application Gateway v2", docs: "https://learn.microsoft.com/en-us/azure/application-gateway/overview" }
@@ -203,6 +232,8 @@ kinds:
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway request timeout: maximum 4 minutes to an external backend, 24 hours to a private backend." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html", read_on: "2026-12-20", says: "Idle timeout default 60 seconds; valid range 1 through 4000 seconds." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/configuration-http-settings", read_on: "2026-12-20", says: "Request timeout: how long Application Gateway waits for a response from the backend server; the default is 20 seconds (range 1 to 240 seconds for an external backend)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/backend-service", read_on: "2026-12-20", says: "Backend service timeout: the default value is 30 seconds; for external Application Load Balancers it is a request and response timeout for HTTP(S) traffic." }
       - name: max_request_header_kb
         # Why: oversize cookies or tokens are rejected at the balancer before any server sees them.
         value: 60
@@ -217,6 +248,11 @@ kinds:
     # Why: the gateway is the managed front door for APIs (auth, throttling, size limits); its unit is one gateway
     # (account and region) because the clouds meter request rate per account or project, not per node.
     unit: "one managed API gateway (one account or project in one region)"
+    # Why: a managed gateway is one service per account and Region, not something the reader adds copies of.
+    canvas_kind: api-gateway
+    role: null
+    route: front
+    units_from: one
     services:
       aws:   { name: "Amazon API Gateway (REST and HTTP APIs)", docs: "https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html" }
       azure: { name: "Azure API Management", docs: "https://learn.microsoft.com/en-us/azure/api-management/api-management-key-concepts" }
@@ -237,7 +273,12 @@ kinds:
         # Why: a sudden spike is absorbed by the token bucket only up to this size, then requests get HTTP 429.
         value: 5000
         unit: "requests"
+        # Why in the pool (api #125, point 7): the bucket is the account-wide AWS throttle's second number, shared with
+        # requests_per_second above and the realtime gateway's account_requests_per_second. Its unit is "requests", not
+        # "requests/s", so it is its own budget in the pool and is compared with the surge a burst test adds, never with the rate.
         scope: account
+        shared_pool: aws_api_gateway_account
+        pool_budget: burst
         estimate: true
         basis: "AWS token bucket capacity 5,000 requests; the burst quota is set by the service team and cannot be changed by the customer. Other clouds state no burst figure."
         sources:
@@ -291,6 +332,11 @@ kinds:
     # (one cache configuration in front of one origin) because every cloud meters requests and bandwidth per
     # distribution or profile, not per edge node.
     unit: "one CDN distribution (one cache configuration with one origin and its edge cache)"
+    # Why: a CDN answers some requests itself and forwards the rest (the miss share); copies keep it from being a single point of failure (21 section 13, row 24).
+    canvas_kind: cdn
+    role: cdn
+    route: front
+    units_from: copies
     services:
       aws:   { name: "Amazon CloudFront (distribution)", docs: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Introduction.html" }
       azure: { name: "Azure Front Door Standard/Premium (profile endpoint)", docs: "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview" }
@@ -348,6 +394,7 @@ kinds:
         sources:
           - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Response timeout per origin: 1-120 seconds (a higher quota can be requested)." }
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door maximum origin timeout 16-240 seconds; after forwarding, Front Door waits 60 seconds for the first packet by default." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesOrigin.html", read_on: "2026-12-20", says: "Response and keep-alive timeout quotas: for response timeout, the default is 30 seconds; for keep-alive timeout, the default is 5 seconds." }
       - name: max_url_length_bytes
         # Why: URLs with long query strings (filters, tokens in the path) beyond this are rejected at the edge.
         value: 8192
@@ -373,6 +420,11 @@ kinds:
     # instance running the handler) because AWS states a per-environment request rate and all three clouds scale
     # by adding environments, so capacity = environments x rate and the scaling ceiling caps the unit count.
     unit: "one warm execution environment (AWS Lambda execution environment, Azure Functions instance, Cloud Run functions instance) serving the handler"
+    # Why: a function runs endpoint code and may be named in a Serves list; its unit is one warm environment, counted in copies.
+    canvas_kind: function
+    role: function
+    route: code
+    units_from: copies
     services:
       aws:   { name: "AWS Lambda", docs: "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html" }
       azure: { name: "Azure Functions (Flex Consumption plan; Consumption noted where it differs)", docs: "https://learn.microsoft.com/en-us/azure/azure-functions/functions-overview" }
@@ -399,6 +451,18 @@ kinds:
         basis: "Soft quotas that differ in scope: Cloud Run functions 2nd gen defaults to 100 instances for HTTP functions (increasable to 1,000); Azure Flex Consumption allows up to 1,000 instances per app but a default regional quota of 250 cores (250 instances at the 2,048 MB size); AWS Lambda defaults to 1,000 concurrent executions per Region for the account. The lowest default (Google) is used, and since all are adjustable it is an estimate."
         sources:
           - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen max instances: default 100 for HTTP functions, can be increased to 1,000." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-20", says: "Scale-out instances (max) 1,000 on Flex Consumption, 200 on Consumption; default regional quota for all Flex Consumption instances is 250 cores (512,000 MB)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Concurrent executions: 1,000 default per Region (can be increased); new AWS accounts have reduced concurrency quotas." }
+      - name: account_max_environments
+        # Why: every function in the design draws from one account-wide pool of concurrent environments, so ten functions that
+        # each stay under max_environments can still starve each other; the engine sums the environments of all function parts
+        # against this value (api #125, point 2). A drawing is one account and Region.
+        value: 250
+        unit: "concurrent execution environments per account and Region, all functions together"
+        scope: account
+        estimate: true
+        basis: "Account-wide figures differ: AWS Lambda defaults to 1,000 concurrent executions per Region for the account; Azure Flex Consumption has a default regional quota of 250 cores (512,000 MB) for all its instances, which is 250 instances at the 2,048 MB size; Cloud Run functions caps instances per function (100 by default) and states no total here. The lowest figure, Azure's 250, is used. All are adjustable and the Azure one depends on the memory size, so an estimate."
+        sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-20", says: "Scale-out instances (max) 1,000 on Flex Consumption, 200 on Consumption; default regional quota for all Flex Consumption instances is 250 cores (512,000 MB)." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Concurrent executions: 1,000 default per Region (can be increased); new AWS accounts have reduced concurrency quotas." }
       - name: max_timeout_s
@@ -461,6 +525,11 @@ kinds:
     # virtual machine, so the unit is one fixed instance shape and the judge derives its rate from the CPU it has.
     # No local disk by default: data a server must keep goes to a store part.
     unit: "one general-purpose instance of 2 vCPU and 8 GiB (AWS m6i.large, Azure Standard_D2s_v5, Google Cloud n2-standard-2)"
+    # Why: a server runs endpoint code and has the Serves list; its unit is one instance, counted in copies.
+    canvas_kind: server
+    role: server
+    route: code
+    units_from: copies
     services:
       aws:   { name: "Amazon EC2 (m6i.large)", docs: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html" }
       azure: { name: "Azure Virtual Machines (Standard_D2s_v5)", docs: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series" }
@@ -528,6 +597,11 @@ kinds:
     # it uses the same instance shape as a server so the two kinds are compared on equal hardware, and its rate is
     # messages/s because no request arrives from a caller.
     unit: "one general-purpose instance of 2 vCPU and 8 GiB (AWS m6i.large, Azure Standard_D2s_v5, Google Cloud n2-standard-2) running the message handler"
+    # Why: a worker does work handed to it (a queue message), never an endpoint, so it has no Serves list.
+    canvas_kind: worker
+    role: worker
+    route: callee
+    units_from: copies
     services:
       aws:   { name: "Amazon EC2 (m6i.large)", docs: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html" }
       azure: { name: "Azure Virtual Machines (Standard_D2s_v5)", docs: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series" }
@@ -595,16 +669,22 @@ kinds:
     # schedule count and firing rate per region. Azure retired its own Scheduler service in favour of Logic Apps, so
     # the Azure row uses the Logic Apps Recurrence trigger.
     unit: "one regional scheduler holding the design's schedules (AWS account Region, Azure subscription Region, Google Cloud project location)"
+    # Why: a scheduler starts work on a clock, not on a caller request, so no endpoint costs name it.
+    canvas_kind: scheduler
+    role: null
+    route: callee
+    units_from: one
     services:
       aws:   { name: "Amazon EventBridge Scheduler", docs: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html" }
       azure: { name: "Azure Logic Apps (Consumption, Recurrence trigger)", docs: "https://learn.microsoft.com/en-us/azure/logic-apps/concepts-schedule-automated-recurring-tasks-workflows" }
       gcp:   { name: "Cloud Scheduler", docs: "https://cloud.google.com/scheduler/docs/overview" }
     limits:
       - name: max_schedules
+        # Scope: the quota is per account (subscription, project) and Region, so every scheduler part in the design shares it (api #125).
         # Why: a design that gives every user or tenant its own schedule (per-user reminders) hits this count first.
         value: 1000
         unit: "schedules per region"
-        scope: part
+        scope: account
         estimate: true
         basis: "Azure Logic Apps Consumption allows 1,000 workflows per region per subscription and one workflow carries the Recurrence trigger, so it is the lowest; Google Cloud Scheduler defaults to 5,000 jobs per region and AWS EventBridge Scheduler to 10,000,000 schedules per Region. All three are adjustable, so an estimate."
         sources:
@@ -612,11 +692,12 @@ kinds:
           - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "Number of jobs: 5,000 per region (adjustable)." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "Number of schedules: 10,000,000 per Region (adjustable to billions)." }
       - name: invocations_per_second
+        # Scope: the throttle is per account and Region, so two scheduler parts share it instead of doubling it (api #125).
         # Why: schedules that all fire at the same minute (midnight batches) are delivered no faster than this, so a
         # design with many same-time schedules sees delayed starts.
         value: 166
         unit: "scheduled runs started per second per region"
-        scope: unit
+        scope: account
         estimate: true
         basis: "AWS documents an invocation throttle of 1,000 TPS per Region (adjustable; excess invocations are delayed, not lost). Azure Logic Apps Consumption documents 100,000 action executions per 5-minute rolling interval (300,000 in high throughput mode); a recurrence-triggered Logic Apps run counts the trigger plus at least one action, so 100,000 / 300 s / 2 = about 166 runs/s, and it is the lowest. Google Cloud Scheduler states no firing-rate figure on its quotas page. Soft quotas and a derivation, so an estimate."
         sources:
@@ -624,10 +705,11 @@ kinds:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Action executions per 5-minute rolling interval: default 100,000; high throughput mode 300,000 (multitenant)." }
           - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "The page lists only API request quotas, jobs per region and payload size; no firing-rate quota." }
       - name: schedule_changes_per_second
+        # Scope: the API request quota is per account and Region, shared by every scheduler part (api #125).
         # Why: designs that create or edit schedules at run time (one per sign-up) are throttled by the write rate of the API.
         value: 8
         unit: "schedule create/update requests per second"
-        scope: part
+        scope: account
         estimate: true
         basis: "Google Cloud Scheduler defaults to 500 write API requests per minute per project (500 / 60 = about 8 per second, adjustable); AWS EventBridge Scheduler defaults to 5,000 CreateSchedule requests/s in primary Regions (250 in others, adjustable). Azure figure was not read. Lowest default used, a soft quota, so an estimate."
         sources:
@@ -660,6 +742,11 @@ kinds:
     # gateway unit of 1,000 concurrent connections because Azure Web PubSub sells exactly that unit, while AWS API
     # Gateway WebSocket APIs scale on their own and bound connections only by the rate of new connections.
     unit: "one gateway unit serving up to 1,000 concurrent WebSocket connections (Azure Web PubSub: one unit; AWS: 1,000 of the connections the API can hold)"
+    # Why: it holds client connections open, which is not a per-request cost, so it has no cost role; units are its gateway units.
+    canvas_kind: realtime-gateway
+    role: null
+    route: callee
+    units_from: nodes
     services:
       aws:   { name: "Amazon API Gateway (WebSocket APIs)", docs: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-overview.html" }
       azure: { name: "Azure Web PubSub (Standard tier)", docs: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/overview" }
@@ -765,6 +852,11 @@ kinds:
     # queries/s, so the judge derives query rates from the CPU the shape has and checks them against the documented
     # connection, storage and replica ceilings.
     unit: "one PostgreSQL primary or one read replica of 2 vCPU and 8 GiB (AWS RDS db.m7g.large, Azure General Purpose D2ds_v5, Cloud SQL Enterprise 2 vCPU / 8 GB), single-AZ, general-purpose SSD storage"
+    # Why: reads spread over the primary and every read replica; `replicas` counts the extra nodes, so units = 1 + replicas.
+    canvas_kind: sql-database
+    role: db
+    route: callee
+    units_from: one_plus_replicas
     services:
       aws:   { name: "Amazon RDS for PostgreSQL (Aurora PostgreSQL has the same shape; RDS figures are used)", docs: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html" }
       azure: { name: "Azure Database for PostgreSQL flexible server", docs: "https://learn.microsoft.com/en-us/azure/postgresql/overview" }
@@ -847,6 +939,11 @@ kinds:
     # Cosmos DB physical partition (10,000 RU/s, where 1 RU = one point read of a 1 KB item), Google Cloud one
     # Bigtable node (rows of 1 KB, key-value access by row key). Item sizes are taken as 1 KB for the mapping.
     unit: "one partition of a table (DynamoDB partition, Cosmos DB for NoSQL physical partition of 10,000 RU/s, Bigtable node), items of about 1 KB"
+    # Why: a table scales by partitions, and the reader's `shards` is the partition count.
+    canvas_kind: key-value-store
+    role: db
+    route: callee
+    units_from: shards
     services:
       aws:   { name: "Amazon DynamoDB", docs: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html" }
       azure: { name: "Azure Cosmos DB for NoSQL (provisioned throughput, point reads and writes by id and partition key)", docs: "https://learn.microsoft.com/en-us/azure/cosmos-db/introduction" }
@@ -926,7 +1023,12 @@ kinds:
     # cluster while Firestore is serverless and has no nodes, so only database-level figures exist on all three.
     # The Azure row is Azure DocumentDB (the MongoDB-compatible service formerly named Azure Cosmos DB for MongoDB
     # vCore); the request-unit Cosmos DB for MongoDB is the key_value_store model and is not used here.
-    unit: "one database: a MongoDB-compatible cluster with one primary node of the 2 vCPU class (Amazon DocumentDB db.r6g.large with 16 GiB, Azure DocumentDB entry production tier) or one Firestore database (serverless, no nodes)"
+    unit: "one node of a MongoDB-compatible cluster, a primary or a read replica, of the 2 vCPU class (Amazon DocumentDB db.r6g.large with 16 GiB, Azure DocumentDB entry production tier); Firestore is serverless and has no nodes, so it is treated as one node"
+    # Why: as in sql_database, a unit is one node (primary or replica), so units = 1 + replicas (api #125, point 5).
+    canvas_kind: document-database
+    role: db
+    route: callee
+    units_from: one_plus_replicas
     services:
       aws:   { name: "Amazon DocumentDB (with MongoDB compatibility), instance-based cluster", docs: "https://docs.aws.amazon.com/documentdb/latest/developerguide/what-is.html" }
       azure: { name: "Azure DocumentDB (MongoDB-compatible)", docs: "https://learn.microsoft.com/en-us/azure/documentdb/limitations" }
@@ -958,7 +1060,7 @@ kinds:
         # Why: the engine needs the read rate one node sustains at 100 % busy; none of the three clouds publishes it
         # because queries differ too much, so a design that sends too many reads to one primary fails for a stated reason.
         value: 4000
-        unit: "reads by _id or indexed field/s per primary node, working set in memory"
+        unit: "reads by _id or indexed field/s per node (primary or replica), working set in memory"
         scope: unit
         estimate: true
         basis: "Derived, not documented. 2 vCPU give 2,000 CPU-ms per second; reading one document by key (parse, index lookup, BSON encode, network) costs about 0.5 ms of CPU, a little more than a relational row read because the whole document is returned; 2,000 / 0.5 = 4,000 reads/s at 100 % busy. Firestore is serverless and the quotas page gives no per-database read rate."
@@ -1024,6 +1126,11 @@ kinds:
     # Mapping across clouds: Amazon Keyspaces partition (3,000 read units and 1,000 write units per second), Azure
     # Cosmos DB for Apache Cassandra physical partition (10,000 RU/s), Google Cloud one Bigtable node (rows of 1 KB).
     unit: "one partition of a table (Amazon Keyspaces partition, Cosmos DB for Apache Cassandra physical partition of 10,000 RU/s, Bigtable node), rows of about 1 KB"
+    # Why: as in key_value_store, a unit is one partition and `shards` is their count.
+    canvas_kind: wide-column-database
+    role: db
+    route: callee
+    units_from: shards
     services:
       aws:   { name: "Amazon Keyspaces (for Apache Cassandra)", docs: "https://docs.aws.amazon.com/keyspaces/latest/devguide/what-is-keyspaces.html" }
       azure: { name: "Azure Cosmos DB for Apache Cassandra (provisioned throughput)", docs: "https://learn.microsoft.com/en-us/azure/cosmos-db/cassandra/introduction" }
@@ -1123,6 +1230,11 @@ kinds:
     # stated size because all three clouds sell Redis-compatible nodes by memory size and none publishes
     # operations/s, so the judge derives the rate from how Redis executes commands on one thread.
     unit: "one Redis-compatible node with about 6 GB of memory (Amazon ElastiCache cache.m7g.large 6.38 GiB with Valkey or Redis OSS, Azure Managed Redis Balanced 6 GB, Memorystore for Redis 6 GB instance), no sharding"
+    # Why: a cache cluster is sized in nodes.
+    canvas_kind: cache
+    role: cache
+    route: callee
+    units_from: nodes
     services:
       aws:   { name: "Amazon ElastiCache (Valkey or Redis OSS)", docs: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html" }
       azure: { name: "Azure Managed Redis (successor of Azure Cache for Redis)", docs: "https://learn.microsoft.com/en-us/azure/redis/overview" }
@@ -1191,6 +1303,11 @@ kinds:
     # Google Cloud has no dedicated queue service with those semantics, so a Pub/Sub topic with one pull
     # subscription stands in (acknowledgement deadline = visibility timeout).
     unit: "one queue with competing consumers (Amazon SQS standard queue, Azure Service Bus Standard-tier queue, Google Cloud Pub/Sub topic with one pull subscription)"
+    # Why: a queue is one managed service whose limit is shared by namespace, not multiplied by anything the reader sets.
+    canvas_kind: queue
+    role: queue
+    route: callee
+    units_from: one
     services:
       aws:   { name: "Amazon SQS (standard queue)", docs: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html" }
       azure: { name: "Azure Service Bus queue (Standard tier; Premium noted where it differs)", docs: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview" }
@@ -1282,6 +1399,11 @@ kinds:
     # analytics) without the publisher knowing them; its unit is one topic because every cloud meters subscriptions,
     # message size and publish rate per topic or per account, and delivery to each subscriber is a separate copy.
     unit: "one topic with its subscriptions (Amazon SNS standard topic, Azure Service Bus Standard-tier topic, Google Cloud Pub/Sub topic)"
+    # Why: a topic is one managed service whose limit is shared by namespace, not multiplied by anything the reader sets.
+    canvas_kind: pubsub
+    role: topic
+    route: callee
+    units_from: one
     services:
       aws:   { name: "Amazon SNS (standard topic)", docs: "https://docs.aws.amazon.com/sns/latest/dg/welcome.html" }
       azure: { name: "Azure Service Bus topic with subscriptions (Standard tier; Event Grid is the event-routing alternative and is not used)", docs: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-queues-topics-subscriptions" }
@@ -1291,8 +1413,13 @@ kinds:
         # Why: the publish rate is capped per account or namespace, and above it publishes are throttled, so a design
         # with a bursty publisher must stay under it or buffer in front of the topic.
         value: 300
-        unit: "messages published/s (SNS per account per Region; Service Bus per namespace)"
-        scope: account
+        unit: "messages/s (send, receive and delete each counted)"
+        # Why namespace and pool (api #125, point 3): on Azure a topic and a queue in one Service Bus namespace draw from the same
+        # 1,000 operations/s, so a design with both must not get the budget twice. The unit text equals the queue's, because
+        # pool members of one budget must be measured alike: messages/s here and in the queue's messages_per_second. SNS (300/s per
+        # account) is lower than the queue's 333, so the budget's value is 300.
+        scope: namespace
+        shared_pool: azure_service_bus_namespace
         estimate: true
         basis: "Amazon SNS defaults to 300 messages/s for standard topics in most Regions, 1,500 in eight larger Regions, 9,000 in US West (Oregon) and Europe (Ireland) and 30,000 in US East (N. Virginia), all adjustable. Azure Service Bus Standard documents 1,000 operations/s per namespace. Pub/Sub allows 200 MB/s to 4 GB/s of publish throughput per Region. The lowest default (SNS in a smaller Region) is used, and it varies by Region and is adjustable, so an estimate."
         sources:
@@ -1351,6 +1478,11 @@ kinds:
     # Event Hubs as a throughput unit with the same figures, so capacity = units x rate. Google Cloud Pub/Sub has no
     # unit: it scales by itself up to a regional quota, so only its limits (message size, retention) are compared.
     unit: "one unit of 1 MB/s write capacity: one Kinesis Data Streams provisioned shard, one Azure Event Hubs Standard-tier throughput unit (TU); Google Cloud Pub/Sub has no unit"
+    # Why: a stream scales by shards (throughput units), and `shards` is their count.
+    canvas_kind: event-stream
+    role: stream
+    route: callee
+    units_from: shards
     services:
       aws:   { name: "Amazon Kinesis Data Streams (provisioned mode, per shard)", docs: "https://docs.aws.amazon.com/streams/latest/dev/introduction.html" }
       azure: { name: "Azure Event Hubs (Standard tier, per throughput unit)", docs: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about" }
@@ -1435,11 +1567,12 @@ kinds:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Number of partitions per event hub: Basic 32, Standard 32, Premium 100, Dedicated 1,024." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "Provisioned mode: no upper limit on the number of shards; default shard quota 20,000 per account in three large Regions and 1,000 or 6,000 elsewhere." }
       - name: max_units
+        # Scope: Event Hubs caps throughput units per namespace, so all stream parts in the design share it (api #125).
         # Why: the scaling ceiling of one namespace or account; a stream that needs more write capacity must be split
         # over several namespaces or ask for a higher quota.
         value: 40
         unit: "units (throughput units) per namespace, so 40 MB/s write"
-        scope: part
+        scope: namespace
         estimate: false
         basis: "Event Hubs Standard allows at most 40 throughput units per namespace (Premium 16 processing units, Dedicated 10 capacity units). Kinesis allows 1,000 to 20,000 shards per account by default (adjustable), higher than Event Hubs. Event Hubs Standard is the lowest."
         sources:
@@ -1462,6 +1595,11 @@ kinds:
     # state request rates per key prefix or per bucket and a new bucket starts at its initial rate and then scales
     # (S3 and Azure Blob scale per partitioned prefix, Cloud Storage per bucket), so the lowest initial rate is used.
     unit: "one bucket (S3 bucket, Azure Blob container, Cloud Storage bucket) with keys on one prefix and no ramp-up yet"
+    # Why: a bucket scales by itself and is not sized by the reader.
+    canvas_kind: object-storage
+    role: object_store
+    route: callee
+    units_from: one
     services:
       aws:   { name: "Amazon S3 (standard storage class)", docs: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html" }
       azure: { name: "Azure Blob Storage (standard general-purpose v2 account, hot tier)", docs: "https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction" }
@@ -1532,6 +1670,11 @@ kinds:
     # An Azure search unit is replicas x partitions: replicas raise queries/s, partitions raise storage and the
     # document count, so each throughput or storage row says which of the two it scales with (`scales_with`).
     unit: "one data node of about 2 vCPU and 16 GiB (OpenSearch r7g.large.search) or one search unit (Azure AI Search S1, one replica times one partition); the Google managed service has no node unit"
+    # Why: a search unit is one replica times one partition, so units = (1 + replicas) x shards; rows with `scales_with` use one factor only.
+    canvas_kind: search-engine
+    role: search
+    route: callee
+    units_from: search_units
     services:
       aws:   { name: "Amazon OpenSearch Service (managed domain)", docs: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html" }
       azure: { name: "Azure AI Search (Standard S1, dedicated pricing model)", docs: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity" }
