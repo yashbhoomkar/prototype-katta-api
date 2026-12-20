@@ -1,0 +1,83 @@
+# Test fixture: the smallest valid problem.yaml (two endpoints). Why it exists: the schema checker's tests copy it and
+# break exactly one thing per test, so each error message is proven to come from that one change.
+version: 1
+slug: tiny
+title: Tiny notes
+difficulty: easy
+story: |
+  A **notes app**. Customers read their notes on a phone, and an admin tool creates them.
+callers:
+  - id: phone
+    name: Customer's phone
+  - id: admin_tool
+    name: Admin tool
+endpoints:
+  - title: Read a note
+    method: GET
+    path: /notes/{id}
+    called_by: [phone]
+    traffic_share: 0.9
+    target: { p99_ms: 100 }
+    request:
+      path_params:
+        id: { type: string, min_length: 4, max_length: 16, pattern: "^[A-Za-z0-9]+$" }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          id: { type: string }
+          text: { type: string, max_length: 1000 }
+          tags: { type: list, items: { type: string }, max_items: 10, optional: true }
+    errors:
+      - { status: 404, code: not_found, when: no note has this id }
+    examples:
+      - name: an existing note
+        request: { path: { id: abc123 } }
+        response: { status: 200, body: { id: abc123, text: hello } }
+      - name: an unknown note
+        request: { path: { id: zzzz99 } }
+        response: { status: 404, body: { error: not_found } }
+    safe_to_retry: true
+    rules: []
+    work_per_request:
+      - one lookup by id
+  - title: Create a note
+    method: POST
+    path: /notes
+    called_by: [phone, admin_tool]
+    traffic_share: 0.1
+    target: { p99_ms: 300 }
+    request:
+      body:
+        type: object
+        fields:
+          text: { type: string, min_length: 1, max_length: 1000 }
+          pinned: { type: boolean, optional: true }
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          id: { type: string }
+    errors:
+      - { status: 400, code: empty_text, when: the text is empty }
+    examples:
+      - request: { body: { text: buy milk } }
+        response: { status: 201, body: { id: abc123 } }
+    safe_to_retry: false
+    rules:
+      - a retried create makes a second note
+    work_per_request:
+      - one write of the note
+traffic:
+  peak_rps: 1000
+data:
+  horizon_days: 365
+  entities:
+    - { name: notes, record_bytes: 500, initial_records: 0, growth_per_day: 10000 }
+key_skew: { top_fraction: 0.01, top_share: 0.5 }
+targets: { max_error_rate: 0.01, recover_within_s: 30 }
+caps: { copies: 10, replicas: 3, nodes: 5, shards: 4 }
+rules:
+  - a note id is never reused

@@ -1,0 +1,77 @@
+# Wrong design: 12 servers, not enough for the peak.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
+# database). To be confirmed with the owner in phase H3, when the loader reads zones.
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: 4 servers a zone is 12 in all, 2,400 requests a second, but
+  the peak is 3,960 (165 % busy). Must fail the peak, the speed target, rush hour and headroom.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G06, H-G07, H-G08, H-G09]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of GET /links/{code}.
+  - id: phone
+    kind: client
+    name: Customer's phone
+    caller: customer
+  # The caller of POST /links.
+  - id: marketing
+    kind: client
+    name: Marketing tool
+    caller: marketing
+  # The one entry; three nodes so that losing one still leaves 20,000 requests a second (one node does 10,000).
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes: { nodes: 3 }
+  # Too few servers: the flaw. 4 copies in zone a.
+  - id: api_a
+    kind: server
+    name: API servers (zone a)
+    zone: zone-a
+    sizes: { copies: 4 }
+    serves: ["GET /links/{code}", "POST /links"]
+  # Too few servers: the flaw. 4 copies in zone b.
+  - id: api_b
+    kind: server
+    name: API servers (zone b)
+    zone: zone-b
+    sizes: { copies: 4 }
+    serves: ["GET /links/{code}", "POST /links"]
+  # Too few servers: the flaw. 4 copies in zone c.
+  - id: api_c
+    kind: server
+    name: API servers (zone c)
+    zone: zone-c
+    sizes: { copies: 4 }
+    serves: ["GET /links/{code}", "POST /links"]
+  # Holds the hot links; three nodes so that one lost node leaves two.
+  - id: cache
+    kind: cache
+    name: Link cache
+    zone: null
+    sizes: { nodes: 3 }
+  # The durable store of links, regional so it has copies in every zone; 4 partitions do 12,000 reads a second if the cache is empty.
+  - id: store
+    kind: key-value-store
+    name: Links table
+    zone: null
+    sizes: { shards: 4 }
+# The drawing of design A.
+arrows:
+  - { from: phone, to: lb }
+  - { from: marketing, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

@@ -1,0 +1,1759 @@
+# Why this file exists: the HLD judge needs one honest, sourced number for what a single unit of each
+# component can do, so a design that overloads a part fails for a reason a reader can check (D14).
+# It is the HLD judge's own copy: the LLD judge keeps its own capacity file and the two are never shared.
+# How the engine uses it: for a limit with `scope: unit`, capacity of a part = the value here x the number of units the
+# reader gave that part (22-HLD-JUDGE-PLAN.md section 5). Demand above that capacity is dropped as the part passes 100 % busy.
+# What `scope` means: `unit` scales with the part's unit count (the default); `account` is one limit per cloud account and
+# Region, shared by all parts of that kind; `namespace` is one limit per namespace, shared by the parts in it. A drawing is one
+# account, one Region and one namespace (decision of api #125, H3), so `account` and `namespace` limits cap the total across all
+# parts that share them. `part` (a fixed ceiling per part that does not grow with units: payload sizes, timeouts, max counts)
+# and `pop` (per point of presence) are fixed ceilings, never multiplied.
+# What `shared_pool` means (optional): the quota is one budget shared across kinds. Limits with the same pool id and the same
+# `pool_budget` (optional, default `rate`) draw from one budget whose value is the lowest among them. A pool may hold more than
+# one budget when its members are measured differently: AWS's throttle is a rate (requests/s) and a burst bucket (requests),
+# so the bucket says `pool_budget: burst` and is compared with a surge, never with the rate. Members of one budget must share
+# a unit of measure (the load/ lookup refuses a pool that mixes units inside one budget).
+# What `scales_with` means (optional, only with `scope: unit`): which size of the part multiplies the value. Left out, the kind's
+# `units_from` decides. `replicas` is 1 + the part's replicas (every replica adds a full copy), `partitions` is the part's
+# `shards` (a partition holds a slice of the data), `units` is the same as leaving it out. Search is the case that needs it: an
+# Azure search unit is one replica x one partition, replicas add queries/s and partitions add storage.
+# What `units_from` means (every kind has one, load/ reads it): how a part's sizes become the number of units it has. `one` is
+# 1 whatever the reader sets; `copies`, `nodes` and `shards` are that size (1 when left out); `one_plus_replicas` is 1 + replicas
+# (a primary and its read replicas, each node a unit); `search_units` is (1 + replicas) x shards. `canvas_kind` is the canvas
+# component the row describes, `role` its name in hld.yaml's work rows (null: none), `route` is front, code or callee (see route/).
+# Limits that count things (max_units, max_schedules) are checked against the SUM of the same count over all parts sharing the
+# budget, not against one part (the caps check, phase H6).
+# What "estimate: true" means: the cloud docs give a range, a soft (adjustable) quota, a figure that is not
+# stated for the default, or no figure at all. The value is then the judge's own derivation, written in
+# `basis`, and the verdict text must show it as an estimate and never as a documented limit.
+# How values were chosen: the lowest firm default among AWS, Azure and Google Cloud, so a design that
+# works on the weakest of the three also works on the others. Pages were read on the date in `read_on`.
+version: 1
+kinds:
+  dns:
+    # Why: DNS is the entry point that turns a name into the first part of the design; its unit is one
+    # hosted zone because every cloud meters records and zones, not query throughput.
+    unit: "one hosted zone (public authoritative DNS zone) for one domain"
+    # Why: a name lookup comes before the first part, so it forwards every request and does no work of its own.
+    canvas_kind: dns
+    role: null
+    route: front
+    units_from: one
+    services:
+      aws:   { name: "Amazon Route 53 (public hosted zone)", docs: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/Welcome.html" }
+      azure: { name: "Azure DNS (public DNS zone)", docs: "https://learn.microsoft.com/en-us/azure/dns/dns-overview" }
+      gcp:   { name: "Cloud DNS (public managed zone)", docs: "https://cloud.google.com/dns/docs/overview" }
+    limits:
+      - name: records_per_zone
+        # Why: a design with one record per service or per tenant can run out of records before anything else.
+        value: 10000
+        unit: "record sets per zone"
+        scope: part
+        estimate: true
+        basis: "AWS (10,000 records per hosted zone) and Azure (10,000 record sets per public zone) agree and are soft quotas; Google Cloud does not state a default on the quotas page (its sample output shows 10000), so the value is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Records: 10,000 per hosted zone; a higher quota can be requested." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Record sets per public DNS zone: 10,000 (adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/dns/quotas", read_on: "2026-12-20", says: "Resource record sets per managed zone is a quota; default not stated, sample project output shows 10000." }
+      - name: records_per_record_set
+        # Why: round-robin style answers (many IPs behind one name) are capped per record set, lowest cloud wins.
+        value: 20
+        unit: "records per record set"
+        scope: part
+        estimate: true
+        basis: "Azure public zones allow 20 records per record set (adjustable) and are the lowest firm figure; AWS allows 400 and Google Cloud does not state a default."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Records per record set in a public DNS zone: 20 (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Records in a record set: 400 per record set." }
+      - name: zones_per_account
+        # Why: multi-tenant designs that give each tenant a zone hit this account-level cap.
+        value: 250
+        unit: "zones per subscription or account"
+        scope: account
+        estimate: true
+        basis: "Azure default is 250 public zones per subscription (adjustable); AWS starts at 500 hosted zones (adjustable); Google Cloud default not stated. Lowest firm default used, and it is a soft quota."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Public DNS zones per subscription: 250 (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Hosted zones: initial quota of 500 per AWS account, higher quota can be requested." }
+      - name: queries_per_second
+        # Why: DNS answers are cached by resolvers for the record's TTL, so real query load is far below client
+        # request load; the engine needs a ceiling but a design should rarely hit it.
+        value: 10000
+        unit: "queries/s per zone"
+        scope: unit
+        estimate: true
+        basis: "No cloud documents a query-rate limit for public authoritative zones (Google Cloud says there are no quotas for DNS query processing; Route 53 and Azure DNS state none). The only documented figure is Google Cloud's 10,000 queries/s per VPC network per zone (private zones, cannot be raised); it is used as a conservative ceiling."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/dns/quotas", read_on: "2026-12-20", says: "There are no quotas for DNS query processing; maximum query rate per VPC network per zone is 100,000 queries in ten seconds (10,000/s), not increasable." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DNSLimitations.html", read_on: "2026-12-20", says: "Page lists no public-zone query-rate quota (only API request throttling and entity quotas)." }
+  waf:
+    # Why: the WAF sits in front of the entry part and inspects every request; its unit is one rule set
+    # (web ACL / policy) because the clouds meter rules and request rate per rule set, not per node.
+    unit: "one web application firewall policy attached to one entry part"
+    # Why: the firewall is inline, so every request passes through it on the way to the servers.
+    canvas_kind: waf
+    role: null
+    route: front
+    units_from: one
+    services:
+      aws:   { name: "AWS WAF (web ACL)", docs: "https://docs.aws.amazon.com/waf/latest/developerguide/what-is-aws-waf.html" }
+      azure: { name: "Azure Web Application Firewall on Application Gateway / Front Door", docs: "https://learn.microsoft.com/en-us/azure/web-application-firewall/overview" }
+      gcp:   { name: "Google Cloud Armor (security policy)", docs: "https://cloud.google.com/armor/docs/cloud-armor-overview" }
+    limits:
+      - name: requests_per_second
+        # Why: the WAF is inline, so it caps how much traffic the design can accept even when servers are idle.
+        value: 100000
+        unit: "requests/s"
+        scope: unit
+        estimate: true
+        basis: "AWS documents 100,000 requests/s per web ACL (adjustable); Azure Front Door documents 100,000 requests/s per profile. Google Cloud Armor lists 20,000 requests/s per project but says that limit is not enforced, so it is not used as the value. Soft quotas on the lowest firm figure, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum number of requests per second per protection pack (web ACL): 100,000 (default, increase can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door: maximum requests per second per profile 100,000." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/armor/quotas", read_on: "2026-12-20", says: "Requests per second per project, across all backends: 20,000; the page says this limit is not enforced." }
+      - name: body_inspection_kb
+        # Why: bytes beyond this are not inspected, so a large body can carry an attack past the rules; a design that
+        # expects bodies above it must say so in a rule (size limit) instead of trusting the WAF.
+        value: 8
+        unit: "KB of request body inspected"
+        scope: part
+        estimate: false
+        basis: "AWS WAF inspects the first 8 KB of the body by default for ALB and 16 KB for CloudFront and API Gateway; 64 KB is the maximum, which must be configured and is billed, so the lowest documented default, 8 KB, is used. Azure Application Gateway WAF allows 128 KB with CRS 3.1 and older. Google Cloud Armor does not state a figure on its quotas page."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum size of a web request body that can be inspected for ALB, CloudFront, API Gateway ...: 64 KB; default 8 KB for ALB and 16 KB for CloudFront and API Gateway." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway WAF: maximum request size without files 128 KB for V1 or V2 with CRS 3.1 and older." }
+      - name: custom_rules
+        # Why: the rule count bounds how many separate block/allow/rate rules the reader can write in waf.yaml.
+        value: 100
+        unit: "custom rules per policy"
+        scope: part
+        estimate: true
+        basis: "Azure WAF allows 100 custom rules per policy; AWS counts rule cost in capacity units (5,000 per web ACL) instead of a rule count; Google Cloud Armor's rules-per-policy default is not listed on its quotas page. Lowest stated count used."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Maximum WAF custom rules per WAF policy: 100." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum web ACL capacity units (WCUs) per web ACL: 5,000 (fixed)." }
+      - name: rate_based_rules
+        # Why: rate limiting is the usual defence against floods; this caps how many separate limits one policy can hold.
+        value: 10
+        unit: "rate-based rules per policy"
+        scope: part
+        estimate: true
+        basis: "Only AWS states a figure (10 rate-based rules per web ACL, fixed); Azure and Google Cloud figures were not found on the pages read, so the value is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/waf/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum number of rate-based rules per web ACL: 10; minimum request rate for a rate-based rule: 10." }
+  load_balancer:
+    # Why: the balancer spreads requests over servers; its unit is one managed balancer node because AWS and Google
+    # scale theirs automatically and publish no per-node figure, while Azure Application Gateway v2 documents
+    # what one instance carries, which gives the only firm per-unit numbers.
+    unit: "one managed layer-7 load balancer node (Azure: one Application Gateway v2 instance, 10 capacity units)"
+    # Why: it spreads requests over the servers that serve the endpoint; the reader sizes it in nodes.
+    canvas_kind: load-balancer
+    role: null
+    route: front
+    units_from: nodes
+    services:
+      aws:   { name: "Application Load Balancer", docs: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/introduction.html" }
+      azure: { name: "Azure Application Gateway v2", docs: "https://learn.microsoft.com/en-us/azure/application-gateway/overview" }
+      gcp:   { name: "External Application Load Balancer", docs: "https://cloud.google.com/load-balancing/docs/https" }
+    limits:
+      - name: requests_per_second
+        # Why: the engine needs a ceiling per node; none of the three clouds publishes requests/s for a load balancer.
+        value: 10000
+        unit: "requests/s per node"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented. One Azure Standard_v2 instance carries 500 Mbps (62.5 MB/s); at about 6 KB of request plus response bytes per call that is about 10,000 requests/s. AWS ALB and Google Cloud scale automatically and state no requests/s ceiling (Google: maximum QPS depends on request size and configuration)."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "Each instance of Application Gateway Standard_v2 can handle 25,000 persistent connections, 500-Mbps throughput and 10 compute units." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Regional external: no fixed QPS number; maximum QPS depends on the size of the requests and the complexity of the configuration." }
+      - name: throughput_mb_s
+        # Why: large responses saturate bandwidth before the request rate does, so the engine checks both.
+        value: 62.5
+        unit: "MB/s per node (500 Mbps)"
+        scope: unit
+        estimate: true
+        basis: "Only Azure documents a per-instance figure (500 Mbps for Standard_v2 = 62.5 MB/s); AWS and Google Cloud do not."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "Each instance of Application Gateway Standard_v2 can handle ... 500-Mbps throughput." }
+      - name: connections
+        # Why: long-lived clients (keep-alive, streaming) hold connections open; this is how many one node keeps.
+        value: 25000
+        unit: "persistent connections per node"
+        scope: unit
+        estimate: true
+        basis: "Only Azure documents it (2,500 persistent connections per capacity unit, 10 capacity units per instance = 25,000)."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "A single Capacity Unit consists of 2,500 persistent connections; each Standard_v2 instance handles 25,000 persistent connections." }
+      - name: new_connections_per_second
+        # Why: a flood of new TLS connections costs far more than requests on an open connection, so it is a separate limit.
+        value: 500
+        unit: "new TLS connections/s per node"
+        scope: unit
+        estimate: true
+        basis: "Azure: each compute unit handles approximately 50 new connections/s with an RSA 2048-bit certificate; 10 compute units per instance = about 500. The doc says 'approximately', so it is an estimate. AWS and Google Cloud publish no figure."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing", read_on: "2026-12-20", says: "Standard_v2: each compute unit is capable of approximately 50 connections per second with RSA 2048-bit key TLS certificate; an instance has 10 compute units." }
+      - name: max_nodes
+        # Why: the scaling ceiling of one balancer; beyond it the reader needs a second balancer.
+        value: 125
+        unit: "instances per balancer"
+        scope: part
+        estimate: true
+        basis: "Azure Application Gateway v2 allows 125 instances per gateway. AWS ALB and Google Cloud have no instance count a customer sets, so this is the only documented ceiling."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway: instances per gateway V2 SKU 125 (V1 32)." }
+      - name: backend_targets
+        # Why: bounds how many servers one balancer can front, which limits horizontal scaling behind one entry.
+        value: 1000
+        unit: "targets per balancer"
+        scope: part
+        estimate: true
+        basis: "AWS ALB default is 1,000 targets per load balancer (adjustable). Google Cloud counts 50 backends (groups) per backend service, each holding up to thousands of endpoints, so the two are not the same measure; the AWS figure is used and flagged as soft."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html", read_on: "2026-12-20", says: "Targets per Application Load Balancer: 1,000 (adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Backends per backend service: 50 (not configurable); endpoints per GCE_VM_IP_PORT zonal NEG: 10,000." }
+      - name: routing_rules
+        # Why: the reader writes one rule per endpoint; this caps how many endpoints one balancer can route by path.
+        value: 100
+        unit: "routing rules per balancer"
+        scope: part
+        estimate: true
+        basis: "AWS ALB default is 100 rules (excluding default rules), adjustable. Google Cloud allows 1,000 path rules per path matcher; Azure's figure was not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html", read_on: "2026-12-20", says: "Rules per Application Load Balancer (excluding default rules): 100 (adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Path rules or route rules per path matcher: 1,000." }
+      - name: request_timeout_s
+        # Why: a request that runs longer than this is cut at the balancer, so slow endpoints must answer sooner or go async.
+        value: 20
+        unit: "seconds"
+        scope: part
+        estimate: true
+        basis: "Azure Application Gateway's default backend request timeout is 20 s and Google Cloud's backend service timeout defaults to 30 s; the AWS ALB 60 s is an idle timeout, not a request timeout, so it is not used. The lowest default, 20 s, is used; a default that can be changed makes it an estimate. Azure allows up to 240 s to an external backend, which is its maximum, not its default."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Application Gateway request timeout: maximum 4 minutes to an external backend, 24 hours to a private backend." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html", read_on: "2026-12-20", says: "Idle timeout default 60 seconds; valid range 1 through 4000 seconds." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/application-gateway/configuration-http-settings", read_on: "2026-12-20", says: "Request timeout: how long Application Gateway waits for a response from the backend server; the default is 20 seconds (range 1 to 240 seconds for an external backend)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/backend-service", read_on: "2026-12-20", says: "Backend service timeout: the default value is 30 seconds; for external Application Load Balancers it is a request and response timeout for HTTP(S) traffic." }
+      - name: max_request_header_kb
+        # Why: oversize cookies or tokens are rejected at the balancer before any server sees them.
+        value: 60
+        unit: "KB of URL plus headers"
+        scope: part
+        estimate: false
+        basis: "Google Cloud: combined request URL and headers at most 60 KiB (lowest). AWS ALB allows 64 KB for the entire request header and 16 KB for a single header or the request line."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/load-balancing/docs/quotas", read_on: "2026-12-20", says: "Global external: combined request URL and headers (including Cookie) must be less than or equal to 60 KiB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-limits.html", read_on: "2026-12-20", says: "Entire request header 64 K; single header 16 K; request line 16 K." }
+  api_gateway:
+    # Why: the gateway is the managed front door for APIs (auth, throttling, size limits); its unit is one gateway
+    # (account and region) because the clouds meter request rate per account or project, not per node.
+    unit: "one managed API gateway (one account or project in one region)"
+    # Why: a managed gateway is one service per account and Region, not something the reader adds copies of.
+    canvas_kind: api-gateway
+    role: null
+    route: front
+    units_from: one
+    services:
+      aws:   { name: "Amazon API Gateway (REST and HTTP APIs)", docs: "https://docs.aws.amazon.com/apigateway/latest/developerguide/welcome.html" }
+      azure: { name: "Azure API Management", docs: "https://learn.microsoft.com/en-us/azure/api-management/api-management-key-concepts" }
+      gcp:   { name: "API Gateway (Google Cloud)", docs: "https://cloud.google.com/api-gateway/docs/about-api-gateway" }
+    limits:
+      - name: requests_per_second
+        # Why: the account-wide throttle is the first ceiling a high-traffic design meets at this kind.
+        value: 10000
+        unit: "requests/s"
+        scope: account
+        shared_pool: aws_api_gateway_account
+        estimate: true
+        basis: "AWS default throttle is 10,000 requests/s per account per Region (burst bucket 5,000), adjustable on request. Google Cloud allows 10,000,000 quota units per 100 s (about 100,000/s) per producer project. Azure API Management states no requests/s ceiling on the page read. Soft AWS quota used, hence an estimate. Assumes a long-established Region; some newer AWS Regions default to 2,500 requests/s."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Throttle quota per account, per Region: 10,000 requests per second with burst capacity (bucket of 5,000); can be increased." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "A rate limit of 10,000,000 quota units per 100 seconds per service producer project is enforced by default." }
+      - name: burst_requests
+        # Why: a sudden spike is absorbed by the token bucket only up to this size, then requests get HTTP 429.
+        value: 5000
+        unit: "requests"
+        # Why in the pool (api #125, point 7): the bucket is the account-wide AWS throttle's second number, shared with
+        # requests_per_second above and the realtime gateway's account_requests_per_second. Its unit is "requests", not
+        # "requests/s", so it is its own budget in the pool and is compared with the surge a burst test adds, never with the rate.
+        scope: account
+        shared_pool: aws_api_gateway_account
+        pool_budget: burst
+        estimate: true
+        basis: "AWS token bucket capacity 5,000 requests; the burst quota is set by the service team and cannot be changed by the customer. Other clouds state no burst figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum bucket capacity of 5,000 requests; the burst quota is not a quota a customer can control." }
+      - name: max_payload_mb
+        # Why: uploads larger than this must bypass the gateway (for example a pre-signed URL to object storage).
+        value: 10
+        unit: "MB per request"
+        scope: part
+        estimate: false
+        basis: "AWS payload size is 10 MB for both REST and HTTP APIs (fixed). Google Cloud allows 32 MB; Azure API Management v2 and Consumption allow 1 GiB. AWS is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html", read_on: "2026-12-20", says: "REST API payload size: 10 MB (not adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "HTTP API payload size: 10 MB (not adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "Request body size: 32 megabytes maximum." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "API Management gateway runtime limits: request payload size 1 GiB (v2 and Consumption), unlimited (classic)." }
+      - name: integration_timeout_s
+        # Why: any backend call slower than this fails at the gateway with a timeout, so slow work must be asynchronous.
+        value: 29
+        unit: "seconds"
+        scope: part
+        estimate: true
+        basis: "AWS REST API integration timeout is 29 s (can be raised for Regional and private APIs at the cost of account throttle quota); AWS HTTP API is 30 s (fixed). Azure Consumption total request duration is 30 s. Google Cloud states no timeout on the page read. Lowest default used; REST value is raisable, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html", read_on: "2026-12-20", says: "Integration timeout for Regional APIs: 50 milliseconds - 29 seconds (increase possible)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "Maximum integration timeout: 30 seconds (not adjustable)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "API Management Consumption: total request duration 30 seconds (classic and v2: unlimited)." }
+      - name: routes_per_api
+        # Why: caps how many endpoints one API can expose; large designs may need several APIs.
+        value: 300
+        unit: "routes (resources) per API"
+        scope: part
+        estimate: true
+        basis: "AWS: 300 routes per HTTP API and 300 resources per REST API, both adjustable. Azure API Management allows 3,000 operations on Consumption and Developer tiers (lowest tier); not the same measure, so the AWS figure is used and flagged soft."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "Routes per API: 300 (can be increased)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html", read_on: "2026-12-20", says: "Resources per API: 300 (can be increased)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "API operations: 3,000 (Consumption and Developer), 10,000 (Basic), 50,000 (Standard), 75,000 (Premium)." }
+      - name: max_request_header_kb
+        # Why: large tokens or cookies beyond this are rejected before the integration is called.
+        value: 10
+        unit: "KB of request line plus headers"
+        scope: part
+        estimate: false
+        basis: "AWS HTTP API: 10,240 bytes for request line and header values combined (fixed); REST API allows 20,480 bytes. Google Cloud allows 60 KB. AWS HTTP API is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-quotas.html", read_on: "2026-12-20", says: "Total combined size of request line and header values: 10240 bytes." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/api-gateway/docs/quotas", read_on: "2026-12-20", says: "Request headers: 60 kilobytes maximum." }
+  cdn:
+    # Why: the CDN answers repeat reads at the edge so the origin sees only misses; its unit is one distribution
+    # (one cache configuration in front of one origin) because every cloud meters requests and bandwidth per
+    # distribution or profile, not per edge node.
+    unit: "one CDN distribution (one cache configuration with one origin and its edge cache)"
+    # Why: a CDN answers some requests itself and forwards the rest (the miss share); copies keep it from being a single point of failure (21 section 13, row 24).
+    canvas_kind: cdn
+    role: cdn
+    route: front
+    units_from: copies
+    services:
+      aws:   { name: "Amazon CloudFront (distribution)", docs: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Introduction.html" }
+      azure: { name: "Azure Front Door Standard/Premium (profile endpoint)", docs: "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-overview" }
+      gcp:   { name: "Cloud CDN (on a global external Application Load Balancer backend)", docs: "https://cloud.google.com/cdn/docs/overview" }
+    limits:
+      - name: requests_per_second
+        # Why: the CDN is inline for every cacheable read, so this caps edge traffic before the hit ratio matters.
+        value: 100000
+        unit: "requests/s per distribution"
+        scope: unit
+        estimate: true
+        basis: "AWS documents 250,000 requests/s per distribution and Azure Front Door and Azure CDN document 100,000 requests/s per profile; both are soft quotas (support request). Azure Front Door also drops connections above 15,000 requests/s per point of presence when traffic is concentrated in a few regions. Google Cloud CDN states no request-rate quota. Lowest firm default used, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Requests per second per distribution: 250,000 (a higher quota can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door Standard/Premium and Azure CDN: maximum requests per second per profile 100,000; there is a 15,000 requests/s per PoP limit per profile." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/cdn/docs/caching", read_on: "2026-12-20", says: "The page states no request-rate or bandwidth limit for Cloud CDN." }
+      - name: pop_requests_per_second
+        # Why: traffic concentrated in one region (one country, one launch event) lands on one point of presence, so it hits
+        # this ceiling long before the whole-distribution requests/s figure above.
+        value: 15000
+        unit: "requests/s per point of presence"
+        scope: pop
+        estimate: true
+        basis: "Azure Front Door documents a 15,000 requests/s limit per point of presence per profile (connections above it are dropped when traffic is concentrated in a few regions). AWS and Google Cloud state no per-PoP figure on the pages read, so this is a soft Azure figure applied to every cloud and an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door Standard/Premium and Azure CDN: maximum requests per second per profile 100,000; there is a 15,000 requests/s per PoP limit per profile." }
+      - name: bandwidth_gbps
+        # Why: video, images and downloads are limited by bytes, not requests, so a media-heavy design hits this first.
+        value: 75
+        unit: "Gbps per distribution"
+        scope: unit
+        estimate: true
+        basis: "AWS documents 150 Gbps per distribution (adjustable) and Azure Front Door documents 75 Gbps per profile (support request for more); Google Cloud CDN states none. Lowest firm default used, a soft quota, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Data transfer rate per distribution: 150 Gbps (a higher quota can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door Standard/Premium: maximum bandwidth 75 Gbps." }
+      - name: max_cacheable_object_gb
+        # Why: objects above this are streamed from the origin on every request and never cached, so large files
+        # (video, builds) must be split or served by object storage directly.
+        value: 50
+        unit: "GB per cached object"
+        scope: part
+        estimate: true
+        basis: "AWS fixes 50 GB per cached GET response; Google Cloud CDN caches up to 100 GiB when the origin supports byte-range requests but only 10 MiB when it does not; Azure states no cache-size figure on the limits page. The value assumes the origin supports byte ranges, and the missing Azure figure makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Maximum cacheable file size per HTTP GET response: 50 GB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/cdn/docs/caching", read_on: "2026-12-20", says: "Maximum cacheable size is 100 GiB with byte-range support and 10 MiB without; larger responses are delivered but not cached." }
+      - name: origin_response_timeout_s
+        # Why: a slow origin (a heavy report, a cold function) is cut by the CDN with a 5xx even if the origin would answer later.
+        value: 30
+        unit: "seconds the CDN waits for the origin, at most"
+        scope: part
+        estimate: true
+        basis: "AWS CloudFront defaults to a 30 s origin response timeout (configurable 1-120 s, higher on request); Azure Front Door defaults to 60 s (configurable 16-240 s). Google Cloud's figure was not read. 120 s is only the configurable maximum, so the lowest default, 30 s, is used; a default that can be changed makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Response timeout per origin: 1-120 seconds (a higher quota can be requested)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Front Door maximum origin timeout 16-240 seconds; after forwarding, Front Door waits 60 seconds for the first packet by default." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesOrigin.html", read_on: "2026-12-20", says: "Response and keep-alive timeout quotas: for response timeout, the default is 30 seconds; for keep-alive timeout, the default is 5 seconds." }
+      - name: max_url_length_bytes
+        # Why: URLs with long query strings (filters, tokens in the path) beyond this are rejected at the edge.
+        value: 8192
+        unit: "bytes per URL"
+        scope: part
+        estimate: false
+        basis: "AWS (8,192 bytes, fixed) and Azure Front Door (8,192 bytes including query string) agree. Google Cloud's figure was not read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Maximum length of a URL: 8,192 bytes." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Maximum URL size 8,192 bytes; maximum query string size 4,096 bytes." }
+      - name: max_upload_body_gb
+        # Why: uploads that pass through the CDN (large files posted to the origin) fail above this size.
+        value: 2
+        unit: "GB per request body without chunked transfer"
+        scope: part
+        estimate: false
+        basis: "Azure Front Door rejects uploads above 2 GB unless chunked transfer encoding is used; AWS CloudFront allows a 64 GB request body. Azure is the lowest. Google Cloud's figure was not read."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Without HTTP chunking, uploads cannot exceed 2 GB; with chunked transfer encoding each upload must be under 2 GB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html", read_on: "2026-12-20", says: "Maximum size of an HTTP request body: 64 GB." }
+  function:
+    # Why: a function is the on-demand compute for short handlers; its unit is one execution environment (one warm
+    # instance running the handler) because AWS states a per-environment request rate and all three clouds scale
+    # by adding environments, so capacity = environments x rate and the scaling ceiling caps the unit count.
+    unit: "one warm execution environment (AWS Lambda execution environment, Azure Functions instance, Cloud Run functions instance) serving the handler"
+    # Why: a function runs endpoint code and may be named in a Serves list; its unit is one warm environment, counted in copies.
+    canvas_kind: function
+    role: function
+    route: code
+    units_from: copies
+    services:
+      aws:   { name: "AWS Lambda", docs: "https://docs.aws.amazon.com/lambda/latest/dg/welcome.html" }
+      azure: { name: "Azure Functions (Flex Consumption plan; Consumption noted where it differs)", docs: "https://learn.microsoft.com/en-us/azure/azure-functions/functions-overview" }
+      gcp:   { name: "Cloud Run functions (2nd gen)", docs: "https://cloud.google.com/functions/docs/concepts/overview" }
+    limits:
+      - name: requests_per_second
+        # Why: with synchronous calls one environment is capped, so total function throughput is bounded by how many
+        # environments the platform may start (see max_environments).
+        value: 10
+        unit: "requests/s per execution environment (synchronous)"
+        scope: unit
+        estimate: false
+        basis: "AWS Lambda documents that each execution environment serves up to 10 requests/s for synchronous invocations (total = 10 x concurrency). Azure Functions and Cloud Run functions state concurrency per instance, not requests/s (Cloud Run: 80 concurrent requests per instance by default), so they allow at least this rate for a fast handler; AWS is the lowest firm figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Synchronous invocation: each instance of your execution environment can serve up to 10 requests per second; total invocation limit is 10 times your concurrency limit." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/run/quotas", read_on: "2026-12-20", says: "Concurrent requests per instance: 80; inbound requests to an HTTP/1 container port: 800 per second per instance." }
+      - name: max_environments
+        # Why: the scaling ceiling is what turns a traffic spike into throttling or 429/503 errors; demand above
+        # units x requests_per_second is dropped. Fixed per function (Google's 100 is per function), so scope part.
+        value: 100
+        unit: "concurrent execution environments per function"
+        scope: part
+        estimate: true
+        basis: "Soft quotas that differ in scope: Cloud Run functions 2nd gen defaults to 100 instances for HTTP functions (increasable to 1,000); Azure Flex Consumption allows up to 1,000 instances per app but a default regional quota of 250 cores (250 instances at the 2,048 MB size); AWS Lambda defaults to 1,000 concurrent executions per Region for the account. The lowest default (Google) is used, and since all are adjustable it is an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen max instances: default 100 for HTTP functions, can be increased to 1,000." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-20", says: "Scale-out instances (max) 1,000 on Flex Consumption, 200 on Consumption; default regional quota for all Flex Consumption instances is 250 cores (512,000 MB)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Concurrent executions: 1,000 default per Region (can be increased); new AWS accounts have reduced concurrency quotas." }
+      - name: account_max_environments
+        # Why: every function in the design draws from one account-wide pool of concurrent environments, so ten functions that
+        # each stay under max_environments can still starve each other; the engine sums the environments of all function parts
+        # against this value (api #125, point 2). A drawing is one account and Region.
+        value: 250
+        unit: "concurrent execution environments per account and Region, all functions together"
+        scope: account
+        estimate: true
+        basis: "Account-wide figures differ: AWS Lambda defaults to 1,000 concurrent executions per Region for the account; Azure Flex Consumption has a default regional quota of 250 cores (512,000 MB) for all its instances, which is 250 instances at the 2,048 MB size; Cloud Run functions caps instances per function (100 by default) and states no total here. The lowest figure, Azure's 250, is used. All are adjustable and the Azure one depends on the memory size, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-20", says: "Scale-out instances (max) 1,000 on Flex Consumption, 200 on Consumption; default regional quota for all Flex Consumption instances is 250 cores (512,000 MB)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Concurrent executions: 1,000 default per Region (can be increased); new AWS accounts have reduced concurrency quotas." }
+      - name: max_timeout_s
+        # Why: a handler that runs longer than this is killed, so long jobs must move to a worker or be split.
+        value: 540
+        unit: "seconds per invocation (lowest maximum among trigger types)"
+        scope: part
+        estimate: false
+        basis: "AWS Lambda: 1,800 s (fixed). Cloud Run functions 2nd gen: 3,600 s for HTTP, 1,800 s for scheduled and task queue, 540 s for event-driven (fixed). Azure Consumption: default 5 min, maximum 10 min; Flex Consumption has no enforced maximum. The lowest maximum is the 540 s of Google event-driven functions."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Function timeout: 1,800 seconds (30 minutes)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen function timeout: HTTP 60 min; scheduled and task queue 1,800 s; event-driven 540 s; not adjustable." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Functions: Consumption default timeout 5 min, max 10 min; Flex Consumption max timeout unbounded." }
+      - name: max_memory_gb
+        # Why: memory also sets CPU share on AWS and Azure, so a handler needing more than this cannot run as a function.
+        value: 4
+        unit: "GB of memory per execution environment"
+        scope: part
+        estimate: false
+        basis: "Azure Flex Consumption instances are 0.5, 2 or 4 GB (the Consumption plan allows 1.5 GB); AWS Lambda allows 128 MB to 10,240 MB; Cloud Run functions 2nd gen allows 32 GiB. Flex Consumption is the Azure plan used here, so its 4 GB is the lowest maximum; on Azure Consumption the value would be 1.5."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan", read_on: "2026-12-20", says: "Flex Consumption instance memory options: 512 MB (0.25 core), 2,048 MB (1 core), 4,096 MB (2 cores)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Max memory per instance: Flex Consumption 4 GB, Consumption 1.5 GB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Function memory allocation: 128 MB to 10,240 MB; at 1,769 MB a function has the equivalent of one vCPU." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen maximum function memory: 32 GiB; not adjustable." }
+      - name: max_sync_payload_mb
+        # Why: request and response bodies above this fail on the lowest cloud, so large uploads must go to object
+        # storage and the function should receive only a reference.
+        value: 6
+        unit: "MB per synchronous request and per response"
+        scope: part
+        estimate: false
+        basis: "AWS Lambda: 6 MB each for request and response (fixed; 200 MB for a streamed response). Cloud Run functions 2nd gen: 32 MB request, 32 MB non-streaming response (10 MB streaming). Azure Functions: 210 MB maximum request size. AWS is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Invocation payload: 6 MB each for request and response (synchronous); 1 MB (asynchronous)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen HTTP request size 32 MB; HTTP response size 10 MB streaming, 32 MB non-streaming." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/azure-subscription-service-limits", read_on: "2026-12-20", says: "Azure Functions maximum request size: 210 MB." }
+      - name: max_event_payload_kb
+        # Why: queue and event triggers deliver the message to the function, and oversize events are rejected, so the
+        # message should carry an id and the data should be fetched from storage.
+        value: 512
+        unit: "KB per event or asynchronous invocation"
+        scope: part
+        estimate: false
+        basis: "Cloud Run functions 2nd gen accepts 512 KB for events delivered by Eventarc; AWS Lambda accepts 1 MB for asynchronous invocation. Azure states no event size on the pages read. Google is the lowest."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/functions/quotas", read_on: "2026-12-20", says: "2nd gen event size: 512 KB (Eventarc), 10 MB (legacy)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "Invocation payload: 1 MB (asynchronous)." }
+      - name: scratch_storage_mb
+        # Why: temp files (downloads, image work) must fit here because the environment has no other local disk.
+        value: 512
+        unit: "MB of local temporary storage per environment"
+        scope: part
+        estimate: true
+        basis: "Only AWS states a figure: /tmp is 512 MB by default and configurable up to 10,240 MB. Azure and Google local storage figures were not read, so the value is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html", read_on: "2026-12-20", says: "/tmp directory storage: between 512 MB and 10,240 MB, in 1-MB increments." }
+  server:
+    # Why: a server is the always-on compute that runs the endpoint handlers; no cloud documents requests/s for a
+    # virtual machine, so the unit is one fixed instance shape and the judge derives its rate from the CPU it has.
+    # No local disk by default: data a server must keep goes to a store part.
+    unit: "one general-purpose instance of 2 vCPU and 8 GiB (AWS m6i.large, Azure Standard_D2s_v5, Google Cloud n2-standard-2)"
+    # Why: a server runs endpoint code and has the Serves list; its unit is one instance, counted in copies.
+    canvas_kind: server
+    role: server
+    route: code
+    units_from: copies
+    services:
+      aws:   { name: "Amazon EC2 (m6i.large)", docs: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html" }
+      azure: { name: "Azure Virtual Machines (Standard_D2s_v5)", docs: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series" }
+      gcp:   { name: "Compute Engine (n2-standard-2)", docs: "https://docs.cloud.google.com/compute/docs/general-purpose-machines" }
+    limits:
+      - name: requests_per_second
+        # Why: the engine needs the rate one server sustains at 100 % busy; above it requests are dropped, so a design
+        # that puts too much traffic on too few servers fails for a stated reason.
+        value: 200
+        unit: "requests/s per instance for a handler that costs 10 ms of CPU"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented: no cloud publishes requests/s for a VM. 2 vCPU give 2,000 CPU-ms per second; a typical API handler (parse, one cache or database call, serialise JSON) costs about 10 ms of CPU in an interpreted runtime; 2,000 / 10 = 200 requests/s at 100 % busy. A handler that costs more CPU divides this in proportion."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 8.00 GiB memory (the shape the derivation starts from)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs, 8 GiB memory." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs, 8 GB memory." }
+      - name: cpu_ms_per_second
+        # Why: the CPU time a unit has each second is what a handler's declared cost is charged against.
+        value: 2000
+        unit: "CPU-ms per second per instance"
+        scope: unit
+        estimate: false
+        basis: "2 vCPU x 1,000 ms. All three clouds list the shape as 2 vCPUs; the product is arithmetic on the documented figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 1 core, 2 threads per core." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs." }
+      - name: memory_gib
+        # Why: in-process caches, connection state and request buffers must fit, or the instance is killed for memory.
+        value: 8
+        unit: "GiB of memory per instance"
+        scope: unit
+        estimate: false
+        basis: "The shape is fixed at 8 GiB on all three clouds (Google lists 8 GB)."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory: 8.00 GiB." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory: 8 GiB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 memory: 8 GB." }
+      - name: network_gbps
+        # Why: large responses (images, exports) saturate the network before the CPU; the sustained rate, not the
+        # burst, is what a steady load can rely on.
+        value: 0.78
+        unit: "Gbps sustained network bandwidth per instance"
+        scope: unit
+        estimate: true
+        basis: "AWS documents a baseline of 0.781 Gbps and a burst of 12.5 Gbps for m6i.large; Azure documents 12,500 Mbps as a maximum that is not guaranteed; Google Cloud documents up to 10 Gbps egress. Only AWS gives a baseline, and it is the lowest, so it is used; the others are upper bounds, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large network bandwidth: baseline 0.781 Gbps, burst 12.5 Gbps." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 max network bandwidth 12,500 Mbps; upper limits aren't guaranteed." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 default egress bandwidth: up to 10 Gbps." }
+      - name: concurrent_connections
+        # Why: long-lived connections (keep-alive, streaming) each hold memory, so a server can fill up on idle
+        # connections while its CPU is idle.
+        value: 10000
+        unit: "open client connections per instance"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented: no cloud states a connection limit for a VM size. Half of the 8 GiB (4 GiB) is kept for the application, the rest is budgeted at about 400 KB per connection (socket buffers plus per-connection state): 4 GiB / 400 KB = about 10,000."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory 8.00 GiB, the budget the derivation divides." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory 8 GiB." }
+  worker:
+    # Why: a worker is the always-on compute that pulls messages from a queue or stream and runs the message handler;
+    # it uses the same instance shape as a server so the two kinds are compared on equal hardware, and its rate is
+    # messages/s because no request arrives from a caller.
+    unit: "one general-purpose instance of 2 vCPU and 8 GiB (AWS m6i.large, Azure Standard_D2s_v5, Google Cloud n2-standard-2) running the message handler"
+    # Why: a worker does work handed to it (a queue message), never an endpoint, so it has no Serves list.
+    canvas_kind: worker
+    role: worker
+    route: callee
+    units_from: copies
+    services:
+      aws:   { name: "Amazon EC2 (m6i.large)", docs: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html" }
+      azure: { name: "Azure Virtual Machines (Standard_D2s_v5)", docs: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series" }
+      gcp:   { name: "Compute Engine (n2-standard-2)", docs: "https://docs.cloud.google.com/compute/docs/general-purpose-machines" }
+    limits:
+      - name: messages_per_second
+        # Why: a queue drains only as fast as its workers do; when arrivals exceed workers x this rate the queue grows,
+        # and the engine uses that growth to show lag and retries.
+        value: 100
+        unit: "messages/s per instance for a handler that costs 20 ms of CPU"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented: no cloud publishes messages/s for a VM. 2 vCPU give 2,000 CPU-ms per second; a typical message handler (decode, business logic, one database write) costs about 20 ms of CPU, more than an HTTP handler because it does a write per message; 2,000 / 20 = 100 messages/s at 100 % busy. A handler that costs more CPU divides this in proportion."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 8.00 GiB memory (the shape the derivation starts from)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs, 8 GiB memory." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs, 8 GB memory." }
+      - name: cpu_ms_per_second
+        # Why: the CPU time a unit has each second is what a handler's declared cost is charged against.
+        value: 2000
+        unit: "CPU-ms per second per instance"
+        scope: unit
+        estimate: false
+        basis: "2 vCPU x 1,000 ms. All three clouds list the shape as 2 vCPUs; the product is arithmetic on the documented figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large: 2 vCPUs, 1 core, 2 threads per core." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5: 2 vCPUs." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2: 2 vCPUs." }
+      - name: memory_gib
+        # Why: messages held in flight, batches and caches must fit, or the worker is killed and its messages return to the queue.
+        value: 8
+        unit: "GiB of memory per instance"
+        scope: unit
+        estimate: false
+        basis: "The shape is fixed at 8 GiB on all three clouds (Google lists 8 GB)."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory: 8.00 GiB." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory: 8 GiB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 memory: 8 GB." }
+      - name: in_flight_messages
+        # Why: a worker that waits on slow downstream calls holds one message per waiting handler; this bounds how many
+        # it can hold before memory runs out, which also bounds the visibility timeout the queue must allow.
+        value: 100
+        unit: "messages handled at the same time per instance"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented. Half of the 8 GiB (4 GiB) is kept for the runtime; the rest is budgeted at about 40 MB per in-flight handler (message, decoded payload, client buffers): 4 GiB / 40 MB = about 100."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large memory 8.00 GiB, the budget the derivation divides." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 memory 8 GiB." }
+      - name: network_gbps
+        # Why: workers that move large payloads (files, exports) are limited by the network before the CPU; the sustained rate is what a steady load can rely on.
+        value: 0.78
+        unit: "Gbps sustained network bandwidth per instance"
+        scope: unit
+        estimate: true
+        basis: "AWS documents a baseline of 0.781 Gbps and a burst of 12.5 Gbps for m6i.large; Azure documents 12,500 Mbps as a maximum that is not guaranteed; Google Cloud documents up to 10 Gbps egress. Only AWS gives a baseline, and it is the lowest, so it is used; the others are upper bounds, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html", read_on: "2026-12-20", says: "m6i.large network bandwidth: baseline 0.781 Gbps, burst 12.5 Gbps." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series", read_on: "2026-12-20", says: "Standard_D2s_v5 max network bandwidth 12,500 Mbps; upper limits aren't guaranteed." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/compute/docs/general-purpose-machines", read_on: "2026-12-20", says: "n2-standard-2 default egress bandwidth: up to 10 Gbps." }
+  scheduler:
+    # Why: the scheduler starts work at set times (nightly jobs, reminders) and is not in the request path; its unit
+    # is one regional scheduler (all schedules the design defines in one region or project) because every cloud meters
+    # schedule count and firing rate per region. Azure retired its own Scheduler service in favour of Logic Apps, so
+    # the Azure row uses the Logic Apps Recurrence trigger.
+    unit: "one regional scheduler holding the design's schedules (AWS account Region, Azure subscription Region, Google Cloud project location)"
+    # Why: a scheduler starts work on a clock, not on a caller request, so no endpoint costs name it.
+    canvas_kind: scheduler
+    role: null
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon EventBridge Scheduler", docs: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/what-is-scheduler.html" }
+      azure: { name: "Azure Logic Apps (Consumption, Recurrence trigger)", docs: "https://learn.microsoft.com/en-us/azure/logic-apps/concepts-schedule-automated-recurring-tasks-workflows" }
+      gcp:   { name: "Cloud Scheduler", docs: "https://cloud.google.com/scheduler/docs/overview" }
+    limits:
+      - name: max_schedules
+        # Scope: the quota is per account (subscription, project) and Region, so every scheduler part in the design shares it (api #125).
+        # Why: a design that gives every user or tenant its own schedule (per-user reminders) hits this count first.
+        value: 1000
+        unit: "schedules per region"
+        scope: account
+        estimate: true
+        basis: "Azure Logic Apps Consumption allows 1,000 workflows per region per subscription and one workflow carries the Recurrence trigger, so it is the lowest; Google Cloud Scheduler defaults to 5,000 jobs per region and AWS EventBridge Scheduler to 10,000,000 schedules per Region. All three are adjustable, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Workflows per region per Azure subscription: Consumption 1,000 workflows (each Consumption logic app contains one workflow)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "Number of jobs: 5,000 per region (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "Number of schedules: 10,000,000 per Region (adjustable to billions)." }
+      - name: invocations_per_second
+        # Scope: the throttle is per account and Region, so two scheduler parts share it instead of doubling it (api #125).
+        # Why: schedules that all fire at the same minute (midnight batches) are delivered no faster than this, so a
+        # design with many same-time schedules sees delayed starts.
+        value: 166
+        unit: "scheduled runs started per second per region"
+        scope: account
+        estimate: true
+        basis: "AWS documents an invocation throttle of 1,000 TPS per Region (adjustable; excess invocations are delayed, not lost). Azure Logic Apps Consumption documents 100,000 action executions per 5-minute rolling interval (300,000 in high throughput mode); a recurrence-triggered Logic Apps run counts the trigger plus at least one action, so 100,000 / 300 s / 2 = about 166 runs/s, and it is the lowest. Google Cloud Scheduler states no firing-rate figure on its quotas page. Soft quotas and a derivation, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "Invocations throttle limit: 1,000 TPS in primary Regions (500 elsewhere), adjustable; after the limit invocations are delayed." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Action executions per 5-minute rolling interval: default 100,000; high throughput mode 300,000 (multitenant)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "The page lists only API request quotas, jobs per region and payload size; no firing-rate quota." }
+      - name: schedule_changes_per_second
+        # Scope: the API request quota is per account and Region, shared by every scheduler part (api #125).
+        # Why: designs that create or edit schedules at run time (one per sign-up) are throttled by the write rate of the API.
+        value: 8
+        unit: "schedule create/update requests per second"
+        scope: account
+        estimate: true
+        basis: "Google Cloud Scheduler defaults to 500 write API requests per minute per project (500 / 60 = about 8 per second, adjustable); AWS EventBridge Scheduler defaults to 5,000 CreateSchedule requests/s in primary Regions (250 in others, adjustable). Azure figure was not read. Lowest default used, a soft quota, so an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "Write API requests per minute (CreateJob, UpdateJob, DeleteJob, PauseJob, ResumeJob, RunJob): 500 (adjustable)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "CreateSchedule request rate: 5,000 per second in primary Regions, 250 in other supported Regions (adjustable)." }
+      - name: max_payload_kb
+        # Why: the data a schedule hands to its target must fit here, so a job should carry an id and read the rest from storage.
+        value: 256
+        unit: "KB of input per scheduled invocation"
+        scope: part
+        estimate: false
+        basis: "AWS EventBridge Scheduler fixes the target Input at 256 KB; Google Cloud Scheduler allows 1 MB per job including about 1 KB of overhead; Azure Logic Apps allows 100 MB messages. AWS is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/scheduler/latest/UserGuide/scheduler-quotas.html", read_on: "2026-12-20", says: "Maximum size of a target's Input payload is 256 KB (fixed)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "Maximum job size (payload): 1 MB total including about 1 KB of overhead (fixed)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Message size: 100 MB (multitenant)." }
+      - name: max_target_timeout_s
+        # Why: when the scheduled call is an HTTP request to a service, the scheduler gives up after this long and
+        # counts it as failed (and retries), so long jobs must be started and then polled or handed to a queue.
+        value: 120
+        unit: "seconds the scheduler waits for the target to answer"
+        scope: part
+        estimate: true
+        basis: "Azure Logic Apps multitenant outbound HTTP request timeout is 120 s; Google Cloud Scheduler HTTP attempt deadline defaults to 3 minutes and is configurable from 15 s to 30 minutes; AWS EventBridge Scheduler states no target timeout figure on its quotas page. A range and a missing figure, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config", read_on: "2026-12-20", says: "Outbound request timeout: 120 sec (2 min) in multitenant Azure Logic Apps." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/scheduler/quotas", read_on: "2026-12-20", says: "HTTP target attempt deadline: default 3 minutes, configurable from 15 seconds to 30 minutes." }
+  realtime_gateway:
+    # Why: the realtime gateway holds the long-lived WebSocket connections so servers do not; its unit is one
+    # gateway unit of 1,000 concurrent connections because Azure Web PubSub sells exactly that unit, while AWS API
+    # Gateway WebSocket APIs scale on their own and bound connections only by the rate of new connections.
+    unit: "one gateway unit serving up to 1,000 concurrent WebSocket connections (Azure Web PubSub: one unit; AWS: 1,000 of the connections the API can hold)"
+    # Why: it holds client connections open, which is not a per-request cost, so it has no cost role; units are its gateway units.
+    canvas_kind: realtime-gateway
+    role: null
+    route: callee
+    units_from: nodes
+    services:
+      aws:   { name: "Amazon API Gateway (WebSocket APIs)", docs: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-websocket-api-overview.html" }
+      azure: { name: "Azure Web PubSub (Standard tier)", docs: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/overview" }
+      gcp:
+        name: "none"
+        # Why none: Google Cloud has no managed WebSocket gateway that is generally available; the closest options are
+        # a compute service that terminates the sockets itself (so it is a server part) or a preview feature.
+        why: "No dedicated managed WebSocket gateway was found. Cloud Run accepts WebSocket connections on the service itself (counted as a server part, with the connection bounded by the request timeout of up to 60 minutes), and API Gateway added WebSocket streaming as a Public Preview, so it is not relied on."
+        docs: "https://docs.cloud.google.com/run/docs/triggering/websockets"
+    limits:
+      - name: concurrent_connections
+        # Why: every connected client holds one connection, so chat or live-dashboard designs size their gateway by this number.
+        value: 1000
+        unit: "concurrent connections per unit"
+        scope: unit
+        estimate: false
+        basis: "Azure Web PubSub documents 1,000 concurrent connections per unit (instances of 1 to 100 units, so up to 100,000; Azure advises planning for no more than 80 % unit utilisation). AWS API Gateway enforces no connection cap; with the default 500 new connections/s and a 2-hour maximum duration it can serve up to 3,600,000. Azure gives the only per-unit figure."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model", read_on: "2026-12-20", says: "Each unit supports up to 1,000 concurrent connections; each instance can have 1, 2, 5, 10, 20, 50 or 100 units." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Concurrent connections: API Gateway doesn't enforce a quota; with 500 new connections per second over the 2-hour maximum duration it can serve up to 3,600,000." }
+      - name: max_units
+        # Why: the scaling ceiling of one gateway instance; designs above it need more than one instance or a higher tier.
+        value: 100
+        unit: "units per gateway instance (100,000 connections)"
+        scope: part
+        estimate: true
+        basis: "Azure Web PubSub allows up to 100 units per instance (more only on the Premium_P2 tier). AWS has no unit count and scales automatically. The Azure figure is the only one, and higher tiers raise it, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model", read_on: "2026-12-20", says: "Each Web PubSub service instance can have 1, 2, 5, 10, 20, 50 or 100 units." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-performance", read_on: "2026-12-20", says: "Unit 100 cannot improve further for small groups by design; scale up to Premium_P2 (unit > 100) for more." }
+      - name: new_connections_per_second
+        # Why: a reconnect storm (server restart, network blip) arrives all at once; above this rate new connections are refused.
+        value: 500
+        unit: "new connections/s per account and Region"
+        scope: account
+        estimate: true
+        basis: "AWS documents 500 new connections per second per account per Region across all WebSocket APIs (adjustable). Azure Web PubSub and Google Cloud state no new-connection rate on the pages read. A soft quota with two missing figures, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "New connections per second per account (across all WebSocket APIs) per Region: 500; can be increased." }
+      - name: outbound_messages_per_second
+        # Why: fan-out (one message to many clients) multiplies outbound traffic, so this is the number a chat or
+        # live-update design is most likely to exceed before it runs out of connections.
+        value: 2000
+        unit: "messages/s sent to clients per unit (2 KB messages, groups of 10)"
+        scope: unit
+        estimate: true
+        basis: "Azure documents a benchmark, not a hard limit: one unit sends 2,000 outbound messages/s to small groups of 10 (3,000/s to big groups, 500/s for echo through an upstream, 180/s sending to a user through the REST API) at 2 KB per message, with 99 % of messages under 1 s. The small-group figure is used. AWS states only an account-wide throttle shared with all API types (see account_requests_per_second); Google Cloud has none."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-performance", read_on: "2026-12-20", says: "Send to small group, Unit 1: 1,000 connections, 200 inbound and 2,000 outbound messages per second (4 MBps); not a hard limit." }
+      - name: inbound_messages_per_second
+        # Why: clients that send often (typing indicators, game input) are bounded by this rate before outbound fan-out is.
+        value: 200
+        unit: "messages/s received from clients per unit (2 KB messages, groups of 10)"
+        scope: unit
+        estimate: true
+        basis: "Azure benchmark for one unit sending to small groups of 10: 200 inbound messages/s (30/s for big groups, 500/s for echo through an upstream). Benchmark, not a hard limit, hence an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-performance", read_on: "2026-12-20", says: "Send to small group, Unit 1: 200 inbound messages per second, 400 KBps inbound bandwidth." }
+      - name: account_requests_per_second
+        # Why: on AWS every WebSocket message and callback counts against one shared account throttle, so a busy
+        # realtime design can starve its own REST APIs.
+        value: 10000
+        unit: "requests/s per account and Region (AWS only, shared with HTTP and REST APIs)"
+        scope: account
+        shared_pool: aws_api_gateway_account
+        estimate: true
+        basis: "AWS API Gateway throttles 10,000 requests/s per account per Region across HTTP, REST and WebSocket APIs and WebSocket callback APIs (2,500 in some newer Regions; adjustable). Azure and Google Cloud have no equivalent shared figure. Soft quota, so an estimate. Assumes a long-established Region; some newer AWS Regions default to 2,500 requests/s."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Throttle quota per account, per Region across HTTP APIs, REST APIs, WebSocket APIs, and WebSocket callback APIs: 10,000 requests per second with a burst bucket of 5,000; can be increased." }
+      - name: max_message_kb
+        # Why: a message above this is rejected (and on AWS the connection is closed), so large payloads must be sent as
+        # a link or split by the client.
+        value: 128
+        unit: "KB per message"
+        scope: part
+        estimate: false
+        basis: "AWS API Gateway WebSocket payload is 128 KB (fixed), sent in frames of at most 32 KB; a larger frame closes the connection with code 1009. Azure Web PubSub allows 1 MB per message. AWS is the lowest. Google Cloud has no gateway."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Message payload size 128 KB; WebSocket frame size 32 KB; a message or frame above the limit closes the connection with code 1009; neither can be increased." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/key-concepts", read_on: "2026-12-20", says: "Messages can be plain text, binary or JSON and have a maximum size of 1 MB." }
+      - name: max_connection_duration_s
+        # Why: clients are disconnected after this long, so a design must reconnect and resume (and survive the
+        # reconnect storm this causes) instead of assuming a connection lives forever.
+        value: 7200
+        unit: "seconds per connection"
+        scope: part
+        estimate: false
+        basis: "AWS API Gateway WebSocket connections last at most 2 hours (fixed). Azure Web PubSub documents no maximum on the pages read. Google Cloud Run bounds a WebSocket by its request timeout of up to 60 minutes (not a gateway). AWS is the only documented gateway figure."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Connection duration for WebSocket API: 2 hours; cannot be increased." }
+      - name: idle_timeout_s
+        # Why: a quiet connection is dropped after this long, so clients must send a ping inside the window to stay connected.
+        value: 600
+        unit: "seconds without traffic before the connection is closed"
+        scope: part
+        estimate: false
+        basis: "AWS API Gateway WebSocket idle connection timeout is 10 minutes (fixed). Azure Web PubSub documents none on the pages read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html", read_on: "2026-12-20", says: "Idle Connection Timeout: 10 minutes; cannot be increased." }
+  sql_database:
+    # Why: the relational database is the source of truth for most designs and the usual bottleneck; its unit is one
+    # primary (or one read replica) of 2 vCPU and 8 GiB because every cloud sells that shape and none publishes
+    # queries/s, so the judge derives query rates from the CPU the shape has and checks them against the documented
+    # connection, storage and replica ceilings.
+    unit: "one PostgreSQL primary or one read replica of 2 vCPU and 8 GiB (AWS RDS db.m7g.large, Azure General Purpose D2ds_v5, Cloud SQL Enterprise 2 vCPU / 8 GB), single-AZ, general-purpose SSD storage"
+    # Why: reads spread over the primary and every read replica; `replicas` counts the extra nodes, so units = 1 + replicas.
+    canvas_kind: sql-database
+    role: db
+    route: callee
+    units_from: one_plus_replicas
+    services:
+      aws:   { name: "Amazon RDS for PostgreSQL (Aurora PostgreSQL has the same shape; RDS figures are used)", docs: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html" }
+      azure: { name: "Azure Database for PostgreSQL flexible server", docs: "https://learn.microsoft.com/en-us/azure/postgresql/overview" }
+      gcp:   { name: "Cloud SQL for PostgreSQL", docs: "https://cloud.google.com/sql/docs/postgres/introduction" }
+    limits:
+      - name: max_connections
+        # Why: every client connection holds a database process and memory, so an app tier with many servers or
+        # functions can exhaust connections long before the CPU is busy; the design then needs a pooler.
+        value: 830
+        unit: "concurrent connections per primary"
+        scope: part
+        estimate: true
+        basis: "Azure documents 859 maximum connections (844 for users) for the 8 GiB General Purpose size. AWS sets max_connections to LEAST(DBInstanceClassMemory/9531392, 5000); 8 GiB gives 901, but DBInstanceClassMemory excludes memory reserved for the OS and RDS, and the page's own MySQL example loses about 8 % (683 to about 630), so the same loss gives about 830 for PostgreSQL. Cloud SQL sets the value automatically from memory and states no number. The AWS figure is the lowest, derived from a formula whose reserve is not published, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html", read_on: "2026-12-20", says: "PostgreSQL max_connections default: LEAST({DBInstanceClassMemory/9531392}, 5000); DBInstanceClassMemory is smaller than the instance class memory because of memory reserved for the OS and RDS management processes." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-limits", read_on: "2026-12-20", says: "D2s_v3 / D2ds_v4 / D2ds_v5 / D2ads_v5, 2 vCores, 8 GiB: maximum connections 859, maximum user connections 844 (15 reserved)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/sql/docs/postgres/instance-settings", read_on: "2026-12-20", says: "Cloud SQL automatically manages the value of the max_connections flag based on the amount of memory on the instance; no default number is given." }
+      - name: max_storage_tib
+        # Why: a design that stores more than this on one primary must shard or move data to another kind (object storage, warehouse).
+        value: 32
+        unit: "TiB of data storage per instance"
+        scope: part
+        estimate: false
+        basis: "Azure Premium SSD allows 32,767 GiB (about 32 TiB) per server; Premium SSD v2 allows 64 TiB but only 32 TiB per region per subscription by default. AWS RDS for PostgreSQL allows 64 TiB and Cloud SQL dedicated-core instances 64 TB. Azure Premium SSD is the lowest firm figure."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/extensions/concepts-storage", read_on: "2026-12-20", says: "Max disk size: Premium SSD 32,767 GiB, Premium SSD v2 65,536 GiB; Premium SSD v2 offers up to 32 TiB per region per subscription by default." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html", read_on: "2026-12-20", says: "You can create Db2, MySQL, MariaDB, and PostgreSQL RDS DB instances with up to 64 tebibytes (TiB) of storage." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/sql/docs/postgres/instance-settings", read_on: "2026-12-20", says: "Instances with at least one unshared vCPU can have up to 64 TB." }
+      - name: max_read_replicas
+        # Why: read replicas are how a relational design scales reads; this caps how far that can go before it needs
+        # a cache or another store (replicas add no write capacity).
+        value: 5
+        unit: "direct read replicas per primary"
+        scope: part
+        estimate: false
+        basis: "Azure allows up to 5 read replicas per primary (up to 30 with a second cascading level). AWS RDS allows 15 per primary (adjustable) and Google Cloud recommends at most 10 direct replicas (more through cascading). Azure is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/read-replica/concepts-read-replicas", read_on: "2026-12-20", says: "You can replicate from the primary server to up to five replicas; cascading replicas support up to 30 read replica servers." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html", read_on: "2026-12-20", says: "Read replicas per primary: 15 (adjustable)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/sql/docs/postgres/replication", read_on: "2026-12-20", says: "We recommend that you limit the number of direct read replicas of your primary instance to 10 or fewer." }
+      - name: storage_iops
+        # Why: a write-heavy or scan-heavy design is limited by disk operations, not CPU; this is the figure the
+        # engine compares the design's reads that miss memory and its writes against.
+        value: 1100
+        unit: "IOPS for a 256 GiB data disk on the default general-purpose SSD"
+        scope: unit
+        estimate: true
+        basis: "IOPS depend on disk size. At 256 GiB Azure Premium SSD provisions 1,100 IOPS (bursting to 3,500); Premium SSD v2 and AWS gp3 give 3,000 baseline (AWS gp3 for volumes under 400 GiB). Cloud SQL points to its persistent disk page for IOPS and states no figure on the pages read. The Azure Premium SSD figure is the lowest, and a reference disk size is chosen by the judge, so it is an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/extensions/concepts-storage", read_on: "2026-12-20", says: "256 GiB: Premium SSD provisioned 1,100 IOPS, up to 3,500; Premium SSD v2 first 3,000 IOPS free." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html", read_on: "2026-12-20", says: "gp3: baseline storage performance of 3,000 IOPS and 125 MiB/s for PostgreSQL storage of 20-399 GiB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/sql/docs/quotas", read_on: "2026-12-20", says: "No exact IOPS figures; Cloud SQL uses Compute Engine VMs with persistent storage and refers to the persistent disk performance page." }
+      - name: reads_per_second
+        # Why: the engine needs the read rate one node sustains at 100 % busy so a design that sends too many reads to
+        # one primary fails for a stated reason; replicas add this rate each.
+        value: 5000
+        unit: "simple indexed reads/s per node (primary or replica), working set in memory"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented: no cloud publishes queries/s. 2 vCPU give 2,000 CPU-ms per second. A single-row read by primary key or index (network round trip, parse, plan, index lookup, row return) costs about 0.4 ms of CPU; 2,000 / 0.4 = 5,000 reads/s at 100 % busy. A query that joins or sorts costs more CPU and divides this in proportion; a read that misses memory also uses the storage_iops budget."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-limits", read_on: "2026-12-20", says: "D2ds_v5: 2 vCores, 8 GiB (the shape the derivation starts from)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html", read_on: "2026-12-20", says: "Some DB instance classes have 8 GiB of memory, such as db.m7g.large (the shape the derivation starts from)." }
+      - name: writes_per_second
+        # Why: all writes go to the single primary and replicas add none, so this is a fixed ceiling per part (scope part, not unit);
+        # write-heavy designs hit it first.
+        value: 1000
+        unit: "single-row insert or update transactions/s on the primary"
+        scope: part
+        estimate: true
+        basis: "Derived, not documented. An insert or update costs about 2 ms of CPU (parse, index maintenance, WAL record, commit); 2,000 / 2 = 1,000 writes/s at 100 % busy. Commits are grouped, so the log flush needs far fewer than one IOPS per write and the 1,100 IOPS budget of storage_iops is not the limit at this rate. Read replicas add no write capacity."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/read-replica/concepts-read-replicas", read_on: "2026-12-20", says: "Because replicas are read-only, they don't directly reduce write-capacity burdens on the primary." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-limits", read_on: "2026-12-20", says: "D2ds_v5: 2 vCores, 8 GiB (the shape the derivation starts from)." }
+  key_value_store:
+    # Why: a key-value store serves lookups by key at a rate that grows by adding partitions; its unit is one
+    # partition because every cloud spreads a table over partitions, and each partition has its own throughput
+    # ceiling, so capacity = partitions x rate and a hot key is capped at one partition's rate.
+    # Mapping across clouds: AWS DynamoDB partition (3,000 read units and 1,000 write units per second), Azure
+    # Cosmos DB physical partition (10,000 RU/s, where 1 RU = one point read of a 1 KB item), Google Cloud one
+    # Bigtable node (rows of 1 KB, key-value access by row key). Item sizes are taken as 1 KB for the mapping.
+    unit: "one partition of a table (DynamoDB partition, Cosmos DB for NoSQL physical partition of 10,000 RU/s, Bigtable node), items of about 1 KB"
+    # Why: a table scales by partitions, and the reader's `shards` is the partition count.
+    canvas_kind: key-value-store
+    role: db
+    route: callee
+    units_from: shards
+    services:
+      aws:   { name: "Amazon DynamoDB", docs: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Introduction.html" }
+      azure: { name: "Azure Cosmos DB for NoSQL (provisioned throughput, point reads and writes by id and partition key)", docs: "https://learn.microsoft.com/en-us/azure/cosmos-db/introduction" }
+      gcp:   { name: "Cloud Bigtable (key-value access by row key)", docs: "https://cloud.google.com/bigtable/docs/overview" }
+    limits:
+      - name: reads_per_second
+        # Why: reads of one hot key or a skewed key range all land on one partition, so this is the rate at which
+        # an uneven design starts to throttle even when the table as a whole is idle.
+        value: 3000
+        unit: "point reads/s per partition (item up to 4 KB, strongly consistent)"
+        scope: unit
+        estimate: false
+        basis: "DynamoDB: every partition is designed for at most 3,000 read units/s, and one read unit is one strongly consistent read of up to 4 KB (so up to 6,000 eventually consistent reads). Cosmos DB: 10,000 RU/s per partition and a 1 KB point read costs 1 RU, so up to 10,000 reads/s. Bigtable: up to 17,000 rows/s per SSD node at 1 KB. DynamoDB is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html", read_on: "2026-12-20", says: "Every partition in a DynamoDB table is designed to deliver a maximum capacity of 3,000 read units per second and 1,000 write units per second." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html", read_on: "2026-12-20", says: "One read capacity unit = one strongly consistent read per second, or two eventually consistent reads per second, for items up to 4 KB in size." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum RUs per partition (logical and physical): 10,000." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/request-units", read_on: "2026-12-20", says: "Reading a single item by its ID and partition key uses one request unit; the item should be about 1 KB in size." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/bigtable/docs/performance", read_on: "2026-12-20", says: "SSD node: up to 17,000 rows per second reads; estimates assume each row contains 1 KB." }
+      - name: writes_per_second
+        # Why: writes cost more than reads on every cloud, and a write-heavy key (a counter, a "latest" row) is
+        # capped at one partition's write rate, so this is usually the first ceiling a hot key meets.
+        value: 1000
+        unit: "writes/s per partition (item up to 1 KB)"
+        scope: unit
+        estimate: true
+        basis: "DynamoDB: 1,000 write units/s per partition, one write unit being one write of up to 1 KB. Bigtable: up to 14,000 rows/s per SSD node at 1 KB. Cosmos DB documents the 10,000 RU/s partition ceiling but the pages read do not give the RU cost of a 1 KB write (it is higher than the 1 RU of a read and depends on indexing), so its writes/s per partition are not stated. DynamoDB is the lowest documented figure; the missing Cosmos figure makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html", read_on: "2026-12-20", says: "Every partition is designed to deliver a maximum of 1,000 write units per second; one write unit is one write per second for an item up to 1 KB." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/request-units", read_on: "2026-12-20", says: "Item size and indexed property count raise the RUs consumed to write an item; the page gives no fixed RU figure for a write." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/bigtable/docs/performance", read_on: "2026-12-20", says: "SSD node: up to 14,000 rows per second writes, at 1 KB rows." }
+      - name: table_throughput_ceiling
+        # Why: the table as a whole has a default ceiling on provisioned or on-demand throughput; a design above it
+        # must ask for an increase or split its data over several tables.
+        value: 40000
+        unit: "read units/s and write units/s per table (default)"
+        scope: part
+        estimate: true
+        basis: "DynamoDB defaults to 40,000 read and 40,000 write units per table (adjustable by a quota request); Cosmos DB allows 1,000,000 RU/s per container (increase by support ticket). Bigtable has no table ceiling, since throughput grows with the node count. The lowest default is DynamoDB's, and it is a soft quota, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ServiceQuotas.html", read_on: "2026-12-20", says: "Per table: 40,000 read capacity units and 40,000 write capacity units (provisioned), the same for on-demand; adjustable." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum RUs per container (dedicated throughput): 1,000,000; increase by filing a support ticket." }
+      - name: max_item_kb
+        # Why: an item above this is rejected, so large blobs and long lists must go to object storage or be split.
+        value: 400
+        unit: "KB per item (value plus attribute names)"
+        scope: part
+        estimate: false
+        basis: "DynamoDB limits an item to 400 KB including attribute names; Cosmos DB for NoSQL allows 2 MB. The Bigtable cell and row limits were not read. DynamoDB is the lowest of those read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html", read_on: "2026-12-20", says: "The maximum item size in DynamoDB is 400 KB, which includes both attribute name binary length and attribute value lengths." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum size of an item: 2 MB (UTF-8 length of JSON representation)." }
+      - name: max_partition_key_bytes
+        # Why: composite keys built from long strings (URLs, emails with paths) are rejected beyond this length.
+        value: 101
+        unit: "bytes per partition key value"
+        scope: part
+        estimate: true
+        basis: "Azure Cosmos DB allows 101 bytes per partition key value without large partition keys and 2,048 bytes with them enabled; DynamoDB and Amazon Keyspaces allow 2,048 bytes. The lowest default, 101 bytes, is used, and because the larger figure is a setting the owner can turn on, it is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html", read_on: "2026-12-20", says: "Partition key: the minimum length of a value is 1 byte; the maximum length is 2048 bytes." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum length of partition key value: 2,048 bytes (101 bytes if large partition-key isn't enabled)." }
+      - name: max_data_per_partition_key_gb
+        # Why: all items that share one partition key value must fit on one partition on Cosmos DB, so a key such as
+        # a tenant id or a date can fill up and block writes.
+        value: 20
+        unit: "GB of data per partition key value"
+        scope: part
+        estimate: true
+        basis: "Cosmos DB limits all items with the same partition key value to 20 GB (a temporary increase is possible by support ticket). DynamoDB has no limit unless the table has a local secondary index (then 10 GB per partition key value). Bigtable does not limit data per row key range. Only Cosmos DB states a plain default, and it is raisable, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum storage across all items per (logical) partition: 20 GB; a temporary increase can be requested." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html", read_on: "2026-12-20", says: "For a table with one or more LSIs, item collections cannot exceed 10 GB; otherwise there is no practical limit on sort key values per partition key value." }
+  document_store:
+    # Why: a document store keeps whole JSON-like records and queries inside them; its unit is one database
+    # because the MongoDB-compatible services (Amazon DocumentDB, Azure DocumentDB) scale by the node count of one
+    # cluster while Firestore is serverless and has no nodes, so only database-level figures exist on all three.
+    # The Azure row is Azure DocumentDB (the MongoDB-compatible service formerly named Azure Cosmos DB for MongoDB
+    # vCore); the request-unit Cosmos DB for MongoDB is the key_value_store model and is not used here.
+    unit: "one node of a MongoDB-compatible cluster, a primary or a read replica, of the 2 vCPU class (Amazon DocumentDB db.r6g.large with 16 GiB, Azure DocumentDB entry production tier); Firestore is serverless and has no nodes, so it is treated as one node"
+    # Why: as in sql_database, a unit is one node (primary or replica), so units = 1 + replicas (api #125, point 5).
+    canvas_kind: document-database
+    role: db
+    route: callee
+    units_from: one_plus_replicas
+    services:
+      aws:   { name: "Amazon DocumentDB (with MongoDB compatibility), instance-based cluster", docs: "https://docs.aws.amazon.com/documentdb/latest/developerguide/what-is.html" }
+      azure: { name: "Azure DocumentDB (MongoDB-compatible)", docs: "https://learn.microsoft.com/en-us/azure/documentdb/limitations" }
+      gcp:   { name: "Firestore (Standard edition, Native mode)", docs: "https://cloud.google.com/firestore/docs/overview" }
+    limits:
+      - name: max_document_kb
+        # Why: a document above this is rejected, so large arrays that grow without bound (comments, events) must be
+        # split into their own collection or kept in object storage.
+        value: 1024
+        unit: "KB per document (1 MiB)"
+        scope: part
+        estimate: false
+        basis: "Firestore Standard edition allows 1 MiB (1,048,576 bytes) per document (16 MiB in the Enterprise edition). Amazon DocumentDB and Azure DocumentDB allow 16 MiB. Firestore Standard is the lowest."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/firestore/quotas", read_on: "2026-12-20", says: "Maximum size for a document: 1 MiB (1,048,576 bytes) in Standard edition, 16 MiB in Enterprise edition." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Cluster quotas: document size 16 MiB." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/documentdb/limitations", read_on: "2026-12-20", says: "Maximum BSON document size: 16 MB per document." }
+      - name: max_connections
+        # Why: every app server or function instance opens connections, so a design with many of them can exhaust a
+        # node's connection quota while its CPU is idle (the usual reason to add a connection pool).
+        value: 3400
+        unit: "connections per primary node (1,100 of them active at one time)"
+        scope: part
+        estimate: true
+        basis: "Only Amazon DocumentDB states it: db.r6g.large (16 GiB) allows 3,400 connections, of which 1,100 can be active, with the same figures for engine versions 4.0 to 8.0. Azure DocumentDB lists no connection figure on its limits page and Firestore has no connection model (clients use stateless requests), so one cloud gives the value and it is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Instance quotas, engine 8.0: R6G.large, 16 GiB, connections (all) 3,400, cursor quota 450, open transactions 200, connections (active) 1,100." }
+      - name: reads_per_second
+        # Why: the engine needs the read rate one node sustains at 100 % busy; none of the three clouds publishes it
+        # because queries differ too much, so a design that sends too many reads to one primary fails for a stated reason.
+        value: 4000
+        unit: "reads by _id or indexed field/s per node (primary or replica), working set in memory"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented. 2 vCPU give 2,000 CPU-ms per second; reading one document by key (parse, index lookup, BSON encode, network) costs about 0.5 ms of CPU, a little more than a relational row read because the whole document is returned; 2,000 / 0.5 = 4,000 reads/s at 100 % busy. Firestore is serverless and the quotas page gives no per-database read rate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "db.r6g.large: 16 GiB; the instance class (2 vCPU class) the derivation starts from." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/firestore/quotas", read_on: "2026-12-20", says: "The page lists document, field, index and transaction limits but no per-database read or write rate." }
+      - name: writes_per_second
+        # Why: all writes go to the one primary and replicas add none, so this is a fixed ceiling per part (scope part, not unit);
+        # every index entry is updated with the document, so write-heavy designs with many indexes reach it first.
+        value: 800
+        unit: "document inserts or updates/s per primary node (one to three indexes)"
+        scope: part
+        estimate: true
+        basis: "Derived, not documented. An insert or update costs about 2.5 ms of CPU (BSON parse, one to three index entries, journal write, replication to the storage layer); 2,000 / 2.5 = 800 writes/s at 100 % busy. A document with many indexes costs more and divides this in proportion."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "db.r6g.large: 16 GiB; the instance class (2 vCPU class) the derivation starts from; indexes per collection 64." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/firestore/quotas", read_on: "2026-12-20", says: "Maximum index entries per document: 40,000; no per-database write rate on this page." }
+      - name: max_indexes_per_collection
+        # Why: every extra index slows writes and uses memory, and a design with many query shapes runs out of them.
+        value: 64
+        unit: "indexes per collection"
+        scope: part
+        estimate: true
+        basis: "Amazon DocumentDB allows 64 indexes per collection and Azure DocumentDB defaults to 64 (configurable up to 300). Firestore's per-database composite index count was not found on the page read. A configurable default and a missing figure make it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Indexes per collection: 64." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/documentdb/limitations", read_on: "2026-12-20", says: "Indexes per collection: default maximum 64, configurable up to 300." }
+      - name: max_collection_size_tib
+        # Why: a single unsharded collection that outgrows this must be sharded or split by key.
+        value: 32
+        unit: "TiB per unsharded collection (data without indexes)"
+        scope: part
+        estimate: false
+        basis: "Amazon DocumentDB and Azure DocumentDB both state 32 TiB for one unsharded collection. The Firestore quotas page read states no database or collection size limit."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Collection size (does not include the index size): 32 TiB; cluster size 256 TiB for engine 8.0 and beyond (128 TiB earlier)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/documentdb/limitations", read_on: "2026-12-20", says: "Unsharded collection size: 32 TiB." }
+      - name: max_read_replicas
+        # Why: replicas are how a document design scales reads on the node-based services; this caps that route.
+        value: 15
+        unit: "read replicas per cluster"
+        scope: part
+        estimate: true
+        basis: "Only Amazon DocumentDB states a count (15 replicas per cluster, a quota that can be raised through Service Quotas where adjustable). Azure DocumentDB states one secondary region and Firestore has no replicas to count, so the value is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Regional quotas: read replicas per cluster 15." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/documentdb/limitations", read_on: "2026-12-20", says: "Secondary regions: maximum one." }
+      - name: max_transaction_seconds
+        # Why: a multi-document transaction that runs longer is aborted, so long workflows must be split into
+        # short transactions with an idempotent retry.
+        value: 30
+        unit: "seconds per transaction"
+        scope: part
+        estimate: false
+        basis: "Azure DocumentDB limits a transaction's lifetime to 30 seconds; Firestore allows 270 seconds (60 seconds idle). The Amazon DocumentDB transaction time limit was not on the page read (only the open-transaction count of 200 per r6g.large instance). Azure is the lowest read."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/documentdb/limitations", read_on: "2026-12-20", says: "Maximum transaction lifetime: 30 seconds." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/firestore/quotas", read_on: "2026-12-20", says: "Transaction time limit: 270 seconds, with a 60-second idle expiration time." }
+  wide_column_store:
+    # Why: a wide-column store keeps rows grouped by a partition key and sorted by a clustering key, for very high
+    # write rates and time-ordered reads; its unit is one partition for the same reason as the key-value kind: each
+    # partition has its own throughput ceiling, so capacity = partitions x rate and one hot partition key is capped.
+    # Mapping across clouds: Amazon Keyspaces partition (3,000 read units and 1,000 write units per second), Azure
+    # Cosmos DB for Apache Cassandra physical partition (10,000 RU/s), Google Cloud one Bigtable node (rows of 1 KB).
+    unit: "one partition of a table (Amazon Keyspaces partition, Cosmos DB for Apache Cassandra physical partition of 10,000 RU/s, Bigtable node), rows of about 1 KB"
+    # Why: as in key_value_store, a unit is one partition and `shards` is their count.
+    canvas_kind: wide-column-database
+    role: db
+    route: callee
+    units_from: shards
+    services:
+      aws:   { name: "Amazon Keyspaces (for Apache Cassandra)", docs: "https://docs.aws.amazon.com/keyspaces/latest/devguide/what-is-keyspaces.html" }
+      azure: { name: "Azure Cosmos DB for Apache Cassandra (provisioned throughput)", docs: "https://learn.microsoft.com/en-us/azure/cosmos-db/cassandra/introduction" }
+      gcp:   { name: "Cloud Bigtable", docs: "https://cloud.google.com/bigtable/docs/overview" }
+    limits:
+      - name: reads_per_second
+        # Why: reads of one hot partition key all land on one partition, so this is the rate at which an uneven key
+        # design throttles even when the table as a whole is idle.
+        value: 3000
+        unit: "row reads/s per partition (row up to 4 KB)"
+        scope: unit
+        estimate: false
+        basis: "Amazon Keyspaces: traffic against one partition should stay under 3,000 read units/s (one read unit is one LOCAL_QUORUM read of up to 4 KB). Cosmos DB: 10,000 RU/s per partition and a 1 KB point read costs 1 RU. Bigtable: up to 17,000 rows/s per SSD node at 1 KB. Keyspaces is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/bp-partition-key-design.html", read_on: "2026-12-20", says: "Each individual partition is limited to 3,000 read units and 1,000 write units per second (figure taken from the search result summary of this page and of the pre-warming guide)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum RUs per partition (logical and physical): 10,000." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/request-units", read_on: "2026-12-20", says: "Reading a single item by its ID and partition key uses one request unit; the item should be about 1 KB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/bigtable/docs/performance", read_on: "2026-12-20", says: "SSD node: up to 17,000 rows per second reads, assuming 1 KB rows." }
+      - name: writes_per_second
+        # Why: wide-column stores are chosen for heavy writes, but one hot partition key (a device, a user, a day
+        # bucket) is still capped at one partition's write rate.
+        value: 1000
+        unit: "row writes/s per partition (row up to 1 KB)"
+        scope: unit
+        estimate: true
+        basis: "Amazon Keyspaces: 1,000 write units/s per partition (one write unit is one write of up to 1 KB). Bigtable: up to 14,000 rows/s per SSD node at 1 KB. Cosmos DB documents 10,000 RU/s per partition but the pages read give no RU cost for a 1 KB write, so its writes/s per partition are not stated. Keyspaces is the lowest documented figure and the missing Cosmos figure makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/bp-partition-key-design.html", read_on: "2026-12-20", says: "Each individual partition is limited to 1,000 write units per second (figure taken from the search result summary of this page and of the pre-warming guide)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/request-units", read_on: "2026-12-20", says: "Item size and indexed property count raise the RUs consumed to write an item; no fixed RU figure for a write is given." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/bigtable/docs/performance", read_on: "2026-12-20", says: "SSD node: up to 14,000 rows per second writes, assuming 1 KB rows." }
+      - name: table_throughput_ceiling
+        # Why: the table as a whole has a default ceiling on throughput; a design above it must ask for an increase
+        # or split the data over several tables.
+        value: 40000
+        unit: "read units/s and write units/s per table (default)"
+        scope: part
+        estimate: true
+        basis: "Amazon Keyspaces defaults to 40,000 read and 40,000 write units per table per Region (adjustable in Service Quotas); Cosmos DB allows 1,000,000 RU/s per container (increase by support ticket); Bigtable has no table ceiling since throughput follows the node count. The lowest default is a soft quota, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/quotas.html", read_on: "2026-12-20", says: "Max read throughput per second per table per Region 40,000; max write throughput 40,000; both adjustable in the Service Quotas console." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum RUs per container (dedicated throughput): 1,000,000; increase by support ticket." }
+      - name: max_row_kb
+        # Why: a row above this is rejected, so large blobs and unbounded collections must go to object storage or be
+        # split over several rows with a clustering key.
+        value: 1024
+        unit: "KB per row (1 MB)"
+        scope: part
+        estimate: false
+        basis: "Amazon Keyspaces allows 1 MB per row (excluding static data); Cosmos DB for Apache Cassandra allows 2 MB; Bigtable allows 256 MB per row (100 MB per cell), so Keyspaces is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/quotas.html", read_on: "2026-12-20", says: "Max row size: 1 MB, excluding static column data." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/cassandra/support", read_on: "2026-12-20", says: "The total size of the entity shouldn't exceed 2 MB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/bigtable/quotas", read_on: "2026-12-20", says: "All values in a single row: 256 MB (hard limit); a single cell value: 100 MB." }
+      - name: max_partition_key_bytes
+        # Why: partition keys built from long strings are rejected beyond this size.
+        value: 101
+        unit: "bytes per partition key (Bigtable: row key 4 KB)"
+        scope: part
+        estimate: true
+        basis: "Azure Cosmos DB allows 101 bytes per partition key value without large partition keys and 2,048 bytes with them enabled; DynamoDB and Amazon Keyspaces allow 2,048 bytes. The lowest default, 101 bytes, is used, and because the larger figure is a setting the owner can turn on, it is an estimate. Bigtable allows a 4 KB row key."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/quotas.html", read_on: "2026-12-20", says: "Max partition key size: 2048 bytes." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum length of partition key value: 2,048 bytes (101 bytes if large partition-key isn't enabled)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/bigtable/quotas", read_on: "2026-12-20", says: "A single row key: 4 KB (hard limit)." }
+      - name: max_clustering_key_bytes
+        # Why: the clustering key orders rows inside a partition (time, sequence number); long composite sort keys are rejected.
+        value: 850
+        unit: "bytes for all clustering columns combined"
+        scope: part
+        estimate: true
+        basis: "Only Amazon Keyspaces states it (850 bytes combined). Cosmos DB for Apache Cassandra and Bigtable (which has a single 4 KB row key) state no separate clustering key limit on the pages read."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/quotas.html", read_on: "2026-12-20", says: "Max clustering key size: 850 bytes (combined size of all clustering columns)." }
+      - name: max_data_per_partition_key_gb
+        # Why: all rows that share one partition key must fit on one partition on Cosmos DB, so a key such as a
+        # device id or a date can fill up and block writes.
+        value: 20
+        unit: "GB of data per partition key"
+        scope: part
+        estimate: true
+        basis: "Cosmos DB for Apache Cassandra states the data per partition key cannot exceed 20 GB. Amazon Keyspaces and Bigtable state no per-key data cap on the pages read. One cloud states it, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/cassandra/support", read_on: "2026-12-20", says: "The data per partition key can't exceed 20 GB as in all other APIs." }
+      - name: max_tables
+        # Why: wide-column designs use one table per query pattern, so the count of tables caps how many query shapes a design can serve.
+        value: 256
+        unit: "tables per Region (Amazon Keyspaces) or per account"
+        scope: account
+        estimate: true
+        basis: "Amazon Keyspaces defaults to 256 tables per Region (adjustable); Cosmos DB allows 500 databases and containers per account (fixed); Bigtable allows 1,000 tables per instance. The lowest default is a soft quota, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/keyspaces/latest/devguide/quotas.html", read_on: "2026-12-20", says: "Max tables per AWS Region: 256 (adjustable in Service Quotas)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/concepts-limits", read_on: "2026-12-20", says: "Maximum number of databases and containers per account: 500." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/bigtable/quotas", read_on: "2026-12-20", says: "Bigtable supports a maximum of 1,000 tables in each instance." }
+  cache:
+    # Why: the cache holds hot data in memory so most reads never reach the database; its unit is one node of a
+    # stated size because all three clouds sell Redis-compatible nodes by memory size and none publishes
+    # operations/s, so the judge derives the rate from how Redis executes commands on one thread.
+    unit: "one Redis-compatible node with about 6 GB of memory (Amazon ElastiCache cache.m7g.large 6.38 GiB with Valkey or Redis OSS, Azure Managed Redis Balanced 6 GB, Memorystore for Redis 6 GB instance), no sharding"
+    # Why: a cache cluster is sized in nodes.
+    canvas_kind: cache
+    role: cache
+    route: callee
+    units_from: nodes
+    services:
+      aws:   { name: "Amazon ElastiCache (Valkey or Redis OSS)", docs: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/WhatIs.html" }
+      azure: { name: "Azure Managed Redis (successor of Azure Cache for Redis)", docs: "https://learn.microsoft.com/en-us/azure/redis/overview" }
+      gcp:   { name: "Memorystore for Redis", docs: "https://cloud.google.com/memorystore/docs/redis/memorystore-for-redis-overview" }
+    limits:
+      - name: ops_per_second
+        # Why: the engine needs the command rate one node sustains at 100 % busy so a design that sends too many
+        # reads or writes to one cache node fails for a stated reason.
+        value: 80000
+        unit: "simple GET or SET operations/s per node (values up to 1 KB, no pipelining)"
+        scope: unit
+        estimate: true
+        basis: "Derived, not documented: none of the pages read gives operations/s per node. Redis executes commands on one main thread; a GET or SET of a small value, including the network read and write system calls, costs about 12 microseconds of that thread, so 1,000,000 / 12 = about 80,000 operations/s at 100 % busy. Larger values, TLS or heavy commands (sorted sets, scripts) cost more and divide this in proportion."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CacheNodes.SupportedTypes.html", read_on: "2026-12-20", says: "cache.m7g.large (Valkey and Redis OSS): baseline bandwidth 0.937 Gbps, burst 12.5 Gbps, memory 6.38 GiB; no operations/s figure is given." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/redis/overview", read_on: "2026-12-20", says: "Balanced tier (memory-to-vCPU 4:1) is offered at 6 GB; no operations/s figure is given." }
+      - name: memory_gb
+        # Why: the working set of cached keys must fit, and the engine also uses part of this memory for its own
+        # overhead and replication buffers, so sizing a cache at the full figure fails under load.
+        value: 6
+        unit: "GB of memory per node (before engine overhead)"
+        scope: unit
+        estimate: false
+        basis: "The node size is fixed by the unit: 6.38 GiB on ElastiCache cache.m7g.large, 6 GB on the Azure Managed Redis Balanced size and a 6 GB Memorystore instance. The judge uses 6 GB as the lowest, and keeps part of it free for overhead."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CacheNodes.SupportedTypes.html", read_on: "2026-12-20", says: "cache.m7g.large memory 6.38 GiB (Valkey and Redis OSS)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/redis/overview", read_on: "2026-12-20", says: "Max connections table lists a 6 GB size for the Balanced and Compute Optimized tiers." }
+      - name: max_connections
+        # Why: every app server or function instance opens connections to the cache, so a large fleet can exhaust
+        # a node's connection limit; the design then needs a pooled or proxied client.
+        value: 15000
+        unit: "client connections per node"
+        scope: unit
+        estimate: false
+        basis: "Azure Managed Redis Balanced 6 GB allows 15,000 client connections (30,000 on Compute Optimized 6 GB); Memorystore for Redis allows 65,000 per node. The ElastiCache connection limit was not on the pages read. Azure Balanced is the lowest read."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/redis/overview", read_on: "2026-12-20", says: "Maximum client connections, size 6 GB: Balanced 15,000, Compute Optimized 30,000." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/memorystore/docs/redis/quotas", read_on: "2026-12-20", says: "Maximum connected clients per instance: 65,000 on Basic and Standard tier (65,000 for each node, including read replicas)." }
+      - name: network_gbps
+        # Why: large cached values (pages, JSON lists) saturate the node's network before its CPU; the sustained
+        # rate, not the burst, is what a steady load can rely on.
+        value: 0.93
+        unit: "Gbps sustained network bandwidth per node"
+        scope: unit
+        estimate: true
+        basis: "Only AWS documents a baseline for the node (0.937 Gbps baseline, burst 12.5 Gbps for cache.m7g.large). Azure Managed Redis says bandwidth grows with the tier and size without a figure, and Memorystore states none on the page read. The only figure is used, hence an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/CacheNodes.SupportedTypes.html", read_on: "2026-12-20", says: "cache.m7g.large baseline bandwidth 0.937 Gbps, burst bandwidth 12.5 Gbps." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/redis/overview", read_on: "2026-12-20", says: "Larger size instances have more bandwidth because of the underlying VM; no figure given." }
+      - name: max_value_kb
+        # Why: a value above this is rejected, and long before it the value blocks the single command thread and the
+        # network for every other client, so a design that caches big objects (pages, reports) should store a
+        # reference or split them (the clouds advise many small values).
+        value: 524288
+        unit: "KB per key or value (512 MiB, hard ceiling)"
+        scope: part
+        estimate: true
+        basis: "Only AWS states a figure: ElastiCache Serverless allows 512 MiB in one element (the proto-max-bulk-len setting; taken from a search result summary of that page, not read in full). Azure Managed Redis states no number and advises splitting big values into many small ones; the Memorystore quotas page states no value size limit. One cloud gives the figure and it is a ceiling far above sensible sizes, so it is an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/RedisConfiguration.html", read_on: "2026-12-20", says: "ElastiCache Serverless: maximum single-element request size 512 MiB (proto-max-bulk-len); key names up to 4 KiB (from a search result summary of this page)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/redis/best-practices-development", read_on: "2026-12-20", says: "Azure Managed Redis works best with smaller values; divide bigger chunks of data into smaller chunks. No size figure is given." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/memorystore/docs/redis/quotas", read_on: "2026-12-20", says: "The quotas page lists databases and client connections and no key or value size limit." }
+  queue:
+    # Why: the queue decouples a fast sender from a slower worker and absorbs spikes; its unit is one queue (one
+    # message backlog with competing consumers) because every cloud meters messages, size and time per queue, and
+    # Google Cloud has no dedicated queue service with those semantics, so a Pub/Sub topic with one pull
+    # subscription stands in (acknowledgement deadline = visibility timeout).
+    unit: "one queue with competing consumers (Amazon SQS standard queue, Azure Service Bus Standard-tier queue, Google Cloud Pub/Sub topic with one pull subscription)"
+    # Why: a queue is one managed service whose limit is shared by namespace, not multiplied by anything the reader sets.
+    canvas_kind: queue
+    role: queue
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon SQS (standard queue)", docs: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/welcome.html" }
+      azure: { name: "Azure Service Bus queue (Standard tier; Premium noted where it differs)", docs: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-messaging-overview" }
+      gcp:   { name: "Google Cloud Pub/Sub (pull subscription)", docs: "https://cloud.google.com/pubsub/docs/overview" }
+    limits:
+      - name: messages_per_second
+        # Why: arrivals above this rate pile up in the queue (or are throttled), so a spike design must check that the
+        # sender rate stays under it and that the workers can drain what is stored.
+        value: 333
+        unit: "messages/s through the queue (send, receive and delete each counted)"
+        scope: namespace
+        shared_pool: azure_service_bus_namespace
+        estimate: true
+        basis: "Azure Service Bus Standard documents 1,000 operations/s per namespace, so the figure here is per namespace and caps the total across all queues in it, not per queue (credit-based throttling; Premium has no fixed limit and depends on messaging units). One message needs three operations (send, receive, complete) when not batched, so 1,000 / 3 = about 333 messages/s. Amazon SQS standard queues have nearly unlimited throughput per action, and Pub/Sub allows 200 MB/s to 4 GB/s of publish throughput per region depending on region size (200,000/s at 1 KB in the smallest). Service Bus Standard is the lowest, and the three-operations step is derived, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Operations per second: Basic 1,000, Standard 1,000; Premium has no fixed limit and throughput depends on the number of messaging units." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html", read_on: "2026-12-20", says: "Standard queues support a very high, nearly unlimited number of API calls per second, per action (SendMessage, ReceiveMessage, DeleteMessage)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Publisher throughput per region: 4 GB/s in large regions, 800 MB/s in medium regions, 200 MB/s in small regions." }
+      - name: max_message_kb
+        # Why: a message above this is rejected, so large payloads must be stored in object storage and the message
+        # should carry only the reference.
+        value: 256
+        unit: "KB per message (payload plus properties)"
+        scope: part
+        estimate: false
+        basis: "Azure Service Bus Standard allows 256 KB (Premium 1 MB by default, up to 100 MB over AMQP). Amazon SQS allows 1 MiB (1,048,576 bytes) and Pub/Sub 10 MB of data. Service Bus Standard is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Message size for a queue, topic or subscription entity: Basic 256 KB, Standard 256 KB, Premium up to 100 MB over AMQP (1 MB default)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html", read_on: "2026-12-20", says: "Message size: the minimum is 1 byte; the maximum is 1,048,576 bytes (1 MiB)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Message size (the data field): 10 MB." }
+      - name: visibility_timeout_max_s
+        # Why: a worker that holds a message longer than this loses it and the message is delivered to another worker,
+        # so a handler slower than the timeout causes duplicates unless the lock is renewed.
+        value: 300
+        unit: "seconds a received message stays hidden from other consumers, at most (without renewing)"
+        scope: part
+        estimate: false
+        basis: "Azure Service Bus lock duration defaults to 1 minute and is at most 5 minutes (renewable). Pub/Sub acknowledgement deadline is 10 to 600 seconds (default 10 seconds, extendable by the client). Amazon SQS visibility timeout defaults to 30 seconds and is at most 12 hours. Service Bus is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-transfers-locks-settlement", read_on: "2026-12-20", says: "The default value for the lock duration is 1 minute; the maximum value is 5 minutes, so you need to renew the lock if you want to have it longer." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/docs/lease-management", read_on: "2026-12-20", says: "Acknowledgement deadline must be between 10 and 600 seconds; default 10 seconds." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html", read_on: "2026-12-20", says: "Message visibility timeout: default 30 seconds, minimum 0 seconds, maximum 12 hours." }
+      - name: retention_default_days
+        # Why: a backlog older than this is dropped, so a design that tolerates a long worker outage must drain the
+        # queue (or archive messages) within this time.
+        value: 4
+        unit: "days a message is kept if not consumed (default)"
+        scope: part
+        estimate: true
+        basis: "Amazon SQS keeps a message 4 days by default and the retention can be raised to 14 days; the judge uses the default. Pub/Sub keeps unacknowledged messages 7 days by default; the Azure Service Bus time-to-live was not read. The lowest default found is SQS's 4 days, with a missing figure, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html", read_on: "2026-12-20", says: "Message retention: default 4 days, minimum 60 seconds, maximum 1,209,600 seconds (14 days)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Unacknowledged messages are kept for 7 days from publication by default; with topic retention configured, up to 31 days." }
+      - name: in_flight_messages
+        # Why: messages that are received but not yet deleted count against this cap; a large worker fleet with a
+        # long visibility timeout can hit it and stop receiving.
+        value: 120000
+        unit: "messages received but not yet deleted per queue"
+        scope: part
+        estimate: true
+        basis: "Only Amazon SQS states a number: approximately 120,000 in-flight messages for most standard queues (it depends on traffic and backlog; a quota increase can be requested). Azure Service Bus and Pub/Sub state no in-flight cap on the pages read (Pub/Sub unary pull returns at most 1,000 messages per response). One approximate, adjustable figure makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-queues.html", read_on: "2026-12-20", says: "For most standard queues there can be a maximum of approximately 120,000 in flight messages; a quota increase can be requested." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "The service might impose limits on outstanding StreamingPull messages per connection; unary pull returns at most 1,000 messages per response." }
+      - name: concurrent_receive_requests
+        # Why: a big worker fleet that polls the same queue can be refused with a server-busy error once it passes this,
+        # so the design should cap workers or batch receives.
+        value: 5000
+        unit: "concurrent receive requests per queue"
+        scope: part
+        estimate: true
+        basis: "Azure Service Bus allows 5,000 concurrent receive requests per queue, topic or subscription entity (further requests are rejected with a server busy error). Amazon SQS and Pub/Sub state no equivalent figure on the pages read (SQS long polling waits at most 20 seconds). One cloud gives it, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Number of concurrent receive requests on a queue, topic, or subscription entity: 5,000; subsequent receive requests are rejected with a server busy error." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-queues.html", read_on: "2026-12-20", says: "The maximum long polling wait time is 20 seconds." }
+      - name: max_backlog_gb
+        # Why: during an outage the queue grows until it is full and then rejects new messages, so the backlog the
+        # design expects (arrival rate x outage length x message size) must fit.
+        value: 1
+        unit: "GB of stored messages per queue"
+        scope: part
+        estimate: true
+        basis: "A Service Bus Standard queue is 1 GB by default (1 to 5 GB to choose); 80 GB is available only with partitioning. Amazon SQS has no backlog size cap and Pub/Sub states none on the page read. The only finite default, 1 GB, is used, and because it can be raised it is an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Queue or topic size: 1 to 5 GB, or 80 GB if partitioning is enabled (Standard); 80 GB on Premium; 80 GB cannot be increased." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-queues.html", read_on: "2026-12-20", says: "The number of messages that an Amazon SQS queue can store is unlimited." }
+  pubsub:
+    # Why: pub/sub fans one published message out to many independent subscribers (email service, search indexer,
+    # analytics) without the publisher knowing them; its unit is one topic because every cloud meters subscriptions,
+    # message size and publish rate per topic or per account, and delivery to each subscriber is a separate copy.
+    unit: "one topic with its subscriptions (Amazon SNS standard topic, Azure Service Bus Standard-tier topic, Google Cloud Pub/Sub topic)"
+    # Why: a topic is one managed service whose limit is shared by namespace, not multiplied by anything the reader sets.
+    canvas_kind: pubsub
+    role: topic
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon SNS (standard topic)", docs: "https://docs.aws.amazon.com/sns/latest/dg/welcome.html" }
+      azure: { name: "Azure Service Bus topic with subscriptions (Standard tier; Event Grid is the event-routing alternative and is not used)", docs: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-queues-topics-subscriptions" }
+      gcp:   { name: "Google Cloud Pub/Sub topic", docs: "https://cloud.google.com/pubsub/docs/overview" }
+    limits:
+      - name: publish_messages_per_second
+        # Why: the publish rate is capped per account or namespace, and above it publishes are throttled, so a design
+        # with a bursty publisher must stay under it or buffer in front of the topic.
+        value: 300
+        unit: "messages/s (send, receive and delete each counted)"
+        # Why namespace and pool (api #125, point 3): on Azure a topic and a queue in one Service Bus namespace draw from the same
+        # 1,000 operations/s, so a design with both must not get the budget twice. The unit text equals the queue's, because
+        # pool members of one budget must be measured alike: messages/s here and in the queue's messages_per_second. SNS (300/s per
+        # account) is lower than the queue's 333, so the budget's value is 300.
+        scope: namespace
+        shared_pool: azure_service_bus_namespace
+        estimate: true
+        basis: "Amazon SNS defaults to 300 messages/s for standard topics in most Regions, 1,500 in eight larger Regions, 9,000 in US West (Oregon) and Europe (Ireland) and 30,000 in US East (N. Virginia), all adjustable. Azure Service Bus Standard documents 1,000 operations/s per namespace. Pub/Sub allows 200 MB/s to 4 GB/s of publish throughput per Region. The lowest default (SNS in a smaller Region) is used, and it varies by Region and is adjustable, so an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-20", says: "Publish API throttling per account, standard topics: 30,000/s in US East (N. Virginia); 9,000/s in US West (Oregon) and Europe (Ireland); 1,500/s in eight other named Regions; 300/s in all other supported Regions (soft limit)." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Operations per second: Basic 1,000, Standard 1,000; Premium has no fixed limit." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Publisher throughput per region: 4 GB/s in large regions, 800 MB/s in medium regions, 200 MB/s in small regions." }
+      - name: max_message_kb
+        # Why: a message above this is rejected, so large payloads must be stored in object storage and the message
+        # should carry a reference.
+        value: 256
+        unit: "KB per message"
+        scope: part
+        estimate: false
+        basis: "Amazon SNS defaults to 256 KiB per message (raisable to 1 MiB per topic); Azure Service Bus Standard allows 256 KB; Pub/Sub allows 10 MB of data. The default of the two lowest clouds is 256 KB."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-20", says: "The default maximum message size is 262,144 bytes (256 KiB); it can be raised up to 1,048,576 bytes (1 MiB) with the topic's MaximumMessageSize attribute." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Message size for a queue, topic or subscription entity: Standard 256 KB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Message size (the data field): 10 MB." }
+      - name: subscriptions_per_topic
+        # Why: every subscriber is one subscription, so fan-out to many consumers (one per tenant or per service)
+        # is bounded by this count.
+        value: 2000
+        unit: "subscriptions per topic"
+        scope: part
+        estimate: false
+        basis: "Azure Service Bus allows 2,000 subscriptions per topic on every tier; Pub/Sub allows 10,000 attached subscriptions per topic; Amazon SNS allows 12,500,000 per standard topic (100 per FIFO topic, not used here). Service Bus is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Number of subscriptions per topic: 2,000 on Basic, Standard and Premium." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Attached subscriptions per topic: 10,000." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-20", says: "Subscriptions: standard topics 12,500,000 per topic; FIFO topics 100 per topic." }
+      - name: topics_per_account
+        # Why: a design that gives each tenant or event type its own topic runs into this count first.
+        value: 10000
+        unit: "topics per account, namespace or project"
+        scope: account
+        estimate: true
+        basis: "Pub/Sub allows 10,000 topics per project and Azure Service Bus Standard 10,000 topics or queues per namespace; Amazon SNS allows 100,000 standard topics per account (adjustable). The lowest default is used and it is soft on at least one cloud, so an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Topics per project: 10,000." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Number of topics or queues per namespace: 10,000 on Basic and Standard." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-20", says: "Topics: standard 100,000 per account (a quota increase can be requested)." }
+      - name: filtered_subscriptions_per_topic
+        # Why: filters let each subscriber receive only the events it wants, so the number of distinct filtered
+        # consumers on one topic is bounded by this count.
+        value: 200
+        unit: "subscription filter policies per topic"
+        scope: part
+        estimate: true
+        basis: "Amazon SNS allows 200 filter policies per topic (10,000 per account); Azure Service Bus allows 2,000 SQL filters and 100,000 correlation filters per topic. The Pub/Sub filter count per topic was not found on the page read. The lowest figure is used and the missing cloud makes it an estimate."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/general/latest/gr/sns.html", read_on: "2026-12-20", says: "Subscription filter policies: 200 per topic, 10,000 per AWS account." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas", read_on: "2026-12-20", says: "Number of SQL filters per topic: 2,000; number of correlation filters per topic: 100,000." }
+  event_stream:
+    # Why: an event stream is an ordered, replayable log that many consumers read at their own pace (analytics,
+    # click streams, change feeds); its unit is 1 MB/s of write capacity because Kinesis sells it as a shard and
+    # Event Hubs as a throughput unit with the same figures, so capacity = units x rate. Google Cloud Pub/Sub has no
+    # unit: it scales by itself up to a regional quota, so only its limits (message size, retention) are compared.
+    unit: "one unit of 1 MB/s write capacity: one Kinesis Data Streams provisioned shard, one Azure Event Hubs Standard-tier throughput unit (TU); Google Cloud Pub/Sub has no unit"
+    # Why: a stream scales by shards (throughput units), and `shards` is their count.
+    canvas_kind: event-stream
+    role: stream
+    route: callee
+    units_from: shards
+    services:
+      aws:   { name: "Amazon Kinesis Data Streams (provisioned mode, per shard)", docs: "https://docs.aws.amazon.com/streams/latest/dev/introduction.html" }
+      azure: { name: "Azure Event Hubs (Standard tier, per throughput unit)", docs: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-about" }
+      gcp:   { name: "Google Cloud Pub/Sub (topic with ordering keys and replay; Managed Service for Apache Kafka is the partitioned alternative and is not used)", docs: "https://cloud.google.com/pubsub/docs/overview" }
+    limits:
+      - name: write_mb_per_second
+        # Why: producers above this rate are throttled (write errors), so a high-volume design must add units or
+        # fewer, larger records.
+        value: 1
+        unit: "MB/s written per unit"
+        scope: unit
+        estimate: false
+        basis: "Kinesis: each shard supports writes of up to 1 MB/s; Event Hubs Standard: ingress of 1 MB/s per throughput unit. The two agree. Pub/Sub has no unit and a regional publish quota of 200 MB/s to 4 GB/s."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "Provisioned mode: each shard can support up to 1 MB/sec or 1,000 records/sec write throughput." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Throughput per unit (Basic and Standard): ingress 1 MB/sec or 1,000 events per second." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Publisher throughput per region: 4 GB/s in large regions, 800 MB/s in medium, 200 MB/s in small." }
+      - name: write_records_per_second
+        # Why: many small events hit the record limit before the byte limit, so a click-stream design checks both.
+        value: 1000
+        unit: "records or events written/s per unit"
+        scope: unit
+        estimate: false
+        basis: "Kinesis: up to 1,000 records/s per shard; Event Hubs Standard: 1,000 events/s per throughput unit. The two agree."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "Each shard can support writes up to 1,000 records per second." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Ingress: 1 MB/sec or 1,000 events per second per throughput unit." }
+      - name: read_mb_per_second
+        # Why: all consumers that share a shard or throughput unit split this read rate, so many consumers on one
+        # stream starve each other unless each gets its own dedicated read throughput (Kinesis enhanced fan-out).
+        value: 2
+        unit: "MB/s read per unit, shared by all consumers"
+        scope: unit
+        estimate: false
+        basis: "Kinesis: a shard supports a total read rate of 2 MB/s through GetRecords, shared by every consumer (registered enhanced fan-out consumers get their own throughput, up to 20 per stream). Event Hubs Standard: egress of 2 MB/s per throughput unit. The two agree."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "Each shard can support up to a maximum total data read rate of 2 MB per second via GetRecords; each shard supports up to five read transactions per second." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Egress: 2 MB/sec or 4,096 events per second per throughput unit." }
+      - name: read_records_per_second
+        # Why: consumers that read many tiny records are bound by the record rate before the byte rate.
+        value: 2000
+        unit: "records or events read/s per unit"
+        scope: unit
+        estimate: false
+        basis: "Kinesis: up to 2,000 records/s read per shard; Event Hubs Standard: 4,096 events/s egress per throughput unit. Kinesis is the lowest."
+        sources:
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "Each shard can support up to 2 MB/sec or 2,000 records/sec read throughput." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Egress: 2 MB/sec or 4,096 events per second per throughput unit." }
+      - name: max_record_kb
+        # Why: an event above this is rejected, so large payloads (images, documents) must go to object storage and the
+        # event should carry a reference.
+        value: 1024
+        unit: "KB per record or event"
+        scope: part
+        estimate: false
+        basis: "Event Hubs Standard and Premium allow 1 MB per publication (Basic 256 KB, Dedicated 20 MB); Kinesis allows up to 10 MiB per record payload; Pub/Sub allows 10 MB. Event Hubs Standard is the lowest of the tiers used."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Maximum size of Event Hubs publication: Basic 256 KB, Standard 1 MB, Premium 1 MB, Dedicated 20 MB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "The maximum size of the data payload of a record before base64-encoding is up to 10 MiB." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "Message size (the data field): 10 MB." }
+      - name: retention_max_days
+        # Why: a consumer that is down longer than the retention loses events, and replay for a rebuild only reaches
+        # this far back, so a design that replays history must archive older data elsewhere.
+        value: 7
+        unit: "days of event retention, at most"
+        scope: part
+        estimate: false
+        basis: "Event Hubs Standard keeps events for at most 7 days (Basic 1 day, Premium and Dedicated 90 days); Kinesis keeps records 24 hours by default and up to 365 days; Pub/Sub can keep messages up to 31 days with topic retention. Event Hubs Standard is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Maximum retention period of event data: Basic 1 day, Standard 7 days, Premium 90 days, Dedicated 90 days." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "The minimum retention period is 24 hours; the maximum value of a stream's retention period is 8760 hours (365 days)." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/pubsub/quotas", read_on: "2026-12-20", says: "With topic retention configured, messages are kept for up to 31 days from publication." }
+      - name: max_partitions_per_stream
+        # Why: the partition (shard) count bounds how many consumers can read in parallel with order kept inside a
+        # partition, and how far one stream can scale.
+        value: 32
+        unit: "partitions per event hub (Standard tier)"
+        scope: part
+        estimate: false
+        basis: "Event Hubs Standard allows 32 partitions per event hub (Premium 100, Dedicated 1,024). Kinesis provisioned mode has no upper limit on shards per stream (account default quota of 1,000 to 20,000 shards, adjustable). Pub/Sub has no partitions. Event Hubs Standard is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Number of partitions per event hub: Basic 32, Standard 32, Premium 100, Dedicated 1,024." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "Provisioned mode: no upper limit on the number of shards; default shard quota 20,000 per account in three large Regions and 1,000 or 6,000 elsewhere." }
+      - name: max_units
+        # Scope: Event Hubs caps throughput units per namespace, so all stream parts in the design share it (api #125).
+        # Why: the scaling ceiling of one namespace or account; a stream that needs more write capacity must be split
+        # over several namespaces or ask for a higher quota.
+        value: 40
+        unit: "units (throughput units) per namespace, so 40 MB/s write"
+        scope: namespace
+        estimate: false
+        basis: "Event Hubs Standard allows at most 40 throughput units per namespace (Premium 16 processing units, Dedicated 10 capacity units). Kinesis allows 1,000 to 20,000 shards per account by default (adjustable), higher than Event Hubs. Event Hubs Standard is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Maximum TUs or PUs or CUs: Basic 40 TUs, Standard 40 TUs, Premium 16 PUs, Dedicated 10 CUs." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "Default shard quota 20,000 shards per AWS account in three large Regions; 1,000 or 6,000 in other Regions; increase through Service Quotas." }
+      - name: max_independent_consumers
+        # Why: each independent reader (search indexer, analytics job, audit sink) needs its own consumer group or
+        # registered consumer, so this caps how many separate pipelines read one stream.
+        value: 20
+        unit: "independent consumers per stream (consumer groups or registered consumers)"
+        scope: part
+        estimate: false
+        basis: "Event Hubs Standard allows 20 consumer groups per event hub (Basic 1, Premium 100); Kinesis allows 20 registered enhanced fan-out consumers per stream (50 on On-demand Advantage). The two agree for the tiers used."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Number of consumer groups per event hub: Basic 1, Standard 20, Premium 100, Dedicated 1,000." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "A data stream supports up to 20 registered consumers on On-demand Standard and provisioned streams, and up to 50 on On-demand Advantage." }
+  object_storage:
+    # Why: object storage holds files (images, videos, exports, backups) at any size and serves them by key over
+    # HTTP; its unit is one bucket (container) whose keys are not yet spread over many prefixes, because the clouds
+    # state request rates per key prefix or per bucket and a new bucket starts at its initial rate and then scales
+    # (S3 and Azure Blob scale per partitioned prefix, Cloud Storage per bucket), so the lowest initial rate is used.
+    unit: "one bucket (S3 bucket, Azure Blob container, Cloud Storage bucket) with keys on one prefix and no ramp-up yet"
+    # Why: a bucket scales by itself and is not sized by the reader.
+    canvas_kind: object-storage
+    role: object_store
+    route: callee
+    units_from: one
+    services:
+      aws:   { name: "Amazon S3 (standard storage class)", docs: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html" }
+      azure: { name: "Azure Blob Storage (standard general-purpose v2 account, hot tier)", docs: "https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blobs-introduction" }
+      gcp:   { name: "Cloud Storage (standard storage class)", docs: "https://cloud.google.com/storage/docs/introduction" }
+    limits:
+      - name: writes_per_second
+        # Why: a burst of uploads (a photo contest, a nightly export) on one prefix or a fresh bucket meets this rate
+        # first and gets 503 or 429 slow-down errors, so the design should spread keys or ramp up.
+        value: 1000
+        unit: "object writes (PUT, COPY, DELETE)/s per bucket, initial"
+        scope: unit
+        estimate: true
+        basis: "Cloud Storage buckets initially support roughly 1,000 writes/s and then scale as needed. Amazon S3 supports at least 3,500 PUT, COPY, POST or DELETE requests/s per partitioned prefix and Azure Blob up to 3,500 writes/s per partitioned prefix, and both scale as traffic grows. The Google figure is the lowest, an initial rate that grows, hence an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/storage/quotas", read_on: "2026-12-20", says: "Buckets initially support roughly 1,000 writes per second and then scale as needed." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html", read_on: "2026-12-20", says: "S3 supports at least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second per partitioned prefix and scales to higher request rates as traffic grows; scaling is gradual and may return 503 Slow Down." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/storage/blobs/scalability-targets", read_on: "2026-12-20", says: "Write: up to 3,500 requests per second per partitioned prefix (hot, cool and cold tiers)." }
+      - name: reads_per_second
+        # Why: a popular object or prefix (a viral image, a shared report) meets this rate first, which is why public
+        # files are usually put behind a CDN instead of served from the bucket.
+        value: 5000
+        unit: "object reads (GET, HEAD)/s per bucket, initial"
+        scope: unit
+        estimate: true
+        basis: "Cloud Storage buckets initially support roughly 5,000 object reads/s and then scale as needed. Amazon S3 supports at least 11,000 GET or HEAD requests/s per partitioned prefix and Azure Blob up to 5,500 reads/s per single blob. The Google figure is the lowest, an initial rate that grows, hence an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/storage/quotas", read_on: "2026-12-20", says: "Buckets initially support roughly 5,000 object reads per second and then scale as needed." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html", read_on: "2026-12-20", says: "S3 supports at least 11,000 GET/HEAD requests per second per partitioned prefix." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/storage/blobs/scalability-targets", read_on: "2026-12-20", says: "Read: up to 5,500 requests per second per single blob (hot, cool and cold tiers)." }
+      - name: same_object_writes_per_second
+        # Why: a design that overwrites one key often (a counter file, a "latest" pointer, a status page) is throttled
+        # long before the bucket limit, so shared mutable state belongs in a database or cache.
+        value: 1
+        unit: "writes/s to the same object name"
+        scope: part
+        estimate: true
+        basis: "Cloud Storage limits writes to the same object name to one per second (above it, throttling errors). Amazon S3 and Azure Blob state no per-object write rate on the pages read. One cloud states it, so an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/storage/quotas", read_on: "2026-12-20", says: "Maximum rate of writes to the same object name: one write per second; above it writes might be throttled." }
+      - name: max_object_tib
+        # Why: an object above this cannot be stored at all, so very large files (raw video, database dumps) must be
+        # split into several objects.
+        value: 5
+        unit: "TiB per object"
+        scope: part
+        estimate: false
+        basis: "Cloud Storage allows 5 TiB per object regardless of write method. Amazon S3 allows 48.8 TiB and Azure Block Blob about 190.7 TiB. Cloud Storage is the lowest."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/storage/quotas", read_on: "2026-12-20", says: "Maximum object size: 5 TiB, regardless of write method." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html", read_on: "2026-12-20", says: "Maximum object size: 48.8 TiB; up to 10,000 parts of 5 MiB to 5 GiB." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/storage/blobs/scalability-targets", read_on: "2026-12-20", says: "Maximum size of a block blob: approximately 190.7 TiB." }
+      - name: max_single_upload_mib
+        # Why: a client that uploads a file in one request fails above this size, so large uploads must use multipart or
+        # resumable uploads straight to storage (for example through a pre-signed URL).
+        value: 5000
+        unit: "MiB in a single upload request (Azure Put Blob)"
+        scope: part
+        estimate: true
+        basis: "Azure Put Blob accepts at most 5,000 MiB in one request (larger blobs are built from blocks of up to 4,000 MiB). The Amazon S3 single-PUT size and the Cloud Storage single-request size were not on the pages read (S3 multipart parts are 5 MiB to 5 GiB). One cloud states it, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/storage/blobs/scalability-targets", read_on: "2026-12-20", says: "Service version 2019-12-12 and later: maximum block size 4,000 MiB, maximum blob size in a single write (Put Blob) 5,000 MiB." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html", read_on: "2026-12-20", says: "Part size 5 MiB to 5 GiB; in general, consider multipart uploads when an object reaches 100 MB." }
+  search:
+    # Why: search serves full-text, filter and ranked queries over an index built from the primary data (product
+    # search, log search, "find a post"); its unit is one data node (OpenSearch) or one search unit (Azure AI Search),
+    # because those two are sized by node count while Google's managed service is capped per project and location
+    # rather than per node, so its caps get their own limit lines below.
+    # An Azure search unit is replicas x partitions: replicas raise queries/s, partitions raise storage and the
+    # document count, so each throughput or storage row says which of the two it scales with (`scales_with`).
+    unit: "one data node of about 2 vCPU and 16 GiB (OpenSearch r7g.large.search) or one search unit (Azure AI Search S1, one replica times one partition); the Google managed service has no node unit"
+    # Why: a search unit is one replica times one partition, so units = (1 + replicas) x shards; rows with `scales_with` use one factor only.
+    canvas_kind: search-engine
+    role: search
+    route: callee
+    units_from: search_units
+    services:
+      aws:   { name: "Amazon OpenSearch Service (managed domain)", docs: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html" }
+      azure: { name: "Azure AI Search (Standard S1, dedicated pricing model)", docs: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity" }
+      gcp:   { name: "Vertex AI Search (now called Agent Search)", docs: "https://docs.cloud.google.com/generative-ai-app-builder/quotas" }
+    limits:
+      - name: queries_per_second
+        # Why: the query rate is what a search page or an autocomplete box generates at peak, and it decides how many
+        # nodes the design needs; no cloud publishes a per-node rate, so the verdict must show it as an estimate.
+        value: 100
+        unit: "search queries/s per node or search unit"
+        scope: unit
+        scales_with: replicas
+        estimate: true
+        basis: "No cloud states a per-node query rate (Azure: throughput 'varies by SU count and query complexity'). Derived: 2 vCPU = 2,000 CPU-ms/s, divided by an assumed 20 ms CPU per full-text query with filters = 100 queries/s. The 20 ms is an assumption, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Search queries throttle on Dedicated: 'Varies by SU count and query complexity'; Serverless: 50 queries/sec aggregate read throttle per index." }
+      - name: managed_search_requests_per_second
+        # Why: Google caps managed search per project and location, shared by every part of this kind in the design and not
+        # multiplied by units; a high-traffic search box needs a different plan there.
+        value: 5
+        unit: "search requests/s per project and location (managed Vertex AI Search only)"
+        scope: account
+        estimate: true
+        basis: "Vertex AI Search allows 300 search requests per minute per project per location, which is 5/s. The page says it cannot be raised under the general pricing model but a configurable-pricing subscription threshold can lift it, so the cap is adjustable and an estimate. Amazon OpenSearch and Azure AI Search have no such per-project cap."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/generative-ai-app-builder/quotas", read_on: "2026-12-20", says: "Regional search requests per minute per project per location (Global, US, EU): 300; it cannot be increased under the general pricing model." }
+      - name: storage_gb_per_unit
+        # Why: the index must fit in the storage of its nodes, so the data size divided by this decides the node count;
+        # it also bounds how large a search index may grow before it needs more partitions or nodes.
+        value: 160
+        unit: "GB of index storage per search unit (Azure S1 partition)"
+        scope: unit
+        scales_with: partitions
+        estimate: true
+        basis: "Azure S1 gives 160 GB per partition on services created after April 3, 2024 in most regions (25 GB on older services and in a few regions). Amazon OpenSearch r7g.large allows up to 1.5 TiB of EBS gp3 per node. Vertex AI Search states no storage per unit. The Azure figure is the lowest but depends on creation date and region, so an estimate."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Partition storage S1: 25 GB before April 3, 2024; 160 GB for services created after that date (higher limits not available in a few regions)." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html", read_on: "2026-12-20", says: "R7g.large.search: minimum EBS 10 GiB, maximum EBS size (gp3) 1.5 TiB." }
+      - name: max_units
+        # Why: this is how far one search service can scale out before the design must split into several services
+        # or move to another tier.
+        value: 36
+        unit: "search units per service (Azure S1: replicas times partitions)"
+        scope: part
+        estimate: false
+        basis: "Azure S1 allows at most 36 search units (up to 12 replicas and 12 partitions). Amazon OpenSearch allows a default of 80 nodes for the Graviton instance family (raisable), higher than 36. Vertex AI Search has no node count. Azure is the lowest firm figure."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Maximum search units (SU) S1: 36; partitions 12; replicas 12." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Total node limit by instance family: Graviton 2, 3 and 4 default limit 80." }
+      - name: max_indexes
+        # Why: a design with one index per tenant or per day runs into this count, so it must share an index or move
+        # to a bigger tier.
+        value: 50
+        unit: "indexes per service (Azure S1)"
+        scope: part
+        estimate: false
+        basis: "Azure S1 allows 50 indexes per service. Vertex AI Search allows 100 data stores per project and location (soft, up to 500 per project). Amazon OpenSearch states no index count on the page read (it limits shards instead). Azure S1 is the lowest."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Maximum indexes S1: 50." }
+          - { cloud: gcp, url: "https://docs.cloud.google.com/generative-ai-app-builder/quotas", read_on: "2026-12-20", says: "Total number of data stores per project: 100 (the maximum quota for data stores is 500 per project)." }
+      - name: max_documents
+        # Why: Google caps documents per project and location, shared by all search parts and not multiplied by units; a catalogue or
+        # log index above this count needs a quota increase or several projects.
+        value: 10000000
+        unit: "documents per project and location (Vertex AI Search, across data stores)"
+        scope: account
+        estimate: true
+        basis: "Vertex AI Search allows 10,000,000 documents per project per location by default, a quota that can be raised. Azure S1 allows 24 billion documents per index and Amazon OpenSearch states no document count (it is bounded by storage and shards). The Google default is the lowest but adjustable, so an estimate."
+        sources:
+          - { cloud: gcp, url: "https://docs.cloud.google.com/generative-ai-app-builder/quotas", read_on: "2026-12-20", says: "Regional number of documents per project per location (Global, US, EU): 10,000,000." }
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Each index supports up to 24 billion documents on Basic, S1, S2 and S3." }
+      - name: max_indexing_request_mb
+        # Why: a bulk load or a re-index that sends more than this in one request is rejected, so indexing code must
+        # batch its documents below it.
+        value: 16
+        unit: "MB per indexing request"
+        scope: part
+        estimate: false
+        basis: "Azure AI Search accepts at most 16 MB per indexing or query request (1,000 documents per batch). Amazon OpenSearch allows 100 MiB per request on r7g.large (10 MiB on some smaller types). Vertex AI Search request size was not read. Azure is the lowest read."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity", read_on: "2026-12-20", says: "Supported maximum payload limit is 16 MB for indexing and query requests; maximum 1,000 documents per batch of index uploads, merges or deletes." }
+          - { cloud: aws, url: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html", read_on: "2026-12-20", says: "Maximum size of HTTP request payloads: r7g.large.search 100 MiB (some smaller instance types 10 MiB)." }
