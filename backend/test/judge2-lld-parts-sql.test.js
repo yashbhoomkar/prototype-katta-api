@@ -225,7 +225,7 @@ for (const [label, text, line, needle] of [
   ['unnamed index', 'CREATE TABLE t (a TEXT);\nCREATE INDEX ON t (a);', 2, /name the index/],
   ['gin index', 'CREATE TABLE t (a TEXT);\nCREATE INDEX i ON t USING gin (a);', 2, /index method gin is not available/],
   ['generated column', 'CREATE TABLE t (a INT, b INT GENERATED ALWAYS AS (a + 1) STORED);', 1, /generated columns/],
-  ['sqlite-only default', "CREATE TABLE t (a TEXT DEFAULT datetime('now'));", 1, /datetime\(\) is not a PostgreSQL function/],
+  ['sqlite-only default', "CREATE TABLE t (a TEXT DEFAULT datetime('now'));", 1, /datetime\(\) is not available: SQLite's date and time functions.*use now\(\)/],
 ]) {
   test(`schema refusal: ${label} is refused with a message naming it and the line`, async () => {
     const v = await schemaRefusal(text)
@@ -375,7 +375,7 @@ test('random() and CURRENT_TIMESTAMP come from the world, not the machine', asyn
 def handle():
     r1 = db.execute("SELECT random()").fetchone()[0]
     ts = db.execute("SELECT CURRENT_TIMESTAMP").fetchone()[0]
-    return [isinstance(r1, float), 0 <= r1 < 1, ts]
+    return [isinstance(r1, float), 0 <= r1 < 1, ts.isoformat()]
 `
   const a = await respond(body)
   assert.deepStrictEqual(a.slice(0, 2), [true, true])
@@ -486,8 +486,8 @@ for (const [label, query, needle] of [
   [':: cast', "SELECT '1'::int", /`::` casts are not available; write CAST\(x AS type\)/],
   ['ANY array', 'SELECT 1 WHERE 1 = ANY (ARRAY[1])', /arrays are not available/],
   ['NUMERIC cast', 'SELECT CAST(1 AS NUMERIC)', /NUMERIC is not available; use BIGINT in the smallest unit, e\.g\. cents/],
-  ['SQLite datetime()', "SELECT datetime('now')", /datetime\(\) is not a PostgreSQL function/],
-  ["'now' argument", "SELECT date('now')", /'now' as a date function argument is not available; use now\(\)/],
+  ['SQLite datetime()', "SELECT datetime('now')", /datetime\(\) is not available: SQLite's date and time functions.*use now\(\)/],
+  ["'now' argument", "SELECT date('now')", /date\(\) is not available: SQLite's date and time functions.*CURRENT_DATE/],
   ['empty', '   -- nothing', /the query is empty/],
 ]) {
   test(`statement refusal: ${label} raises a clear error`, async () => {
@@ -814,4 +814,257 @@ def handle():
   assert.deepStrictEqual(result.part_stats.links_db, {
     statements: 3, reads: 2, writes: 1, rows_returned: 2, rows_changed: 1, errors: 1, distinct_statements: 2,
   })
+})
+
+// ---- review fixes: determinism, types, NULL order, rowcount, division by zero -------------------------------------
+
+// Why: `SELECT date()` / `time()` read the machine's clock in SQLite, so two runs of one seed would differ. Every
+// SQLite date and time function is refused whatever its arguments, in every spelling SQLite reads (quoted, backtick,
+// brackets), and the message names the replacements. A column called date or time is a plain name and still works.
+test('determinism: every SQLite date/time function is refused, with or without arguments and however it is spelled', async () => {
+  for (const sql of [
+    'SELECT date()', 'SELECT time()', 'SELECT datetime()', "SELECT date('now')", "SELECT datetime('now', 'localtime')",
+    "SELECT strftime('%s', 'now')", 'SELECT julianday()', 'SELECT unixepoch()', "SELECT timediff('now', 'now')",
+    'SELECT "date"()', "SELECT DATE ('2020-01-01')",
+    "SELECT code FROM links WHERE created_at > date('now')",
+  ]) {
+    const r = await respond(`
+def handle():
+    try:
+        db.execute(${JSON.stringify(sql)})
+        return "ran"
+    except Exception as e:
+        return [type(e).__name__, str(e)]
+`)
+    assert.strictEqual(r[0], 'SyntaxError', sql)
+    assert.match(r[1], /not available/, sql)
+    assert.match(r[1], /now\(\)/, sql)
+  }
+  // the backtick and bracket spellings are refused as such (PostgreSQL has neither)
+  for (const sql of ['SELECT `time`()', 'SELECT [datetime]()']) {
+    const r = await respond(`
+def handle():
+    try:
+        db.execute(${JSON.stringify(sql)})
+        return "ran"
+    except Exception as e:
+        return [type(e).__name__, str(e)]
+`)
+    assert.strictEqual(r[0], 'SyntaxError', sql)
+    assert.match(r[1], /not PostgreSQL/, sql)
+  }
+  const ok = await respond(`
+def handle():
+    db.execute("INSERT INTO ev (date, time) VALUES ('d', 't')")
+    return db.execute("SELECT date, time FROM ev").fetchall()
+`, [sqlPart('links_db', 'CREATE TABLE ev (date TEXT, time TEXT);')])
+  assert.deepStrictEqual(ok, [['d', 't']])
+})
+
+// Why: psycopg returns datetime for any timestamptz output, not only for plain columns; max(created_at), now() and
+// coalesce(created_at, now()) came back as str, so `.isoformat()` worked at work and failed here (or the reverse).
+// A plain TEXT column that holds timestamp-shaped text must stay a str (its declared type decides).
+test('types: timestamp expressions come back as datetime, plain TEXT stays text, expression columns are named like PostgreSQL', async () => {
+  const schema = `${LINKS_SQL}\nCREATE TABLE notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL, born DATE);`
+  const r = await respond(`
+def kinds(q):
+    cur = db.execute(q)
+    row = cur.fetchone()
+    return [[type(v).__name__, d.name] for v, d in zip(row, cur.description)]
+def handle():
+    db.execute("INSERT INTO links (code, url) VALUES ('a', 'u')")
+    db.execute("INSERT INTO notes (body, born) VALUES ('2026-01-01T00:00:00.000000+00:00', '2020-02-03')")
+    return {
+        "max": kinds("SELECT max(created_at) FROM links"),
+        "min_alias": kinds("SELECT min(created_at) AS first FROM links"),
+        "now": kinds("SELECT now()"),
+        "coalesce": kinds("SELECT coalesce(created_at, now()) FROM links"),
+        "alias": kinds("SELECT created_at AS made FROM links"),
+        "date": kinds("SELECT current_date"),
+        "max_date": kinds("SELECT max(born) FROM notes"),
+        "plain_text": kinds("SELECT body FROM notes"),
+        "max_text": kinds("SELECT max(body) FROM notes"),
+        "count": kinds("SELECT count(*) FROM links"),
+    }
+`, [sqlPart('links_db', schema)])
+  assert.deepStrictEqual(r.max, [['datetime', 'max(created_at)']])
+  assert.deepStrictEqual(r.min_alias, [['datetime', 'first']])
+  assert.deepStrictEqual(r.now, [['datetime', 'now']])
+  assert.deepStrictEqual(r.coalesce[0][0], 'datetime')
+  assert.deepStrictEqual(r.alias, [['datetime', 'made']])
+  assert.deepStrictEqual(r.date, [['date', 'current_date']])
+  assert.deepStrictEqual(r.max_date[0][0], 'date')
+  assert.deepStrictEqual(r.plain_text[0][0], 'str')
+  assert.deepStrictEqual(r.max_text[0][0], 'str')
+  assert.deepStrictEqual(r.count[0][0], 'int')
+})
+
+// Why: PostgreSQL sorts NULLs last on ASC and first on DESC, SQLite the other way round; a leaderboard that lists
+// "unranked" players first would look right here and wrong at work. An explicit NULLS clause is the reader's choice.
+test('order by: NULLs sort as PostgreSQL does (last on ASC, first on DESC) and an explicit NULLS clause is kept', async () => {
+  const r = await respond(`
+def col(q):
+    return [row[0] for row in db.execute(q).fetchall()]
+def handle():
+    for code, rank in (("n", None), ("a", 2), ("b", 1), ("m", None)):
+        db.execute("INSERT INTO t (code, rank) VALUES (%s, %s)", (code, rank))
+    return {
+        "asc": col("SELECT rank FROM t ORDER BY rank"),
+        "explicit_asc": col("SELECT rank FROM t ORDER BY rank ASC"),
+        "desc": col("SELECT rank FROM t ORDER BY rank DESC"),
+        "asc_first": col("SELECT rank FROM t ORDER BY rank NULLS FIRST"),
+        "desc_last": col("SELECT rank FROM t ORDER BY rank DESC NULLS LAST"),
+        "two_terms": col("SELECT code FROM t ORDER BY rank DESC, code"),
+        "limit": col("SELECT rank FROM t ORDER BY rank LIMIT 2 OFFSET 1"),
+        "subquery": col("SELECT rank FROM (SELECT rank FROM t ORDER BY rank DESC LIMIT 3) ORDER BY rank"),
+        "expr": col("SELECT code FROM t ORDER BY coalesce(rank, 0) + 1 DESC, code"),
+        "window": col("SELECT row_number() OVER (ORDER BY rank) FROM t ORDER BY 1"),
+    }
+`, [sqlPart('links_db', 'CREATE TABLE t (code TEXT PRIMARY KEY, rank BIGINT); CREATE INDEX t_rank ON t (rank);')])
+  assert.deepStrictEqual(r.asc, [1, 2, null, null])
+  assert.deepStrictEqual(r.explicit_asc, [1, 2, null, null])
+  assert.deepStrictEqual(r.desc, [null, null, 2, 1])
+  assert.deepStrictEqual(r.asc_first, [null, null, 1, 2])
+  assert.deepStrictEqual(r.desc_last, [2, 1, null, null])
+  assert.deepStrictEqual(r.two_terms, ['m', 'n', 'a', 'b'])
+  assert.deepStrictEqual(r.limit, [2, null])
+  assert.deepStrictEqual(r.subquery, [2, null, null])
+  assert.deepStrictEqual(r.expr, ['a', 'b', 'm', 'n'])
+  assert.deepStrictEqual(r.window, [1, 2, 3, 4])
+})
+
+// Why: the NULLS rewrite must not cost the index. An ORDER BY on an indexed column still reads the index in order
+// (no temp b-tree), or the plan-reading meter would flag a sort that PostgreSQL does not do.
+test('order by: the NULLS rewrite keeps an indexed ORDER BY free of a sort step', async () => {
+  const { trace, result } = await runWorld({
+    code: `from katta import sql
+db = sql("links_db")
+def handle():
+    db.execute("SELECT code FROM links ORDER BY created_at DESC LIMIT 5")
+    db.execute("SELECT code FROM links ORDER BY created_at LIMIT 5")
+`, parts: [links()],
+  })
+  assert.ok(result.ok)
+  for (const hop of trace.hops.filter((h) => h.detail)) {
+    const plan = hop.detail.plan.map((p) => p.detail).join(' | ')
+    assert.match(plan, /USING INDEX links_created_at_idx|USING COVERING INDEX links_created_at_idx/)
+    assert.doesNotMatch(plan, /TEMP B-TREE/)
+  }
+})
+
+// Why: the driver reports rowcount -1 (we returned 0) for a statement that starts with WITH, so a CTE-based
+// "claim and update" looked like it changed nothing. The count comes from SQLite's changes() for every DML shape.
+test('rowcount: WITH ... UPDATE / DELETE / INSERT and RETURNING forms report the rows changed', async () => {
+  const r = await respond(`
+def handle():
+    db.execute("INSERT INTO links (code, url) VALUES ('a', 'u'), ('b', 'u'), ('c', 'v')")
+    out = {}
+    out["with_update"] = db.execute("WITH hot AS (SELECT code FROM links WHERE url = 'u') UPDATE links SET clicks = clicks + 1 WHERE code IN (SELECT code FROM hot)").rowcount
+    out["with_update_none"] = db.execute("WITH hot AS (SELECT code FROM links WHERE url = 'zzz') UPDATE links SET clicks = 5 WHERE code IN (SELECT code FROM hot)").rowcount
+    out["with_returning"] = db.execute("WITH hot AS (SELECT code FROM links WHERE url = 'u') UPDATE links SET clicks = clicks + 1 WHERE code IN (SELECT code FROM hot) RETURNING code").rowcount
+    out["with_delete"] = db.execute("WITH gone AS (SELECT code FROM links WHERE url = 'v') DELETE FROM links WHERE code IN (SELECT code FROM gone)").rowcount
+    out["with_insert"] = db.execute("WITH src AS (SELECT 'x' AS c, 'w' AS u) INSERT INTO links (code, url) SELECT c, u FROM src").rowcount
+    out["plain_update"] = db.execute("UPDATE links SET clicks = 0").rowcount
+    out["plain_none"] = db.execute("DELETE FROM links WHERE code = 'nope'").rowcount
+    out["select"] = db.execute("SELECT code FROM links").rowcount
+    return out
+`)
+  assert.deepStrictEqual(r, {
+    with_update: 2, with_update_none: 0, with_returning: 2, with_delete: 1, with_insert: 1, plain_update: 3, plain_none: 0, select: 3,
+  })
+})
+
+// Why: SQLite returns NULL for 1/0 and PostgreSQL raises DivisionByZero (22012); a handler that forgets to guard
+// `hits / total` must fail here, not quietly store NULL. SQLite still does the arithmetic (integer division, NULL
+// propagation, precedence) so only the divisor is checked; a guard (NULLIF, CASE) works as in PostgreSQL.
+test('division: a zero divisor raises DivisionByZero 22012 for / and %, every guard and valid form still works', async () => {
+  const r = await respond(`
+def attempt(q, p=None):
+    try:
+        row = db.execute(q, p).fetchone()
+        return ["ok", row[0] if row else None]
+    except Exception as e:
+        return [type(e).__name__, e.sqlstate]
+def handle():
+    db.execute("INSERT INTO m (id, a, b) VALUES (1, 10, 0), (2, 10, 4), (3, NULL, 2)")
+    return {
+        "literal": attempt("SELECT 1 / 0"),
+        "float": attempt("SELECT 1.5 / 0.0"),
+        "modulo": attempt("SELECT 5 % 0"),
+        "param_modulo": attempt("SELECT 5 %% %s", (0,)),
+        "column": attempt("SELECT a / b FROM m WHERE id = 1"),
+        "param": attempt("SELECT %s / %s", (1, 0)),
+        "paren": attempt("SELECT 8 / (2 - 2)"),
+        "chain": attempt("SELECT 100 / 5 / 0"),
+        "in_where": attempt("SELECT id FROM m WHERE a / b > 1"),
+        "in_order": attempt("SELECT id FROM m WHERE id < 3 ORDER BY a / b DESC"),
+        "function_divisor": attempt("SELECT 1 / abs(0)"),
+        "ok_int": attempt("SELECT 7 / 2"),
+        "ok_chain": attempt("SELECT 100 / 5 / 2"),
+        "ok_mixed": attempt("SELECT 2 * 6 / 4 + 1"),
+        "ok_neg": attempt("SELECT 9 / -3"),
+        "ok_float": attempt("SELECT 7.0 / 2"),
+        "ok_mod": attempt("SELECT 7 % 4"),
+        "ok_null": attempt("SELECT a / b FROM m WHERE id = 3"),
+        "nullif": attempt("SELECT a / NULLIF(b, 0) FROM m WHERE id = 1"),
+        "case_guard": attempt("SELECT CASE WHEN b = 0 THEN -1 ELSE a / b END FROM m WHERE id = 1"),
+        "case_divisor": attempt("SELECT 8 / CASE WHEN 1 = 1 THEN 4 ELSE 0 END"),
+        "count": attempt("SELECT 10 / count(*) FROM m"),
+        "window": attempt("SELECT a / sum(b) OVER (PARTITION BY id) FROM m WHERE id = 2"),
+        "qualified": attempt("SELECT m.a / m.b FROM m WHERE id = 2"),
+    }
+`, [sqlPart('links_db', 'CREATE TABLE m (id BIGINT PRIMARY KEY, a BIGINT, b BIGINT);')])
+  const zero = ['DivisionByZero', '22012']
+  for (const k of ['literal', 'float', 'modulo', 'param_modulo', 'column', 'param', 'paren', 'chain', 'in_where', 'in_order', 'function_divisor']) {
+    assert.deepStrictEqual(r[k], zero, k)
+  }
+  assert.deepStrictEqual(r.ok_int, ['ok', 3])
+  assert.deepStrictEqual(r.ok_chain, ['ok', 10])
+  assert.deepStrictEqual(r.ok_mixed, ['ok', 4])
+  assert.deepStrictEqual(r.ok_neg, ['ok', -3])
+  assert.deepStrictEqual(r.ok_float, ['ok', 3.5])
+  assert.deepStrictEqual(r.ok_mod, ['ok', 3])
+  assert.deepStrictEqual(r.ok_null, ['ok', null])
+  assert.deepStrictEqual(r.nullif, ['ok', null])
+  assert.deepStrictEqual(r.case_guard, ['ok', -1])
+  assert.deepStrictEqual(r.case_divisor, ['ok', 2])
+  assert.deepStrictEqual(r.count, ['ok', 3])
+  assert.deepStrictEqual(r.window, ['ok', 2])
+  assert.deepStrictEqual(r.qualified, ['ok', 2])
+})
+
+// Why: a failed division must leave the data as it was (the statement is atomic, as in PostgreSQL), and the error is a
+// psycopg DataError so the reader's `except DataError` / `except DatabaseError` catch it.
+test('division: the failing UPDATE changes nothing and the error is a DataError', async () => {
+  const r = await respond(`
+from katta import DataError, DatabaseError, DivisionByZero
+def handle():
+    db.execute("INSERT INTO m (id, a, b) VALUES (1, 10, 5), (2, 10, 0)")
+    try:
+        db.execute("UPDATE m SET a = a / b")
+        caught = None
+    except DivisionByZero as e:
+        caught = [isinstance(e, DataError), isinstance(e, DatabaseError)]
+    return [caught, db.execute("SELECT a FROM m ORDER BY id").fetchall()]
+`, [sqlPart('links_db', 'CREATE TABLE m (id BIGINT PRIMARY KEY, a BIGINT, b BIGINT);')])
+  assert.deepStrictEqual(r, [[true, true], [[10], [10]]])
+})
+
+// Why: pins a known edge so a later change is deliberate. PostgreSQL returns NULL for `NULL / 0` (a strict function is
+// not called for a NULL argument); this simulator raises because only the divisor is checked. The refusal of a divisor
+// the rewrite cannot find is also pinned: it names the fix instead of letting the zero pass silently.
+test('division: pinned edges (NULL / 0 raises, an unrecognisable divisor is refused with the fix)', async () => {
+  const r = await respond(`
+def attempt(q):
+    try:
+        return ["ok", db.execute(q).fetchone()[0]]
+    except Exception as e:
+        return [type(e).__name__, str(e)]
+def handle():
+    return [attempt("SELECT NULL / 0"), attempt("SELECT 1 / FROM"), attempt("SELECT 4 / (2)")]
+`, [sqlPart('links_db', 'CREATE TABLE m (id BIGINT PRIMARY KEY);')])
+  assert.deepStrictEqual(r[0], ['DivisionByZero', 'division by zero'])
+  assert.strictEqual(r[1][0], 'SyntaxError')
+  assert.match(r[1][1], /wrap the right-hand side in parentheses/)
+  assert.deepStrictEqual(r[2], ['ok', 2])
 })

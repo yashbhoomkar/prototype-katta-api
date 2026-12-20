@@ -38,6 +38,7 @@ class Tok:
 
     __slots__ = ("kind", "text", "up", "name")
 
+    # Why: rules compare `up` many times per statement, so the upper-case form is computed once here
     def __init__(self, kind, text, name=None):
         self.kind = kind
         self.text = text
@@ -48,6 +49,8 @@ class Tok:
 class Refused(Exception):
     """A construct outside the subset; callers turn it into the error their context needs (statement or schema)."""
 
+    # Why: the message is kept as an attribute so callers can wrap it in the error their context needs (statement or
+    #   schema)
     def __init__(self, message):
         super().__init__(message)
         self.message = message
@@ -91,8 +94,16 @@ _REFUSED_WORDS = {
 # Why these functions are refused: they exist in SQLite but not in PostgreSQL, and several read the machine's wall
 # clock or randomness, which would make two runs of one seed differ (the whole point of the simulated clock).
 _SQLITE_ONLY_FUNCS = frozenset({
-    "DATETIME", "STRFTIME", "JULIANDAY", "UNIXEPOCH", "RANDOMBLOB", "LOAD_EXTENSION", "SQLITE_VERSION",
-    "SQLITE_SOURCE_ID", "LAST_INSERT_ROWID", "CHANGES", "TOTAL_CHANGES"})
+    "RANDOMBLOB", "LOAD_EXTENSION", "SQLITE_VERSION", "SQLITE_SOURCE_ID", "LAST_INSERT_ROWID", "CHANGES",
+    "TOTAL_CHANGES"})
+
+# Why every one of SQLite's date and time functions, with or without arguments: `date()` and `time()` with no argument
+# return the machine's date and time (a determinism leak), and the others take 'now' or give results that differ from
+# PostgreSQL's, so none of them may reach SQLite. The reader's honest tools are now(), CURRENT_TIMESTAMP, CURRENT_DATE
+# and plain comparisons of timestamp columns (PostgreSQL's date_trunc, extract and interval are not in the subset).
+_SQLITE_DATE_FUNCS = frozenset({"DATE", "TIME", "DATETIME", "JULIANDAY", "STRFTIME", "UNIXEPOCH", "TIMEDIFF"})
+_DATE_FUNC_MESSAGE = ("{name}() is not available: SQLite's date and time functions read the machine's clock and differ from "
+                      "PostgreSQL; use now(), CURRENT_TIMESTAMP or CURRENT_DATE, and compare timestamp columns directly")
 
 _TX_MESSAGE = "transactions are not available yet; use one atomic statement"
 
@@ -121,17 +132,24 @@ def refuse_subset(sig, allow_casts=False):
                 raise Refused("arrays are not available; write IN (%s, %s) instead of ANY(...)")
             if up == "ARRAY" and nxt is not None and nxt.text in ("[", "("):
                 raise Refused("arrays are not available")
-            if up in _SQLITE_ONLY_FUNCS and nxt is not None and nxt.text == "(":
-                raise Refused(f"{t.text.lower()}() is not a PostgreSQL function")
+            if nxt is not None and nxt.text == "(":
+                if up in _SQLITE_DATE_FUNCS:
+                    raise Refused(_DATE_FUNC_MESSAGE.format(name=t.text.lower()))
+                if up in _SQLITE_ONLY_FUNCS:
+                    raise Refused(f"{t.text.lower()}() is not a PostgreSQL function")
+        elif k == "qident" and i + 1 < n and sig[i + 1].text == "(" and t.text[1:-1].replace('""', '"').upper() in _SQLITE_DATE_FUNCS:
+            # Why also the quoted spelling: SQLite reads "date"() as the function, so quoting must not get around the refusal.
+            raise Refused(_DATE_FUNC_MESSAGE.format(name=t.text[1:-1].lower()))
+        elif k == "other" and t.text in ("`", "["):
+            # Why refused: SQLite reads `date`() and [date]() as names too, a second way around the refusal above;
+            # PostgreSQL has neither spelling (names are quoted with double quotes).
+            raise Refused("backtick and [bracket] names are not PostgreSQL; quote a name with double quotes")
         elif k == "cast" and not allow_casts:
             raise Refused("`::` casts are not available; write CAST(x AS type)")
         elif k == "dollar":
             raise Refused(f"{t.text} placeholders are not available; use %s or %(name)s")
         elif k == "qmark":
             raise Refused("`?` placeholders are not available; use %s or %(name)s")
-        elif k == "string" and t.text.lower() in ("'now'", "'localtime'") and i and sig[i - 1].text in ("(", ","):
-            # Why: datetime('now') and strftime('%s', 'now') read the wall clock behind the simulated clock's back.
-            raise Refused("'now' as a date function argument is not available; use now()")
     return None
 
 

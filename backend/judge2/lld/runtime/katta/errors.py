@@ -25,30 +25,37 @@ class InterfaceError(Error):
     pass
 
 
+# Why: the DB-API base of every error the server reports; a reader's `except DatabaseError` is the broad catch
 class DatabaseError(Error):
     pass
 
 
+# Why: bad value or arithmetic (out of range, too long, division by zero); `except DataError` catches those together
 class DataError(DatabaseError):
     pass
 
 
+# Why: constraint failures; `except IntegrityError` is how a reader handles a duplicate or a missing parent
 class IntegrityError(DatabaseError):
     pass
 
 
+# Why: mistakes in the statement itself (unknown table, syntax); never retry-able, unlike OperationalError
 class ProgrammingError(DatabaseError):
     pass
 
 
+# Why: the database is unreachable, slow or stopped; the class a retry loop is written against
 class OperationalError(DatabaseError):
     pass
 
 
+# Why: kept for DB-API completeness so `except InternalError` in copied code does not raise NameError
 class InternalError(DatabaseError):
     pass
 
 
+# Why: kept for DB-API completeness so `except NotSupportedError` in copied code does not raise NameError
 class NotSupportedError(DatabaseError):
     pass
 
@@ -58,14 +65,17 @@ class UniqueViolation(IntegrityError):
     sqlstate = "23505"
 
 
+# Why: a NULL in a NOT NULL column or a primary key (a missing id or field)
 class NotNullViolation(IntegrityError):
     sqlstate = "23502"
 
 
+# Why: a CHECK constraint failed (clicks >= 0, a boolean column)
 class CheckViolation(IntegrityError):
     sqlstate = "23514"
 
 
+# Why: a reference to a row that does not exist, or a delete of a row still referenced
 class ForeignKeyViolation(IntegrityError):
     sqlstate = "23503"
 
@@ -75,22 +85,27 @@ class UndefinedTable(ProgrammingError):
     sqlstate = "42P01"
 
 
+# Why: a column name that is not in the table, the typo a handler most often has
 class UndefinedColumn(ProgrammingError):
     sqlstate = "42703"
 
 
+# Why: a column name two joined tables both have, unqualified
 class AmbiguousColumn(ProgrammingError):
     sqlstate = "42702"
 
 
+# Why: a function the database does not have (SQLite-only or misspelled)
 class UndefinedFunction(ProgrammingError):
     sqlstate = "42883"
 
 
+# Why: a type clash, e.g. comparing incompatible types
 class DatatypeMismatch(ProgrammingError):
     sqlstate = "42804"
 
 
+# Why: the statement does not parse, or is refused as outside the subset (24-FORMATS.md 1.4)
 class _PgSyntaxError(ProgrammingError):
     # Why a private name renamed below: the module must not shadow Python's own `SyntaxError` for the code in this
     # file, but psycopg's class is called `SyntaxError` and a reader's `except SyntaxError` after
@@ -101,15 +116,23 @@ class _PgSyntaxError(ProgrammingError):
 _PgSyntaxError.__name__ = _PgSyntaxError.__qualname__ = "SyntaxError"
 
 
-# Why these three: the value errors the type table of 24-FORMATS.md 1.2 adds checks for.
+# Why these four: the value errors the type table of 24-FORMATS.md 1.2 adds checks for, and the division by zero
+# PostgreSQL raises where SQLite quietly returns NULL (a reader's `total / count` bug must fail here as at work).
+class DivisionByZero(DataError):
+    sqlstate = "22012"
+
+
+# Why: a VARCHAR(n) column given a longer value
 class StringDataRightTruncation(DataError):
     sqlstate = "22001"
 
 
+# Why: an integer outside the column's range (SMALLINT, INTEGER, BIGINT)
 class NumericValueOutOfRange(DataError):
     sqlstate = "22003"
 
 
+# Why: text that is not a valid uuid, json or integer for its column
 class InvalidTextRepresentation(DataError):
     sqlstate = "22P02"
 
@@ -124,10 +147,12 @@ class QueryCanceled(OperationalError):
     sqlstate = "57014"
 
 
+# Why: the server is shutting down: the error a stopped database gives to open connections
 class AdminShutdown(OperationalError):
     sqlstate = "57P01"
 
 
+# Why: a connection attempt that gave up waiting; a subclass of OperationalError like psycopg's
 class ConnectionTimeout(OperationalError):
     pass
 
@@ -155,6 +180,7 @@ class ConnectionError(RedisError, _builtins.ConnectionError):
     pass
 
 
+# Why: a read or write that waited longer than the client's socket timeout (a slow cache)
 class TimeoutError(RedisError, _builtins.TimeoutError):
     pass
 
@@ -172,7 +198,7 @@ PUBLIC_ERRORS = {cls.__name__ if cls is not RedisDataError else "RedisDataError"
     Error, InterfaceError, DatabaseError, DataError, IntegrityError, ProgrammingError, OperationalError,
     InternalError, NotSupportedError, UniqueViolation, NotNullViolation, CheckViolation, ForeignKeyViolation,
     UndefinedTable, UndefinedColumn, AmbiguousColumn, UndefinedFunction, DatatypeMismatch, _PgSyntaxError,
-    StringDataRightTruncation, NumericValueOutOfRange, InvalidTextRepresentation, FeatureNotSupported,
+    DivisionByZero, StringDataRightTruncation, NumericValueOutOfRange, InvalidTextRepresentation, FeatureNotSupported,
     QueryCanceled, AdminShutdown, ConnectionTimeout,
     RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError)}
 

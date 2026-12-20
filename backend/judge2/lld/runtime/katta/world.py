@@ -47,6 +47,8 @@ class World:
         self.sandbox.bind_public("sql", make_sql_client(self))
         self.sandbox.bind_public("redis", make_redis_client(self))
 
+    # Why: every line the reader prints passes here, so the cap that keeps a runaway print from flooding the response
+    #   lives in one place
     def _on_log(self, text):
         # Why a cap here (not in print): the sink is the one place every captured line passes through.
         if len(self._log) < self._limits.MAX_LOG_LINES:

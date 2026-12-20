@@ -74,6 +74,8 @@ def make_converters(datetime_cls, date_cls):
     """
     utc = _dt.timezone.utc
 
+    # Why: a stored timestamp text becomes an aware datetime in UTC (the simulated world's zone), like psycopg's
+    #   timestamptz
     def to_tstz(v):
         if v is None or not isinstance(v, str):
             return v
@@ -83,10 +85,12 @@ def make_converters(datetime_cls, date_cls):
             return v  # not a timestamp text (the column has no check on it); hand back what is stored
         return moment.replace(tzinfo=utc) if moment.tzinfo is None else moment
 
+    # Why: timestamp without time zone is naive in psycopg, so the zone is dropped after the shared parse
     def to_ts(v):
         moment = to_tstz(v)
         return moment.replace(tzinfo=None) if isinstance(moment, _dt.datetime) else moment
 
+    # Why: a date column returns `date`, not text; the first ten characters are the date whatever follows
     def to_date(v):
         if v is None or not isinstance(v, str):
             return v
@@ -95,6 +99,8 @@ def make_converters(datetime_cls, date_cls):
         except ValueError:
             return v
 
+    # Why: a uuid column returns uuid.UUID as psycopg does; text that is not a uuid is handed back unchanged rather
+    #   than hiding the stored value
     def to_uuid(v):
         if v is None:
             return v
@@ -103,6 +109,8 @@ def make_converters(datetime_cls, date_cls):
         except (ValueError, AttributeError, TypeError):
             return v
 
+    # Why: a json/jsonb column returns the parsed value as psycopg does; text that does not parse is handed back
+    #   unchanged
     def to_json(v):
         if v is None or not isinstance(v, str):
             return v
@@ -111,5 +119,18 @@ def make_converters(datetime_cls, date_cls):
         except ValueError:
             return v
 
-    return {"tstz": to_tstz, "ts": to_ts, "date": to_date, "uuid": to_uuid, "json": to_json,
+    # Why a canonical-format check (not "any ISO text"): expression columns have no declared type, so the value's own
+    # shape decides. Only the exact text this simulator writes for a timestamp (`YYYY-MM-DDTHH:MM:SS.ffffff+00:00`, 32
+    # characters) becomes a datetime. Residual edge: a plain TEXT value computed by an expression that
+    # happens to have exactly that shape (`max(note)` over notes that are timestamps) is converted too; plain columns
+    # are never touched because they keep their declared type.
+    def to_canonical(v):
+        if type(v) is not str or len(v) != 32 or v[10] != "T" or not v.endswith("+00:00"):
+            return v
+        try:
+            return datetime_cls.fromisoformat(v)
+        except ValueError:
+            return v
+
+    return {"tstz": to_tstz, "ts": to_ts, "date": to_date, "uuid": to_uuid, "json": to_json, "canon": to_canonical,
             "bool": lambda v: None if v is None else bool(v)}

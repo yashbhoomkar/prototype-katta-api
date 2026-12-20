@@ -648,3 +648,111 @@ test('wiring: sql() on a cache part and redis() on a SQL part are refused by nam
   })
   assert.deepStrictEqual(trace.response, ['sql refused', 'redis refused'])
 })
+
+// ---- review fixes: argument counts and expire ranges ---------------------------------------------------------------
+
+// Why: redis-py lets a reader call `lpush("L")` or `delete()` with nothing to push or delete, and a real server answers
+// "wrong number of arguments" without touching anything. Here `lpush("L")` used to create an empty list key (and use
+// memory); no command with too few arguments may change the keyspace, and the error text names the command.
+test('arguments: a command with too few arguments raises "wrong number of arguments" and creates no key', async () => {
+  const r = await respond(`
+def attempt(fn):
+    try:
+        return ["ok", fn()]
+    except ResponseError as e:
+        return [type(e).__name__, str(e)]
+def handle():
+    out = [attempt(lambda: r.lpush("L")), attempt(lambda: r.rpush("L")), attempt(lambda: r.delete()),
+           attempt(lambda: r.exists()), attempt(lambda: r.hdel("h")), attempt(lambda: r.zrem("z")),
+           attempt(lambda: r.mget([]))]
+    r.hset("h", "f", "1")
+    r.zadd("z", {"m": 1})
+    out.append(attempt(lambda: r.hdel("h")))
+    out.append(attempt(lambda: r.zrem("z")))
+    out.append(attempt(lambda: r.lpush("L", "x")))
+    return [out, r.exists("L"), r.hgetall("h"), r.zcard("z"), r.lrange("L", 0, -1)]
+`)
+  const [out, listExists, hash, card, items] = r
+  const wrong = (cmd) => ['ResponseError', `wrong number of arguments for '${cmd}' command`]
+  assert.deepStrictEqual(out, [
+    wrong('lpush'), wrong('rpush'), wrong('del'), wrong('exists'), wrong('hdel'), wrong('zrem'), wrong('mget'),
+    wrong('hdel'), wrong('zrem'), ['ok', 1],
+  ])
+  assert.strictEqual(listExists, 1, 'only the valid push created the list')
+  assert.deepStrictEqual(hash, { f: '1' })
+  assert.strictEqual(card, 1)
+  assert.deepStrictEqual(items, ['x'])
+})
+
+// Why: a refused command must not use memory or time-based work: with maxmemory set, the empty list that `lpush("L")`
+// used to leave behind took 112 bytes. Also checks the keyspace is exactly as before.
+test('arguments: a refused command leaves the memory and the keyspace as they were', async () => {
+  const { trace, result } = await runWorld({
+    code: prelude + `
+def handle():
+    r.set("a", "1")
+    for fn in (lambda: r.lpush("L"), lambda: r.delete(), lambda: r.hdel("h")):
+        try:
+            fn()
+        except ResponseError:
+            pass
+`, parts: [cache({ maxmemory: '1mb' })],
+  })
+  assert.ok(result.ok)
+  assert.strictEqual(trace.error, null)
+  const before = result.part_stats.link_cache
+  assert.strictEqual(before.keys, 1)
+  assert.strictEqual(before.used_memory, 64 + 1 + 16 + 1)
+})
+
+// Why: Redis rejects a time that does not fit signed 64-bit milliseconds ("invalid expire time"), before it even looks
+// at the key. A huge value used to be accepted and made a key that never expired. SET with EX, PX, EXAT and PXAT follows
+// the same limits; a negative EXPIRE is valid (it deletes the key).
+test('expire: out-of-range times raise "invalid expire time in \'<cmd>\' command" for EXPIRE and SET', async () => {
+  const r = await respond(`
+def attempt(fn):
+    try:
+        return ["ok", fn()]
+    except ResponseError as e:
+        return [type(e).__name__, str(e)]
+def handle():
+    r.set("k", "v")
+    big = 9223372036854775807
+    out = {
+        "expire_max": attempt(lambda: r.expire("k", big)),
+        "expire_missing_key": attempt(lambda: r.expire("nokey", big)),
+        "expire_just_over": attempt(lambda: r.expire("k", 9223372036854776)),
+        "expire_min": attempt(lambda: r.expire("k", -big - 1)),
+        "set_ex_max": attempt(lambda: r.set("a", "1", ex=big)),
+        "set_ex_over": attempt(lambda: r.set("a", "1", ex=9223372036854776)),
+        "set_px_max": attempt(lambda: r.set("a", "1", px=big)),
+        "set_exat_max": attempt(lambda: r.set("a", "1", exat=big)),
+        "set_pxat_zero": attempt(lambda: r.set("a", "1", pxat=0)),
+        "set_exat_neg": attempt(lambda: r.set("a", "1", exat=-5)),
+        "set_px_zero": attempt(lambda: r.set("a", "1", px=0)),
+        "expire_ok": attempt(lambda: r.expire("k", 100)),
+        "expire_negative_deletes": attempt(lambda: r.expire("k", -1)),
+        "set_ex_ok": attempt(lambda: r.set("b", "1", ex=3600)),
+        "set_px_ok": attempt(lambda: r.set("c", "1", px=2500)),
+    }
+    out["after"] = [r.exists("k"), r.exists("a"), r.ttl("b"), r.ttl("c")]
+    return out
+`)
+  const bad = (cmd) => ['ResponseError', `invalid expire time in '${cmd}' command`]
+  assert.deepStrictEqual(r.expire_max, bad('expire'))
+  assert.deepStrictEqual(r.expire_missing_key, bad('expire'))
+  assert.deepStrictEqual(r.expire_just_over, bad('expire'))
+  assert.deepStrictEqual(r.expire_min, bad('expire'))
+  for (const k of ['set_ex_max', 'set_ex_over', 'set_px_max', 'set_exat_max', 'set_pxat_zero', 'set_exat_neg', 'set_px_zero']) {
+    assert.deepStrictEqual(r[k], bad('set'), k)
+  }
+  assert.deepStrictEqual(r.expire_ok, ['ok', true])
+  assert.deepStrictEqual(r.expire_negative_deletes, ['ok', true])
+  assert.deepStrictEqual(r.set_ex_ok, ['ok', true])
+  assert.deepStrictEqual(r.set_px_ok, ['ok', true])
+  // no refused SET created "a"; the negative EXPIRE deleted "k"; the valid times are set (3600 s; 2.5 s minus a few ms of command time rounds to 2)
+  assert.deepStrictEqual(r.after[0], 0)
+  assert.deepStrictEqual(r.after[1], 0)
+  assert.strictEqual(r.after[2], 3600)
+  assert.strictEqual(r.after[3], 2)
+})

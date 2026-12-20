@@ -98,6 +98,7 @@ class _Policy:
         """The key to evict next, or None when nothing may be evicted."""
         return None
 
+    # Why: drop every heap entry and priority; a flush must leave nothing that could resurface
     def clear(self):
         pass
 
@@ -108,36 +109,45 @@ class NoEviction(_Policy):
 
 # Why an OrderedDict: access order with O(1) move-to-end and O(1) oldest.
 class Lru(_Policy):
+    # Why: the access order starts empty; keys are added by `track` as they are created
     def __init__(self, *args):
         super().__init__(*args)
         self._order = OrderedDict()   # oldest access first
 
+    # Why: a key joins the order on creation (or when it gains a TTL under a volatile policy) and leaves it when it
+    #   stops being eligible
     def track(self, key, entry):
         if self.eligible(entry):
             self._order.setdefault(key, None)
         else:
             self._order.pop(key, None)
 
+    # Why: a read or write makes the key the most recently used, so the next eviction takes an older one
     def touch(self, key):
         if key in self._order:
             self._order.move_to_end(key)
 
+    # Why: a deleted key must leave the order, or `pick` would name a key that no longer exists
     def forget(self, key):
         self._order.pop(key, None)
 
+    # Why: the oldest-accessed eligible key is the LRU victim; None when nothing may go
     def pick(self):
         return next(iter(self._order), None)
 
+    # Why: a flush forgets the whole order
     def clear(self):
         self._order.clear()
 
 
 # Why a lazy heap: counts change on every read and re-sorting per read would be repeated work.
 class Lfu(_Policy):
+    # Why: counts live in a lazy heap so `pick` needs no sort; it starts empty
     def __init__(self, *args):
         super().__init__(*args)
         self._heap = LazyHeap()
 
+    # Why: a new eligible key starts at LFU_INIT (as Redis does) so it is not evicted before it can be used once
     def track(self, key, entry):
         if self.eligible(entry):
             if self._heap.get(key) is None:
@@ -145,28 +155,34 @@ class Lfu(_Policy):
         else:
             self._heap.remove(key)
 
+    # Why: each access raises the key's count by one; the heap re-orders it lazily
     def touch(self, key):
         count = self._heap.get(key)
         if count is not None:
             self._heap.set(key, count + 1)
 
+    # Why: a deleted key's count is dropped so it can never be picked
     def forget(self, key):
         self._heap.remove(key)
 
+    # Why: the lowest count goes first, the oldest among equals (the heap breaks ties by insertion order)
     def pick(self):
         return self._heap.peek()
 
+    # Why: a flush forgets every count
     def clear(self):
         self._heap.clear()
 
 
 # Why a list plus positions: O(1) random draw and O(1) removal by swapping with the last.
 class RandomPick(_Policy):
+    # Why: the key list and the position index start empty; `track` fills them
     def __init__(self, *args):
         super().__init__(*args)
         self._keys = []
         self._pos = {}
 
+    # Why: a new eligible key is appended and indexed so a later draw and removal are both O(1)
     def track(self, key, entry):
         if self.eligible(entry):
             if key not in self._pos:
@@ -175,6 +191,7 @@ class RandomPick(_Policy):
         else:
             self.forget(key)
 
+    # Why: swap-remove: the last key takes the removed key's slot, keeping the list dense without shifting
     def forget(self, key):
         i = self._pos.pop(key, None)
         if i is not None:
@@ -183,9 +200,11 @@ class RandomPick(_Policy):
                 self._keys[i] = last
                 self._pos[last] = i
 
+    # Why: one draw from the part's seeded stream picks the victim, so the same seed evicts the same keys
     def pick(self):
         return self._keys[self._stream.randrange(len(self._keys))] if self._keys else None
 
+    # Why: a flush forgets every key
     def clear(self):
         self._keys, self._pos = [], {}
 
@@ -193,6 +212,7 @@ class RandomPick(_Policy):
 class VolatileTtl(_Policy):
     """`volatile-ttl`: the key closest to its expiry goes first."""
 
+    # Why: the key nearest its expiry is the victim; the cache's own expiry heap already knows it
     def pick(self):
         return self._expiry.peek()
 

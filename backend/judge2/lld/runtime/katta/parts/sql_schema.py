@@ -298,6 +298,7 @@ class _TextTok:
 
     __slots__ = ("kind", "text", "up")
 
+    # Why: a plain record: the pieces of one parsed column start empty and `_parse_column` fills them
     def __init__(self, text):
         self.kind, self.text, self.up = "other", text, None
 
@@ -455,7 +456,7 @@ _REFUSED_OBJECTS = {
 
 
 def translate_schema(statements, file_name):
-    """Translate every statement of the file. Returns ({ddl: [(text, line)], tags: {column: tag}}).
+    """Translate every statement of the file. Returns ({ddl: [(text, line)], tags: {column: tag}, columns: every column name}).
 
     `statements` is [{text, line}] from the loader's splitter (judge2/lld/load/sqlStatements.js). A column name that
     appears in two tables with different tags is dropped from `tags` (a result column is converted by name, so an
@@ -489,4 +490,6 @@ def translate_schema(statements, file_name):
             raise SchemaError(r.message, line) from None
     # A name is converted only when every table that has it agrees on one special type.
     tags = {col: next(iter(kinds)) for col, kinds in seen.items() if len(kinds) == 1 and None not in kinds}
-    return {"ddl": ddl, "tags": tags}
+    # Why every column name too: a result column that is not a table column is an expression (max(ts), now()), and
+    # `SqlPart` types those by the value's format; a plain column keeps the type it was declared with.
+    return {"ddl": ddl, "tags": tags, "columns": frozenset(seen)}

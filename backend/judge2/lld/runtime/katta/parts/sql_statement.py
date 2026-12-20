@@ -7,6 +7,7 @@ of a URL shortener is one SELECT and one INSERT, repeated), so the text is analy
 
 from ..errors import ProgrammingError, SqlSyntaxError
 from .sql_lex import Refused, refuse_subset, render, rewrite_functions, significant, tokenize
+from .sql_rewrite import rewrite_operators
 
 # Why this constant: 24-FORMATS.md section 1.4 lists "syntax error, refused statement" as SyntaxError (42601), while
 # the note below the table proposes FeatureNotSupported (0A000). One name here makes switching one line.
@@ -23,6 +24,8 @@ class Translated:
 
     __slots__ = ("sqlite", "style", "count", "names", "kind", "origins")
 
+    # Why: all fields are fixed here; the object is shared by every call with the same SQL text, so nothing may
+    #   change it later
     def __init__(self, sqlite, style, count, names, kind, origins):
         self.sqlite = sqlite    # the SQLite statement text, placeholders as `?`
         self.style = style      # "positional", "named" or None
@@ -62,20 +65,58 @@ def _name_of(tok):
     return tok.text[1:-1].replace('""', '"').lower() if tok.kind == "qident" else tok.text.lower()
 
 
+# Why these four: the result of each has the type of its first argument, so the output column keeps that column's
+# PostgreSQL type (`max(created_at)` is a timestamp, `coalesce(created_at, now())` too).
+_TYPE_KEEPING = frozenset({"MAX", "MIN", "COALESCE", "NULLIF"})
+
+
+def _alias_of(rest):
+    """The alias token in the tail of a select item (`AS x` or a bare `x`), or None."""
+    if len(rest) == 2 and rest[0].kind == "word" and rest[0].up == "AS":
+        return rest[1]
+    if len(rest) == 1 and rest[0].kind in ("word", "qident") and not (rest[0].kind == "word" and rest[0].up in _NOT_ALIAS):
+        return rest[0]
+    return None
+
+
 def _item_alias(item):
-    """(alias, origin) for a select item that is a plain column optionally renamed, else None."""
+    """(output name, origin column) for a select item that is a plain column optionally renamed, or max/min/coalesce/
+    nullif of one; else None.
+
+    Why also max/min/coalesce/nullif: they return the type of the column inside, and a reader's `SELECT max(created_at)`
+    must give a datetime as psycopg does. The unaliased output name is the call as written without spaces, which is
+    how SQLite names it when the reader wrote it that way.
+    """
     if not item or item[0].kind not in ("word", "qident"):
         return None
+    if item[0].kind == "word" and item[0].up in _TYPE_KEEPING and len(item) > 3 and item[1].text == "(":
+        close = None
+        depth = 0
+        for j in range(1, len(item)):
+            if item[j].text == "(":
+                depth += 1
+            elif item[j].text == ")":
+                depth -= 1
+                if depth == 0:
+                    close = j
+                    break
+        if close is None:
+            return None
+        inner = item[2:close]
+        arg_end = next((j for j, t in enumerate(inner) if t.text == ","), len(inner))
+        arg = inner[:arg_end]
+        if len(arg) == 3 and arg[1].text == ".":
+            arg = arg[2:]
+        if len(arg) != 1 or arg[0].kind not in ("word", "qident"):
+            return None
+        alias = _alias_of(item[close + 1:])
+        name = _name_of(alias) if alias is not None else (item[0].text + "(" + "".join(t.text for t in inner) + ")").lower()
+        return name, _name_of(arg[0])
     i = 1
     col = item[0]
     if len(item) > 2 and item[1].text == "." and item[2].kind in ("word", "qident"):
         col, i = item[2], 3
-    rest = item[i:]
-    alias = None
-    if len(rest) == 2 and rest[0].kind == "word" and rest[0].up == "AS":
-        alias = rest[1]
-    elif len(rest) == 1 and rest[0].kind in ("word", "qident") and not (rest[0].kind == "word" and rest[0].up in _NOT_ALIAS):
-        alias = rest[0]
+    alias = _alias_of(item[i:])
     return (_name_of(alias), _name_of(col)) if alias is not None else None
 
 
@@ -181,5 +222,11 @@ def translate_statement(text, params_given, schema_file):
                     raise ProgrammingError("a % inside a string literal must be written %% when parameters are passed; "
                                            "pass the pattern as a parameter instead")
                 t.text = body.replace("\0", "%")
+    # Why origins first: they read the select list as the reader wrote it, before the rewrites below touch token texts.
+    origins = _origins(sig, kind)
     rewrite_functions(sig)
-    return Translated(render(tokens), style, count, tuple(names), kind, _origins(sig, kind))
+    try:
+        rewrite_operators(sig)
+    except Refused as r:
+        raise REFUSED_STATEMENT_ERROR(r.message) from None
+    return Translated(render(tokens), style, count, tuple(names), kind, origins)

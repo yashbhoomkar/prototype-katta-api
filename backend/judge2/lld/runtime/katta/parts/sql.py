@@ -10,7 +10,7 @@ import re
 import sqlite3
 import uuid
 
-from ..errors import (AmbiguousColumn, CheckViolation, DataError, DatatypeMismatch, ForeignKeyViolation,
+from ..errors import (AmbiguousColumn, CheckViolation, DataError, DatatypeMismatch, DivisionByZero, ForeignKeyViolation,
                       InterfaceError, IntegrityError, InvalidTextRepresentation, NotNullViolation, NumericValueOutOfRange,
                       OperationalError, ProgrammingError, QueryCanceled, SqlSyntaxError, StringDataRightTruncation,
                       UndefinedColumn, UndefinedFunction, UndefinedTable, UniqueViolation)
@@ -29,12 +29,20 @@ _UNIQUE, _PRIMARYKEY, _NOTNULL, _CHECK, _FOREIGNKEY, _DATATYPE = 2067, 1555, 129
 
 _AFTER_FAILED = re.compile(r"failed: (.*)$")
 
+# Why a table: SQLite names an unaliased expression column after the text it was given, which after the translation is
+# the simulator's own function (`katta_now()`); PostgreSQL names these columns `now`, `current_date` and
+# `gen_random_uuid`, and types them (a timestamp, a date, a uuid). One entry gives both the name and the type tag.
+_EXPRESSION_COLUMNS = {"katta_now()": ("now", "tstz"), "katta_today()": ("current_date", "date"),
+                       "katta_uuid()": ("gen_random_uuid", "uuid")}
+
 
 class _Prepared:
     """A translated statement plus what is learned the first time it runs (its plan and its column converters)."""
 
     __slots__ = ("translated", "plan", "columns", "converters")
 
+    # Why: the plan, column names and converters are learned on the first run and kept for every later call of the
+    #   same text
     def __init__(self, translated):
         self.translated = translated
         self.plan = None        # list of {id, parent, detail} from EXPLAIN QUERY PLAN, captured once
@@ -91,8 +99,12 @@ def _map_sqlite_error(err):
     return ProgrammingError(msg)
 
 
+# Why: one simulated PostgreSQL database; Failable (kill, restart, slow) and Stateful (flush, snapshot) are the fault
+#   and test hooks of 24-FORMATS.md
 @register("sql-database")
 class SqlPart(Part, Failable, Stateful):
+    # Why: build the SQLite database and its schema once, at world start; a bad schema stops the world with its file
+    #   and line instead of failing a request
     def __init__(self, name, spec, env):
         self.name = name
         self._clock = env.clock
@@ -106,6 +118,9 @@ class SqlPart(Part, Failable, Stateful):
         self._stream = stream
         self._converters_by_tag = make_converters(env.datetime_cls, env.date_cls)
         self._cache = {}
+        # Why a field: a user-defined SQL function cannot raise a chosen class through SQLite (the driver reports only
+        # "user-defined function raised exception"), so the function leaves the real error here for `handle` to raise.
+        self._udf_error = None
         self._stats = {"statements": 0, "reads": 0, "writes": 0, "rows_returned": 0, "rows_changed": 0, "errors": 0}
 
         # Why isolation_level=None: autocommit, so every statement is atomic and no implicit transaction is left
@@ -123,6 +138,7 @@ class SqlPart(Part, Failable, Stateful):
             except sqlite3.Error as err:
                 raise SchemaError(f"{err}", line) from None
         self._col_tags = translated["tags"]
+        self._all_columns = translated["columns"]
         self._tables = [r[0] for r in self._db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
 
@@ -144,6 +160,16 @@ class SqlPart(Part, Failable, Stateful):
         # Why override SQLite's random(): its own returns a 64-bit integer from the OS; PostgreSQL's is a float in
         # [0, 1), and a draw from the machine would make two runs of one seed differ.
         self._db.create_function("random", 0, stream.random)
+
+        def katta_nz(divisor):
+            # Why: `a / katta_nz(b)` lets SQLite divide as it always does but stops a zero divisor first; PostgreSQL
+            # raises DivisionByZero (22012) where SQLite returns NULL, and a reader's missing-guard bug must show here.
+            if divisor is not None and (type(divisor) is int or type(divisor) is float) and divisor == 0:
+                self._udf_error = DivisionByZero("division by zero")
+                raise ZeroDivisionError("division by zero")
+            return divisor
+
+        self._db.create_function("katta_nz", 1, katta_nz)
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
@@ -171,10 +197,12 @@ class SqlPart(Part, Failable, Stateful):
             if prepared.plan is None:
                 prepared.plan = self._explain(prepared.translated.sqlite, binding)
             ctx.detail = {"sql": query, "kind": kind, "plan": prepared.plan}
+            self._udf_error = None
             reply = self._run(prepared, binding)
         except sqlite3.Error as err:
             self._stats["errors"] += 1
-            raise _map_sqlite_error(err) from None
+            # Why the function's own error first: SQLite wraps it in a generic OperationalError that names nothing.
+            raise (self._udf_error or _map_sqlite_error(err)) from None
         except OverflowError:
             self._stats["errors"] += 1
             raise NumericValueOutOfRange("integer out of range") from None
@@ -235,18 +263,16 @@ class SqlPart(Part, Failable, Stateful):
         cur = self._db.execute(prepared.translated.sqlite, binding)
         desc = cur.description
         if desc is None:
-            n = max(cur.rowcount, 0)
+            n = cur.rowcount
+            if n <= 0:
+                # Why ask SQLite: the driver reports -1 for a DML statement that starts with WITH (and may report 0
+                # for one it did not recognise); changes() is the true count of the statement that just finished.
+                n = self._db.execute("SELECT changes()").fetchone()[0]
             self._stats["rows_changed"] += n
             return {"rows": None, "columns": None, "rowcount": n}
         rows = cur.fetchall()  # fetch all before reading anything else: RETURNING rows must be stepped to completion
         if prepared.columns is None:
-            prepared.columns = [d[0] for d in desc]
-            origins = prepared.translated.origins
-            prepared.converters = []
-            for i, col in enumerate(prepared.columns):
-                tag = self._col_tags.get(origins.get(col.lower(), col.lower()))
-                if tag is not None:
-                    prepared.converters.append((i, self._converters_by_tag[tag]))
+            prepared.columns, prepared.converters = self._describe(prepared.translated, desc)
         if prepared.converters:
             conv = prepared.converters
             fixed = []
@@ -260,6 +286,36 @@ class SqlPart(Part, Failable, Stateful):
         if prepared.translated.kind != "select":
             self._stats["rows_changed"] += len(rows)
         return {"rows": rows, "columns": prepared.columns, "rowcount": len(rows)}
+
+    def _describe(self, translated, desc):
+        """(output column names, [(index, converter)]) for a result, decided once per distinct statement.
+
+        Why by column: a column's PostgreSQL type decides what the reader gets back (a datetime, a UUID, a bool).
+        A plain column or an alias of one (also max/min/coalesce/nullif of it) uses its declared type. A column that
+        is no table column is an expression; the three functions the simulator owns carry their own type, and any
+        other expression returns a datetime when the value is exactly the timestamp text this simulator writes
+        (see `to_canonical`). Not converted: uuid, json and bool expressions (`a > 1` is 0/1, a computed uuid is
+        text), and date expressions other than max/min/coalesce/nullif of a column.
+        """
+        origins = translated.origins
+        conv_by_tag = self._converters_by_tag
+        names, converters = [], []
+        for i, d in enumerate(desc):
+            raw = d[0]
+            key = raw.lower()
+            owned = _EXPRESSION_COLUMNS.get(key)
+            if owned is not None:
+                names.append(owned[0])
+                converters.append((i, conv_by_tag[owned[1]]))
+                continue
+            names.append(raw)
+            origin = origins.get(key, key)
+            tag = self._col_tags.get(origin)
+            if tag is not None:
+                converters.append((i, conv_by_tag[tag]))
+            elif origin not in self._all_columns:
+                converters.append((i, conv_by_tag["canon"]))
+        return names, converters
 
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):

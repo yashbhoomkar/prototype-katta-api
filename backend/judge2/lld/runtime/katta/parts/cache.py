@@ -39,6 +39,11 @@ _NOT_INT = "value is not an integer or out of range"
 _NOT_FLOAT = "value is not a valid float"
 _MAXCHAR = chr(0x10FFFF)   # Why: sorts after any member text, to bound "every member with this score"
 
+# Why a table: the redis-py client lets a reader call `lpush("k")` or `delete()` with nothing to push or delete, and a
+# real server answers "wrong number of arguments" without touching the keyspace. The number is how many arguments the
+# client packs for the command (MGET and HSET send their lists as one argument, checked separately).
+_MIN_ARGS = {"DEL": 1, "EXISTS": 1, "HDEL": 2, "ZREM": 2, "LPUSH": 2, "RPUSH": 2}
+
 # Commands the reader may meet in real Redis code and that are deliberately off (24-FORMATS.md section 2.2).
 REFUSED = {
     "EVAL": "Lua scripts", "EVALSHA": "Lua scripts", "SCRIPT": "Lua scripts", "MULTI": "transactions",
@@ -144,6 +149,7 @@ def _bounds(n, start, stop):
     return start, min(stop, n - 1) + 1
 
 
+# Why: one simulated Redis server; it owns the keyspace, the expiry heap, memory accounting and the eviction policy
 @register("cache")
 class CachePart(Part, Failable, Stateful):
     # Why the commands table is built once: the request path is then one dict lookup, with no per-call if-chain on the command name.
@@ -206,12 +212,17 @@ class CachePart(Part, Failable, Stateful):
             why = REFUSED.get(op)
             raise ResponseError(f"unknown or unsupported command '{op}'" + (f": {why} are not available in the simulated cache" if why else ""))
         handler, is_write = found
+        args = request.args
+        if len(args) < _MIN_ARGS.get(op, 0) or (op == "MGET" and not args[0]):
+            # Why before anything runs: Redis refuses a command with too few arguments before looking at any key, so
+            # `lpush("L")` must not create an empty list and no time-based work may happen.
+            raise ResponseError(f"wrong number of arguments for '{op.lower()}' command")
         self._now = self._clock.now_ms
         self._purge()
         if self.maxmemory:
             self._make_room(is_write)
         self._stats["commands"] += 1
-        return handler(*request.args, **request.kwargs)
+        return handler(*args, **request.kwargs)
 
     # Why a ratio only when something was looked up: 0/0 is 'unknown', not a hit ratio of zero.
     def stats(self):
@@ -305,13 +316,18 @@ class CachePart(Part, Failable, Stateful):
             return None
         value, unit = given[0]
         n = _int(value)
-        if unit in ("s", "ms") and n <= 0:
+        seconds = unit in ("s", "at_s")
+        # Why these limits: Redis refuses a non-positive time and any time whose milliseconds, plus the clock for a
+        # relative one, do not fit a signed 64-bit integer; the same error text covers both.
+        if n <= 0 or (seconds and n > _INT64_MAX // 1000):
             raise ResponseError(f"invalid expire time in '{command}' command")
-        epoch_offset = self._clock.epoch_ms - self._clock.now_ms
-        at = {"s": self._now + n * 1000, "ms": self._now + n, "at_s": n * 1000 - epoch_offset, "at_ms": n - epoch_offset}[unit]
-        if at > 2 ** 62:
-            raise ResponseError(f"invalid expire time in '{command}' command")
-        return at
+        ms = n * 1000 if seconds else n
+        epoch_now = self._clock.epoch_ms
+        if unit in ("s", "ms"):
+            if ms > _INT64_MAX - epoch_now:
+                raise ResponseError(f"invalid expire time in '{command}' command")
+            return self._now + ms
+        return ms - (epoch_now - self._now)  # an absolute Unix time, back onto the simulated timeline
 
     # Why every option is checked before anything changes: a SET that fails with a syntax error must leave the key alone.
     def _cmd_set(self, key, value, ex=None, px=None, exat=None, pxat=None, nx=False, xx=False, keepttl=False, get=False):
@@ -400,12 +416,15 @@ class CachePart(Part, Failable, Stateful):
     def _cmd_incr(self, key):
         return self._incr(key, 1)
 
+    # Why: DECR is INCR by -1; one rule in _incr keeps overflow and TTL handling identical
     def _cmd_decr(self, key):
         return self._incr(key, -1)
 
+    # Why: INCRBY parses the amount with Redis' strict integer rule so '1.5' and ' 1' fail like the real server
     def _cmd_incrby(self, key, amount):
         return self._incr(key, _int(amount))
 
+    # Why: DECRBY is INCRBY negated; the amount is parsed first so a bad amount never changes the key
     def _cmd_decrby(self, key, amount):
         return self._incr(key, -_int(amount))
 
@@ -417,6 +436,10 @@ class CachePart(Part, Failable, Stateful):
         if gt and lt:
             raise ResponseError("GT and LT options at the same time are not compatible")
         secs = _int(seconds)
+        # Why checked before the key is looked up: Redis validates the time first, so a huge value is an error even for a
+        # missing key. The limits are the same signed 64-bit milliseconds as for SET EX.
+        if secs > _INT64_MAX // 1000 or secs < -(-_INT64_MIN // 1000) or secs * 1000 > _INT64_MAX - self._clock.epoch_ms:
+            raise ResponseError("invalid expire time in 'expire' command")
         entry = self._data.get(key)
         if entry is None:
             return False
@@ -665,6 +688,7 @@ class CachePart(Part, Failable, Stateful):
     def _cmd_lpush(self, key, *values):
         return self._push(key, values, True)
 
+    # Why: RPUSH appends at the tail (LPUSH prepends); both share _push so memory accounting is the same
     def _cmd_rpush(self, key, *values):
         return self._push(key, values, False)
 
@@ -688,6 +712,7 @@ class CachePart(Part, Failable, Stateful):
     def _cmd_lpop(self, key, count=None):
         return self._pop(key, count, True)
 
+    # Why: RPOP takes from the tail; shares _pop with LPOP so the count and emptied-list rules are the same
     def _cmd_rpop(self, key, count=None):
         return self._pop(key, count, False)
 
