@@ -3,6 +3,9 @@
   "slug": "restaurant-search",
   "version": 1,
   "language": "python",
+  "_why": {
+    "http": "tmp"
+  },
   "types": {
     "Restaurant": {
       "restaurant_id": "str",
@@ -39,6 +42,17 @@
         "area: str"
       ],
       "returns": "SearchResults",
+      "http": {
+        "method": "GET",
+        "path": "/restaurants/search",
+        "status": 200,
+        "errors": [
+          {
+            "code": "empty_query",
+            "status": 400
+          }
+        ]
+      },
       "share": 0.975,
       "latencyMs": 300,
       "hitRatio": 0.9,
@@ -61,6 +75,21 @@
         "dishes: list[str]"
       ],
       "returns": "Listing",
+      "http": {
+        "method": "PUT",
+        "path": "/restaurants/{restaurant_id}",
+        "status": 200,
+        "errors": [
+          {
+            "code": "empty_menu",
+            "status": 400
+          },
+          {
+            "code": "invalid_eta",
+            "status": 400
+          }
+        ]
+      },
       "share": 0.02,
       "latencyMs": 2000,
       "idempotent": true,
@@ -77,6 +106,17 @@
         "is_open: bool"
       ],
       "returns": "Listing",
+      "http": {
+        "method": "PUT",
+        "path": "/restaurants/{restaurant_id}/open",
+        "status": 200,
+        "errors": [
+          {
+            "code": "unknown_restaurant",
+            "status": 404
+          }
+        ]
+      },
       "share": 0.005,
       "latencyMs": 1000,
       "idempotent": true,
@@ -546,6 +586,178 @@
       ]
     },
     {
+      "id": "a-listing-says-what-it-holds",
+      "title": "A listing answers with the restaurant, its number of dishes and that it is open",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "restaurant_id": "r1",
+            "dishes": 2,
+            "is_open": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "an-empty-query-is-refused",
+      "title": "A search of nothing but spaces is refused",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "   ",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "error": "empty_query"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-menu-with-no-dish-is-refused",
+      "title": "A listing with no dish is refused",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            []
+          ]
+        },
+        {
+          "expect": {
+            "error": "empty_menu"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-delivery-time-below-one-is-refused",
+      "title": "A delivery time below one minute is refused",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            0,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_eta"
+          }
+        }
+      ]
+    },
+    {
+      "id": "search-while-the-cache-times-out",
+      "title": "A search still answers when the cache times out",
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "timeout"
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "id": "menu-change-searchable-in-a-minute",
       "title": "A menu change is searchable within a minute",
       "hidden": true,
@@ -951,6 +1163,616 @@
           "call": "search",
           "args": [
             "  PAD   Thai ",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ],
+            "query": "pad thai",
+            "area": "a1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-dish-listed-twice-counts-once",
+      "title": "A dish sent twice, in other capitals, is one dish",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              " Pad  THAI ",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "restaurant_id": "r1",
+            "dishes": 2,
+            "is_open": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-blank-dish-is-no-dish",
+      "title": "A menu of blank dishes is a menu with no dish",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "  ",
+              ""
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "error": "empty_menu"
+          }
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "  ",
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "restaurant_id": "r1",
+            "dishes": 1,
+            "is_open": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "one-minute-is-a-valid-delivery-time",
+      "title": "A delivery time of exactly one minute is accepted",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            1,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "restaurant_id": "r1",
+            "dishes": 1,
+            "is_open": true
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-refused-listing-changes-nothing",
+      "title": "A refused listing leaves what the restaurant had listed, and lists nothing new",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a2",
+            0,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_eta"
+          }
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a2",
+            25,
+            []
+          ]
+        },
+        {
+          "expect": {
+            "error": "empty_menu"
+          }
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r9",
+            "Nine Burgers",
+            "a1",
+            0,
+            [
+              "burger"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "error": "invalid_eta"
+          }
+        },
+        {
+          "advance": "61s"
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "burger",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": []
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "burger",
+            "a2"
+          ]
+        },
+        {
+          "expect": {
+            "results": []
+          }
+        },
+        {
+          "call": "set_open",
+          "args": [
+            "r9",
+            false
+          ]
+        },
+        {
+          "expect": {
+            "error": "unknown_restaurant"
+          }
+        }
+      ]
+    },
+    {
+      "id": "a-new-menu-keeps-the-restaurant-closed",
+      "title": "A restaurant that is closed stays closed when it lists a new menu",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "set_open",
+          "args": [
+            "r2",
+            false
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai",
+              "noodles"
+            ]
+          ]
+        },
+        {
+          "expect": {
+            "restaurant_id": "r2",
+            "dishes": 2,
+            "is_open": false
+          }
+        },
+        {
+          "advance": "61s"
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "noodles",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "relisting-replaces-the-details",
+      "title": "A new listing replaces the name, the delivery time and the area",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Express",
+            "b2",
+            10,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "advance": "61s"
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "b2"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Express",
+                "eta_minutes": 10
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "equal-times-are-ordered-by-name-then-id",
+      "title": "Restaurants with equal delivery times are listed by name, then by id",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Zed Thai",
+            "a1",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Alpha Thai",
+            "a1",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r7",
+            "Bangkok Bites",
+            "a1",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r6",
+            "Bangkok Bites",
+            "a1",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Alpha Thai",
+                "eta_minutes": 20
+              },
+              {
+                "restaurant_id": "r6",
+                "name": "Bangkok Bites",
+                "eta_minutes": 20
+              },
+              {
+                "restaurant_id": "r7",
+                "name": "Bangkok Bites",
+                "eta_minutes": 20
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Zed Thai",
+                "eta_minutes": 20
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "search-while-the-cache-is-down",
+      "title": "A search answers while the cache is down for a few calls",
+      "hidden": true,
+      "steps": [
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r1",
+            "Siam Kitchen",
+            "a1",
+            25,
+            [
+              "pad thai",
+              "green curry"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r2",
+            "Bangkok Bites",
+            "a1",
+            15,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "call": "list_restaurant",
+          "args": [
+            "r3",
+            "Far Thai",
+            "b2",
+            20,
+            [
+              "pad thai"
+            ]
+          ]
+        },
+        {
+          "fault": {
+            "fail": "$cache",
+            "with": "error",
+            "calls": 3
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
+            "a1"
+          ]
+        },
+        {
+          "expect": {
+            "results": [
+              {
+                "restaurant_id": "r2",
+                "name": "Bangkok Bites",
+                "eta_minutes": 15
+              },
+              {
+                "restaurant_id": "r1",
+                "name": "Siam Kitchen",
+                "eta_minutes": 25
+              }
+            ]
+          }
+        },
+        {
+          "call": "search",
+          "args": [
+            "pad thai",
             "a1"
           ]
         },
