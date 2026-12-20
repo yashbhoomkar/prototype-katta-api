@@ -40,6 +40,7 @@ import uuid as _uuid
 from . import counted as _counted
 from .errors import SandboxViolation
 from .limits import Limits
+from ..errors import PUBLIC_ERRORS
 from .rules import PUBLIC_NAMES
 from . import owned
 
@@ -282,10 +283,11 @@ def _plain_modules():
     mods["urllib"] = _facade("urllib", _urllib_parse, [], extra={"parse": parse})
 
     # katta: the reader's door to the platform. A facade with only PUBLIC_NAMES (rules.py), never the real package.
-    # The names themselves are bound per world by L4 (clients) and L6 (front door); until then it is empty.
+    # The error classes are shared (a class from a library cannot be changed by the reader, see owned.py), so they
+    # are set here; the clients hold a world's state, so `Sandbox.bind_public` replaces their placeholders per world.
     mods["katta"] = _types.ModuleType("katta")
     for public in PUBLIC_NAMES:
-        mods["katta"].__dict__[public] = None  # placeholder: the world replaces it with the real client
+        mods["katta"].__dict__[public] = PUBLIC_ERRORS.get(public)  # None for a client until the world binds it
 
     # __future__: `from __future__ import annotations` is a compile-time switch; the module holds only flags.
     mods["__future__"] = _types.ModuleType("__future__")

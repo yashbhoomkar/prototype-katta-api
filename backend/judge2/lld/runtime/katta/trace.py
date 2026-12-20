@@ -11,7 +11,7 @@ from .sandbox.limits import Limits
 
 class Hop:
     # Why __slots__: a heavy request records hundreds of hops, and the shape is fixed by the plan.
-    __slots__ = ("part", "copy", "operation", "outcome", "start_ms", "end_ms")
+    __slots__ = ("part", "copy", "operation", "outcome", "start_ms", "end_ms", "detail")
 
     def __init__(self, part, copy, operation, start_ms):
         self.part = part
@@ -20,10 +20,17 @@ class Hop:
         self.outcome = None
         self.start_ms = start_ms
         self.end_ms = None
+        # Why an optional detail: the meter needs facts only some parts have (a SQL hop carries its statement and
+        # query plan, 23-LLD-JUDGE-PLAN.md section 6), so each part adds what it knows and the shape stays one.
+        self.detail = None
 
     def to_dict(self):
-        return {"part": self.part, "copy": self.copy, "operation": self.operation,
-                "outcome": self.outcome, "start_ms": self.start_ms, "end_ms": self.end_ms}
+        out = {"part": self.part, "copy": self.copy, "operation": self.operation,
+               "outcome": self.outcome, "start_ms": self.start_ms, "end_ms": self.end_ms}
+        # Why the key only when set: a hop without detail keeps the exact shape the L3 traces had.
+        if self.detail is not None:
+            out["detail"] = self.detail
+        return out
 
 
 class _HopScope:

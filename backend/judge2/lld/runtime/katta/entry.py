@@ -44,22 +44,38 @@ def run_world(request_json):
     """Build a World and run a list of calls through it.
 
     Input  {"seed": int|str, "files": {path: text},
-            "calls": [{"module", "function", "args": [], "kwargs": {}, "advance_ms": 0, "request_id": opt}]}
-    Output {"ok", "violations": [...], "clock_ms", "traces": [...]}; with violations nothing runs.
+            "parts": [{"name", "kind", ...the part's file: "statements" for SQL, "config" for a cache}],
+            "latency": {kind: {numbers in ms}},
+            "calls": [{"module", "function", "args": [], "kwargs": {}, "advance_ms": 0, "request_id": opt,
+                       "actions": [{"part", "action", "args": {}}]}]}
+    Output {"ok", "violations": [...], "clock_ms", "traces": [...], "action_results": [...], "part_stats": {...}};
+    with violations nothing runs.
+    Why `actions` on a call: a test steps the world (advance the clock, kill a part, flush, read a snapshot) between
+    requests; a call without "module" only does those steps.
     """
     req = json.loads(request_json)
-    world = World(req["seed"], req.get("files", {}))
-    violations = world.sandbox.check_all()
+    world = World(req["seed"], req.get("files", {}), parts=req.get("parts", ()), latency=req.get("latency"))
+    # Why part errors count as violations: a broken schema or cache file is the reader's, reported with its file and line.
+    violations = world.part_errors + world.sandbox.check_all()
     if violations:
-        return json.dumps({"ok": False, "violations": violations, "clock_ms": 0, "traces": []})
-    traces = []
+        return json.dumps({"ok": False, "violations": violations, "clock_ms": 0, "traces": [],
+                           "action_results": [], "part_stats": {}})
+    traces, action_results = [], []
     for call in req.get("calls", []):
         if call.get("advance_ms"):
             world.clock.advance(call["advance_ms"])
-        trace = world.request(call["module"], call["function"], call.get("args", []),
-                              call.get("kwargs", {}), call.get("request_id"))
-        traces.append(trace.to_dict())
-    return json.dumps({"ok": True, "violations": [], "clock_ms": world.clock.now_ms, "traces": traces})
+        for act in call.get("actions", []):
+            try:
+                result = world.perform(act["part"], act["action"], act.get("args"))
+                action_results.append({"part": act["part"], "action": act["action"], "result": result})
+            except ValueError as err:
+                action_results.append({"part": act["part"], "action": act["action"], "error": str(err)})
+        if "module" in call:
+            trace = world.request(call["module"], call["function"], call.get("args", []),
+                                  call.get("kwargs", {}), call.get("request_id"))
+            traces.append(trace.to_dict())
+    return json.dumps({"ok": True, "violations": [], "clock_ms": world.clock.now_ms, "traces": traces,
+                       "action_results": action_results, "part_stats": world.part_stats()})
 
 
 def eval_trusted(code):

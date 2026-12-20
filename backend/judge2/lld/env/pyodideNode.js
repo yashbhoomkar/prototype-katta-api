@@ -33,10 +33,12 @@ class PythonRuntime {
     this._entry = pyodide.pyimport('katta.entry')
   }
 
-  // Runs the reader's code in a fresh World: { seed, files: {path: text}, calls: [{module, function, args, kwargs,
-  // advance_ms, request_id}] } -> { ok, violations, clock_ms, traces }.
-  runInWorld({ seed, files = {}, calls = [] }) {
-    return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, calls })))
+  // Runs the reader's code in a fresh World: { seed, files: {path: text}, parts: [{name, kind, ...file contents}],
+  // latency: {kind: {ms numbers}} (from capacity.yaml, loaded by the host), calls: [{module, function, args, kwargs,
+  // advance_ms, request_id, actions: [{part, action, args}]}] } -> { ok, violations, clock_ms, traces,
+  // action_results, part_stats }.
+  runInWorld({ seed, files = {}, parts = [], latency = null, calls = [] }) {
+    return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls })))
   }
 
   // Parses and rule-checks many .py files in one call: { path: text } -> { path: { ok, syntax, violations } }.

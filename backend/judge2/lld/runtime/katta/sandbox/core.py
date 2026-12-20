@@ -24,6 +24,7 @@ from .rewrite import rewrite_attribute_stores
 from .errors import SandboxLimitError, SandboxViolation
 from .guard import RequestGuard, checked_response
 from .limits import Limits
+from .rules import PUBLIC_NAMES
 from .restricted_builtins import make_builtins
 from . import counted as _counted
 
@@ -62,6 +63,25 @@ class Sandbox:
         self._log_sink = log_sink or (lambda text: None)
         self._builtins = make_builtins(self._import, lambda text: self._log_sink(text))
         self.allowed_modules = frozenset(self._facades)
+
+    # --- the katta door -------------------------------------------------------------------------------------
+    def bind_public(self, name, value):
+        """Hand the reader one public `katta` name (a client of this world), e.g. `sql` or `redis`.
+
+        Why a method and not direct access to the facade: only names the static check also allows
+        (PUBLIC_NAMES) may be bound, so the two lists cannot drift apart.
+        """
+        if name not in PUBLIC_NAMES:
+            raise ValueError(f"{name!r} is not a public katta name")
+        self._facades["katta"].__dict__[name] = value
+
+    def facade_attr(self, module, name):
+        """An attribute of one of this world's allowed modules (e.g. the simulated `datetime.datetime` class).
+
+        Why a method: the part simulators must hand the reader the SAME classes the reader's own `import datetime`
+        gets, or `isinstance(row[0], datetime.datetime)` would be false for a value read from the database.
+        """
+        return self._facades[module].__dict__[name]
 
     # --- static check --------------------------------------------------------------------------------------
     def check_all(self):
