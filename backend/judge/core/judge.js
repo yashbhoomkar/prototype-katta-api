@@ -20,7 +20,7 @@ const nameOfPart = (layout, id) => {
 
 // "name: type" -> "type" (JUDGE.md 8.1)
 const typeOfParam = (p) => p.slice(p.indexOf(':') + 1).trim()
-// "name: type" -> "name": the argument's name, which a failed-call message shows
+// "name: type" -> "name": each call step carries its argument names, so an HTTP request can be built and a mismatch named
 const nameOfParam = (p) => p.split(':')[0].trim()
 
 // Where the correctness tests are. The full judge file (server) holds them as `correctness`, with a hidden flag; the public
