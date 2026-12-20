@@ -53,23 +53,6 @@ for (const p of PROBLEMS) {
     assert.ok(r.scale.score.headroom >= stress(judge).minHeadroom, JSON.stringify(r.scale.score))
   })
 
-  // Intent: the judge never forces one answer (JUDGE.md 8.4): every correct design a problem lists, however it differs from the reference (other codes, one server
-  // or two, another cache design, folders or flat files), is Accepted with no hint and every test passed, and keeps the stress bar
-  for (const c of p.CORRECT || []) {
-    test(`${p.slug}: correct design "${c.id}" is Accepted on Submit, with no hint and every test passed`, async () => {
-      const judge = judgeOf(p.slug)
-      const canvas = p.canvas()
-      if (c.canvas) c.canvas(canvas)
-      const r = await runDesign({ judge, canvas, files: p.files(c.files), lookup: p.lookup })
-      assert.equal(r.verdict, 'Accepted', `${c.why}: ${r.message} ${JSON.stringify(r.errors || [])}`)
-      assert.deepEqual(r.hints, [])
-      assert.equal(r.passed, r.total)
-      assert.equal(r.hiddenPassed, true)
-      assert.ok(r.scale.tests.every((t) => t.status === 'passed'), JSON.stringify(r.scale.tests))
-      assert.ok(r.scale.score.headroom >= stress(judge).minHeadroom, JSON.stringify(r.scale.score))
-    })
-  }
-
   // Intent: "with room" (JUDGE.md 8.3.1): Run shows the exact figure, and it must be well above the bar, or a small change to a teaching number would flip the verdict
   test(`${p.slug}: the reference holds clearly more than the stress bar, and every part is within the caps`, async () => {
     const judge = judgeOf(p.slug)

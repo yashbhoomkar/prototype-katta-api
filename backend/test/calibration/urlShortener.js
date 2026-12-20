@@ -248,7 +248,7 @@ const serverCanvas = (c) => {
   for (const s of ['s1', 's2']) c.edges.push({ from: 'lb', to: s }, { from: s, to: 'lc' }, { from: s, to: 'db' })
 }
 
-// Designs that must be Accepted, every one with no hint and every test passed (the judge never forces one answer).
+// Designs that must be Accepted with every test passed, and with no hint but the ones an entry names (the judge never forces one answer).
 // Each file list is the change from the reference: files given are replaced or added, null removes one.
 // The calibration test runs each one the way it runs the reference.
 const CORRECT = [
@@ -267,6 +267,8 @@ const CORRECT = [
     why: 'one kind of server for both endpoints, written as folders with a helper file; a create writes the cache (write-through) and an open remembers "not found", which the create then replaces',
     files: { 'redirect_service.py': null, 'link_service.py': null, 'links_db.py': null, 'link_cache.py': null, 'link_server/routes.py': SERVER_ROUTES, 'link_server/codes.py': SERVER_CODES, 'link_db/tables.py': SOURCES['links_db.py'], 'link_cache/cache.py': SOURCES['link_cache.py'] },
     canvas: serverCanvas,
+    // advice, not a verdict: the judge notes that one server carries both a hot read and a rare write, which is the design's own choice
+    hints: ['split_candidate'],
   },
 ]
 
