@@ -30,7 +30,9 @@ const start = async (t) => {
   t.after(() => queue.stop())
   return serveApp(servers, { judgeStore, submissionQueue: queue, submitLimits: { perMinute: 100, perDay: 100 } })
 }
+// a fresh clientId each time, so two submits are never mistaken for one retried request
 const body = (extra = {}) => ({ canvas: d.canvas(), files: d.files(), clientId: crypto.randomUUID(), ...extra })
+// the two HTTP calls every test here makes, written once so each test shows only what it checks
 const submit = (url, cookie, b = body()) => call(url, 'POST', `/problems/${SLUG}/submissions`, { cookie, body: b })
 const getOne = (url, cookie, id) => call(url, 'GET', `/problems/${SLUG}/submissions/${id}`, { cookie })
 // swaps a model function for a test and gives it back, so one stub never leaks into the next test
