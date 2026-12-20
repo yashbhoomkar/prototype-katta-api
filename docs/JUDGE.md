@@ -470,7 +470,9 @@ get_menu     @ menu_service:   1 x menu_cache get  (miss → 1 x menus_db read b
   function, handler or schedule), and its own settings limit what it earns: the hit
   ratio used is the problem's `hitRatio` x min(1, `max_items` / the function's `workingSet`) x min(1, `ttl_seconds` /
   the function's `ttlFullSeconds`), where the TTL used is the shortest of the file's `ttl_seconds`
-  and every `ttl=` passed to `set` on that cache in any trace (so a short TTL set by a handler counts too), no TTL at all counts as 1, and no `max_items` (no size
+  and every `ttl=` passed to `set` on that cache in any trace (so a short TTL set by a handler counts too), **except a set that stores "not found"**: one made after
+  a missed `get` and a store read that found nothing (None or an empty list) with no write since. Its ttl is how long a miss is remembered, not how long data lives, so a
+  60 s "not found" next to an hour-long link does not scale the hit ratio by 60 s, no TTL at all counts as 1, and no `max_items` (no size
   limit) counts as 1. Functions sharing one cache share its `max_items` in proportion to their `workingSet`s. So `Cache(ttl_seconds=1,
   max_items=1)` earns almost nothing, and a cache sized for the working set earns the problem's full ratio.
 - **Scheduled functions** are traced when an `advance` step makes their schedule fire.
@@ -964,7 +966,10 @@ What was built in step 3 (`backend/judge/core/{simModel,profiles,scale,scaleTest
 - **Failure.** A lost unit is the setting minus one (`replicas`, `instances`, `nodes`; `maxInstances` too when autoscale is on); a part
   with one unit is removed whole. Clients, schedulers, outside services, proxies and edge caches are never removed (they have no
   unit setting). `each_zone` uses the groups of kind `zone`; with none drawn, the whole design except clients, schedulers and outside
-  services is one zone. A handler left with no part is a backlog, which failure tests never allow.
+  services is one zone. **A part is in a zone by its parent group** (the group the part is placed in on the canvas), never by where it sits: two zones drawn
+  on the same spot, or beside the parts, hold nothing. When no drawn zone holds any part, the zones protect nothing and the whole design is one zone too,
+  and the message says so plainly (`no zone holds a copy of <server>: draw two zones and put a copy of each part in each`). A part with no zone is in no zone,
+  so it survives a zone going down, and a zone that holds only parts off every request path is not run. A handler left with no part is a backlog, which failure tests never allow.
 - **`allowBacklog`** lets a load test accept work behind a queue that lags: a part is not overloaded for that test when its synchronous
   load alone fits, and function latency is then worked out without the handlers' load on the parts they share.
 - **The caps** clamp `instances`, `maxInstances` (only for autoscaled servers), `replicas`, `shards`, `nodes` and `partitions`, one

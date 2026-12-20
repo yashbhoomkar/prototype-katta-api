@@ -196,7 +196,11 @@ test('a service on one single-instance server is Not Fault Tolerant; with two in
   assert.match(r.message, /notif/)
   assert.match(r.message, /when notif is removed/)
   const two = await run({ canvas: (c) => { single(c); node(c, 'notif').props = { instances: 2 }; node(c, 'notif').parent = undefined; node(c, 'api1').parent = undefined; node(c, 'api2').parent = undefined } })
-  assert.equal(two.verdict, 'Accepted', two.message)
+  // Why the design now fails the zone test and not one-down: with two instances the one-down test passes, but every part is outside both zones, so no zone holds a
+  // copy of anything (JUDGE.md 5.5); before that rule empty zones let this design pass the zone test too
+  assert.equal(two.verdict, 'Not Fault Tolerant')
+  assert.equal(two.failed.id, 'zone-down')
+  assert.match(two.message, /^no zone holds a copy of .+: draw two zones and put a copy of each part in each$/)
 })
 
 // Intent: JUDGE.md 5.5 each_zone: with both servers in one zone, losing that zone loses the whole service; Run, which does not run a hidden test, is Accepted

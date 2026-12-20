@@ -145,7 +145,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -155,7 +155,7 @@
         {
           "expect": {
             "code": "$str",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
@@ -167,7 +167,7 @@
         {
           "expect": {
             "code": "$l.code",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -196,7 +196,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "diwali",
             0,
             "k1"
@@ -205,7 +205,7 @@
         {
           "expect": {
             "code": "diwali",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
@@ -217,7 +217,7 @@
         {
           "expect": {
             "code": "diwali",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -229,7 +229,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "diwali",
             0,
             "k1"
@@ -238,7 +238,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/holi-sale",
+            "https://ubereats.example/offers/holi-sale",
             "diwali",
             0,
             "k2"
@@ -258,7 +258,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/flash-sale",
+            "https://ubereats.example/offers/flash-sale",
             "",
             3600,
             "k1"
@@ -273,7 +273,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/flash-sale"
+            "url": "https://ubereats.example/offers/flash-sale"
           }
         },
         {
@@ -299,7 +299,7 @@
         {
           "call": "create_link",
           "args": [
-            "ftp://zotato.example/offers/diwali-sale",
+            "ftp://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -327,7 +327,7 @@
         {
           "call": "create_link",
           "args": [
-            "zotato.example/offers/diwali-sale",
+            "ubereats.example/offers/diwali-sale",
             "diwali",
             0,
             "k3"
@@ -358,7 +358,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/flash-sale",
+            "https://ubereats.example/offers/flash-sale",
             "diwali",
             600,
             "k1"
@@ -372,7 +372,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/flash-sale"
+            "url": "https://ubereats.example/offers/flash-sale"
           }
         },
         {
@@ -381,7 +381,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "diwali",
             0,
             "k2"
@@ -390,7 +390,7 @@
         {
           "expect": {
             "code": "diwali",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
@@ -402,7 +402,7 @@
         {
           "expect": {
             "code": "diwali",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -414,7 +414,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -435,7 +435,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -448,7 +448,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-1",
+            "https://ubereats.example/offers/offer-1",
             "",
             0,
             "k1"
@@ -458,7 +458,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-2",
+            "https://ubereats.example/offers/offer-2",
             "",
             0,
             "k2"
@@ -468,7 +468,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-3",
+            "https://ubereats.example/offers/offer-3",
             "",
             0,
             "k3"
@@ -478,7 +478,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-4",
+            "https://ubereats.example/offers/offer-4",
             "",
             0,
             "k4"
@@ -488,7 +488,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-5",
+            "https://ubereats.example/offers/offer-5",
             "",
             0,
             "k5"
@@ -498,7 +498,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-6",
+            "https://ubereats.example/offers/offer-6",
             "",
             0,
             "k6"
@@ -508,7 +508,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-7",
+            "https://ubereats.example/offers/offer-7",
             "",
             0,
             "k7"
@@ -518,7 +518,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-8",
+            "https://ubereats.example/offers/offer-8",
             "",
             0,
             "k8"
@@ -528,7 +528,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-9",
+            "https://ubereats.example/offers/offer-9",
             "",
             0,
             "k9"
@@ -538,7 +538,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-10",
+            "https://ubereats.example/offers/offer-10",
             "",
             0,
             "k10"
@@ -548,7 +548,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-11",
+            "https://ubereats.example/offers/offer-11",
             "",
             0,
             "k11"
@@ -558,7 +558,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-12",
+            "https://ubereats.example/offers/offer-12",
             "",
             0,
             "k12"
@@ -568,7 +568,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-13",
+            "https://ubereats.example/offers/offer-13",
             "",
             0,
             "k13"
@@ -578,7 +578,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-14",
+            "https://ubereats.example/offers/offer-14",
             "",
             0,
             "k14"
@@ -588,7 +588,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-15",
+            "https://ubereats.example/offers/offer-15",
             "",
             0,
             "k15"
@@ -598,7 +598,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-16",
+            "https://ubereats.example/offers/offer-16",
             "",
             0,
             "k16"
@@ -608,7 +608,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-17",
+            "https://ubereats.example/offers/offer-17",
             "",
             0,
             "k17"
@@ -618,7 +618,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-18",
+            "https://ubereats.example/offers/offer-18",
             "",
             0,
             "k18"
@@ -628,7 +628,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-19",
+            "https://ubereats.example/offers/offer-19",
             "",
             0,
             "k19"
@@ -638,7 +638,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-20",
+            "https://ubereats.example/offers/offer-20",
             "",
             0,
             "k20"
@@ -648,7 +648,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-21",
+            "https://ubereats.example/offers/offer-21",
             "",
             0,
             "k21"
@@ -658,7 +658,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-22",
+            "https://ubereats.example/offers/offer-22",
             "",
             0,
             "k22"
@@ -668,7 +668,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-23",
+            "https://ubereats.example/offers/offer-23",
             "",
             0,
             "k23"
@@ -678,7 +678,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-24",
+            "https://ubereats.example/offers/offer-24",
             "",
             0,
             "k24"
@@ -688,7 +688,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-25",
+            "https://ubereats.example/offers/offer-25",
             "",
             0,
             "k25"
@@ -698,7 +698,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-26",
+            "https://ubereats.example/offers/offer-26",
             "",
             0,
             "k26"
@@ -708,7 +708,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-27",
+            "https://ubereats.example/offers/offer-27",
             "",
             0,
             "k27"
@@ -718,7 +718,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-28",
+            "https://ubereats.example/offers/offer-28",
             "",
             0,
             "k28"
@@ -728,7 +728,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-29",
+            "https://ubereats.example/offers/offer-29",
             "",
             0,
             "k29"
@@ -738,7 +738,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-30",
+            "https://ubereats.example/offers/offer-30",
             "",
             0,
             "k30"
@@ -748,7 +748,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-31",
+            "https://ubereats.example/offers/offer-31",
             "",
             0,
             "k31"
@@ -758,7 +758,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-32",
+            "https://ubereats.example/offers/offer-32",
             "",
             0,
             "k32"
@@ -768,7 +768,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-33",
+            "https://ubereats.example/offers/offer-33",
             "",
             0,
             "k33"
@@ -778,7 +778,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-34",
+            "https://ubereats.example/offers/offer-34",
             "",
             0,
             "k34"
@@ -788,7 +788,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-35",
+            "https://ubereats.example/offers/offer-35",
             "",
             0,
             "k35"
@@ -798,7 +798,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-36",
+            "https://ubereats.example/offers/offer-36",
             "",
             0,
             "k36"
@@ -808,7 +808,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-37",
+            "https://ubereats.example/offers/offer-37",
             "",
             0,
             "k37"
@@ -818,7 +818,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-38",
+            "https://ubereats.example/offers/offer-38",
             "",
             0,
             "k38"
@@ -828,7 +828,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-39",
+            "https://ubereats.example/offers/offer-39",
             "",
             0,
             "k39"
@@ -838,7 +838,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/offer-40",
+            "https://ubereats.example/offers/offer-40",
             "",
             0,
             "k40"
@@ -853,7 +853,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-1"
+            "url": "https://ubereats.example/offers/offer-1"
           }
         },
         {
@@ -864,7 +864,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-2"
+            "url": "https://ubereats.example/offers/offer-2"
           }
         },
         {
@@ -875,7 +875,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-3"
+            "url": "https://ubereats.example/offers/offer-3"
           }
         },
         {
@@ -886,7 +886,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-4"
+            "url": "https://ubereats.example/offers/offer-4"
           }
         },
         {
@@ -897,7 +897,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-5"
+            "url": "https://ubereats.example/offers/offer-5"
           }
         },
         {
@@ -908,7 +908,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-6"
+            "url": "https://ubereats.example/offers/offer-6"
           }
         },
         {
@@ -919,7 +919,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-7"
+            "url": "https://ubereats.example/offers/offer-7"
           }
         },
         {
@@ -930,7 +930,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-8"
+            "url": "https://ubereats.example/offers/offer-8"
           }
         },
         {
@@ -941,7 +941,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-9"
+            "url": "https://ubereats.example/offers/offer-9"
           }
         },
         {
@@ -952,7 +952,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-10"
+            "url": "https://ubereats.example/offers/offer-10"
           }
         },
         {
@@ -963,7 +963,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-11"
+            "url": "https://ubereats.example/offers/offer-11"
           }
         },
         {
@@ -974,7 +974,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-12"
+            "url": "https://ubereats.example/offers/offer-12"
           }
         },
         {
@@ -985,7 +985,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-13"
+            "url": "https://ubereats.example/offers/offer-13"
           }
         },
         {
@@ -996,7 +996,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-14"
+            "url": "https://ubereats.example/offers/offer-14"
           }
         },
         {
@@ -1007,7 +1007,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-15"
+            "url": "https://ubereats.example/offers/offer-15"
           }
         },
         {
@@ -1018,7 +1018,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-16"
+            "url": "https://ubereats.example/offers/offer-16"
           }
         },
         {
@@ -1029,7 +1029,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-17"
+            "url": "https://ubereats.example/offers/offer-17"
           }
         },
         {
@@ -1040,7 +1040,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-18"
+            "url": "https://ubereats.example/offers/offer-18"
           }
         },
         {
@@ -1051,7 +1051,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-19"
+            "url": "https://ubereats.example/offers/offer-19"
           }
         },
         {
@@ -1062,7 +1062,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-20"
+            "url": "https://ubereats.example/offers/offer-20"
           }
         },
         {
@@ -1073,7 +1073,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-21"
+            "url": "https://ubereats.example/offers/offer-21"
           }
         },
         {
@@ -1084,7 +1084,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-22"
+            "url": "https://ubereats.example/offers/offer-22"
           }
         },
         {
@@ -1095,7 +1095,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-23"
+            "url": "https://ubereats.example/offers/offer-23"
           }
         },
         {
@@ -1106,7 +1106,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-24"
+            "url": "https://ubereats.example/offers/offer-24"
           }
         },
         {
@@ -1117,7 +1117,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-25"
+            "url": "https://ubereats.example/offers/offer-25"
           }
         },
         {
@@ -1128,7 +1128,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-26"
+            "url": "https://ubereats.example/offers/offer-26"
           }
         },
         {
@@ -1139,7 +1139,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-27"
+            "url": "https://ubereats.example/offers/offer-27"
           }
         },
         {
@@ -1150,7 +1150,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-28"
+            "url": "https://ubereats.example/offers/offer-28"
           }
         },
         {
@@ -1161,7 +1161,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-29"
+            "url": "https://ubereats.example/offers/offer-29"
           }
         },
         {
@@ -1172,7 +1172,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-30"
+            "url": "https://ubereats.example/offers/offer-30"
           }
         },
         {
@@ -1183,7 +1183,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-31"
+            "url": "https://ubereats.example/offers/offer-31"
           }
         },
         {
@@ -1194,7 +1194,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-32"
+            "url": "https://ubereats.example/offers/offer-32"
           }
         },
         {
@@ -1205,7 +1205,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-33"
+            "url": "https://ubereats.example/offers/offer-33"
           }
         },
         {
@@ -1216,7 +1216,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-34"
+            "url": "https://ubereats.example/offers/offer-34"
           }
         },
         {
@@ -1227,7 +1227,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-35"
+            "url": "https://ubereats.example/offers/offer-35"
           }
         },
         {
@@ -1238,7 +1238,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-36"
+            "url": "https://ubereats.example/offers/offer-36"
           }
         },
         {
@@ -1249,7 +1249,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-37"
+            "url": "https://ubereats.example/offers/offer-37"
           }
         },
         {
@@ -1260,7 +1260,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-38"
+            "url": "https://ubereats.example/offers/offer-38"
           }
         },
         {
@@ -1271,7 +1271,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-39"
+            "url": "https://ubereats.example/offers/offer-39"
           }
         },
         {
@@ -1282,7 +1282,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/offer-40"
+            "url": "https://ubereats.example/offers/offer-40"
           }
         }
       ]
@@ -1295,7 +1295,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/flash-sale",
+            "https://ubereats.example/offers/flash-sale",
             "",
             600,
             "k1"
@@ -1310,7 +1310,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/flash-sale"
+            "url": "https://ubereats.example/offers/flash-sale"
           }
         },
         {
@@ -1337,7 +1337,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "diwali",
             0,
             "k1"
@@ -1346,7 +1346,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/holi-sale",
+            "https://ubereats.example/offers/holi-sale",
             "diwali",
             0,
             "k2"
@@ -1365,7 +1365,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -1378,7 +1378,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -1402,7 +1402,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -1426,7 +1426,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "diwali",
             0,
             "k1"
@@ -1441,7 +1441,7 @@
         {
           "expect": {
             "code": "diwali",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -1454,7 +1454,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "diwali",
             7200,
             "k1"
@@ -1466,7 +1466,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/holi-sale",
+            "https://ubereats.example/offers/holi-sale",
             "diwali",
             0,
             "k2"
@@ -1485,7 +1485,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -1498,7 +1498,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -1513,7 +1513,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
@@ -1527,7 +1527,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -1540,7 +1540,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -1562,7 +1562,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
@@ -1573,7 +1573,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
@@ -1584,7 +1584,7 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
@@ -1603,7 +1603,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -1619,7 +1619,7 @@
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -1629,7 +1629,7 @@
         {
           "expect": {
             "code": "$f.code",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
@@ -1640,13 +1640,13 @@
         },
         {
           "expect": {
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         },
         {
           "call": "create_link",
           "args": [
-            "https://zotato.example/offers/diwali-sale",
+            "https://ubereats.example/offers/diwali-sale",
             "",
             0,
             "k1"
@@ -1655,7 +1655,7 @@
         {
           "expect": {
             "code": "$l.code",
-            "url": "https://zotato.example/offers/diwali-sale"
+            "url": "https://ubereats.example/offers/diwali-sale"
           }
         }
       ]
