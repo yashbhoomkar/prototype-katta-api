@@ -209,6 +209,7 @@ def deliver(msg):
             break
     table.insert(record_for(msg, sent))
 `
+// the reference canvas with each server pointed at its folder's entry file, so the folder design runs on the same drawing
 const foldersCanvas = (c) => {
   node1(c, 'a1').file = 'send_server/routes.py'
   node1(c, 'a2').file = 'send_server/routes.py'
