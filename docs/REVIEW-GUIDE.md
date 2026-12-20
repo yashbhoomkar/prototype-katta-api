@@ -4,7 +4,7 @@ For reading the backend in one sitting. Every file in `backend/` that changed on
 
 ## 1. Order to read
 
-**A request first.** `app.js` (what is mounted) -> `routes/me.js` (which route calls which controller) -> `controllers/submissionController.js` (checks, quotas, queues a row) -> `models/Submission.js` -> `services/judgeQueue.js` (hands the row to a runner, writes the result) -> `services/submissionResult.js` (what may be stored) -> `judge/runner/server.js` and `judge/runner/job.js` (the runner process) -> the judge core. For the workspace: `routes/me.js` -> `controllers/workspaceController.js` -> `repositories/workspaceRepo.js` -> `models/Workspace.js`. For ticks and marks: `controllers/progressController.js` -> `services/accepted.js`.
+**A request first.** `app.js` (what is mounted) -> `routes/me.js` (which route calls which controller) -> `controllers/submissionController.js` (checks, quotas, queues a row) -> `repositories/submissionRepo.js` (the queries) -> `models/Submission.js` -> `services/judgeQueue.js` (hands the row to a runner; the policy, its writes are in the repository) -> `services/submissionResult.js` (what may be stored) -> `judge/runner/server.js` and `judge/runner/job.js` (the runner process) -> the judge core. For the workspace: `routes/me.js` -> `controllers/workspaceController.js` -> `repositories/workspaceRepo.js` -> `models/Workspace.js`. For ticks and marks: `controllers/progressController.js` -> `services/accepted.js`.
 
 **The judge core, in the order a submission flows** (`judge/core/`):
 1. `judge.js` (`judgeDesign`: the stages in order) with `hld.js` for a design with no code.
@@ -22,7 +22,7 @@ For reading the backend in one sitting. Every file in `backend/` that changed on
 ## 2. What each part does
 
 - `controllers/` (HTTP side): `submissionController.js` checks the body, enforces quotas and queues; `workspaceController.js` answers the page's JSON and ticks "attempted"; `progressController.js` reads and writes ticks, plus the Accepted marks.
-- `repositories/workspaceRepo.js`: the only code that touches the `workspaces` collection; the versioned save.
+- `repositories/workspaceRepo.js`: the only code that touches the `workspaces` collection; the versioned save. `repositories/submissionRepo.js`: the only code that reads or writes `submissions` for Submit and the queue (trim, list, get, claim, finish, requeue, expire); `test/submissionPaths.test.js` pins its rarer paths.
 - `models/`: `Judge.js` validates a judge file; `Submission.js` is a submission and a queue row; `Workspace.js` is the three halves and their size limits.
 - `services/`: `judgeQueue.js` is the queue (leases, watchdog, restarts); `accepted.js` the marks; `submissionResult.js` the redaction.
 - `judge/runner/`: one judge job per request over a Unix socket; a fresh worker each time.
@@ -49,6 +49,7 @@ For reading the backend in one sitting. Every file in `backend/` that changed on
 | #106 | Faults inside a request (database error, timeout); import refusals name the call | `world.js`, `engine.js`, `scenario.js`, `python/_ksdk.py`, `_kcheck.py` (`import_refusal`), `judgeFault.test.js` |
 | #107 | Cleanup 1: the scale test kinds in one table | `judge/core/scaleTests.js` (`KINDS`), `judgeScaleUnits.test.js`, `docs/BACKEND-PLAN.md` |
 | #108 | Cleanup 2: workspace repository, one save handler | `repositories/workspaceRepo.js`, `controllers/workspaceController.js` |
+| branch `claude/b2-submission-repo` | Cleanup 3: submission repository | `repositories/submissionRepo.js`, `controllers/submissionController.js`, `services/judgeQueue.js`, `test/submissionPaths.test.js` |
 
 The comment pass that this guide came with changed comments only; `git diff` against the base shows no code line.
 
