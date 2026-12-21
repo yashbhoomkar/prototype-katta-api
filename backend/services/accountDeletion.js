@@ -6,6 +6,8 @@ const Progress = require('../models/Progress')
 const Submission = require('../models/Submission')
 const UserActivity = require('../models/UserActivity')
 const PendingDeletion = require('../models/PendingDeletion')
+const hldSubmissions = require('../judge2/hld/submit/repo')
+const hldGates = require('../gates/hldPassed')
 
 // one deleter per collection that stores user data, so a new collection (sessions, progress, submissions) is one line here
 // and account deletion can never silently leave a user's data behind
@@ -25,6 +27,9 @@ const deleters = [
   { commit: false, deleteFor: (ids) => Submission.deleteMany({ userId: { $in: ids } }) },
   // the heat map's per-slot counters are the reader's activity history, so they go too; the per-problem totals (ProblemStat) are anonymous sums with no user in them and stay
   { commit: false, deleteFor: (ids) => UserActivity.deleteMany({ userId: { $in: ids } }) },
+  // the HLD judge's own results and the "HLD passed" records are the reader's work and history too (21 section 8: its own storage, so its own line here)
+  { commit: false, deleteFor: (ids) => hldSubmissions.deleteForUsers(ids) },
+  { commit: false, deleteFor: (ids) => hldGates.deleteForUsers(ids) },
 ]
 // WHY a hook: a run already in flight on a runner belongs to a reader who no longer exists; the queue (services/judgeQueue.js) registers itself here so the runner is freed
 // at once and not after its 30 s (JUDGE.md 9.2). Kept as a list so this file does not import the queue (the queue imports this file); a hook that throws is only logged,

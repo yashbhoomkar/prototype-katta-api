@@ -22,6 +22,10 @@ const UserActivity = require('./models/UserActivity')
 const { readProblemStats, readProblemStat } = require('./services/finalStats')
 const { retryPendingDeletions, onAccountDeleted } = require('./services/accountDeletion')
 const { createJudgeQueue } = require('./services/judgeQueue')
+const { createHldSubmit } = require('./judge2/hld/submit')
+const { createNodeStore } = require('./judge2/hld/load/nodeStore')
+const HldSubmission = require('./judge2/hld/submit/model')
+const { HldPassed } = require('./gates/hldPassed')
 const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
 const { normaliseOrigin, parseTrustProxy } = require('./config')
 
@@ -80,7 +84,7 @@ const start = async () => {
   // the 409 on a double first save, the one-tick-per-slug rule, one note per deletion, one user per Google account (googleSub) and one session per
   // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
-  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init()])
+  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init(), HldSubmission.init(), HldPassed.init()])
 
   // rows saved before the canvas/answer split would 500 on every read and save, so they are converted before traffic is taken;
   // after the indexes so the collection exists, and a failure stops the start (like the indexes) rather than serving broken rows; only the count is logged
@@ -120,6 +124,10 @@ const start = async () => {
   onAccountDeleted((userId) => submissionQueue.cancelUser(userId))
   await submissionQueue.start()
 
+  // Submit for HLD (21 section 11): the HLD judge's own route, queue and storage. Its ProblemStore reads the problems folder with the hidden tests, so it lives on the server only;
+  // PROBLEMS2_DIR points elsewhere for previews and tests (the same habit as PROBLEMS_DIR), unset it reads content/problems2 next to the code
+  const hldSubmit = createHldSubmit({ store: createNodeStore(process.env.PROBLEMS2_DIR || undefined), now: Date.now })
+
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
   const verifyToken = async (credential) => {
@@ -136,6 +144,7 @@ const start = async () => {
     judgeStore,
     solutionStore,
     submissionQueue,
+    hldSubmit,
     // the submission counters behind the acceptance column (one batched read for the list, one lookup for a detail)
     problemStats: { readAll: readProblemStats, readOne: readProblemStat },
     verifyToken,
