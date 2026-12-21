@@ -18,6 +18,9 @@ from .clients.sql import make_sql_client
 from .clients.queue import make_queue_client
 from .clients.pubsub import make_topic_client
 from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
+from .clients.http import Timeout as _HttpTimeout, make_http_client
+from .http_errors import make_httpx_namespace
+from .parts.front import Scriptable
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
 from .parts.base import (CallContext, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
@@ -38,6 +41,8 @@ _ACTIONS = {
     "deliver_twice": (Duplicating, "deliver_twice"), "deliverable": (WorkSource, "deliverable_work"),
     "pending_push": (PushSource, "pending_push_deliveries"), "take_push": (PushSource, "take_push_deliveries"),
 }
+# Why (L4d): a test scripts an outside service's failures ("fail the next 2 calls with 503") as a world action.
+_ACTIONS["script"] = (Scriptable, "script")
 
 
 # Why one World per test: parts, clock and seed are all rebuilt, so tests never share state.
@@ -72,6 +77,9 @@ class World:
         for helper, value in (("Key", Key), ("Attr", Attr), ("TopicPartition", TopicPartition),
                               ("OffsetAndMetadata", OffsetAndMetadata), *docs_helpers.items()):
             self.sandbox.bind_public(helper, value)
+        # Why (L4d): the outbound HTTP client and a per-world `httpx` namespace (its exceptions and Timeout).
+        self.sandbox.bind_public("http", make_http_client(self))
+        self.sandbox.bind_public("httpx", make_httpx_namespace({"Timeout": _HttpTimeout}))
 
     # Why: every line the reader prints passes here, so the cap that keeps a runaway print from flooding the response
     #   lives in one place
