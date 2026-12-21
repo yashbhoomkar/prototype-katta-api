@@ -7,7 +7,7 @@
 expect: wrong
 # Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: one cache node and one table partition (3,000 reads a second):
+  Same as correct design A except for the one flaw: one cache node and one table partition (3,000 read units a second, so 1,000 reads of a 10 KB paste):
   opens are fine while the cache answers, but when the cache node is lost or emptied all 4,455 opens a second hit
   one partition. Must fail one-unit-down and the emptied-cache test.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
@@ -57,7 +57,7 @@ parts:
     name: Paste cache
     zone: null
     sizes: { nodes: 1 }
-  # One partition, 3,000 reads a second: enough while the cache answers, not when it is empty.
+  # One partition, 1,000 reads of a 10 KB paste a second: enough for the 445 cache misses at the peak, not when the cache is empty.
   - id: store
     kind: key-value-store
     name: Pastes table

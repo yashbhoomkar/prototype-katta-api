@@ -1,4 +1,4 @@
-# Wrong design: an 8-partition table with no cache.
+# Wrong design: a 24-partition table with no cache.
 # Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
 # managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
 # database, an object store). To be confirmed with the owner in phase H3, when the loader reads zones.
@@ -7,9 +7,10 @@
 expect: wrong
 # Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: no cache: every open reads the table. 8 partitions do 24,000
-  reads a second, enough for every generic test, but the incident paste puts about 4,010 reads a second on one id,
-  one partition, which does 3,000. Must fail only the incident-paste test.
+  Same as correct design A except for the one flaw: no cache: every open reads the table. A 10 KB paste costs 3
+  read units, so 24 partitions do 72,000 units a second (24,000 reads), enough for every generic test (rush hour needs
+  40,095), but the incident paste puts about 4,010 reads a second, 12,030 units, on one id, one partition, which does
+  3,000. Must fail only the incident-paste test.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-S-pb-03]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -51,12 +52,12 @@ parts:
     zone: zone-c
     sizes: { copies: 26 }
     serves: ["GET /pastes/{id}", "POST /pastes"]
-  # 8 partitions, the most the problem allows, and no cache in front: the flaw.
+  # 24 partitions, the most the problem allows (8 would not carry rush hour at 3 units a read), and no cache in front: the flaw.
   - id: store
     kind: key-value-store
     name: Pastes table
     zone: null
-    sizes: { shards: 8 }
+    sizes: { shards: 24 }
 # The drawing of design A without the cache.
 arrows:
   - { from: browser, to: lb }

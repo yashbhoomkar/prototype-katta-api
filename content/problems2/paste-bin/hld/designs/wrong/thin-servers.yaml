@@ -57,7 +57,7 @@ parts:
     name: Paste cache
     zone: null
     sizes: { nodes: 3 }
-  # The durable store of pastes, regional so it has copies in every zone; 4 partitions do 12,000 reads a second if the cache is empty.
+  # The durable store of pastes, regional so it has copies in every zone; a 10 KB paste costs a partition 3 of its 3,000 read units and 10 of its 1,000 write units a second, so 4 partitions do about 4,000 reads or 400 creates a second, against about 1,340 reads (cache misses) and 135 creates a second at rush hour.
   - id: store
     kind: key-value-store
     name: Pastes table

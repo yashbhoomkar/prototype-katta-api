@@ -5,9 +5,9 @@
 # Claude's choice, owner to confirm: every count and hidden number below.
 
 # Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
-tests_version: 1
+tests_version: 2
 # Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
-problem_version: 1
+problem_version: 2
 
 # Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
 costs:
@@ -20,6 +20,11 @@ costs:
     # Why: the first place to look for a paste, for a drawing that has a cache.
     - { role: cache, op: get, count: 1 }
     # Why x(1 - hit ratio): only a miss goes on to the store; it follows the hidden hit ratio, so the ratio is written once.
+    # Why the count stays 1 and not 3: the judge has one count per role for every store kind and cannot charge by item size.
+    # A key-value partition does 3,000 read units (up to 4 KB each) and 1,000 write units (up to 1 KB each) a second
+    # (capacity.yaml), so a 10 KB paste costs it about 3 and 10; a SQL or document store is not charged by size, so raising
+    # the count would wrongly fail the SQL drawings. The key-value drawings are sized by hand for 10 KB instead (their
+    # comments show it), and a reader's own key-value table is judged at 1 per request: an open question for the owner.
     - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, note: a lookup by id on a cache miss }
     # Why the same share: a miss fills the cache so that the next open is a hit.
     - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: fill the cache after a miss }

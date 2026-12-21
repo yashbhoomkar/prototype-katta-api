@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+version: 2
 slug: paste-bin
 title: Design a paste bin
 # Why easy: it is the same level as the problem it replaces (content/problems/paste-bin.json).
@@ -45,7 +45,8 @@ endpoints:
     target: { p99_ms: 80 }
     request:
       path_params:
-        # Why no pattern: the old statement only says the id is the one the create gave back; any other id is simply not found.
+        # Why no pattern: the old statement only says the id is the one the create gave back, so only the length is checked
+        # (as for the URL shortener's code, main.py answers 400 when a path part breaks its rule); a well-formed id that was never made is not found.
         id: { type: string, min_length: 1, max_length: 32, description: The id that the create gave back }
     response:
       # Why 200: the old statement says every success is status 200.
@@ -56,6 +57,8 @@ endpoints:
           id: { type: string, description: The id that was asked for }
           body: { type: string, description: "The text of the paste, exactly as it was saved" }
     errors:
+      # Why: main.py answers 400 when a path part breaks its rule, and max_length 32 is one; the URL shortener lists invalid_code the same way.
+      - { status: 400, code: invalid_id, when: the id is longer than 32 characters }
       - { status: 404, code: not_found, when: no paste was ever made with this id }
     examples:
       - name: a paste that exists
@@ -159,7 +162,10 @@ caps:
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16
-  shards: 8
+  # Why 24: a key-value table that answers every open itself must carry rush hour (13,365 opens x 3 read units for a 10 KB paste =
+  # 40,095 units, 14 partitions of 3,000) and a database 5 x slower at the peak (about 22); with 8 that one-flaw drawing could not be
+  # made without also failing the generic tests.
+  shards: 24
   parts: 30
 
 # Why: every behaviour that a test relies on is written here where the reader can see it.

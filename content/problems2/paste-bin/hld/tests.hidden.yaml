@@ -5,10 +5,11 @@
 # Why a traffic shape: during an incident every team opens the same paste, the stack trace everyone is looking at.
 - id: H-S-pb-03
   title: The incident paste
-  why: One paste linked in every team's incident chat takes 30 % of all opens while opens are 3 x the peak; one key-value partition or one database node cannot carry that alone, so the hot paste must be answered from a cache or the edge.
+  why: One paste linked in every team's incident chat takes 30 % of all opens while opens are 3 x the peak; one key-value partition cannot carry that alone, so a key-value design needs a cache or the edge in front (one SQL node, at 5,000 reads a second, can).
   kind: hot_key
-  # Why these numbers: 3 x the opens is 13,365 a second, so 30 % is about 4,010 a second on one id, above the 3,000 reads a
-  # second that one key-value partition does (capacity.yaml); 5 minutes is long enough for the surge to be a steady load, not a
+  # Why these numbers: 3 x the opens is 13,365 a second, so 30 % is about 4,010 a second on one id. A 10 KB paste costs a
+  # key-value partition 3 read units (it does 3,000 units a second, capacity.yaml), so that is about 12,030 units on one
+  # partition, 4 x what it does; 5 minutes is long enough for the surge to be a steady load, not a
   # blip. Claude's choice, owner to confirm.
   load: { endpoint: "GET /pastes/{id}", share: 0.3, multiplier: 3, minutes: 5 }
   # Why 1: no part may be over 100 % busy; the p99 target and the error limit of problem.yaml must also hold.
