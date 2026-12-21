@@ -50,6 +50,8 @@ const RUNTIME_FILES = [
   'katta/parts/stream_log.py',
   'katta/parts/stream_schema.py',
   'katta/parts/stream.py',
+  // L4c part 2: the worker, the consumer loop over a queue or a stream
+  'katta/parts/worker.py',
   'katta/clients/__init__.py',
   'katta/clients/sql.py',
   'katta/clients/redis.py',
