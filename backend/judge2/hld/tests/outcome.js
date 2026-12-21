@@ -1,0 +1,50 @@
+'use strict'
+// Why this file exists: every test kind ends the same way: run some checks, then say pass or fail with a sentence that is safe
+// to show and, for a test the reader may see, the details behind it. These helpers build that one shape (an "outcome") so a
+// kind file is only about its own scenario (22 section 9, L: every kind returns the same thing).
+//
+// An outcome is { status: 'pass' | 'fail' | 'skip', safe?, text?, data? }:
+//   safe - one sentence with no numbers from the problem; the only words a hidden test ever shows
+//   text - the same with numbers, for a visible test
+//   data - structured details for a visible test (the result screen draws from it)
+const { CHECKS } = require('../checks')
+
+// Why three constructors: every kind returns the same {status, safe, text, data} shape, so the verdict and the hidden-test stripping never branch on the kind
+// pass: carries data only (the numbers a visible test may show)
+const pass = (data) => ({ status: 'pass', data })
+const skip = (why) => ({ status: 'skip', safe: why, text: why })
+const fail = (safe, text, data) => ({ status: 'fail', safe, text: text ?? safe, data })
+
+// Why one function: most kinds run several checks on one report and fail if any does; the reasons are joined so the reader
+// sees every problem, not only the first
+function runChecks(report, list) {
+  const failed = []
+  for (const { id, params } of list) {
+    const r = CHECKS[id].check(report, params)
+    if (!r.pass) failed.push({ check: id, ...r })
+  }
+  if (failed.length === 0) return null
+  return {
+    safe: failed.map((f) => f.safe).join('; '),
+    text: failed.map((f) => f.reason).join(' '),
+    failed,
+  }
+}
+
+// Why the same trimmed view everywhere: the result screen and the details of every steady-load test show the same table, and a
+// test must not hand out the engine's whole frozen report (it holds more than a reader needs)
+function steadyView(report) {
+  return {
+    multiplier: report.scenario.multiplier,
+    busiest: report.busiest,
+    parts: report.parts.map((p) => ({ id: p.id, kind: p.kind, units: p.units, busy: p.busy, limit: p.limit, over: p.over })),
+    endpoints: report.endpoints.map((e) => ({ key: e.key, rate: e.rate, p99Ms: e.p99Ms, targetMs: e.targetMs, errorRate: e.errorRate, withinTarget: e.withinTarget })),
+  }
+}
+
+// Why a helper: three kinds start a timeline run and read the same two limits from the problem unless the test sets its own
+function limitsOf(spec, params) {
+  return { maxErrorRate: params.max_error_rate ?? spec.targets.maxErrorRate, recoverWithinS: params.recover_within_s ?? spec.targets.recoverWithinS }
+}
+
+module.exports = { pass, skip, fail, runChecks, steadyView, limitsOf }

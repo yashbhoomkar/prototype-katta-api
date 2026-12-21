@@ -139,4 +139,4 @@ function costsFor(costs, endpointKey) {
   return costs.find((c) => c.endpoint === endpointKey) ?? null
 }
 
-module.exports = { computeCosts, costsFor }
+module.exports = { computeCosts, costsFor, OPTIONAL_ROLES }

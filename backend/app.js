@@ -12,6 +12,7 @@ const createSiteRoutes = require('./routes/site')
 const createComponentRoutes = require('./routes/components')
 const createSimulateRoutes = require('./routes/simulate')
 const { createRunnerReachability } = require('./services/runnerClient')
+const { createHldSubmitRoutes } = require('./judge2/hld/submit')
 
 // createApp takes its dependencies so tests can inject a fake verifier instead of calling Google
 // verifyToken: (credential) => Google payload, or throws
@@ -19,10 +20,11 @@ const { createRunnerReachability } = require('./services/runnerClient')
 // simulateLimit is runs per minute per IP on POST /v1/simulate (default 60); an option for the same reason
 // solutionStore is the loaded reference solutions (services/solutionStore.js); an option so older tests that build apps without content still work
 // submissionQueue (services/judgeQueue.js) turns Submit on together with judgeStore; submitLimits is { perMinute, perDay } per reader, an option for the same reason
+// hldSubmit is { controller } of judge2/hld/submit (the HLD judge's own Submit); an option for the same reason: apps built without it (older tests, previews) simply have no Submit for HLD
 // now is an injectable clock (default Date.now) for the routes whose answer depends on today's date, so a test pins the day instead of racing midnight
 // problemStats is { readAll, readOne } of services/finalStats.js, the submission counters behind the acceptance column; an option so apps built without a database (older tests) still serve problems
 // trustProxy is Express's `trust proxy` setting (see below)
-const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
+const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, hldSubmit, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
   const app = express()
   // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
   // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
@@ -42,7 +44,7 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   // simulate limiter) ever ran
   const parseJson = express.json()
   // the i flag because Express routing ignores case, so /V1/ME/problems/x/WorkSpace/Canvas reaches the route and must skip this parser too
-  const OWN_PARSER_PATH = /^\/v1\/(me\/problems\/[^/]+\/(workspace\/(canvas|answer|files)|submissions)|simulate)\/?$/i
+  const OWN_PARSER_PATH = /^\/v1\/(me\/problems\/[^/]+\/(workspace\/(canvas|answer|files)|submissions|hld\/submissions)|simulate)\/?$/i
   app.use((req, res, next) => (OWN_PARSER_PATH.test(req.path) ? next() : parseJson(req, res, next)))
   app.use(cookieParser())
   if (!quiet) app.use(logger)
@@ -73,6 +75,9 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   v1.use('/me', createMeRoutes({
     cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, now,
   }, requireAuth))
+  // Submit for HLD is the HLD judge's own route (21 section 8: its own Submit route and storage); it sits under /me like the old Submit and shares only the
+  // app's guards. Mounted after the /me router above, whose routes carry their guards one by one, so a path it does not own falls through to here and then to the 404
+  if (hldSubmit) v1.use('/me', createHldSubmitRoutes({ clientOrigin, writeLimit: meWriteLimit }, requireAuth, hldSubmit.controller))
   // paid articles are previews for a signed-out reader only when sign-in is required; free ones are always whole
   v1.use('/articles', createArticleRoutes(store, signinRequired ? createOptionalAuth(sessionSecret, secureCookie) : null))
   // problems are public: the site is free, so reading never needs sign-in; only a problem's solution needs it

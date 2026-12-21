@@ -9,7 +9,9 @@
     "build:judge": "node judge/build-python.js",
     "backfill:stats": "node scripts/backfill-stats.js",
     "test": "node --test \"test/*.test.js\"",
-    "check:problems": "node scripts/check-problem.js"
+    "check:problems": "node scripts/check-problem.js",
+    "build:judge2:hld": "node scripts/build-hld-browser-data.js",
+    "judge2:hld:calibrate": "node scripts/hld-calibrate.js"
   },
   "engines": {
     "node": ">=20"

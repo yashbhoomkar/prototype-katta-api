@@ -1,0 +1,590 @@
+'use strict'
+// Why this file exists: the timeline half of the HLD engine (22 section 5, "Timeline (chaos)"). The steady engine answers "is the
+// design fine at this load?"; this one answers "what happens, second by second, when something breaks?" (H-G12 to H-G16):
+// 100 ms steps over 60 simulated seconds, a fault starting at a set time, health checks that notice it late, traffic that moves
+// to the units left, retries that add load, queues that grow and drain, a database that fails over, a cache that refills.
+//
+// What it reuses and what it adds. The per-part capacity maths (units, per-unit rates, shared budgets, function caps) is read
+// from `analyseLoad` once at the start, never re-derived. The p99 chain along an endpoint's path is `slowestRouteMs` of the steady
+// engine. The per-step work is only what time changes: how many units are alive and in rotation, how slow a part is, how warm a
+// cache is, what is queued. It knows no test, no verdict and no fault by name: a fault is an object in a registry passed in
+// (`options.faults`), and it reaches the engine only through the small API below (loseUnits, slowdown, emptyCache, cutLink).
+// No clock, no randomness, no fs: time is the step counter, so the same input gives a deep-equal report in the browser and on the server.
+//
+// THE MODEL (each choice is Claude's estimate, owner to confirm; every number is an option and a default below):
+//  * Fluid, not per request: a step moves `rate x dt` requests through each part; nothing is random.
+//  * A unit that dies keeps getting its share of traffic until the health check removes it: detection = interval x unhealthy
+//    threshold (5 s x 2 = 10 s, the Google Cloud health-check defaults). Requests sent to a dead unit fail at once. After detection
+//    the part's share of traffic moves: to its other units, and, if it has sibling parts (api_a beside api_b), to them by units.
+//  * Retries: a failed attempt of an endpoint that is safe to retry is tried again 1 s later, up to 2 retries (3 attempts). Each
+//    retry is real extra load on every part of the path. An endpoint that is not safe to retry (a create) is never retried.
+//    Errors are counted per attempt, like a balancer's 5xx graph, so retries add load but never hide a failure.
+//  * A part's capacity is what its alive units can do (slowed by a slowdown). Demand above it waits in a queue; a request that
+//    would wait over 2 s gives up and is dropped (a client's call timeout). The wait adds to latency (p99 = longest of the M/M/c
+//    wait at the busy share and the queue's own wait).
+//  * SQL / document stores have a primary: writes need it. If it dies, writes fail until a replica is promoted: detection (10 s)
+//    plus 20 s of promotion = 30 s after the failure, if a replica is alive; reads are served by the other units meanwhile.
+//  * A cache holds a share `warmth` of its hot set. A flush sets it to 0, a lost node takes its share of keys. A lookup that
+//    cannot be answered (flushed, node dead, cut off, over capacity) is a MISS that goes to the store, never an error. A miss on a
+//    hot key stores it, so warmth refills at the rate hot lookups arrive over the hot set's size: time constant = hot keys / hot
+//    lookups per second (the URL shortener: 1 M keys / 3,564 a second = 281 s, so a flush at the peak is mostly NOT refilled in 60 s).
+//  * Not modelled (the notes of the report say so): requests lost at an early stage still load the parts after it (demand is not
+//    thinned, which is the cautious side); a slow store does not hold server threads; clients behind a partitioned zone do not
+//    re-route; a hot key (H-G10 is steady only).
+const { deepFreeze } = require('../load/freeze')
+const { HIT_RATIO_RE, hiddenValue, r12 } = require('../load/problemSpec')
+const { computePaths } = require('../route')
+const { computeCosts } = require('../costs')
+const { analyseLoad, normalizeScenario, slowestRouteMs, HOP_MS, BUSY_CAP, DOWN_WAIT_MS } = require('./steady')
+const { opFor } = require('./ops')
+const { TAIL, p99WaitMs } = require('./queueing')
+
+// Why one frozen table: every tunable of the model in one place, so the owner changes a number here (or passes it in `options`)
+// and the report echoes what was used. Each value is an estimate, written with its reason.
+const TIMELINE_DEFAULTS = Object.freeze({
+  // Why 60 s at 100 ms: the plan's own figures (22 section 5)
+  durationS: 60,
+  stepMs: 100,
+  // Why 5 s x 2: Google Cloud's health-check defaults (check every 5 s, unhealthy after 2 fails); AWS and Azure defaults (30 s x 3 to 5)
+  // would never notice a failure inside a 60 s run, and a design is judged on a tuned setup, not on a lazy one
+  health: Object.freeze({ intervalS: 5, unhealthyThreshold: 2 }),
+  // Why 20 s after detection: managed SQL failover is quoted at 30 s to 2 minutes (Aurora about 30 s, RDS Multi-AZ 60 to 120 s);
+  // the best documented case is used so a design is not failed for the provider's slowness, 10 s detection + 20 s = 30 s
+  failover: Object.freeze({ promoteS: 20 }),
+  // Why 2 retries, 1 s apart: the usual client default is 2 to 3 attempts; a fixed gap is used because jitter needs randomness
+  retry: Object.freeze({ max: 2, delayS: 1 }),
+  // Why 2 s: a client's call to a store or a cache gives up after about 1 to 5 s by default; a request that would wait longer is lost
+  queueWaitS: 2,
+})
+
+// Why a tiny weight and not 0: a part with every unit out of rotation must get (almost) none of its siblings' traffic, but the
+// route and cost steps divide by the total of the weights, which would be 0/0 if every sibling were out
+const EPS_UNITS = 1e-12
+// Why a separator that cannot be in an id: (part, op) keys must not collide
+const SEP = '\u0000'
+
+// Why these checks here: a Scenario is built by code, and a bad one gives a wrong verdict silently (the same reason as steady)
+function positive(value, what) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new RangeError(`${what} must be a number above 0, got ${JSON.stringify(value)}`)
+  return value
+}
+function notNegative(value, what) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new RangeError(`${what} must be a number from 0, got ${JSON.stringify(value)}`)
+  return value
+}
+
+// Why merged one level deep: a caller may change one number (`health.intervalS`) and keep the other defaults
+function resolveOptions(options) {
+  const o = options ?? {}
+  const pick = (key) => ({ ...TIMELINE_DEFAULTS[key], ...(o[key] ?? {}) })
+  const cfg = {
+    durationS: positive(o.durationS ?? TIMELINE_DEFAULTS.durationS, 'options.durationS'),
+    stepMs: positive(o.stepMs ?? TIMELINE_DEFAULTS.stepMs, 'options.stepMs'),
+    health: pick('health'),
+    failover: pick('failover'),
+    retry: pick('retry'),
+    queueWaitS: positive(o.queueWaitS ?? TIMELINE_DEFAULTS.queueWaitS, 'options.queueWaitS'),
+  }
+  positive(cfg.health.intervalS, 'options.health.intervalS')
+  positive(cfg.health.unhealthyThreshold, 'options.health.unhealthyThreshold')
+  notNegative(cfg.failover.promoteS, 'options.failover.promoteS')
+  notNegative(cfg.retry.max, 'options.retry.max')
+  positive(cfg.retry.delayS, 'options.retry.delayS')
+  return cfg
+}
+
+// Why the same spec with the cache hit ratio set to x: a row that follows `cache_hit_ratio` is linear in it, so two runs of the
+// cost step (x = 0 and x = 1) give every row's count at ANY ratio without running it again each step. Only the cache's ratio
+// moves: the CDN's ratio is a property of the drawing, not of a fault.
+function specWithCacheRatio(spec, x) {
+  const hidden = spec.hld.hidden.map((h) => {
+    const m = HIT_RATIO_RE.exec(h.name)
+    return m && m[1] === 'cache' ? { ...h, value: x } : h
+  })
+  return { ...spec, hld: { ...spec.hld, hidden } }
+}
+
+// Why the whole run in one function: the state (units, queues, warmth, retries) is shared by every step, and passing it around
+// as arguments would only hide it. `input` is { spec, design, paths, costs, capacity } (as for runSteady); `scenario` is the steady
+// Scenario (multiplier, removed) plus `burst: { at, forS, multiplier, endpoint? }` and `faults: [{ fault, at, params }]`; `options` is the
+// model (TIMELINE_DEFAULTS) plus `faults`, the registry that turns a fault id into an object { id, apply }.
+function runTimeline(input, scenario, options) {
+  const cfg = resolveOptions(options)
+  const { spec, design, paths, capacity } = input
+  const sc = normalizeScenario(scenario, spec, design)
+  if (sc.hotKey !== null) throw new RangeError('the timeline engine does not model a hot key (H-G10 is a steady test)')
+  const burst = readBurst(scenario?.burst, spec.endpoints.map((e) => e.key))
+  const dt = cfg.stepMs / 1000
+  const N = Math.round((cfg.durationS * 1000) / cfg.stepMs)
+  // Why a ceil with a hair taken off: 40 s / 0.1 s is 400.00000000000006 in floating point and must not fall on step 401
+  const stepOf = (seconds) => Math.ceil((seconds * 1000) / cfg.stepMs - 1e-9)
+  // Why in steps: the loop counts steps, and the delays of the model are seconds
+  const detectSteps = stepOf(cfg.health.intervalS * cfg.health.unhealthyThreshold)
+  const promoteSteps = stepOf(cfg.failover.promoteS)
+  const cacheRatio = hiddenValue(spec, 'cache_hit_ratio')
+
+  // ---------- parts and their groups (the capacity maths comes from analyseLoad, once) ----------
+  // Why a copy of the drawing with `units` = the units in rotation: routes and costs share traffic between sibling parts by units
+  // (22 section 4), so a part whose units a health check removed gets a smaller share with no new rule: the same two steps, run again.
+  const flat = (routed) => ({
+    ...design,
+    parts: design.parts.map((p) => (p.route === 'source' || p.capKind === null ? p : { ...p, units: Math.max(routed.get(p.id), EPS_UNITS) })),
+  })
+  const fullRouted = new Map(design.parts.map((p) => [p.id, p.units]))
+  const spec0 = cacheRatio === null ? spec : specWithCacheRatio(spec, 0)
+  const spec1 = cacheRatio === null ? spec : specWithCacheRatio(spec, 1)
+  const costsLo0 = computeCosts(spec0, design, paths)
+  // Why the union of the ratio-0 and ratio-1 rows: a row that follows the hit ratio with no `complement` is 0 at ratio 0, so groups
+  // built from the ratio-0 rows alone had no group for it and its load was dropped in every timeline. A row that is in both keeps
+  // its ratio-0 count (the structure only needs which (part, op) exist; the loop below recomputes every count).
+  const costsHi1 = cacheRatio === null ? costsLo0 : computeCosts(spec1, design, paths)
+  const costsUnion = costsLo0.map((c) => {
+    const have = new Set(c.rows.map((r) => r.part + SEP + r.op))
+    const extra = (costsHi1.find((h) => h.endpoint === c.endpoint)?.rows ?? []).filter((r) => !have.has(r.part + SEP + r.op))
+    return extra.length === 0 ? c : { ...c, rows: [...c.rows, ...extra] }
+  })
+  const structure = analyseLoad({ spec: spec0, design, paths, costs: costsUnion, capacity }, { multiplier: 1 })
+
+  const P = new Map()
+  const partList = []
+  const G = []
+  const groupOfRow = new Map()
+  for (const { part, groups } of structure.parts) {
+    const kindRow = capacity.kinds[part.capKind]
+    const ps = {
+      id: part.id, part, U: part.units, dead: 0, detected: 0, hasPrimary: kindRow.unitsFrom === 'one_plus_replicas', primaryDown: false,
+      isCache: part.role === 'cache', warm: 1, slowActive: new Map(), slow: 1, cuts: new Map(), cutShare: 0,
+      groups: [], lagDrop: 0, soft: 0, lookups: 0,
+      alive: [], routed: [], warmth: [],
+    }
+    for (const g of groups.values()) {
+      const gs = {
+        index: G.length, ps, limit: g.limit, unit: g.unit, unitScoped: g.scope === 'unit', units: g.units, total: g.total, shareKey: g.shareKey,
+        q: 0, demand: [], capacity: [], busy: [], queue: [], dropped: [],
+      }
+      for (const o of g.ops) groupOfRow.set(part.id + SEP + o.op, { gi: gs.index, ms: opFor(part.capKind, o.op).ms, stage: `${part.capKind}:${o.op}` })
+      ps.groups.push(gs)
+      G.push(gs)
+    }
+    P.set(part.id, ps)
+    partList.push(ps)
+  }
+  for (const [id, n] of Object.entries(sc.removed)) {
+    const ps = P.get(id)
+    if (ps) ps.dead = ps.detected = Math.min(n, ps.U)
+  }
+
+  // ---------- events: how a fault reaches the engine ----------
+  // Why a map from step to actions: a fault is turned into dated actions before the run, and an action may date later ones (a death
+  // dates its health check and its failover). The order within a step is the order they were dated, so equal input runs the same way.
+  const byStep = new Map()
+  const log = []
+  const schedule = (step, fn) => {
+    if (step >= N) return
+    if (!byStep.has(step)) byStep.set(step, [])
+    byStep.get(step).push(fn)
+  }
+  // Why a flag: the costs step only needs to run again when the units in rotation change (a health check fired), not every step
+  let routingDirty = true
+  // Why a log in the report: the reader's result screen tells the story ("a copy died at 5 s, was removed at 15 s")
+  const note = (i, type, part, detail) => log.push({ atS: r12(i * dt), type, part, detail })
+  // Why recomputed from the active set and not divided back: two overlapping slowdowns must end in the right order
+  const recomputeSlow = (ps) => {
+    let f = 1
+    for (const v of ps.slowActive.values()) f *= v
+    ps.slow = f
+  }
+  // Why the same idea for cuts: overlapping partitions combine as independent losses and each ends on its own
+  const recomputeCut = (ps) => {
+    let keep = 1
+    for (const v of ps.cuts.values()) keep *= 1 - v
+    ps.cutShare = 1 - keep
+  }
+  // Why a message that names the id: a typo in a scenario must say which part it could not find
+  const needPart = (id) => {
+    const ps = P.get(id)
+    if (!ps) throw new RangeError(`fault names "${id}", which is not a part that does work in this drawing`)
+    return ps
+  }
+  const time = (atS, what) => notNegative(atS, what)
+  // Why a counter: a slowdown or a cut must be undone by exactly the action that made it, even when two are active at once
+  let token = 0
+
+  // Why only zones that hold a part: a zone nobody uses cannot be lost (22 section 6.1, H-G13: "zones holding no part are not counted")
+  const zones = [...new Set(partList.map((ps) => ps.part.zone).filter((z) => z !== null))].sort()
+  const engine = {
+    durationS: cfg.durationS,
+    stepMs: cfg.stepMs,
+    zones: Object.freeze(zones),
+    // what a fault may read of the drawing: plain facts, never the live state
+    // Why `managedOne`: a regional part whose kind is one managed service per Region (units_from one: queue, topic, gateway, DNS...)
+    // has no nodes of the reader's to lose, and the provider spreads it over every zone; a fault reads this flag to leave it alone
+    parts: Object.freeze(partList.map((ps) => Object.freeze({ id: ps.id, kind: ps.part.kind, role: ps.part.role, zone: ps.part.zone, units: ps.U, hasPrimary: ps.hasPrimary, managedOne: ps.part.zone === null && ps.part.capKind !== null && capacity.kinds[ps.part.capKind].unitsFrom === 'one' }))),
+    // Why here: every fault names its target the same way (a part id, or a role such as "cache"), so the lookup and its messages live once
+    select(target) {
+      const { part, role } = target ?? {}
+      if (typeof part === 'string') return [needPart(part).id]
+      if (typeof role === 'string') {
+        const ids = partList.filter((ps) => ps.part.role === role).map((ps) => ps.id)
+        if (ids.length === 0) throw new RangeError(`fault names role "${role}", which no part of this drawing has`)
+        return ids
+      }
+      throw new RangeError('a fault needs `part` (an id) or `role` (such as "cache")')
+    },
+    // Why `primary`: for a store with a primary, which unit dies decides whether writes stop; the worst case is the default
+    loseUnits(id, count, atS, opts) {
+      const ps = needPart(id)
+      if (!Number.isInteger(count) || count < 1) throw new RangeError(`units to lose must be a whole number from 1, got ${JSON.stringify(count)}`)
+      const which = opts?.which ?? 'primary'
+      if (which !== 'primary' && which !== 'replica') throw new RangeError(`which must be "primary" or "replica", got ${JSON.stringify(which)}`)
+      schedule(stepOf(time(atS, 'fault time')), (i) => {
+        const alive = ps.U - ps.dead
+        if (alive <= 0) return
+        // a primary is one unit; "replica" never takes it
+        const primaryAlive = ps.hasPrimary && !ps.primaryDown
+        let n = Math.min(count, which === 'replica' && primaryAlive ? alive - 1 : alive)
+        if (n <= 0) return
+        const takesPrimary = ps.hasPrimary && which === 'primary' && primaryAlive
+        ps.dead += n
+        if (ps.isCache) ps.warm *= (alive - n) / alive
+        note(i, 'units_lost', ps.id, { units: n, primary: takesPrimary })
+        // the health check removes them from rotation after its delay
+        schedule(i + detectSteps, (j) => {
+          ps.detected += n
+          routingDirty = true
+          note(j, 'units_removed', ps.id, { units: n })
+        })
+        if (takesPrimary) {
+          ps.primaryDown = true
+          schedule(i + detectSteps + promoteSteps, (j) => {
+            // a replica is promoted only if one is alive
+            if (ps.U - ps.dead >= 1) {
+              ps.primaryDown = false
+              note(j, 'failover', ps.id, {})
+            }
+          })
+        }
+      })
+    },
+    // Why a start and an end: "5 x slower for 60 s" must give the speed back; two slowdowns on one part multiply
+    slowdown(id, factor, fromS, untilS) {
+      const ps = needPart(id)
+      positive(factor, 'slowdown factor')
+      const key = token++
+      schedule(stepOf(time(fromS, 'fault time')), (i) => {
+        ps.slowActive.set(key, factor)
+        recomputeSlow(ps)
+        note(i, 'slow_start', ps.id, { factor })
+      })
+      if (Number.isFinite(untilS)) {
+        schedule(stepOf(untilS), (i) => {
+          ps.slowActive.delete(key)
+          recomputeSlow(ps)
+          note(i, 'slow_end', ps.id, {})
+        })
+      }
+    },
+    emptyCache(id, atS) {
+      const ps = needPart(id)
+      if (!ps.isCache) throw new RangeError(`"${id}" is not a cache, so it cannot be flushed`)
+      schedule(stepOf(time(atS, 'fault time')), (i) => {
+        ps.warm = 0
+        note(i, 'cache_emptied', ps.id, {})
+      })
+    },
+    // Why only arrows between two named zones: the drawing says where a zoned part sits, but not where the nodes of a regional
+    // part (zone null) sit, so a regional part is reachable from every zone. A cut arrow loses the share of the callee's traffic
+    // that comes from the caller, by units; there is no detection and no re-route (the minimal model, said in the notes).
+    cutLink(zoneA, zoneB, fromS, untilS) {
+      if (!zones.includes(zoneA) || !zones.includes(zoneB) || zoneA === zoneB) throw new RangeError(`a partition needs two different zones of the drawing (${zones.join(', ') || 'none'}), got ${JSON.stringify([zoneA, zoneB])}`)
+      const callersOf = new Map()
+      for (const a of design.arrows) {
+        const from = P.get(a.from)
+        if (from && P.has(a.to)) (callersOf.get(a.to) ?? callersOf.set(a.to, []).get(a.to)).push(from)
+      }
+      const cutShare = new Map()
+      for (const [to, callers] of callersOf) {
+        const total = callers.reduce((s, c) => s + c.U, 0)
+        const toZone = P.get(to).part.zone
+        let lost = 0
+        for (const c of callers) {
+          const cz = c.part.zone
+          if (cz !== null && toZone !== null && cz !== toZone && [cz, toZone].every((z) => z === zoneA || z === zoneB)) lost += c.U
+        }
+        if (lost > 0 && total > 0) cutShare.set(to, lost / total)
+      }
+      const key = token++
+      schedule(stepOf(time(fromS, 'fault time')), (i) => {
+        for (const [id, f] of cutShare) {
+          P.get(id).cuts.set(key, f)
+          recomputeCut(P.get(id))
+        }
+        note(i, 'partition_start', null, { zones: [zoneA, zoneB], parts: [...cutShare.keys()] })
+      })
+      if (Number.isFinite(untilS)) {
+        schedule(stepOf(untilS), (i) => {
+          for (const id of cutShare.keys()) {
+            P.get(id).cuts.delete(key)
+            recomputeCut(P.get(id))
+          }
+          note(i, 'partition_end', null, {})
+        })
+      }
+      return [...cutShare.keys()]
+    },
+  }
+
+  const faultsIn = scenario?.faults ?? []
+  if (!Array.isArray(faultsIn)) throw new RangeError('scenario.faults must be a list')
+  const registry = options?.faults ?? {}
+  const faultsOut = faultsIn.map((f, k) => {
+    const impl = Object.hasOwn(registry, f?.fault) ? registry[f.fault] : null
+    if (impl === null) throw new RangeError(`scenario.faults[${k}] names fault ${JSON.stringify(f?.fault)}, which the registry does not have`)
+    impl.apply(engine, f.params ?? {}, time(f.at, `scenario.faults[${k}].at`))
+    // a copy, because the report is frozen and the caller's own object must not be
+    return { fault: f.fault, at: f.at, params: structuredClone(f.params ?? {}) }
+  })
+
+  // ---------- endpoints ----------
+  const pathByEp = new Map(paths.map((p) => [p.endpoint, p]))
+  const eps = spec.endpoints.map((ep) => {
+    const retries = ep.safeToRetry ? cfg.retry.max : 0
+    return {
+      ep, path: pathByEp.get(ep.key), retries, rows: [],
+      gen: Array.from({ length: retries + 1 }, () => new Array(N).fill(0)),
+      err: new Array(N).fill(0),
+      rate: [], errorRate: [], dropped: [], p99Ms: [],
+    }
+  })
+  // Why in steps: a retry of the failed attempts of step i arrives at step i + gap
+  const retryGap = stepOf(cfg.retry.delayS)
+
+  // Why a function and a cache: the rows depend on which units are in rotation, which only changes when a health check fires
+  const routingCache = new Map()
+  const rowsFor = (routed) => {
+    const key = [...routed.values()].join(',')
+    if (routingCache.has(key)) return routingCache.get(key)
+    const d2 = flat(routed)
+    const paths2 = computePaths(spec, d2)
+    const lo = computeCosts(spec0, d2, paths2)
+    const hi = cacheRatio === null ? lo : computeCosts(spec1, d2, paths2)
+    const perEp = new Map()
+    for (const { endpoint, rows } of lo) {
+      const m = new Map()
+      for (const r of rows) m.set(r.part + SEP + r.op, { part: r.part, op: r.op, c0: r.count, c1: 0 })
+      perEp.set(endpoint, m)
+    }
+    for (const { endpoint, rows } of hi) {
+      const m = perEp.get(endpoint)
+      for (const r of rows) {
+        const k = r.part + SEP + r.op
+        if (m.has(k)) m.get(k).c1 = r.count
+        else m.set(k, { part: r.part, op: r.op, c0: 0, c1: r.count })
+      }
+    }
+    // with no cache ratio at all there is only one run: its counts do not move
+    const out = new Map()
+    for (const [endpoint, m] of perEp) {
+      const rows = [...m.values()].map((r) => {
+        const hit = groupOfRow.get(r.part + SEP + r.op) ?? null
+        const ps = P.get(r.part)
+        return { ...r, c1: cacheRatio === null ? r.c0 : r.c1, gi: hit === null ? -1 : hit.gi, ms: hit?.ms ?? 0, stage: hit?.stage ?? null, soft: ps?.isCache ?? false }
+      })
+      // the lookup of a cache is its row that does not follow the hit ratio, the biggest one (the `get`; the `set` follows it)
+      const byPart = new Map()
+      for (const r of rows) if (r.soft && r.c0 === r.c1 && (!byPart.has(r.part) || r.c0 > byPart.get(r.part).c0)) byPart.set(r.part, r)
+      for (const r of rows) r.lookup = byPart.get(r.part) === r
+      out.set(endpoint, rows)
+    }
+    routingCache.set(key, out)
+    return out
+  }
+
+  // Why top fraction x the records now: the hot set is the share of the keys that takes most requests (key_skew), and a cache refills
+  // by storing those keys one miss at a time. The data a service starts with (initial records) is the size at the peak being judged.
+  const hotKeys = spec.keySkew && spec.data ? Math.max(0, spec.keySkew.topFraction * spec.data.entities.reduce((s, e) => s + e.initialRecords, 0)) : 0
+
+  // Why a function: which requests land on a dead unit depends on the limit. A write goes to the primary only, so a dead REPLICA
+  // costs it nothing, and a dead primary is already a capacity of 0 for writes (the gate below); everything else is spread over the
+  // units, so it loses the dead units' share.
+  const reachOf = (g) => (g.ps.hasPrimary && !g.unitScoped ? 1 - g.ps.cutShare : g.ps.reach)
+
+  // ---------- the loop ----------
+  let rowsNow = null
+  const D = new Array(G.length)
+  const Dlive = new Array(G.length)
+  const fOf = new Array(G.length)
+  const waitOf = new Array(G.length)
+  for (let i = 0; i < N; i++) {
+    const todo = byStep.get(i)
+    if (todo) for (const fn of todo) fn(i)
+    if (routingDirty || rowsNow === null) {
+      rowsNow = rowsFor(new Map(partList.map((ps) => [ps.id, ps.U - ps.detected])))
+      for (const e of eps) e.rows = rowsNow.get(e.ep.key)
+      routingDirty = false
+    }
+    const t = i * dt
+    const inBurst = burst !== null && t >= burst.at && t < burst.at + burst.forS
+
+    // state shared by this step: how many requests land on a dead unit, and how a cache answers
+    for (const ps of partList) {
+      const routed = ps.U - ps.detected
+      ps.lostDead = routed > 0 ? (ps.dead - ps.detected) / routed : 1
+      ps.reach = (1 - ps.lostDead) * (1 - ps.cutShare)
+      // a cache's miss share: every reason a lookup cannot be answered
+      ps.soft = 1 - ps.reach * (1 - ps.lagDrop)
+      ps.lookups = 0
+    }
+
+    // 1. demand per group: attempts (new requests + retries) x the row's count, the count following the cache's answer ratio
+    D.fill(0)
+    for (const e of eps) {
+      // Why per endpoint: a traffic shape such as "sales open: 50 x the holds" raises one endpoint, not the whole service
+      e.gen[0][i] = e.ep.peakRps * sc.multiplier * (inBurst && (burst.endpoint === null || burst.endpoint === e.ep.key) ? burst.multiplier : 1)
+      let attempts = e.gen[0][i]
+      for (let k = 1; k <= e.retries; k++) {
+        const src = i - retryGap
+        e.gen[k][i] = src >= 0 ? e.gen[k - 1][src] * e.err[src] : 0
+        attempts += e.gen[k][i]
+      }
+      e.attempts = attempts
+      let wSum = 0
+      let hSum = 0
+      for (const r of e.rows) {
+        if (!r.lookup) continue
+        const ps = P.get(r.part)
+        wSum += r.c0
+        hSum += r.c0 * ps.warm * (1 - ps.soft)
+      }
+      e.h = cacheRatio === null ? 0 : cacheRatio * (wSum > 0 ? hSum / wSum : 1)
+      for (const r of e.rows) {
+        r.count = r.c0 + (r.c1 - r.c0) * e.h
+        if (r.gi >= 0) D[r.gi] += attempts * r.count
+        if (r.lookup) P.get(r.part).lookups += attempts * r.c0
+      }
+    }
+
+    // 2. each group: capacity, queue, drops, wait. Shared budgets (account caps) are split by demand.
+    const pool = new Map()
+    for (const g of G) {
+      g.reach = reachOf(g)
+      Dlive[g.index] = D[g.index] * g.reach
+      if (g.shareKey !== null) pool.set(g.shareKey, (pool.get(g.shareKey) ?? 0) + Dlive[g.index])
+    }
+    for (const ps of partList) ps.nextLag = 0
+    for (const g of G) {
+      const ps = g.ps
+      const aliveN = ps.U - ps.dead
+      const aliveFrac = ps.U > 0 ? aliveN / ps.U : 0
+      let cap
+      if (g.unitScoped) cap = g.total * aliveFrac
+      else cap = g.total * (ps.hasPrimary ? (ps.primaryDown ? 0 : 1) : aliveN > 0 ? 1 : 0)
+      if (g.shareKey !== null) cap *= pool.get(g.shareKey) > 0 ? Dlive[g.index] / pool.get(g.shareKey) : 1
+      cap /= ps.slow
+      const arrivals = Dlive[g.index] * dt
+      const avail = g.q + arrivals
+      const served = Math.min(avail, cap * dt)
+      let qn = avail - served
+      const qMax = cap * cfg.queueWaitS
+      let lost = 0
+      if (qn > qMax) {
+        lost = qn - qMax
+        qn = qMax
+      }
+      const dropFrac = arrivals > 0 ? Math.min(1, lost / arrivals) : lost > 0 ? 1 : 0
+      g.q = qn
+      ps.nextLag = Math.max(ps.nextLag, dropFrac)
+      // a cache never raises an error: what it cannot answer is a miss (the soft share), so its stage loses nothing
+      fOf[g.index] = ps.isCache ? 0 : 1 - g.reach * (1 - dropFrac)
+      const busy = cap > 0 ? Math.min(BUSY_CAP, Dlive[g.index] / cap) : Dlive[g.index] > 0 ? BUSY_CAP : 0
+      const c = g.unitScoped ? Math.max(1, Math.round(g.units * aliveFrac)) : 1
+      // Why 0 when units are only dead, not yet out of rotation: those requests fail (they are errors, not slow answers); and a
+      // client gives up on a dead cache at once. Only a part with NOTHING left in rotation makes a request wait out the timeout.
+      waitOf[g.index] = cap > 0 ? Math.max(p99WaitMs(c, cap / c, busy), (qn / cap) * 1000) : ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
+      g.demand.push(r12(D[g.index]))
+      g.capacity.push(r12(cap))
+      g.busy.push(r12(busy))
+      g.queue.push(r12(qn))
+      g.dropped.push(r12(D[g.index] * (ps.isCache ? 0 : 1 - g.reach * (1 - dropFrac))))
+    }
+
+    // 3. caches refill: a hot lookup that missed stores its key
+    for (const ps of partList) {
+      ps.lagDrop = ps.nextLag
+      if (ps.isCache && ps.warm < 1) {
+        const hot = ps.lookups * (cacheRatio ?? 0) * (1 - ps.soft)
+        ps.warm += (1 - ps.warm) * (hotKeys > 0 ? Math.min(1, (hot * dt) / hotKeys) : 1)
+      }
+      ps.alive.push(ps.U - ps.dead)
+      ps.routed.push(ps.U - ps.detected)
+      ps.warmth.push(r12(ps.warm))
+    }
+
+    // 4. endpoints: error rate (losses of every stage), p99 along the path, and the failed attempts that come back as retries
+    for (const e of eps) {
+      const lossOf = new Map()
+      const own = new Map()
+      for (const r of e.rows) {
+        if (r.gi < 0) continue
+        const f = fOf[r.gi]
+        lossOf.set(r.stage, (lossOf.get(r.stage) ?? 0) + (r.count <= 1 ? f * r.count : 1 - (1 - f) ** r.count))
+        if (r.count >= TAIL) {
+          const ms = (HOP_MS + r.ms * P.get(r.part).slow + waitOf[r.gi]) * Math.max(1, Math.ceil(r.count - 1e-9))
+          own.set(r.part, (own.get(r.part) ?? 0) + ms)
+        }
+      }
+      let survive = 1
+      for (const loss of lossOf.values()) survive *= 1 - Math.min(1, loss)
+      const err = e.path.serving.length === 0 ? 1 : Math.max(0, 1 - survive)
+      e.err[i] = err
+      e.rate.push(r12(e.attempts))
+      e.errorRate.push(r12(err))
+      e.dropped.push(r12(e.attempts * err))
+      e.p99Ms.push(r12(slowestRouteMs(e.path, own)))
+    }
+  }
+
+  // ---------- the report ----------
+  const parts = partList.map((ps) => {
+    const groups = ps.groups.map((g) => ({ limit: g.limit, unit: g.unit, demand: g.demand, capacity: g.capacity, busy: g.busy, queue: g.queue, dropped: g.dropped }))
+    const max = (key, f) => Array.from({ length: N }, (_, i) => f(groups.map((g) => g[key][i])))
+    return {
+      id: ps.id, kind: ps.part.kind, role: ps.part.role, units: ps.U,
+      aliveUnits: ps.alive, routedUnits: ps.routed, warmth: ps.isCache ? ps.warmth : null,
+      busy: max('busy', (v) => Math.max(0, ...v)), queue: max('queue', (v) => r12(v.reduce((a, b) => a + b, 0))), dropped: max('dropped', (v) => r12(v.reduce((a, b) => a + b, 0))),
+      groups,
+    }
+  })
+  const endpoints = eps.map((e) => ({ key: e.ep.key, targetMs: e.ep.p99Ms, retries: e.retries, rate: e.rate, errorRate: e.errorRate, dropped: e.dropped, p99Ms: e.p99Ms }))
+  const first = faultsOut.length === 0 ? null : Math.min(...faultsOut.map((f) => f.at))
+  return deepFreeze({
+    durationS: cfg.durationS,
+    stepMs: cfg.stepMs,
+    steps: N,
+    model: { health: cfg.health, failover: cfg.failover, retry: cfg.retry, queueWaitS: cfg.queueWaitS, hotKeys: r12(hotKeys), detectS: cfg.health.intervalS * cfg.health.unhealthyThreshold },
+    scenario: { multiplier: sc.multiplier, removed: sc.removed, burst: burst ?? null, faults: faultsOut },
+    firstFaultS: first,
+    parts,
+    endpoints,
+    events: log.sort((a, b) => a.atS - b.atS),
+    unmodelled: structure.unmodelled,
+    notes: [
+      'a request lost at an early stage still loads the parts after it (demand is not thinned): the cautious side',
+      'a slow store does not hold server threads, so servers are not slowed by it',
+      'a partition cuts only arrows between two named zones; parts with zone null stay reachable, and nobody re-routes',
+      'a cache lookup that cannot be answered is a miss that goes to the store, never an error',
+      'the hot set a cache refills is top_fraction x the records at the start (the peak being judged), not the records after growth',
+    ],
+  })
+}
+
+// Why checked with the rest: a burst is "extra load for a while" (a backlog test); a mistake in it must stop the run.
+// `endpoint` (optional, 'METHOD path') narrows the burst to one endpoint; left out, every endpoint is raised.
+function readBurst(raw, endpointKeys) {
+  if (raw === undefined || raw === null) return null
+  const endpoint = raw.endpoint ?? null
+  if (endpoint !== null && !endpointKeys.includes(endpoint)) throw new RangeError(`burst.endpoint "${endpoint}" is not an endpoint of the problem`)
+  return { at: notNegative(raw.at, 'burst.at'), forS: positive(raw.forS, 'burst.forS'), multiplier: positive(raw.multiplier, 'burst.multiplier'), endpoint }
+}
+
+module.exports = { runTimeline, TIMELINE_DEFAULTS }
