@@ -67,3 +67,15 @@ test('the import graph of browser.js uses no fs, path, process, Date.now or Math
   assert.ok(seen.size > 20, `walked ${seen.size} files`)
   assert.ok(![...seen].some((f) => f.endsWith('nodeStore.js')), 'the Node store is not in the graph')
 })
+
+// Intent: Run in the browser resolves a vendor kind (aws.rds -> sql-database) from the bundled data, with the same result as the
+// server's Run for the same drawing; before, it was refused as an unknown component
+test('runHld judges a vendor kind as its block, the same as the server', async () => {
+  const text = read('hld/designs/correct/cdn-sql-cache.yaml').replace('kind: sql-database', 'kind: aws.rds')
+  assert.ok(text.includes('aws.rds'))
+  const expected = await judgeHld({ problem: 'url-shortener', design: parseYaml(text, 'vendor'), store: createNodeStore(), mode: 'run' })
+  const got = await runHld(inputs(text))
+  assert.deepEqual(got, expected)
+  assert.deepEqual(got.designErrors, [])
+  assert.equal(got.verdict, (await runHld(inputs(read('hld/designs/correct/cdn-sql-cache.yaml')))).verdict)
+})

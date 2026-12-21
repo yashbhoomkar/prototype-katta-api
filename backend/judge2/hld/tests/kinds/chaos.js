@@ -45,6 +45,9 @@ module.exports = {
     const { maxErrorRate, recoverWithinS } = limitsOf(ctx.spec, p)
     // resolve the target against this reader's drawing
     let target = {}
+    // Why the engine's parts and not ctx.design.parts: the drawing also holds clients, external parts and kinds with no capacity
+    // row, which the engine has no part for; naming one made the fault throw a RangeError out of the judge (a 500 on Submit)
+    const known = ctx.engineParts()
     if (f.target !== undefined) {
       const m = BUSIEST.exec(f.target)
       if (m && ROLES.includes(m[1])) {
@@ -52,10 +55,10 @@ module.exports = {
         if (id === null) return skip(`The drawing has no ${m[1]} part to try this on.`)
         target = { part: id }
       } else if (ROLES.includes(f.target)) {
-        if (!ctx.design.parts.some((x) => x.role === f.target)) return skip(`The drawing has no ${f.target} part to try this on.`)
+        if (!known.some((x) => x.role === f.target)) return skip(`The drawing has no ${f.target} part to try this on.`)
         target = { role: f.target }
       } else {
-        if (!ctx.design.parts.some((x) => x.id === f.target)) return skip(`The drawing has no part "${f.target}" to try this on.`)
+        if (!known.some((x) => x.id === f.target)) return skip(`The drawing has no part "${f.target}" to try this on.`)
         target = { part: f.target }
       }
     }

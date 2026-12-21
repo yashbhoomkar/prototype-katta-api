@@ -12,6 +12,9 @@ module.exports = {
     if (!engine.zones.includes(zone)) throw new RangeError(`zone_down: "${zone}" is not a zone of this drawing (${engine.zones.join(', ') || 'no part has a zone'})`)
     for (const p of engine.parts) {
       if (p.zone === zone) engine.loseUnits(p.id, p.units, at, { which: 'primary' })
+      // Why skipped: a managed one-unit regional service (queue, topic, gateway...) is spread over every zone by the provider, and
+      // ceil(1/zones) would round its only unit up to "all of it", so no design with one could ever survive a zone (issue 143, finding 1)
+      else if (p.zone === null && p.managedOne) continue
       else if (p.zone === null) engine.loseUnits(p.id, Math.ceil(p.units / engine.zones.length), at, { which: 'primary' })
     }
   },

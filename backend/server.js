@@ -125,8 +125,8 @@ const start = async () => {
   await submissionQueue.start()
 
   // Submit for HLD (21 section 11): the HLD judge's own route, queue and storage. Its ProblemStore reads the problems folder with the hidden tests, so it lives on the server only;
-  // PROBLEMS2_DIR points elsewhere for previews and tests (the same habit as PROBLEMS_DIR), unset it reads content/problems2 next to the code
-  const hldSubmit = createHldSubmit({ store: createNodeStore(process.env.PROBLEMS2_DIR || undefined), now: Date.now })
+  // PROBLEMS2_DIR points elsewhere for previews and tests (the same habit as PROBLEMS_DIR), unset it reads content/problems2 next to the code; the vendor-to-block map comes from COMPONENTS_FILE (or content/components.json)
+  const hldSubmit = createHldSubmit({ store: createNodeStore(process.env.PROBLEMS2_DIR || undefined, { componentsFile: process.env.COMPONENTS_FILE || undefined }), now: Date.now })
 
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)

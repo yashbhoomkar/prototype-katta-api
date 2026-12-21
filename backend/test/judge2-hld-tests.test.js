@@ -389,3 +389,55 @@ test('rule kinds: a failing rule row names the endpoint, and an unserved endpoin
   for (const part of unserved.parts) if (part.serves) part.serves = ['GET /items/{id}']
   assert.strictEqual(byId(judgeDesign(p, unserved), 'H-S-t-02').status, 'skip')
 })
+
+// ---------- one-unit managed kinds under unit_down / zone_down (finding 1 of issue 143) ----------
+
+// Intent: a queue is one managed service per Region (units_from one), so "lose one unit" would be "lose the whole queue" and no
+// design with a queue could ever pass H-G12 or H-G13. The queue is skipped with a note, and the rest is still tried.
+test('unit_down and zone_down: a regional one-unit queue is skipped with a note, not failed', async () => {
+  const r = judgeDesign(await prep({ mutate: queueProblem(30) }), withQueue())
+  const one = byId(r, 'H-G12')
+  assert.strictEqual(one.status, 'pass', JSON.stringify(one))
+  assert.deepStrictEqual(one.details.data.tested.includes('q'), false)
+  assert.deepStrictEqual(one.details.data.skipped.map((s) => s.part), ['q'])
+  assert.match(one.details.data.skipped[0].note, /one managed service/)
+  assert.strictEqual(byId(r, 'H-G13').status, 'pass', JSON.stringify(byId(r, 'H-G13')))
+  // the skip is only for the managed regional one: a lone database is still named as a weak part
+  const weak = withQueue()
+  weak.parts = weak.parts.map((x) => (x.id === 'db' ? part('db', 'sql-database', { replicas: 0 }) : x))
+  const w = byId(judgeDesign(await prep({ mutate: queueProblem(30) }), weak), 'H-G12')
+  assert.strictEqual(w.status, 'fail')
+  assert.deepStrictEqual(w.details.data.weak.map((x) => x.part), ['db'])
+})
+
+// ---------- chaos target must be a part the engine knows (finding 2 of issue 143) ----------
+
+// Intent: a row that names a client (on the drawing, but it does no work, so the engine has no part for it) must be a skip like
+// "the drawing has no such part", not a RangeError out of the judge (which was a 500 on Submit); a real part id still runs
+test('chaos: a fault aimed at a client or any part the engine does not model is a skip, not an exception', async () => {
+  const row = (target) => ({ id: 'H-S-t-07', title: 'Kill a part', why: 'w', kind: 'chaos', fault: { type: 'kill', target, at_s: 10 }, catches: ['wrong/a'] })
+  const p = await prep({ visible: [row('u')] })
+  const r = judgeDesign(p, roomy())
+  assert.strictEqual(byId(r, 'H-S-t-07').status, 'skip')
+  assert.match(byId(r, 'H-S-t-07').summary, /no part "u" to try this on/)
+  assert.notStrictEqual(byId(judgeDesign(await prep({ visible: [row('srvA')] }), roomy()), 'H-S-t-07').status, 'skip')
+})
+
+// ---------- vendor kinds (finding 3 of issue 143) ----------
+
+// Intent: a vendor component such as aws.rds stands for its generic block (components.json `block`), so a drawing that uses it is
+// judged exactly like the one with the block (sql-database), not refused as an unknown component (Design Error H-G00). The map
+// comes through the store, so judgeHld (Submit and Run) gets it without the caller passing anything.
+test('judgeHld: a vendor kind (aws.rds) is judged as its block, and an unknown vendor id is still refused', async () => {
+  const { judgeHld } = require('../judge2/hld')
+  const files = { 'tiny/problem.yaml': YAML.stringify(tinyProblem()), 'tiny/hld/hld.yaml': YAML.stringify(tinyHld()), 'tiny/hld/tests.visible.yaml': '[]', 'tiny/hld/tests.hidden.yaml': '[]' }
+  const judge = (doc) => judgeHld({ problem: 'tiny', design: doc, store: memoryStore(files), mode: 'submit' })
+  const block = await judge(roomy())
+  const vendor = await judge(roomy({ store: part('db', 'aws.rds', { replicas: 2 }) }))
+  assert.strictEqual(block.designErrors.length, 0)
+  assert.deepStrictEqual(vendor.designErrors, [])
+  assert.strictEqual(vendor.verdict, block.verdict)
+  assert.deepStrictEqual(vendor.tests.map((t) => [t.id, t.status]), block.tests.map((t) => [t.id, t.status]))
+  const unknown = await judge(roomy({ store: part('db', 'aws.no-such-thing', { replicas: 2 }) }))
+  assert.strictEqual(unknown.verdict, 'design_error')
+})
