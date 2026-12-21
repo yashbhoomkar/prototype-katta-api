@@ -1,0 +1,30 @@
+'use strict'
+// Check `under_busy` (22 section 8: `check(report, params) -> pass or a reason`). Why: "no part is over 100 % busy" is the one
+// question H-G06, H-G08, H-G10 and H-G12 all ask of a steady report, so it is asked the same way everywhere.
+// params: { max_busy } (default 1). "Equal to the limit passes" (21 section 13, row 39): 100 % busy is full, not overloaded.
+// Returns { pass, reason, safe, parts }: `reason` has the numbers (for a visible test), `safe` has none (for a hidden one).
+
+// Why a tolerance: busy is rounded to 12 decimals, so exactly at the limit must not read as over it by rounding noise
+const EPS = 1e-9
+
+module.exports = {
+  id: 'under_busy',
+  check(report, params = {}) {
+    const max = params.max_busy ?? 1
+    const over = report.parts
+      .filter((p) => p.busy > max + EPS)
+      .map((p) => ({ part: p.id, limit: p.limit, busy: p.busy }))
+      // the worst first, so the message names the part that matters most; ties keep drawing order (a stable sort)
+      .sort((a, b) => b.busy - a.busy)
+    if (over.length === 0) return { pass: true }
+    const worst = over[0]
+    // Why "over 100 %" only for a limit of exactly 1: any other limit is a number the reader was not told, so it is not printed
+    const bound = max === 1 ? 'over 100 %' : 'over its limit'
+    return {
+      pass: false,
+      parts: over,
+      reason: `${over.map((o) => `${o.part} is ${Math.round(o.busy * 100)} % busy (${o.limit})`).join('; ')}; the limit is ${Math.round(max * 100)} %.`,
+      safe: `Busiest part: ${worst.part}, ${bound}`,
+    }
+  },
+}

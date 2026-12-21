@@ -37,5 +37,9 @@ jobs:
       # content/problems2/*/problem.yaml is read by the page and both judges; this fails the build on a broken description
       # (schema errors, shares not summing to 1, examples that break their own shapes) before it can reach main
       - run: npm run check:problems
+      # the HLD judge checks itself (22-HLD-JUDGE-PLAN.md section 7): every correct drawing of every problem must be Design Accepted, every
+      # wrong drawing must fail its must_fail tests, and every problem-specific test must catch its witness; this fails the build when an
+      # engine number, a test or a drawing changes that
+      - run: npm run judge2:hld:calibrate
       # catches a syntax error in the entry file that the tests might not import
       - run: node --check server.js
