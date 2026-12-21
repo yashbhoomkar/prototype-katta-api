@@ -24,6 +24,8 @@ name: Deploy renovate API
 #   MONGODB_URI (secret, required)     accounts; the app exits at startup without it
 #   SESSION_SECRET (secret, optional)  32+ characters; without it the server makes one and keeps it
 #   VPS_HOST, VPS_USER, VPS_FINGERPRINT (variables, optional)  default to the current server
+#   AUTH_DISABLED is set below to the fixed value renovate (not a secret): signed-in-only routes then run as one test user, so a Claude session can do a live
+#   Submit for HLD without Google. deploy.yml and production never set it; any value other than exactly renovate leaves Google sign-in required
 #   GOOGLE_CLIENT_ID (variable, optional)  defaults to the production client (it is public)
 #
 # TLS: Cloudflare checks the origin's certificate (SSL mode Full (strict)). The private key is made on the server and
@@ -94,6 +96,8 @@ jobs:
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
           # fixed, not variables: this API belongs to the prototype frontend and must not follow settings meant for the prototype API
           FRONTEND_ORIGIN: https://prototype.katta.cc
+          # turns Google sign-in off for this deployment only (owner decision 2026-12-21): the API reads exactly this value, and no other deployment's workflow sets it
+          AUTH_DISABLED: renovate
           # sign-in is optional for now (articles are public)
           SIGNIN_REQUIRED: '0'
           ACCOUNTS_DB: techkatta_v2
@@ -101,7 +105,7 @@ jobs:
           PORT: '5300'
           # nginx runs on this host and is the one proxy to believe for the client IP
           TRUST_PROXY: loopback
-          NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY JUDGE_WORKERS
+          NAMES: GOOGLE_CLIENT_ID MONGODB_URI SESSION_SECRET FRONTEND_ORIGIN SIGNIN_REQUIRED ACCOUNTS_DB NODE_ENV PORT TRUST_PROXY JUDGE_WORKERS AUTH_DISABLED
         run: |
           set -eu
           # stop before touching the server when the key is missing

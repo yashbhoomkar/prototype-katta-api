@@ -101,6 +101,8 @@ From tech.katta.cc and the owner (2026-12-15):
 - The state-changing ones (`POST /auth/google`, `/auth/signout`, `/auth/signout-all`, `DELETE /me`) need an
   `Origin` equal to `FRONTEND_ORIGIN`, else `403 bad_origin`; with no `FRONTEND_ORIGIN` set they are refused. The
   session cookie is `SameSite=Lax`, which does not stop a request from a sibling subdomain.
+- Renovate only: `AUTH_DISABLED=renovate` (set by `deploy-renovate.yml`, nowhere else; exactly that value) makes a signed-out request run as the fixed
+  test user `katta-test` (`test: true`), so Submit for HLD can be tried without Google. Production and the prototype never set it.
 - Responses that carry the user (`/auth/me`, `/auth/google`, the sign-outs) are `no-store`. `/auth/config` holds
   nothing personal and stays cacheable.
 - Deleting an account records a pending deletion, then removes the user row (the point of no return), then sessions

@@ -13,20 +13,25 @@ const sessionCookieOptions = (secure) => ({ httpOnly: true, sameSite: 'lax', sec
 // secure must match sign-in so the re-set cookie replaces the original instead of sitting beside it
 // WHY one resolver behind two middlewares: "who is signed in" must be decided the same way whether the route insists (requireAuth) or only
 // wants to know (optionalAuth), so a rule fixed in one (expiry, deleted user, cookie renewal) can never be missed in the other
-const createResolver = (sessionSecret, secure) => {
+// testUser is null everywhere except a deployment with AUTH_DISABLED=renovate (server.js passes it only then); see the end of the resolver
+const createResolver = (sessionSecret, secure, testUser = null) => {
   const sessions = createSessionService(sessionSecret)
 
   // returns the user, or null when the request is signed out; a database failure throws (our fault, not a signed-out reader)
   return async (req, res) => {
     const token = req.cookies && req.cookies[COOKIE_NAME]
+    // WHY here, in the one resolver: with AUTH_DISABLED=renovate a request that is signed out for any reason (no cookie, an expired or unknown session,
+    // a deleted user) runs as the fixed test user, so requireAuth, optionalAuth and /auth/me all agree and no route needs its own check; a real, live
+    // session still wins, so a person who does sign in with Google on renovate keeps their own account; with no testUser (every other deployment) this is null as before
+    const signedOut = testUser
     // no cookie means signed out (sign-in is optional, so this is a normal case)
-    if (!token) return null
+    if (!token) return signedOut
     const session = await sessions.findSession(token)
     // unknown, expired or signed-out sessions all look the same to the client: signed out
-    if (!session) return null
+    if (!session) return signedOut
     const user = await User.findById(session.userId)
     // a session for a deleted user must not grant access
-    if (!user) return null
+    if (!user) return signedOut
     // the cookie's maxAge was fixed at sign-in, so when the row is extended the cookie is re-set (same token) or the browser would drop it at day 30
     if (await sessions.renewIfDue(session)) {
       res.cookie(COOKIE_NAME, token, { ...sessionCookieOptions(secure), maxAge: session.expiresAt.getTime() - Date.now() })
@@ -35,8 +40,8 @@ const createResolver = (sessionSecret, secure) => {
   }
 }
 
-const createRequireAuth = (sessionSecret, secure = false) => {
-  const resolve = createResolver(sessionSecret, secure)
+const createRequireAuth = (sessionSecret, secure = false, testUser = null) => {
+  const resolve = createResolver(sessionSecret, secure, testUser)
   return async (req, res, next) => {
     try {
       const user = await resolve(req, res)
@@ -52,8 +57,8 @@ const createRequireAuth = (sessionSecret, secure = false) => {
 
 // like requireAuth but never refuses: it sets req.user for a signed-in request and leaves it unset otherwise
 // WHY: the article route serves every reader, and only chooses how much of a paid article to send (the full text or the preview)
-const createOptionalAuth = (sessionSecret, secure = false) => {
-  const resolve = createResolver(sessionSecret, secure)
+const createOptionalAuth = (sessionSecret, secure = false, testUser = null) => {
+  const resolve = createResolver(sessionSecret, secure, testUser)
   return async (req, res, next) => {
     try {
       const user = await resolve(req, res)
