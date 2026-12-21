@@ -119,3 +119,11 @@ PUBLIC_CLIENTS = frozenset({"sql", "redis", "kv", "docs", "cql", "blob", "search
 # per world by `Sandbox.bind_public`, so the static check and the facade read one list.
 PUBLIC_HELPERS = frozenset({"Key", "Attr", "ObjectId", "ReturnDocument", "ASCENDING", "DESCENDING"})
 PUBLIC_NAMES = PUBLIC_CLIENTS | PUBLIC_HELPERS | frozenset(PUBLIC_ERRORS)
+
+# Why appended (L4d): the outbound HTTP client `http` and the `httpx` namespace that holds its exception classes
+# (24-FORMATS.md 14.4, 20.3). httpx's names clash with other libraries' (ReadTimeout, RequestError, ...), so they are
+# reached as `httpx.ReadTimeout`, never as bare names at the katta door.
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"http"}
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"httpx"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"http", "httpx"}
+BLOCKED_MODULES["httpx"] = "is the network library itself; use `from katta import http, httpx` instead"

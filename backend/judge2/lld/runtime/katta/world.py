@@ -15,6 +15,9 @@ from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
 from .clients.search import make_search_client
 from .clients.sql import make_sql_client
+from .clients.http import Timeout as _HttpTimeout, make_http_client
+from .http_errors import make_httpx_namespace
+from .parts.front import Scriptable
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
 from .parts.base import CallContext, Failable, PartConfigError, PartEnv, Request, Stateful
@@ -30,6 +33,8 @@ _ACTIONS = {
     "kill": (Failable, "kill"), "restart": (Failable, "restart"), "slow": (Failable, "slow"),
     "flush": (Stateful, "flush"), "snapshot": (Stateful, "snapshot"),
 }
+# Why (L4d): a test scripts an outside service's failures ("fail the next 2 calls with 503") as a world action.
+_ACTIONS["script"] = (Scriptable, "script")
 
 
 # Why one World per test: parts, clock and seed are all rebuilt, so tests never share state.
@@ -60,6 +65,9 @@ class World:
         self.sandbox.bind_public("search", make_search_client(self))
         for helper, value in (("Key", Key), ("Attr", Attr), *docs_helpers.items()):
             self.sandbox.bind_public(helper, value)
+        # Why (L4d): the outbound HTTP client and a per-world `httpx` namespace (its exceptions and Timeout).
+        self.sandbox.bind_public("http", make_http_client(self))
+        self.sandbox.bind_public("httpx", make_httpx_namespace({"Timeout": _HttpTimeout}))
 
     # Why: every line the reader prints passes here, so the cap that keeps a runaway print from flooding the response
     #   lives in one place

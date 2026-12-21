@@ -95,10 +95,52 @@ function latencyTableFrom(data) {
   }
 }
 
+// L4d: the front parts (24-FORMATS.md Part C). Every number is read from capacity.yaml; the only constants are the
+// refused-connection cost above and the Route 53 probe wait below.
+// Why 6 s: a Route 53 HTTP check must connect within 4 s and get a status within 2 s more (health-check page, unverified
+// numbers; 24 Decision 16 lists Route 53's check values for a second source pass).
+const DNS_PROBE_TIMEOUT_MS = 6000
+
+// Adds the front kinds to a table built by latencyTableFrom. Why a separate function: the other phases append their
+// kinds to latencyTableFrom, and a block of our own keeps the merge of the two trees trivial.
+function frontLatency(data) {
+  return {
+    // Why request_overhead_cpu_ms: the framework's own cost per request; the handler's work adds its own hops.
+    server: { request_ms: leaf(data, 'server', 'throughput', 'request_overhead_cpu_ms'), refused_ms: REFUSED_MS },
+    'load-balancer': { added_ms: leaf(data, 'load-balancer', 'latency', 'added_typical_ms'), refused_ms: REFUSED_MS },
+    'api-gateway': {
+      added_ms: leaf(data, 'api-gateway', 'latency', 'added_typical_ms'),
+      payload_max_bytes: leaf(data, 'api-gateway', 'limits', 'payload_max_mb') * 1024 * 1024,
+      refused_ms: REFUSED_MS,
+    },
+    cdn: {
+      edge_ms: leaf(data, 'cdn', 'latency', 'edge_hit_ms'),
+      origin_timeout_ms: leaf(data, 'cdn', 'latency', 'origin_response_timeout_s') * 1000,
+      refused_ms: REFUSED_MS,
+    },
+    waf: { added_ms: leaf(data, 'waf', 'latency', 'added_typical_ms'), refused_ms: REFUSED_MS },
+    dns: {
+      uncached_ms: leaf(data, 'dns', 'latency', 'uncached_answer_ms'),
+      // Why the fast interval as the default: 24 section 19.5's default check runs every 10 s.
+      health_interval_s: leaf(data, 'dns', 'latency', 'health_check_interval_fast_s'),
+      failure_threshold: leaf(data, 'dns', 'latency', 'health_check_failure_threshold'),
+      probe_timeout_ms: DNS_PROBE_TIMEOUT_MS,
+    },
+    'external-service': {
+      typical_ms: leaf(data, 'external-service', 'latency', 'typical_ms'),
+      rate_limit_per_s: leaf(data, 'external-service', 'throughput', 'default_rate_limit_per_s'),
+      refused_ms: REFUSED_MS,
+    },
+  }
+}
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
-  if (!cached) cached = latencyTableFrom(YAML.parse(fs.readFileSync(CAPACITY_FILE, 'utf8')))
+  if (!cached) {
+    const data = YAML.parse(fs.readFileSync(CAPACITY_FILE, 'utf8'))
+    cached = { ...latencyTableFrom(data), ...frontLatency(data) }
+  }
   return cached
 }
 
@@ -107,3 +149,5 @@ module.exports = {
   DOCS_SOCKET_TIMEOUT_MS, DOCS_SERVER_SELECTION_TIMEOUT_MS, CQL_READ_TIMEOUT_MS, CQL_WRITE_TIMEOUT_MS, SEARCH_TIMEOUT_MS,
   REFUSED_MS,
 }
+module.exports.frontLatency = frontLatency
+module.exports.DNS_PROBE_TIMEOUT_MS = DNS_PROBE_TIMEOUT_MS
