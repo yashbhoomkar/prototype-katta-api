@@ -473,15 +473,14 @@ def handle():
     'IXSCAN items.s_1_items.q_1', 'IXSCAN items.s_1_items.q_1'])
 })
 
-// Why: third-round review finding: an unordered insert_many stopped at an oversized document. With ordered=False every
-// other document is still tried (written, or collected as a write error), DocumentTooLarge is raised at the end (the
-// client-side error wins over the BulkWriteError) and the duplicate is still counted; ordered still stops at it.
-test('insert_many unordered: an oversized document does not abort the batch; DocumentTooLarge is raised last', async () => {
+// Why: pymongo raises DocumentTooLarge client-side while batching and never sends the later batches, ordered or not;
+// the documents before it stay written, nothing after it is, and a duplicate hit before it is still counted.
+test('insert_many: an oversized document ends the call in both modes; earlier documents stay, later ones are not sent', async () => {
   const { trace, result } = await runWorld({
     code: prelude + `
 def handle():
     big = {"_id": "big", "pad": "x" * (1024 * 1024)}
-    out = [err(lambda: orders.insert_many([{"_id": "u1"}, big, {"_id": "u1"}, {"_id": "u2"}], ordered=False)),
+    out = [err(lambda: orders.insert_many([{"_id": "u1"}, {"_id": "u1"}, big, {"_id": "u2"}], ordered=False)),
            err(lambda: orders.insert_many([{"_id": "v1"}, big, {"_id": "v2"}], ordered=False)),
            err(lambda: orders.insert_many([{"_id": "w1"}, big, {"_id": "w2"}]))]
     out.append(sorted(d["_id"] for d in orders.find()))
@@ -491,7 +490,7 @@ def handle():
   assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
   const r = trace.response
   for (const m of r.slice(0, 3)) assert.match(m, /^DocumentTooLarge: BSON document too large/)
-  assert.deepStrictEqual(r[3], ['u1', 'u2', 'v1', 'v2', 'w1'])
+  assert.deepStrictEqual(r[3], ['u1', 'v1', 'w1'])
   assert.strictEqual(result.part_stats.orders_db.duplicate_key_errors, 1)
 })
 

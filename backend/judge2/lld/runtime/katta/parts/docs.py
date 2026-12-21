@@ -307,37 +307,29 @@ class DocsPart(Part, Failable, Stateful):
         # Why no size pre-check: pymongo batches client-side (`_batched_op_msg_impl`): the documents before an oversized
         #   one are encoded, sent and written, and DocumentTooLarge is raised only when the encoder reaches it, so the
         #   earlier documents stay stored. _put_new checks the size first, so the oversized one stores nothing.
-        # Why unordered goes past an oversized document and raises DocumentTooLarge last: with ordered=False one bad
-        #   document must not abort the batch, so every other document is still tried and written; the client-side
-        #   error then wins over the collected writeErrors (pymongo raises it while batching, before any
-        #   BulkWriteError could be built), but the stats count the write errors that happened all the same.
+        # Why an oversized document ends the call in both modes: pymongo raises DocumentTooLarge client-side while
+        #   encoding, and the batches after it are never sent, so nothing after it is written even with ordered=False;
+        #   any writeErrors collected before it are lost with the exception, as in pymongo. The stats still count them.
         ordered = kw.get("ordered", True)
-        inserted, errors, too_large = [], [], None
+        inserted, errors = [], []
         ctx.detail = {"collection": col.name, "inserted": 0}
-        for i, doc in enumerate(kw["documents"]):
-            try:
-                inserted.append(self._put_new(col, doc))
-            except WriteError as err:
-                # Why every write error: a parallel-array refusal (171) lands in writeErrors like a duplicate key.
-                entry = {"index": i, "code": err.code, "errmsg": str(err)}
-                if isinstance(err, DuplicateKeyError):
-                    entry["keyValue"] = err.details["keyValue"]
-                errors.append(entry)
-                if ordered:
-                    break
-            except DocumentTooLarge as err:
-                if ordered:
-                    raise
-                too_large = too_large or err
-            finally:
-                ctx.detail["inserted"] = len(inserted)
-        if errors:
+        try:
+            for i, doc in enumerate(kw["documents"]):
+                try:
+                    inserted.append(self._put_new(col, doc))
+                except WriteError as err:
+                    # Why every write error: a parallel-array refusal (171) lands in writeErrors like a duplicate key.
+                    entry = {"index": i, "code": err.code, "errmsg": str(err)}
+                    if isinstance(err, DuplicateKeyError):
+                        entry["keyValue"] = err.details["keyValue"]
+                    errors.append(entry)
+                    if ordered:
+                        break
+                finally:
+                    ctx.detail["inserted"] = len(inserted)
+        finally:
+            # Why in finally: a DocumentTooLarge escaping the loop must not hide duplicates that really happened.
             self._stats["duplicate_key_errors"] += sum(e["code"] == 11000 for e in errors)
-        if too_large is not None:
-            if errors:
-                # Why counted here: handle() counts OperationFailure only, and this request ends in DocumentTooLarge.
-                self._stats["errors"] += 1
-            raise too_large
         if errors:
             raise BulkWriteError("batch op errors occurred", code=65,
                                  details={"writeErrors": errors, "writeConcernErrors": [], "nInserted": len(inserted),
