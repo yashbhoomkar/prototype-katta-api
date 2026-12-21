@@ -5,3 +5,6 @@ from . import sql, cache, kv, docs, widecol, blob, search, queue, pubsub, stream
 from . import server, lb, gateway, cdn, waf, dns, outside  # noqa: F401,E402
 # Why its own line (L4c part 2): the worker consumer runtime; parallel phases each add a line so merges stay clean.
 from . import worker  # noqa: F401,E402
+# Why a line of its own: L4c part 2's function part (24-FORMATS.md section 12) registers here; parallel phases each add
+# a line, so merges stay clean.
+from . import function  # noqa: F401,E402
