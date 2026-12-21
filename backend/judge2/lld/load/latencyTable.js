@@ -175,12 +175,63 @@ function frontLatency(data) {
   }
 }
 
+// L4c part 2: the worker. Why its own function: parallel phases (function, scheduler) add their kinds beside it, so each
+// adds a block and a line instead of editing a shared one. Why only these two numbers: the handler's own calls are
+// priced by the parts they reach; queue_calls_ms and replace_copy_s are the engine's (L10), not the simulator's.
+function workerLatency(data) {
+  return {
+    worker: {
+      per_message_ms: leaf(data, 'worker', 'throughput', 'per_message_cpu_overhead_ms'),
+      batch_max: leaf(data, 'worker', 'concurrency', 'messages_in_flight_per_copy'),
+    },
+  }
+}
+
+// L4c part 2: the function kind (24-FORMATS.md section 12). Every number but the idle gap is read from capacity.yaml.
+// Why 10 minutes (Decided by Claude, owner to confirm): capacity.yaml has no idle-reclaim figure because AWS publishes
+// none; an idle Lambda environment is commonly observed to be reclaimed after 5 to 15 minutes (unverified), and the
+// middle of that range lets a test make a function cold with one "advance 15 min" step while back-to-back calls stay warm.
+const FUNCTION_IDLE_GAP_MS = 600000
+
+// Adds the function kind. Why its own function: like frontLatency, a block of our own keeps parallel merges trivial.
+function functionLatency(data) {
+  return {
+    function: {
+      invoke_ms: leaf(data, 'function', 'latency', 'invoke_overhead_ms'),
+      cold_start_ms: leaf(data, 'function', 'latency', 'cold_start_ms'),
+      idle_gap_ms: FUNCTION_IDLE_GAP_MS,
+      // Why the limits too: the simulator refuses a timeout or a concurrency cap the platform itself would refuse.
+      timeout_max_s: leaf(data, 'function', 'limits', 'timeout_max_s'),
+      concurrency_max: leaf(data, 'function', 'concurrency', 'account_concurrency_default'),
+      refused_ms: REFUSED_MS,
+    },
+  }
+}
+
+// L4c part 2: the scheduler (24-FORMATS.md section 13). Why only these two numbers: the finest interval a schedule may
+// use, and how long an attempt may stay unreported before it counts as failed (Cloud Scheduler's attempt deadline).
+// The fire delay is not used (13.2: the judge fires exactly on time) and the fire rate is the engine's (L10).
+// Why a block of its own: like frontLatency, so parallel phases appending kinds merge without touching each other.
+function schedulerLatency(data) {
+  return {
+    scheduler: {
+      min_interval_s: leaf(data, 'scheduler', 'latency', 'min_interval_s'),
+      attempt_deadline_s: leaf(data, 'scheduler', 'limits', 'attempt_deadline_default_s'),
+    },
+  }
+}
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
   if (!cached) {
     const data = YAML.parse(fs.readFileSync(CAPACITY_FILE, 'utf8'))
     cached = { ...latencyTableFrom(data), ...frontLatency(data) }
+    // Why its own line: see workerLatency
+    Object.assign(cached, workerLatency(data))
+    // Why a line of its own: parallel phases each add their kinds on a separate line, so merges stay clean.
+    Object.assign(cached, functionLatency(data))
+    Object.assign(cached, schedulerLatency(data))
   }
   return cached
 }
@@ -191,4 +242,8 @@ module.exports = {
   REFUSED_MS, MESSAGE_MAX_BYTES, STREAM_RECORD_MAX_BYTES, KAFKA_MAX_BLOCK_MS, KAFKA_REQUEST_TIMEOUT_MS,
 }
 module.exports.frontLatency = frontLatency
+module.exports.workerLatency = workerLatency
+module.exports.schedulerLatency = schedulerLatency
 module.exports.DNS_PROBE_TIMEOUT_MS = DNS_PROBE_TIMEOUT_MS
+module.exports.functionLatency = functionLatency
+module.exports.FUNCTION_IDLE_GAP_MS = FUNCTION_IDLE_GAP_MS
