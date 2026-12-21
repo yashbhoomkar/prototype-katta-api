@@ -1,0 +1,2 @@
+Wrong: links live in each server copy's memory, so a link made on one copy is unknown to the other. Must fail L-S-us-01, 03, 04, 05, 07 and 08.
+Drawing: marketing and customer -> lb -> link_server (2 copies); no store.

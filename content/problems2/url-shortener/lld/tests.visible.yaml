@@ -1,0 +1,99 @@
+# The URL shortener's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule or an error the reader can read in problem.yaml, so Run in the browser shows the
+# request, the expected and the actual response, and the path through the design.
+# Every test has an id that is never reused, a reason (why), and the wrong designs in designs/wrong/ that must fail it
+# (catches). Paths, bodies and error codes are copied from problem.yaml. Schema: backend/judge2/lld/schema/tests.schema.json.
+# Requests alternate between server copies (L-G03 is always on), so a create and the next request reach different copies.
+# Wording of titles: Claude's choice, the owner approves it (21 section 13, row 19).
+
+# Why first: the main promise of the service; also the simplest test that data kept in one copy's memory is lost.
+- id: L-S-us-01
+  title: A new link opens
+  why: problem.yaml says marketing creates a code and customers open it; a create on one copy must open on the other.
+  kind: example
+  catches: [wrong/in-memory-links]
+  steps:
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/flash-sale" }
+      # Why $code: the service picks the code, so the test captures it in any form the description allows.
+      expect: { status: 201, body: { code: "$code", url: "https://ubereats.example/offers/flash-sale" } }
+    - send: GET /links/$code
+      expect: { status: 200, body: { code: "$code", url: "https://ubereats.example/offers/flash-sale" } }
+
+# Why: the 404 is in the description's errors, and the usual slip is reading a missing row as if it were there.
+- id: L-S-us-02
+  title: An unknown code gives 404 not_found
+  why: problem.yaml lists 404 not_found for a code that was never made; a missing row must not crash the handler.
+  kind: example
+  catches: [wrong/missing-row-crash]
+  steps:
+    - send: GET /links/zzzz99
+      expect: { status: 404, body: { error: not_found } }
+
+# Why the open at the end: the rule says the first link "stays as it was", so the refusal alone is not enough.
+- id: L-S-us-03
+  title: A taken alias gives 409 alias_taken and the first link stays
+  why: problem.yaml says a taken alias is refused with 409 alias_taken and the first link stays as it was.
+  kind: example
+  catches: [wrong/in-memory-links, wrong/alias-overwrite]
+  steps:
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/diwali", alias: diwali }
+      expect: { status: 201, body: { code: diwali, url: "https://ubereats.example/offers/diwali" } }
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/other", alias: diwali }
+      expect: { status: 409, body: { error: alias_taken } }
+    - send: GET /links/diwali
+      expect: { status: 200, body: { code: diwali, url: "https://ubereats.example/offers/diwali" } }
+
+# Why 1 day and 61 s: the shortest expiry is one day, and the rules let any cache keep an answer for 60 s, so the open
+# 61 s after expiry must be 410 in every honest design.
+- id: L-S-us-04
+  title: An expired link gives 410 gone
+  why: problem.yaml says an expired link answers 410 gone and never gives its URL, and a cache keeps an answer at most 60 s.
+  kind: example
+  catches: [wrong/in-memory-links, wrong/no-expiry-check, wrong/cache-ignores-expiry]
+  steps:
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/weekend", expires_in_days: 1 }
+      expect: { status: 201, body: { code: "$code", url: "https://ubereats.example/offers/weekend", expires_at: "$expires_at" } }
+    # Why an open before expiry: it fills any cache in front of the store, which is the case the 60 s rule is about.
+    - send: GET /links/$code
+      expect: { status: 200, body: { code: "$code", url: "https://ubereats.example/offers/weekend" } }
+    - advance: 1d
+    - advance: 61s
+    - send: GET /links/$code
+      expect: { status: 410, body: { error: gone } }
+
+# Why: the second create rule says an alias may be taken again once its link has expired; a plain "the code exists"
+# check refuses it for ever.
+- id: L-S-us-05
+  title: An expired alias can be taken again
+  why: problem.yaml says that once a link with an alias has expired, the alias may be taken again by a new link.
+  kind: example
+  catches: [wrong/in-memory-links, wrong/alias-never-freed]
+  steps:
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/diwali", alias: diwali, expires_in_days: 1 }
+      expect: { status: 201, body: { code: diwali, url: "https://ubereats.example/offers/diwali" } }
+    - advance: 1d
+    - advance: 61s
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/holi", alias: diwali }
+      expect: { status: 201, body: { code: diwali, url: "https://ubereats.example/offers/holi" } }
+    - send: GET /links/diwali
+      expect: { status: 200, body: { code: diwali, url: "https://ubereats.example/offers/holi" } }
+
+# Why two bad URLs: one has a scheme that is not http(s), the other has no scheme; both break the description's rule.
+- id: L-S-us-06
+  title: A URL that is not http(s) gives 400 invalid_url
+  why: problem.yaml lists 400 invalid_url when the URL does not start with http:// or https:// and then a host.
+  kind: example
+  catches: [wrong/no-url-validation]
+  steps:
+    - send: POST /links
+      body: { url: "ftp://ubereats.example/offers" }
+      expect: { status: 400, body: { error: invalid_url } }
+    - send: POST /links
+      body: { url: "ubereats.example/offers" }
+      expect: { status: 400, body: { error: invalid_url } }

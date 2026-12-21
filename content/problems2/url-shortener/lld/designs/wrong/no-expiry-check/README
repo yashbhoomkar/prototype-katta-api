@@ -1,0 +1,2 @@
+Wrong: the open ignores expiry, so an expired link answers 200 with its URL instead of 410 gone. Must fail L-S-us-04 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

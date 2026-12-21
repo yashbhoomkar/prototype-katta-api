@@ -1,0 +1,27 @@
+# The LLD judge's own settings for the URL shortener (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why 1: the first version of this problem's LLD tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 1
+# Why one fixed seed: the same seed gives the same codes, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 1,000: the walk-through of 23 section 4 measures 1,000 requests; enough to see 1 % creates (about 10) and
+  # the hot codes, small enough to run in the browser on Run.
+  requests: 1000
+  seed: 1
+  # Why 2,000 links first: the opens must find real links, and 1 % of 2,000 (20 hot codes) is enough to show the skew.
+  warm_records: 2000
+
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences (L-G11) mix creates, opens, aliases and clock moves; 12 steps
+    # reach "alias taken, expire, take again" and 20 seeds stay within the Submit time budget (23 section 12).
+    # Why these clock moves: 61 s crosses the 60 s cache rule of problem.yaml, and 1 d crosses the shortest expiry.
+    L-G11: { sequences: 20, steps_per_sequence: 12, advances: ["61s", "1d"] }
+  skips: []

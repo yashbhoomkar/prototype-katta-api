@@ -1,0 +1,2 @@
+Wrong: an unknown code crashes the open (500) instead of 404 not_found. Must fail L-S-us-02 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

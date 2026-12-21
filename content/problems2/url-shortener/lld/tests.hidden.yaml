@@ -1,0 +1,60 @@
+# The URL shortener's problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: they are invariants over many responses; showing their inputs would let code special-case them.
+# The reader sees only the title of a hidden test that fails (21 section 7.4).
+# Why the alias race is here and not visible: 21 section 13 row 15 allows one visible race per problem in Run, and the
+# generic race L-G10 already makes it from the two creates of visible test L-S-us-03.
+# Wording of titles: Claude's choice, the owner approves it (21 section 13, row 19).
+
+# Why a race: two marketing tools can ask for one alias in the same moment; only an atomic write in the store gives
+# one winner, and a "check, then insert" in the code lets both in (the walk-through of 23 section 4, step 7).
+- id: L-S-us-07
+  title: Two creates with one alias at once give exactly one link
+  why: problem.yaml says a taken alias is refused with 409 alias_taken; two creates at once must not both get it.
+  kind: race
+  catches: [wrong/check-then-insert, wrong/in-memory-links, wrong/alias-overwrite]
+  steps:
+    - at_once:
+        - send: POST /links
+          body: { url: "https://ubereats.example/offers/sale-a", alias: sale }
+          expect_any:
+            - { status: 201, body: { code: sale, url: "https://ubereats.example/offers/sale-a" } }
+            - { status: 409, body: { error: alias_taken } }
+        - send: POST /links
+          body: { url: "https://ubereats.example/offers/sale-b", alias: sale }
+          expect_any:
+            - { status: 201, body: { code: sale, url: "https://ubereats.example/offers/sale-b" } }
+            - { status: 409, body: { error: alias_taken } }
+    # Why an open after the race: the alias must work, whichever create won.
+    - send: GET /links/sale
+      expect: { status: 200, body: { code: sale } }
+  # Why 201: the description's success status for a create; exactly one of the at_once sends may get it.
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+# Why an invariant: "a code points at one URL for as long as its link lives" and "no code is ever given to two links"
+# hold over every response, not one request; two creates on two copies then opens in the other order catch a code
+# picker whose state lives in one copy.
+- id: L-S-us-08
+  title: A code always opens the same URL
+  why: problem.yaml says a code points at one URL while its link lives and no picked code is ever given to two links.
+  kind: invariant
+  catches: [wrong/in-memory-links, wrong/counter-per-copy]
+  steps:
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/biryani" }
+      expect: { status: 201, body: { code: "$a", url: "https://ubereats.example/offers/biryani" } }
+    - send: POST /links
+      body: { url: "https://ubereats.example/offers/dosa" }
+      expect: { status: 201, body: { code: "$b", url: "https://ubereats.example/offers/dosa" } }
+    # Why b before a: the creates ran on copies 1 and 2, so b is opened on copy 1 and a on copy 2.
+    - send: GET /links/$b
+      expect: { status: 200, body: { code: "$b", url: "https://ubereats.example/offers/dosa" } }
+    - send: GET /links/$a
+      expect: { status: 200, body: { code: "$a", url: "https://ubereats.example/offers/biryani" } }
+    # Why an hour later: a code must keep its URL over time, not only right after the create.
+    - advance: 1h
+    - send: GET /links/$a
+      expect: { status: 200, body: { code: "$a", url: "https://ubereats.example/offers/biryani" } }
+    - send: GET /links/$b
+      expect: { status: 200, body: { code: "$b", url: "https://ubereats.example/offers/dosa" } }
+  # Why distinct: two links never share a picked code, even when the opens alone would look right.
+  check: { name: distinct, params: { values: ["$a", "$b"] } }
