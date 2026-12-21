@@ -367,8 +367,10 @@ def handle():
     return [err(lambda: orders.create_index([("status", 1)], unique=True)),
             err(lambda: orders.create_index([("total", 1)], name="status_1"))]
 `)
+  // Why both specs in MongoDB's shell spelling: the server prints the requested and existing index (review round 3).
   assert.strictEqual(r[0], 'OperationFailure(85): An equivalent index already exists with the same name but different options. ' +
-    'Requested index: status_1, existing index: status_1')
+    'Requested index: { v: 2, key: { status: 1 }, name: "status_1", unique: true }, ' +
+    'existing index: { v: 2, key: { status: 1 }, name: "status_1" }')
   assert.match(r[1], /^OperationFailure\(86\): An existing index has the same name/)
 })
 
@@ -426,6 +428,71 @@ def handle():
   assert.deepStrictEqual(r[4], [1, 171, 1])
   assert.strictEqual(r[5], 'OperationFailure(171): Index build failed: cannot index parallel arrays [y] [x]')
   assert.strictEqual(r[6], 'items.s_1_items.q_1')
+})
+
+// Why: third-round review findings: compound keys were the cross product of each field's values over the whole
+// document, so unique (a.x, a.y) on {a: [{x: 1, y: 2}, {x: 3, y: 4}]} also held (1, 4) and refused {a: [{x: 1, y: 4}]},
+// and (items.s, items.q) on {items: [{s: [1, 2], q: 3}]} was refused as parallel arrays. MongoDB pairs fields under a
+// shared array element by element and refuses (171) only two fields crossing different arrays. Lookups by the leading
+// field must still find what a scan finds ($or forces the scan).
+test('compound multikey: keys pair per shared array element; 171 only for different arrays; lookups match a scan', async () => {
+  const { trace } = await runWorld({
+    code: prelude + `
+def handle():
+    aliases.create_index([("a.x", 1), ("a.y", 1)], unique=True)
+    aliases.insert_one({"_id": 1, "code": 1, "a": [{"x": 1, "y": 2}, {"x": 3, "y": 4}]})
+    out = [aliases.insert_one({"_id": 2, "code": 2, "a": [{"x": 1, "y": 4}]}).inserted_id,
+           err(lambda: aliases.insert_one({"_id": 3, "code": 3, "a": [{"x": 3, "y": 4}]}))]
+    orders.create_index([("items.s", 1), ("items.q", 1)], unique=True)
+    out.append(orders.insert_one({"_id": 10, "items": [{"s": [1, 2], "q": 3}]}).inserted_id)
+    out.append(err(lambda: orders.insert_one({"_id": 11, "items": [{"s": [2], "q": 3}]})))
+    out.append(orders.insert_one({"_id": 12, "items": [{"s": [2], "q": 4}]}).inserted_id)
+    out.append(err(lambda: orders.insert_one({"_id": 13, "items": [{"s": [5, 6], "q": [7, 8]}]})))
+    orders.create_index([("a", 1), ("b", 1)])
+    out.append(err(lambda: orders.insert_one({"_id": 14, "a": [1], "b": [2]})))
+    qs = [(aliases, {"a.x": 1}), (aliases, {"a.x": 1, "a.y": 4}), (aliases, {"a.x": 3, "a.y": 2}),
+          (orders, {"items.s": 2}), (orders, {"items.s": 1, "items.q": 3})]
+    out.append([sorted(d["_id"] for d in c.find(q)) for c, q in qs])
+    out.append([sorted(d["_id"] for d in c.find({"$or": [q]})) for c, q in qs])
+    return out
+`, parts: [db()],
+  })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  const r = trace.response
+  assert.strictEqual(r[0], 2)
+  assert.match(r[1], /^DuplicateKeyError\(11000\): .*index: a\.x_1_a\.y_1 dup key: \{ a\.x: 3, a\.y: 4 \}/)
+  assert.strictEqual(r[2], 10)
+  assert.match(r[3], /^DuplicateKeyError\(11000\): .*dup key: \{ items\.s: 2, items\.q: 3 \}/)
+  assert.strictEqual(r[4], 12)
+  assert.strictEqual(r[5], 'WriteError(171): cannot index parallel arrays [q] [s]')
+  assert.strictEqual(r[6], 'WriteError(171): cannot index parallel arrays [b] [a]')
+  assert.deepStrictEqual(r[7], [[1, 2], [1, 2], [1], [10, 12], [10]])
+  assert.deepStrictEqual(r[8], r[7])
+  const plans = trace.hops.filter((h) => h.operation === 'find').map((h) => h.detail.plan)
+  assert.deepStrictEqual(plans.slice(0, 5), ['IXSCAN a.x_1_a.y_1', 'IXSCAN a.x_1_a.y_1', 'IXSCAN a.x_1_a.y_1',
+    'IXSCAN items.s_1_items.q_1', 'IXSCAN items.s_1_items.q_1'])
+})
+
+// Why: third-round review finding: an unordered insert_many stopped at an oversized document. With ordered=False every
+// other document is still tried (written, or collected as a write error), DocumentTooLarge is raised at the end (the
+// client-side error wins over the BulkWriteError) and the duplicate is still counted; ordered still stops at it.
+test('insert_many unordered: an oversized document does not abort the batch; DocumentTooLarge is raised last', async () => {
+  const { trace, result } = await runWorld({
+    code: prelude + `
+def handle():
+    big = {"_id": "big", "pad": "x" * (1024 * 1024)}
+    out = [err(lambda: orders.insert_many([{"_id": "u1"}, big, {"_id": "u1"}, {"_id": "u2"}], ordered=False)),
+           err(lambda: orders.insert_many([{"_id": "v1"}, big, {"_id": "v2"}], ordered=False)),
+           err(lambda: orders.insert_many([{"_id": "w1"}, big, {"_id": "w2"}]))]
+    out.append(sorted(d["_id"] for d in orders.find()))
+    return out
+`, parts: [db()],
+  })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  const r = trace.response
+  for (const m of r.slice(0, 3)) assert.match(m, /^DocumentTooLarge: BSON document too large/)
+  assert.deepStrictEqual(r[3], ['u1', 'u2', 'v1', 'v2', 'w1'])
+  assert.strictEqual(result.part_stats.orders_db.duplicate_key_errors, 1)
 })
 
 // ---- values -----------------------------------------------------------------------------------------------------

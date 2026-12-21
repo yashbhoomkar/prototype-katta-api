@@ -4,8 +4,6 @@ Why its own file: reading and checking the file (every refusal at its line) happ
 structures are shared by the file, by `create_index` and by the request path in docs.py.
 """
 
-import itertools
-
 from .base import PartConfigError, config_line
 from .docs_bson import hkey
 
@@ -59,6 +57,74 @@ def field_values(doc, field):
     return index_values(doc, field)[0]
 
 
+_MISSING = object()
+
+
+# Why one walk for every field together, as MongoDB's key generator does: fields that reach the same array are
+#   expanded together, element by element, so (a.x, a.y) on a: [{x, y}, ...] gives the pairs (x_i, y_i), never the
+#   cross product over the whole document; only two fields crossing DIFFERENT arrays at once is "parallel arrays"
+#   (171). (items.s, items.q) on {items: [{s: [1, 2], q: 3}]} share `items`, and inside its element only `s` is an
+#   array, so the keys are (1, 3) and (2, 3). The key count is therefore what MongoDB itself stores, no product larger.
+#   Why first_keys still uses field_values: lookups need every value `matches` compares (values_at's fan-out); a
+#   lookup is a superset that `matches` filters, so the compound pairing is used only for uniqueness and 171.
+def compound_keys(fields, doc):
+    """The key tuples a compound index on `fields` files `doc` under; raises ParallelArrays for 171."""
+    out = []
+    _compound_walk([("p", doc, f.split("."), 0) for f in fields], out)
+    return out
+
+
+# Why: the recursion behind compound_keys. Each state is ("v", value) once resolved or ("p", root, segs, i) while the
+#   path is still being followed from `root`; all pending states share one root (the document or one array element).
+def _compound_walk(states, out):
+    resolved, hits = list(states), {}
+    for n, st in enumerate(states):
+        if st[0] == "v":
+            continue
+        _, cur, segs, i = st
+        while i < len(segs):
+            if type(cur) is dict:
+                cur = cur.get(segs[i], _MISSING)
+            elif type(cur) is list and segs[i].isdigit():
+                # Why positional, not expanded: a numeric segment on an array names one element (a.0.x).
+                cur = cur[int(segs[i])] if int(segs[i]) < len(cur) else _MISSING
+            else:
+                break
+            if cur is _MISSING:
+                break
+            i += 1
+        if cur is _MISSING or (i < len(segs) and type(cur) is not list):
+            resolved[n] = ("v", None)
+        elif type(cur) is list:
+            hits.setdefault(tuple(segs[:i]), []).append((n, cur, segs, i))
+        else:
+            resolved[n] = ("v", cur)
+    if not hits:
+        out.append(tuple(st[1] for st in resolved))
+        return
+    if len(hits) > 1:
+        (pa, _), (pb, _) = list(hits.items())[:2]
+        raise ParallelArrays(f"cannot index parallel arrays [{pb[-1]}] [{pa[-1]}]")
+    group = next(iter(hits.values()))
+    arr = group[0][1]
+    if not arr:
+        # Why: an empty array at the end of a path is the one key []; one in the middle leaves the field missing (null).
+        for n, _, segs, i in group:
+            resolved[n] = ("v", [] if i == len(segs) else None)
+        _compound_walk(resolved, out)
+        return
+    for el in arr:
+        nxt = list(resolved)
+        for n, _, segs, i in group:
+            if i == len(segs):
+                nxt[n] = ("v", el)   # Why whole: an array inside a leaf array is one key, not expanded again
+            elif type(el) is dict:
+                nxt[n] = ("p", el, segs, i)
+            else:
+                nxt[n] = ("v", None)  # Why null: this element has no sub-document to follow the path into
+        _compound_walk(nxt, out)
+
+
 class Index:
     """One index: its fields and direction, and the maps that answer lookups without a scan.
 
@@ -86,24 +152,24 @@ class Index:
 
     # Why refused: MongoDB cannot key a compound index on two different arrays of one document ("cannot index parallel
     #   arrays", 171) rather than filing their cross product; fields under one shared array (a.x, a.y) are allowed.
+    #   The refusal comes from the same walk that builds the keys, so the check and the keys can never disagree.
     def check_parallel(self, doc):
         """Raise ParallelArrays when two fields of this compound index cross different arrays in `doc`."""
-        if len(self.fields) < 2:
-            return
-        hit = [(f, frozenset(index_values(doc, f)[1])) for f, _ in self.fields]
-        hit = [(f, a) for f, a in hit if a]
-        if len({a for _, a in hit}) > 1:
-            names = [f.rsplit(".", 1)[-1] for f, _ in hit[:2]]
-            raise ParallelArrays(f"cannot index parallel arrays [{names[1]}] [{names[0]}]")
+        if len(self.fields) > 1:
+            compound_keys([f for f, _ in self.fields], doc)
 
-    # Why one key per combination: a multikey unique index collides when two documents share any one element value
-    #   (MongoDB), not only when their whole arrays are equal; a missing field counts as null, so two without it collide.
-    #   check_parallel runs first, so only fields under one shared array can multiply here.
+    # Why one key per combination: a multikey unique index collides when two documents share any one key (MongoDB),
+    #   not only when their whole arrays are equal; a missing field counts as null, so two without it collide.
+    #   Why compound_keys for two fields or more: MongoDB pairs fields under one shared array element by element
+    #   ((x_i, y_i) for (a.x, a.y)), so {a: [{x: 1, y: 2}, {x: 3, y: 4}]} and {a: [{x: 1, y: 4}]} do not collide.
     def unique_keys(self, doc):
-        """[(key tuple, value tuple)] for uniqueness: the product of every field's index keys."""
-        per_field = [field_values(doc, f) for f, _ in self.fields]
+        """[(key tuple, value tuple)] for uniqueness: the index keys MongoDB files `doc` under, deduplicated."""
+        if len(self.fields) == 1:
+            combos = [(v,) for v in field_values(doc, self.fields[0][0])]
+        else:
+            combos = compound_keys([f for f, _ in self.fields], doc)
         out = {}
-        for combo in itertools.product(*per_field):
+        for combo in combos:
             out.setdefault(tuple(hkey(v) for v in combo), combo)
         return list(out.items())
 

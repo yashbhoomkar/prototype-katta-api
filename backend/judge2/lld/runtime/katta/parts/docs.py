@@ -57,6 +57,19 @@ def _lookup_keys(v):
     return [hkey(v[0]) if v else hkey([]), hkey(v)]
 
 
+# Why the shell's spelling: MongoDB's IndexOptionsConflict (85) message prints both index specs as the server holds
+#   them ({ v: 2, key: { status: 1 }, name: "status_1", unique: true }), so a reader sees which option differs.
+def _index_shell(name, fields, unique, ttl):
+    """One index spec as MongoDB prints it in an error: v, key, name, then only the options that are set."""
+    keys = ", ".join(f"{f}: {d}" for f, d in fields)
+    parts = ["v: 2", f"key: {{ {keys} }}", f'name: "{name}"']
+    if unique:
+        parts.append("unique: true")
+    if ttl is not None:
+        parts.append(f"expireAfterSeconds: {ttl}")
+    return "{ " + ", ".join(parts) + " }"
+
+
 # Why: one simulated MongoDB server (DocumentDB in the capacity file) with its collections and indexes; Failable and
 #   Stateful are the fault and test hooks
 @register("document-database")
@@ -294,7 +307,12 @@ class DocsPart(Part, Failable, Stateful):
         # Why no size pre-check: pymongo batches client-side (`_batched_op_msg_impl`): the documents before an oversized
         #   one are encoded, sent and written, and DocumentTooLarge is raised only when the encoder reaches it, so the
         #   earlier documents stay stored. _put_new checks the size first, so the oversized one stores nothing.
-        inserted, errors = [], []
+        # Why unordered goes past an oversized document and raises DocumentTooLarge last: with ordered=False one bad
+        #   document must not abort the batch, so every other document is still tried and written; the client-side
+        #   error then wins over the collected writeErrors (pymongo raises it while batching, before any
+        #   BulkWriteError could be built), but the stats count the write errors that happened all the same.
+        ordered = kw.get("ordered", True)
+        inserted, errors, too_large = [], [], None
         ctx.detail = {"collection": col.name, "inserted": 0}
         for i, doc in enumerate(kw["documents"]):
             try:
@@ -305,12 +323,22 @@ class DocsPart(Part, Failable, Stateful):
                 if isinstance(err, DuplicateKeyError):
                     entry["keyValue"] = err.details["keyValue"]
                 errors.append(entry)
-                if kw.get("ordered", True):
+                if ordered:
                     break
+            except DocumentTooLarge as err:
+                if ordered:
+                    raise
+                too_large = too_large or err
             finally:
                 ctx.detail["inserted"] = len(inserted)
         if errors:
             self._stats["duplicate_key_errors"] += sum(e["code"] == 11000 for e in errors)
+        if too_large is not None:
+            if errors:
+                # Why counted here: handle() counts OperationFailure only, and this request ends in DocumentTooLarge.
+                self._stats["errors"] += 1
+            raise too_large
+        if errors:
             raise BulkWriteError("batch op errors occurred", code=65,
                                  details={"writeErrors": errors, "writeConcernErrors": [], "nInserted": len(inserted),
                                           "nUpserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "upserted": []})
@@ -386,7 +414,9 @@ class DocsPart(Part, Failable, Stateful):
                     # Why 85, not 86: same name and keys with other options (unique, TTL) is IndexOptionsConflict;
                     #   86 (IndexKeySpecsConflict) is for the same name over different keys.
                     raise OperationFailure("An equivalent index already exists with the same name but different "
-                                           f"options. Requested index: {name}, existing index: {ix.name}", code=85)
+                                           f"options. Requested index: {_index_shell(name, fields, kw.get('unique'), kw.get('ttl'))}, "
+                                           f"existing index: {_index_shell(ix.name, ix.fields, ix.unique, ix.ttl_seconds)}",
+                                           code=85)
                 raise OperationFailure(f"An existing index has the same name as the requested index: {name}", code=86)
         # Why refused: MongoDB keeps one index per key pattern; the same keys under a second name is
         #   IndexOptionsConflict (85), not a second index.

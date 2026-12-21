@@ -394,7 +394,10 @@ def handle():
             ev.query(KeyConditionExpression=Key("user").eq("u1") & Key("ts").between(20, 20))["Count"]]
 `)
   const empty = 'ValidationException: One or more parameter values were invalid: An number set  may not be empty'
-  assert.deepStrictEqual(r.slice(0, 4), [empty, empty, false, empty])
+  // Why the prefix on the update: its empty set is in ExpressionAttributeValues, which AWS words with the key.
+  assert.deepStrictEqual(r.slice(0, 4), [empty, empty, false,
+    'ValidationException: ExpressionAttributeValues contains invalid value: One or more parameter values were invalid: ' +
+    'An number set  may not be empty for key :t'])
   for (const m of r.slice(4, 6)) {
     assert.match(m, /^ValidationException: Invalid KeyConditionExpression: The BETWEEN operator requires upper bound to be greater than or equal to lower bound; lower bound operand: AttributeValue: \{N:40\}, upper bound operand: AttributeValue: \{N:20\}$/)
   }
@@ -428,12 +431,40 @@ def handle():
   assert.ok(result.ok, JSON.stringify(result.violations))
   assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
   const r = trace.response
-  const empty = 'ValidationException: One or more parameter values were invalid: An number set  may not be empty'
+  // Why AWS's ExpressionAttributeValues wording with the key: the empty set is a placeholder value, not an item attribute.
+  const empty = 'ValidationException: ExpressionAttributeValues contains invalid value: One or more parameter values ' +
+    'were invalid: An number set  may not be empty for key :e'
   assert.deepStrictEqual(r.slice(0, 4), [empty, empty, empty, empty])
   assert.strictEqual(r[4], 'ConditionalCheckFailedException')
   assert.deepStrictEqual(r.slice(5, 7), [['x'], false])
   assert.strictEqual(r[7], 'ValidationException: Invalid KeyConditionExpression: The BETWEEN operator requires upper bound to be ' +
     'greater than or equal to lower bound; lower bound operand: AttributeValue: {B:YWJk}, upper bound operand: AttributeValue: {B:YWJj}')
+})
+
+// Why: third-round review findings: an empty frozenset is the same empty set as set() (serialize accepts both), so
+// the part's check must refuse it too, in an item and in ExpressionAttributeValues; and a value nested in a placeholder
+// (a map holding an empty set) is named by its placeholder key, as AWS does. Checked on the part's own functions
+// because the client turns a frozenset into a set before the part sees it.
+test('empty sets: frozenset is refused like set; ExpressionAttributeValues names the placeholder key', async () => {
+  const rt = await getPythonRuntime()
+  const out = rt.evalTrusted(`
+from katta.parts.kv_values import check_no_empty_sets
+from katta.parts.kv_expr import Binding
+from katta.errors import ClientError
+def msg(fn):
+    try:
+        fn()
+        return "ok"
+    except ClientError as e:
+        return e.response["Error"]["Message"]
+[msg(lambda: check_no_empty_sets({"t": frozenset()}, "PutItem")),
+ msg(lambda: check_no_empty_sets({"t": frozenset({1})}, "PutItem")),
+ msg(lambda: Binding(None, {":e": frozenset()}, "UpdateItem")),
+ msg(lambda: Binding(None, {":ok": 1, ":m": {"in": [set()]}}, "UpdateItem"))]
+`)
+  const base = 'One or more parameter values were invalid: An number set  may not be empty'
+  assert.deepStrictEqual(out, [base, 'ok', `ExpressionAttributeValues contains invalid value: ${base} for key :e`,
+    `ExpressionAttributeValues contains invalid value: ${base} for key :m`])
 })
 
 // Why: a killed table answers 503 ServiceUnavailable at once (DynamoDB is a managed endpoint), data survives a restart;

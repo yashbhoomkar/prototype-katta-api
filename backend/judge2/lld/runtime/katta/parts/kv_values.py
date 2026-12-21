@@ -144,18 +144,25 @@ def value_size(v):
 
 # Why the part refuses it, not the client: boto3 serializes an empty Python set (as NS) and sends it; DynamoDB answers
 #   ValidationException because a set may not be empty, at any depth of the item. Wording as AWS sends it.
-def check_no_empty_sets(value, op):
+# Why frozenset too: the serializer accepts both, so an empty frozenset that reaches the part is the same empty set.
+# Why `key`: in ExpressionAttributeValues AWS prefixes the message and names the placeholder (":e"); an item's
+#   attribute keeps the plain wording. "An number set" (with two spaces before "may") is AWS's own text, and an empty
+#   set is always NS because boto3 types it by its (absent) elements.
+def check_no_empty_sets(value, op, key=None):
     """Raise ValidationException when `value` (an item or any value inside it) holds an empty set."""
     t = type(value)
-    if t is set:
+    if t is set or t is frozenset:
         if not value:
-            raise validation("One or more parameter values were invalid: An number set  may not be empty", op)
+            msg = "One or more parameter values were invalid: An number set  may not be empty"
+            if key is not None:
+                msg = f"ExpressionAttributeValues contains invalid value: {msg} for key {key}"
+            raise validation(msg, op)
     elif t is dict:
         for v in value.values():
-            check_no_empty_sets(v, op)
+            check_no_empty_sets(v, op, key)
     elif t is list:
         for v in value:
-            check_no_empty_sets(v, op)
+            check_no_empty_sets(v, op, key)
 
 
 def item_size(item):

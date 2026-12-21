@@ -292,10 +292,12 @@ class Binding:
     # Why the empty-set check here: DynamoDB validates ExpressionAttributeValues before it reads the item, so an empty
     #   set (`ADD tags :e`, `DELETE tags :e`, or one only a condition uses) is ValidationException, never
     #   ConditionalCheckFailed; every request that builds a Binding gets the check before its condition runs.
+    #   Each value is checked under its own placeholder, because AWS names the key (":e") in the message.
     def __init__(self, names, values, op):
         self.names = names or {}
         self.values = values or {}
-        check_no_empty_sets(self.values, op)
+        for ref, v in (self.values.items() if isinstance(self.values, dict) else ()):
+            check_no_empty_sets(v, op, ref)
         self.used_names = set()
         self.used_values = set()
         self.op = op
