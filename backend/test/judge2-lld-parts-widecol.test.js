@@ -245,6 +245,20 @@ def handle():
   assert.match(r[4], /parameters must be a tuple or a list/)
 })
 
+// Why: review finding: an equality and a slice on one clustering column silently dropped the slice; Cassandra refuses
+// it with InvalidRequest in either order, with the wording of whichever relation came second.
+test('errors: an equality and a slice on one clustering column are refused in either order', async () => {
+  const r = await respond(`
+def handle():
+    seed()
+    q = "SELECT body FROM messages WHERE room_id = 'r1' AND "
+    return [err(lambda: s.execute(q + "sent_at = 2000 AND sent_at > 1000")),
+            err(lambda: s.execute(q + "sent_at > 1000 AND sent_at = 2000"))]
+`)
+  assert.match(r[0], /^InvalidRequest: .*sent_at cannot be restricted by more than one relation if it includes an Equal/)
+  assert.match(r[1], /^InvalidRequest: .*Column "sent_at" cannot be restricted by both an equality and an inequality relation/)
+})
+
 // Why: what is outside the subset or breaks Cassandra's query rules must fail with InvalidRequest and a message that
 // says what to do (24 section 5.2 "Refused first"); CREATE TABLE of an existing table is AlreadyExists.
 test('errors: filtering, missing keys, ALLOW FILTERING, BATCH, IN, unknown names, DDL in code, the driver class tree', async () => {

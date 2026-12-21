@@ -223,12 +223,20 @@ class WidecolPart(Part, Failable, Stateful):
                 if v is None:
                     raise CqlError(f"Invalid null value in condition for column {col}")
                 if op == "=":
+                    # Why a slice counts too: Cassandra refuses an equality next to a slice on one column (whichever
+                    #   comes first) rather than silently dropping the slice.
                     if col in eq:
                         raise CqlError(f"{col} cannot be restricted by more than one relation if it includes an Equal")
+                    if col in slices:
+                        raise CqlError(f"Column \"{col}\" cannot be restricted by both an equality and an inequality "
+                                       "relation")
                     eq[col] = v
                 elif col in table.partition:
                     raise CqlError("Only EQ and IN relation are supported on the partition key (unless you use the token() function)")
                 else:
+                    # Why: the mirror of the check above, for an equality written before the slice (Cassandra's wording).
+                    if col in eq:
+                        raise CqlError(f"{col} cannot be restricted by more than one relation if it includes an Equal")
                     slices.setdefault(col, []).append((op, v))
             else:
                 raise CqlError("Cannot execute this query as it might involve data filtering and thus may have "

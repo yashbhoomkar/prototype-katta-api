@@ -142,6 +142,22 @@ def value_size(v):
     return 0
 
 
+# Why the part refuses it, not the client: boto3 serializes an empty Python set (as NS) and sends it; DynamoDB answers
+#   ValidationException because a set may not be empty, at any depth of the item. Wording as AWS sends it.
+def check_no_empty_sets(value, op):
+    """Raise ValidationException when `value` (an item or any value inside it) holds an empty set."""
+    t = type(value)
+    if t is set:
+        if not value:
+            raise validation("One or more parameter values were invalid: An number set  may not be empty", op)
+    elif t is dict:
+        for v in value.values():
+            check_no_empty_sets(v, op)
+    elif t is list:
+        for v in value:
+            check_no_empty_sets(v, op)
+
+
 def item_size(item):
     """Bytes of a whole item: every attribute name plus its value."""
     return sum(value_size(k) + value_size(v) for k, v in item.items())

@@ -377,6 +377,30 @@ def handle():
 
 // ---- faults -----------------------------------------------------------------------------------------------------
 
+// Why: review findings: DynamoDB refuses an empty set anywhere in an item (boto3 sends it, the service answers
+// ValidationException; an update that would store one is refused too), and BETWEEN with reversed bounds in a key
+// condition is a ValidationException, not an empty result. Nothing is written by a refused put.
+test('service errors: an empty set in an item, BETWEEN with low above high in a key condition', async () => {
+  const r = await respond(`
+def handle():
+    seed_events()
+    return [code(lambda: s.put_item(Item={"session_id": "e", "tags": set()})),
+            code(lambda: s.put_item(Item={"session_id": "e", "m": {"inner": [set()]}})),
+            "Item" in s.get_item(Key={"session_id": "e"}),
+            code(lambda: s.update_item(Key={"session_id": "e"}, UpdateExpression="SET tags = :t", ExpressionAttributeValues={":t": set()})),
+            code(lambda: ev.query(KeyConditionExpression=Key("user").eq("u1") & Key("ts").between(40, 20))),
+            code(lambda: ev.query(KeyConditionExpression="#u = :u AND ts BETWEEN :a AND :b", ExpressionAttributeNames={"#u": "user"},
+                                  ExpressionAttributeValues={":u": "u1", ":a": 40, ":b": 20})),
+            ev.query(KeyConditionExpression=Key("user").eq("u1") & Key("ts").between(20, 20))["Count"]]
+`)
+  const empty = 'ValidationException: One or more parameter values were invalid: An number set  may not be empty'
+  assert.deepStrictEqual(r.slice(0, 4), [empty, empty, false, empty])
+  for (const m of r.slice(4, 6)) {
+    assert.match(m, /^ValidationException: Invalid KeyConditionExpression: The BETWEEN operator requires upper bound to be greater than or equal to lower bound; lower bound operand: AttributeValue: \{N:40\}, upper bound operand: AttributeValue: \{N:20\}$/)
+  }
+  assert.strictEqual(r[6], 1)
+})
+
 // Why: a killed table answers 503 ServiceUnavailable at once (DynamoDB is a managed endpoint), data survives a restart;
 // a slow one past botocore's 60 s read timeout raises ReadTimeoutError and the write does not happen.
 test('faults: kill gives ServiceUnavailable 503, restart keeps data; slow past 60 s gives ReadTimeoutError, not applied', async () => {

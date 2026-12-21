@@ -23,7 +23,7 @@ from .cache_eviction import LazyHeap
 from .kv_schema import KEY_TYPES, Partition, parse_tables
 from .kv_expr import Binding, ExpressionCache, evaluate, project
 from .kv_update import apply_update
-from .kv_values import MAX_ITEM_BYTES, MISSING, copy_out, dtype, item_size, validation
+from .kv_values import MAX_ITEM_BYTES, MISSING, check_no_empty_sets, copy_out, dtype, item_size, validation
 from .registry import register
 
 # Why a table of what each operation may return: DynamoDB refuses any other ReturnValues with a ValidationException.
@@ -189,6 +189,8 @@ class KvPart(Part, Failable, Stateful):
 
     def _store(self, table, pk, sk, item, op):
         """Write `item` under its key (a new item or a replacement), enforcing the 400 KB limit."""
+        # Why here: every write (put and update) stores through this one place, so no empty set reaches the table.
+        check_no_empty_sets(item, op)
         if item_size(item) > MAX_ITEM_BYTES:
             raise validation("Item size has exceeded the maximum allowed size", op)
         if table.sk is None:
@@ -272,6 +274,8 @@ class KvPart(Part, Failable, Stateful):
         item = params["Item"]
         if not isinstance(item, dict):
             raise validation("Item must be a map of attribute names to values", op)
+        # Why before the condition: DynamoDB validates the request's values first, so a bad item never reaches it.
+        check_no_empty_sets(item, op)
         pk = self._key_value(table, item, table.pk, table.pk_type, op)
         sk = None if table.sk is None else self._key_value(table, item, table.sk, table.sk_type, op)
         rv = self._return_values(params, op)
@@ -364,6 +368,13 @@ class KvPart(Part, Failable, Stateful):
             for v in (sk_test[1] if sk_test[0] == "BETWEEN" else (sk_test[1],)):
                 if type(v) is not KEY_TYPES[table.sk_type]:
                     raise validation("One or more parameter values were invalid: Condition parameter type does not match schema type", op)
+            if sk_test[0] == "BETWEEN" and sk_test[1][0] > sk_test[1][1]:
+                # Why refused, not an empty range: DynamoDB rejects reversed bounds as a malformed request, so a
+                #   reader who swapped them learns it instead of silently reading nothing.
+                lo, hi = sk_test[1]
+                raise validation("Invalid KeyConditionExpression: The BETWEEN operator requires upper bound to be "
+                                 "greater than or equal to lower bound; lower bound operand: AttributeValue: "
+                                 f"{{{table.sk_type}:{lo}}}, upper bound operand: AttributeValue: {{{table.sk_type}:{hi}}}", op)
             if sk_test[0] == "begins_with" and table.sk_type == "N":
                 raise validation("Invalid KeyConditionExpression: Incorrect operand type for operator or function; "
                                  "operator or function: begins_with, operand type: N", op)

@@ -161,6 +161,11 @@ class SearchPart(Part, Failable, Stateful):
             while tick * 1000 < done_us:
                 tick += ix.refresh_ms
             ctx.latency_us = tick * 1000 - now * 1000
+            if ctx.latency_us > self._timeout_ms * 1000:
+                # Why the same client timeout as the disabled case: a tick past the client's timeout is a wait the
+                #   client gives up on at its timeout; the write stays applied and becomes visible at that tick.
+                ctx.latency_us = self._timeout_ms * 1000
+                raise self._timeout()
         return {}
 
     # ---- operations -------------------------------------------------------------------------------------------

@@ -4,9 +4,21 @@ Why its own file: reading and checking the file (every refusal at its line) happ
 structures are shared by the file, by `create_index` and by the request path in docs.py.
 """
 
+import itertools
+
 from .base import PartConfigError, config_line
 from .docs_bson import hkey
-from .docs_query import _MISSING, get_path
+from .docs_query import values_at
+
+
+# Why shared by lookups and uniqueness: both must see the values the filter matcher sees, so an index and a scan agree.
+def field_values(doc, field):
+    """Every value `field` reaches in `doc` (Mongo's array fan-out, deduplicated), or [None] when it reaches none."""
+    vals = values_at(doc, field)
+    if not vals:
+        return [None]
+    return list({hkey(v): v for v in vals}.values())
+
 
 class Index:
     """One index: its fields and direction, and the maps that answer lookups without a scan.
@@ -27,18 +39,21 @@ class Index:
         self.by_first = {}                # hkey(first field value) -> {doc key: None}
         self.by_key = {} if unique else None   # hkey(all field values) -> doc key
 
+    # Why values_at, not get_path: a path through an array of sub-documents (items.sku) must file the document under
+    #   each element's value (a multikey index), the same values `matches` compares, or an IXSCAN on it finds nothing.
     def first_keys(self, doc):
-        """The keys a document is filed under: each element of an array (a multikey index), or null when missing."""
-        vals = get_path(doc, self.fields[0][0])
-        if vals is _MISSING:
-            return [hkey(None)]
-        if type(vals) is list and vals:
-            return list(dict.fromkeys(hkey(v) for v in vals))
-        return [hkey(vals)]
+        """The keys a document is filed under: each value the path reaches (array elements too), or null when missing."""
+        return list(dict.fromkeys(hkey(v) for v in field_values(doc, self.fields[0][0])))
 
-    def unique_key(self, doc):
-        """The whole key for uniqueness; a missing field counts as null, so two documents without it collide (Mongo)."""
-        return tuple(hkey(None) if (v := get_path(doc, f)) is _MISSING else hkey(v) for f, _ in self.fields)
+    # Why one key per combination: a multikey unique index collides when two documents share any one element value
+    #   (MongoDB), not only when their whole arrays are equal; a missing field counts as null, so two without it collide.
+    def unique_keys(self, doc):
+        """[(key tuple, value tuple)] for uniqueness: the product of every field's reachable values."""
+        per_field = [field_values(doc, f) for f, _ in self.fields]
+        out = {}
+        for combo in itertools.product(*per_field):
+            out.setdefault(tuple(hkey(v) for v in combo), combo)
+        return list(out.items())
 
     # Why: the index as {field: direction}, as the snapshot and list_indexes show it
     def spec(self):

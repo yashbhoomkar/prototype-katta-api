@@ -22,8 +22,8 @@ from ..errors import BulkWriteError, DocumentTooLarge, DuplicateKeyError, Execut
 from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
 from .cache_eviction import LazyHeap
 from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
-from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, get_path,
-                         matches, project, sort_docs, upsert_seed, values_at, _MISSING)
+from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, matches,
+                         project, sort_docs, upsert_seed, values_at)
 from .docs_schema import Collection, Index, check_fields, index_name, parse_collections
 from .registry import register
 
@@ -97,8 +97,9 @@ class DocsPart(Part, Failable, Stateful):
         ctx.latency_us = total_us
         kw = request.kwargs
         max_ms = kw.get("max_time_ms")
-        if max_ms is not None and total_us > max_ms * 1000:
+        if max_ms and total_us > max_ms * 1000:
             # Why the server's error and code 50: max_time_ms is a server-side limit; the query is stopped there.
+            # Why only a positive value: maxTimeMS 0 means no limit in MongoDB, not "fail at once".
             ctx.latency_us = max_ms * 1000
             self._stats["errors"] += 1
             raise ExecutionTimeout("operation exceeded time limit", code=50)
@@ -155,7 +156,8 @@ class DocsPart(Part, Failable, Stateful):
             for k in ix.first_keys(doc):
                 ix.by_first.setdefault(k, {})[key] = None
             if ix.unique:
-                ix.by_key[ix.unique_key(doc)] = key
+                for k, _ in ix.unique_keys(doc):
+                    ix.by_key[k] = key
 
     # Why: the mirror of _index: an emptied bucket is dropped so a lookup never sees stale keys
     def _unindex(self, col, key, doc):
@@ -167,7 +169,10 @@ class DocsPart(Part, Failable, Stateful):
                     if not bucket:
                         del ix.by_first[k]
             if ix.unique:
-                ix.by_key.pop(ix.unique_key(doc), None)
+                # Why only our own entries: a multikey document holds several keys, and none may drop another's.
+                for k, _ in ix.unique_keys(doc):
+                    if ix.by_key.get(k) == key:
+                        del ix.by_key[k]
 
     def _duplicate(self, col, key, doc, op):
         """Raise DuplicateKeyError when `doc` would break `_id` or a unique index (other than its own entry)."""
@@ -175,10 +180,11 @@ class DocsPart(Part, Failable, Stateful):
             self._raise_duplicate(col, "_id_", {"_id": doc["_id"]})
         for ix in col.indexes:
             if ix.unique:
-                holder = ix.by_key.get(ix.unique_key(doc))
-                if holder is not None and holder != key:
-                    shown = {f: (None if (v := get_path(doc, f)) is _MISSING else v) for f, _ in ix.fields}
-                    self._raise_duplicate(col, ix.name, shown)
+                # Why every combination: a multikey document collides on any one shared element value.
+                for k, vals in ix.unique_keys(doc):
+                    holder = ix.by_key.get(k)
+                    if holder is not None and holder != key:
+                        self._raise_duplicate(col, ix.name, {f: v for (f, _), v in zip(ix.fields, vals)})
 
     # Why: MongoDB's E11000 message and details, so a reader can log or parse it as at work
     def _raise_duplicate(self, col, index, key_values):
@@ -266,6 +272,10 @@ class DocsPart(Part, Failable, Stateful):
 
     # Why: insert_many: ordered stops at the first failure, unordered goes on; both report BulkWriteError
     def _insert_many(self, col, kw, ctx, op):
+        # Why every size first: pymongo raises DocumentTooLarge while encoding the batch, before anything is sent, so
+        #   one oversized document leaves the collection untouched rather than half-written.
+        for doc in kw["documents"]:
+            self._check_size(doc)
         inserted, errors = [], []
         for i, doc in enumerate(kw["documents"]):
             try:
@@ -349,14 +359,21 @@ class DocsPart(Part, Failable, Stateful):
                 if ix.fields == fields and ix.unique == bool(kw.get("unique")) and ix.ttl_seconds == kw.get("ttl"):
                     return name  # Why: creating an existing index with the same options is a no-op in MongoDB
                 raise OperationFailure(f"An existing index has the same name as the requested index: {name}", code=86)
+        # Why refused: MongoDB keeps one index per key pattern; the same keys under a second name is
+        #   IndexOptionsConflict (85), not a second index.
+        same = next((ix for ix in col.indexes if ix.fields == fields), None)
+        if same is not None:
+            raise OperationFailure(f"Index already exists with a different name: {same.name}", code=85)
         ix = Index(name, fields, bool(kw.get("unique")), kw.get("ttl"))
         if ix.unique:
             for key, doc in col.docs.items():
-                holder = ix.by_key.get(ix.unique_key(doc))
-                if holder is not None:
-                    shown = {f: (None if (v := get_path(doc, f)) is _MISSING else v) for f, _ in fields}
-                    self._raise_duplicate(col, name, shown)
-                ix.by_key[ix.unique_key(doc)] = key
+                keys = ix.unique_keys(doc)
+                for k, vals in keys:
+                    holder = ix.by_key.get(k)
+                    if holder is not None and holder != key:
+                        self._raise_duplicate(col, name, {f: v for (f, _), v in zip(fields, vals)})
+                for k, _ in keys:
+                    ix.by_key[k] = key
         col.indexes.append(ix)
         for key, doc in col.docs.items():
             for k in ix.first_keys(doc):

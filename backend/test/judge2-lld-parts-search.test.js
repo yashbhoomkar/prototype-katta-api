@@ -246,6 +246,33 @@ def manual_wait():
   assert.strictEqual(timeoutHop.end_ms - timeoutHop.start_ms, 10000)
 })
 
+// Why: review finding: wait_for with a tick beyond the client's 10 s timeout used to hold the reply for the whole
+// interval; the client gives up at its timeout (latency = timeout) as in the disabled case, and the write still
+// becomes searchable at the tick.
+test('refresh: wait_for with the next tick past the 10 s client timeout times out at 10 s; the write stays applied', async () => {
+  const slow = FILE + `  slow:
+    fields:
+      title: {type: text}
+    refresh_interval: 30s
+`
+  const code = prelude + `
+def count(index):
+    return es.search(index=index, body={"query": {"match_all": {}}})["hits"]["total"]["value"]
+def slow_wait():
+    try:
+        es.index(index="slow", id="a", body={"title": "x"}, refresh="wait_for")
+        return "replied"
+    except OpenSearchConnectionTimeout as e:
+        return [type(e).__name__, es.get(index="slow", id="a")["found"]]
+`
+  const { traces } = await runWorld({ code, parts: [store(slow)], calls: [
+    { module: 'app', function: 'slow_wait' }, { module: 'app', function: 'count', args: ['slow'], advance_ms: 30000 }] })
+  assert.deepStrictEqual(traces[0].response, ['ConnectionTimeout', true])
+  const hop = traces[0].hops.find((h) => h.operation === 'index')
+  assert.strictEqual(hop.end_ms - hop.start_ms, 10000)
+  assert.strictEqual(traces[1].response, 1)
+})
+
 // ---- queries ------------------------------------------------------------------------------------------------------
 
 // Why: each query of the subset (24 section 7.2) on the field types it applies to: match analyzes text (OR by default,

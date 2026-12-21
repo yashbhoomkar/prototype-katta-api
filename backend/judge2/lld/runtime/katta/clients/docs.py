@@ -189,6 +189,9 @@ class Cursor:
         self._option()
         if max_time_ms is not None and type(max_time_ms) is not int:
             raise TypeError("max_time_ms must be an integer or None")
+        # Why refused here: pymongo checks the value client-side; a negative limit never reaches the server.
+        if max_time_ms is not None and max_time_ms < 0:
+            raise ValueError("max_time_ms must be greater than or equal to 0")
         self._kw["max_time_ms"] = max_time_ms
         return self
 

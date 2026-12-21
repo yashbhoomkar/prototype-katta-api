@@ -315,6 +315,49 @@ def handle():
   assert.strictEqual(r[4], 'ValueError: bad sort specification')
 })
 
+// Why: review finding: an index on a path through an array of sub-documents (items.sku) filed every document under
+// null, so an IXSCAN found nothing and a unique index refused every second insert. Each element is its own key
+// (multikey), the index and a scan return the same documents, and uniqueness collides only on a shared element.
+test('multikey: an index on items.sku answers like a scan; unique collides only on a shared element value', async () => {
+  const { trace } = await runWorld({
+    code: prelude + `
+def handle():
+    orders.create_index("items.sku")
+    orders.insert_many([{"_id": 1, "items": [{"sku": "a"}, {"sku": "b"}]}, {"_id": 2, "items": [{"sku": "c"}]},
+                        {"_id": 3, "items": {"sku": "b"}}, {"_id": 4}])
+    found = [sorted(d["_id"] for d in orders.find({"items.sku": v})) for v in ("b", "c", None)]
+    scanned = [sorted(d["_id"] for d in orders.find({"$or": [{"items.sku": v}]})) for v in ("b", "c", None)]
+    aliases.create_index("lines.sku", unique=True)
+    aliases.insert_one({"_id": "x", "code": "x", "lines": [{"sku": "a"}, {"sku": "b"}]})
+    other = aliases.insert_one({"_id": "y", "code": "y", "lines": [{"sku": "c"}]}).inserted_id
+    clash = err(lambda: aliases.insert_one({"_id": "z", "code": "z", "lines": [{"sku": "d"}, {"sku": "b"}]}))
+    return [found, scanned, other, clash, aliases.count_documents({})]
+`, parts: [db()],
+  })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  const [found, scanned, other, clash, count] = trace.response
+  assert.deepStrictEqual(found, [[1, 3], [2], [4]])
+  assert.deepStrictEqual(scanned, found)
+  assert.strictEqual(other, 'y')
+  assert.match(clash, /^DuplicateKeyError\(11000\): .*index: lines\.sku_1 dup key: \{ lines\.sku: 'b' \}/)
+  assert.strictEqual(count, 2)
+  const plans = trace.hops.filter((h) => h.operation === 'find').map((h) => h.detail.plan)
+  assert.deepStrictEqual(plans.slice(0, 3), ['IXSCAN items.sku_1', 'IXSCAN items.sku_1', 'IXSCAN items.sku_1'])
+})
+
+// Why: review finding: MongoDB keeps one index per key pattern, so the same keys under another name is
+// IndexOptionsConflict (85); the same keys and name again stays a no-op.
+test('create_index: the same keys under another name fail 85; the same keys and name are a no-op', async () => {
+  const r = await respond(`
+def handle():
+    first = orders.create_index([("status", 1)])
+    return [first, orders.create_index([("status", 1)], name="status_1"),
+            err(lambda: orders.create_index([("status", 1)], name="by_status"))]
+`)
+  assert.deepStrictEqual(r.slice(0, 2), ['status_1', 'status_1'])
+  assert.strictEqual(r[2], 'OperationFailure(85): Index already exists with a different name: status_1')
+})
+
 // ---- values -----------------------------------------------------------------------------------------------------
 
 // Why: BSON's rules surface in the reader's line: dates come back naive UTC with milliseconds, a Decimal or a date
@@ -381,6 +424,25 @@ def handle():
   assert.strictEqual(r[1], 'ExecutionTimeout(50): operation exceeded time limit')
   assert.deepStrictEqual(r.slice(2, 6), [true, true, true, true])
   assert.strictEqual(r[6], false)
+})
+
+// Why: review findings: maxTimeMS 0 means no limit in MongoDB (it was failing every query at once), a negative value
+// is refused client-side with ValueError like pymongo, and insert_many checks every size before sending any, so one
+// oversized document stores nothing.
+test('max_time_ms 0 is no limit, negative is ValueError; insert_many with one oversized document stores nothing', async () => {
+  const r = await respond(`
+def handle():
+    seed()
+    big = {"_id": "big", "pad": "x" * (1024 * 1024)}
+    return [len(list(orders.find().max_time_ms(0))), len(list(orders.find({}, max_time_ms=0))),
+            err(lambda: orders.find().max_time_ms(-1)),
+            err(lambda: orders.insert_many([{"_id": "ok1"}, big, {"_id": "ok2"}])),
+            orders.count_documents({"_id": {"$in": ["ok1", "ok2", "big"]}})]
+`)
+  assert.deepStrictEqual(r.slice(0, 2), [4, 4])
+  assert.strictEqual(r[2], 'ValueError: max_time_ms must be greater than or equal to 0')
+  assert.match(r[3], /^DocumentTooLarge: BSON document too large/)
+  assert.strictEqual(r[4], 0)
 })
 
 // Why: `docs(name)` resolves a declared collection, the part itself as a Database (`db["c"]`, `db.c`), and an
