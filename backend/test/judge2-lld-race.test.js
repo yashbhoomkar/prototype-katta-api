@@ -313,3 +313,160 @@ test('explicit schedules run three requests', () => {
     assert.strictEqual(s.tables.links_db.links.length, 1)
   }
 })
+
+// ---- code review of PR 155 -----------------------------------------------------------------------------------------
+const { outsidePart } = require('./judge2LldKit')
+// Why a second, minimal outside service: the http client's calls carry an HttpRequest, the object the replay could
+// not compare before the fix.
+const PAY = `outside_service:
+  name: payments
+  base_path: /v1
+  endpoints:
+    - route: "GET /charges/{id}"
+      success: { status: 200, body: { id: string, status: string } }
+`
+const ZERO_COUNTS = { serial: 0, single: 0, double: 0, capped: false }
+
+// Why: HttpRequest has no __eq__, so comparing raw arguments called every switched schedule of an http race diverged;
+// the replay must compare what the call asked (method, path, query, headers, body), not object identity.
+test('a race whose requests call an outside service over http replays without diverging', () => {
+  const code = `
+from katta import http
+pay = http("payments")
+def create(alias, url):
+    a = pay.get("/v1/charges/" + alias, params={"u": url}, headers={"X-Trace": alias})
+    b = pay.get("/v1/charges/" + alias)
+    return [200, [a.status_code, b.status_code]]
+`
+  const result = rt.runRace({
+    seed: 3, files: { 'app.py': code }, parts: [outsidePart('payments', PAY)], latency: loadLatencyTable(),
+    requests: [{ module: 'app', function: 'create', args: ['x', 'u1'] }, { module: 'app', function: 'create', args: ['x', 'u2'] }],
+  })
+  assert.ok(result.ok, JSON.stringify(result.error))
+  assert.deepStrictEqual(byLabel(result, 'A1 B A').attempts, [2, 1], 'A was paused and replayed')
+  for (const s of result.schedules) assert.strictEqual(s.diverged, null, `${s.label}: ${JSON.stringify(s.diverged)}`)
+})
+
+// Why: the snapshot used to rebuild every dict (`dict(dict.items(d))`), which ran a reader key's __hash__ outside
+// any limit; one that raises escaped run_race. The pairs are now read without hashing.
+test('a dict key whose __hash__ raises does not break the memory snapshot', () => {
+  const code = `
+from katta import sql, UniqueViolation
+db = sql("links_db")
+class Key:
+    def __init__(self):
+        self.broken = False
+    def __hash__(self):
+        if self.broken:
+            raise ValueError("no hash now")
+        return 7
+    def __eq__(self, other):
+        return self is other
+CACHE = {}
+def warm(alias, url):
+    k = Key()
+    CACHE[k] = 1
+    k.broken = True
+    return [200, {}]
+def create(alias, url):
+    if db.execute("SELECT 1 FROM links WHERE code = %s", (alias,)).fetchone():
+        return [409, {"error": "alias_taken"}]
+    try:
+        db.execute("INSERT INTO links (code, url) VALUES (%s, %s)", (alias, url))
+    except UniqueViolation:
+        return [409, {"error": "alias_taken"}]
+    return [201, {"code": alias}]
+`
+  const result = race(code, { setup: [{ module: 'app', function: 'warm', args: ['w', 'w'] }] })
+  assert.ok(result.ok, JSON.stringify(result.error))
+  for (const s of result.schedules) assert.ok(s.matches_serial, s.label)
+})
+
+// Why: putting back a changed dict whose keys are reader objects must hash them; that runs under the request limits
+// and a loop there ends the race with an error instead of hanging it.
+test('a dict key whose __hash__ loops while memory is put back ends the race with an error', () => {
+  const code = `
+from katta import sql
+db = sql("links_db")
+class Key:
+    def __init__(self):
+        self.loop = False
+    def __hash__(self):
+        while self.loop:
+            pass
+        return 7
+    def __eq__(self, other):
+        return self is other
+CACHE = {}
+def warm(alias, url):
+    CACHE[Key()] = 1
+    return [200, {}]
+def create(alias, url):
+    db.execute("SELECT 1 FROM links WHERE code = %s", (alias,))
+    CACHE[alias] = url
+    for k in list(CACHE):
+        if not isinstance(k, str):
+            k.loop = True
+    db.execute("INSERT INTO links (code, url) VALUES (%s, %s) ON CONFLICT (code) DO NOTHING", (alias, url))
+    return [201, {"code": alias}]
+`
+  const result = race(code, { setup: [{ module: 'app', function: 'warm', args: ['w', 'w'] }] })
+  assert.strictEqual(result.ok, false)
+  assert.match(result.error, /TimeLimitExceeded/)
+  assert.deepStrictEqual(result.counts, ZERO_COUNTS)
+})
+
+// Why: a replay that used every record and then returned without reaching the call it was paused at (here an
+// in-memory check B changed) used to pass as a real answer; it must be reported as diverged.
+test('a replay that returns before the call it was paused at is reported as diverged', () => {
+  const code = `
+from katta import sql
+db = sql("links_db")
+TAKEN = set()
+def create(alias, url):
+    db.execute("SELECT 1 FROM links WHERE code = %s", (alias,))
+    if alias in TAKEN:
+        return [409, {"error": "alias_taken"}]
+    db.execute("INSERT INTO links (code, url) VALUES (%s, %s) ON CONFLICT (code) DO NOTHING", (alias, url))
+    TAKEN.add(alias)
+    return [201, {"code": alias}]
+`
+  const s = byLabel(race(code), 'A1 B A')
+  assert.strictEqual(s.diverged.request, 0)
+  assert.match(s.diverged.message, /without reaching call #2/)
+})
+
+// Why: a part call in a module's top-level code is set-up; recorded as the importing request's call it made correct
+// code diverge (the module stays imported, so a replay never repeats it) and added switch points.
+test('a part call made while a module is imported is not a request call', () => {
+  const code = CHECK_INSERT_CATCH.replace('db = sql("links_db")\n',
+    'db = sql("links_db")\nWARM = db.execute("SELECT count(*) FROM links").fetchone()[0]\n')
+  const result = race(code)
+  assert.ok(result.ok, JSON.stringify(result.error))
+  assert.deepStrictEqual(result.schedules.map((s) => s.label), ['A B', 'B A', 'A1 B A', 'B1 A B', 'A1 B1 A B', 'B1 A1 B A'])
+  for (const s of result.schedules) {
+    assert.strictEqual(s.diverged, null, `${s.label}: ${JSON.stringify(s.diverged)}`)
+    assert.ok(s.matches_serial, s.label)
+    assert.ok(!s.traces.some((t) => t.hops.some((h) => h.operation === 'SELECT' && h.detail && /count/.test(JSON.stringify(h.detail)))))
+  }
+})
+
+// Why: every answer carries `counts`, and bad input is refused up front instead of failing inside a schedule.
+test('early refusals carry zero counts, and bad input is refused with an error', () => {
+  const refused = (extra, requests) => {
+    const r = race(CHECK_INSERT_CATCH, { extra, requests })
+    assert.strictEqual(r.ok, false)
+    assert.deepStrictEqual(r.counts, ZERO_COUNTS)
+    assert.deepStrictEqual(r.schedules, [])
+    return r.error
+  }
+  const one = { module: 'app', function: 'create', args: ['sale', 'https://a.example'] }
+  assert.match(refused({ max_single: null }), /max_single/)
+  assert.match(refused({ max_double: -1 }), /max_double/)
+  assert.match(refused({ schedules: [[[5, 1]]] }), /out of range/)
+  assert.match(refused({ schedules: [[[0, -2]]] }), /live calls/)
+  assert.match(refused({}, Array(27).fill(one)), /at most 26/)
+  assert.match(refused({}, [one, one, one]), /explicit `schedules`/)
+  const bad = race('def create(alias, url):\n    try:\n        return 1\n    except:\n        return 2\n')
+  assert.deepStrictEqual(bad.counts, ZERO_COUNTS)
+})

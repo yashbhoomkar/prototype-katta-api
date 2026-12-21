@@ -187,14 +187,23 @@ class World:
     def call_part(self, name, op, args=(), kwargs=None):
         """The one path from a reader's client to a part: open a hop, run the part, advance the clock, close the hop."""
         if self.race_hook is not None and self._call_depth == 0:
+            if self.sandbox.loading:
+                # Why (code review of PR 155): a call made by a module's import-time code (`WARM = db.execute(...)`)
+                # is set-up, not the request's: it is neither recorded nor a switch point, it goes straight to the
+                # part, and it shows in no request's trace (as import lines do not; see _LoadTrace). The memory
+                # snapshot keeps such a module imported, so the call runs once whatever the schedule.
+                return self.live_call(name, op, args, kwargs, traced=False)
             return self.race_hook.call(name, op, args, kwargs)
         return self.live_call(name, op, args, kwargs)
 
-    def live_call(self, name, op, args=(), kwargs=None):
-        """call_part without the race hook: the part really runs. Why public: the race hook ends here for a live call."""
+    def live_call(self, name, op, args=(), kwargs=None, traced=True):
+        """call_part without the race hook: the part really runs. Why public: the race hook ends here for a live call.
+
+        Why `traced`: an import-time call under the race runner belongs to no request's trace (see call_part).
+        """
         part = self._parts[name]
         ctx = CallContext(self.clock, self.rand)
-        if self._trace is not None:
+        if traced and self._trace is not None:
             scope = self._trace.hop(name, part.copy, op)
         else:  # a call outside a request (nothing records it): same path, no trace
             scope = contextlib.nullcontext(Hop(name, part.copy, op, self.clock.now_ms))
