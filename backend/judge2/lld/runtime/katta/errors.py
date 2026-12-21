@@ -1,5 +1,5 @@
-"""The error classes the reader can catch: the names of psycopg, redis-py, botocore, pymongo, cassandra-driver and
-opensearch-py.
+"""The error classes the reader can catch: the names of psycopg, redis-py, botocore, pymongo, cassandra-driver,
+opensearch-py and kafka-python.
 
 Why they exist: a reader's `except UniqueViolation:` or `except redis.ConnectionError` must work in the simulated
 world exactly as it does against the real driver (plan section 5: "their errors are real too"). The class names and
@@ -433,6 +433,117 @@ class NoSuchBucket(ClientError):
     pass
 
 
+# ---- queue and pub/sub: botocore's SQS and SNS clients (24-FORMATS.md sections 8.4 and 9.4) -----------------------
+
+# Why its own class: botocore raises it when the endpoint refuses the connection (a killed queue or topic part); the
+# service never answered, so there is no error code (24 8.4 "The queue part is down").
+class EndpointConnectionError(BotoCoreError):
+    # Why endpoint_url: botocore's message names the URL it could not reach.
+    def __init__(self, endpoint_url):
+        super().__init__(f'Could not connect to the endpoint URL: "{endpoint_url}"')
+        self.endpoint_url = endpoint_url
+
+
+# Why modelled subclasses of ClientError: boto3's SQS client models these codes, so `except sqs.exceptions.OverLimit`
+# and `except ClientError` with a code check both work (24 8.4). Codes the SQS model leaves plain (InvalidParameterValue,
+# MissingParameter, UnsupportedOperation) are raised as plain ClientErrors.
+class QueueDoesNotExist(ClientError):
+    pass
+
+
+# Why: a receipt handle that this queue never issued (a typo, another queue's handle)
+class ReceiptHandleIsInvalid(ClientError):
+    pass
+
+
+# Why: change_message_visibility on a message whose visibility already ran out
+class MessageNotInflight(ClientError):
+    pass
+
+
+# Why: too many messages received and not deleted (the in-flight cap), on a short-poll receive
+class OverLimit(ClientError):
+    pass
+
+
+# Why: a body with characters SQS does not accept (control characters other than tab, newline, return)
+class InvalidMessageContents(ClientError):
+    pass
+
+
+# Why the SNS codes as modelled classes: boto3's SNS client models them (24 9.4), and readers catch them by name.
+class NotFoundException(ClientError):
+    pass
+
+
+# Why: a publish SNS refuses (empty or too long message, FIFO parameters on a standard topic or missing on a FIFO one)
+class InvalidParameterException(ClientError):
+    pass
+
+
+# Why: a message attribute SNS refuses (bad DataType, empty value)
+class InvalidParameterValueException(ClientError):
+    pass
+
+
+# ---- event stream: kafka-python (24-FORMATS.md section 10.4) ------------------------------------------------------
+
+class KafkaError(RuntimeError):
+    """kafka.errors.KafkaError: the base of every client error. `retriable` says whether a retry may succeed.
+
+    Why RuntimeError: kafka-python's base class derives from it, so `except RuntimeError` in copied code still works.
+    """
+
+    retriable = False
+    invalid_metadata = False
+
+
+# Why kept although kafka-python marks retriability with an attribute: 24 section 10.4 lists it from the source read,
+# and code that catches it must find it; the retriable errors below derive from it.
+class RetriableError(KafkaError):
+    retriable = True
+
+
+# Why: send(...).get() or a commit that did not finish in time, and a send to a topic whose metadata never came
+class KafkaTimeoutError(RetriableError):
+    pass
+
+
+# Why: the broker could not be reached
+class KafkaConnectionError(RetriableError):
+    invalid_metadata = True
+
+
+# Why: a commit after the group gave this member's partitions to another member (a rebalance)
+class CommitFailedError(KafkaError):
+    pass
+
+
+# Why: a partition with no committed offset and an auto_offset_reset that is neither earliest nor latest
+class NoOffsetForPartitionError(KafkaError):
+    pass
+
+
+# Why: a call the consumer's state does not allow (position or seek on a partition it is not assigned)
+class IllegalStateError(KafkaError):
+    pass
+
+
+# Why: a consumer or producer setting the client refuses at construction
+class KafkaConfigurationError(KafkaError):
+    pass
+
+
+# Why: a record bigger than the stream's limit; kafka-python raises it from send() before anything is sent
+class MessageSizeTooLargeError(KafkaError):
+    errno = 10
+
+
+# Why: kafka-python raises it when no broker can be reached at all; here `stream(...)` with no event stream on the canvas
+class NoBrokersAvailable(KafkaError):
+    pass
+
+
 # ---- search engine: opensearch-py (24-FORMATS.md section 7.4) ------------------------------------------------------
 
 class OpenSearchException(Exception):
@@ -546,7 +657,11 @@ PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
     AlreadyExists, OperationTimedOut, NoHostAvailable,
     NoSuchKey, NoSuchBucket,
     OpenSearchException, ImproperlyConfigured, SerializationError, TransportError, SearchConnectionError,
-    SearchConnectionTimeout, NotFoundError, ConflictError, RequestError)}
+    SearchConnectionTimeout, NotFoundError, ConflictError, RequestError,
+    EndpointConnectionError, QueueDoesNotExist, ReceiptHandleIsInvalid, MessageNotInflight, OverLimit,
+    InvalidMessageContents, NotFoundException, InvalidParameterException, InvalidParameterValueException,
+    KafkaError, RetriableError, KafkaTimeoutError, KafkaConnectionError, CommitFailedError, NoOffsetForPartitionError,
+    IllegalStateError, KafkaConfigurationError, MessageSizeTooLargeError, NoBrokersAvailable)}
 
 # Why exported under these names for the rest of the runtime: the SQL simulator raises the psycopg syntax error
 # without a name clash against Python's own.

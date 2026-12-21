@@ -1,0 +1,319 @@
+"""The CDN simulator, shaped like CloudFront (24-FORMATS.md section 17).
+
+Behaviours by path pattern (first match wins) say whether to cache, for how long (minimum, default and maximum TTL,
+with the origin's Cache-Control respected inside those bounds) and what the cache key holds (query strings, headers,
+cookies). The TTL is fixed when an object is stored and counts on the simulated clock (24 Decision 5): a later
+change of headers or settings does not touch stored objects [S229]. After expiry the CDN revalidates with the
+origin's validators (304 keeps the copy), serves a stale copy while the origin fails if the behaviour allows it, and
+remembers 4xx/5xx answers for `error_ttl_seconds` [S232]. Responses carry `X-Cache: HIT|MISS` and, on a hit, `Age`
+(24 section 17.3).
+
+The file is `<name>.yaml` (24 section 17.5):
+    cdn:
+      origin: link_server
+      behaviors:
+        - path: "/links/*"
+          cache: true
+          ttl: { min_seconds: 0, default_seconds: 60, max_seconds: 3600 }
+          respect_origin_headers: true
+          cache_key: { query_strings: none, headers: [], cookies: [] }
+          serve_stale_seconds: 0
+          error_ttl_seconds: 10
+"""
+
+import email.utils
+
+from .base import ms_to_us
+from .front import Cfg, HttpPart, compile_glob, forwarded
+from .http_types import ConnectionClosed, ConnectRefused, NoAnswer, Response, error_response
+from .registry import register
+
+# Why these statuses: what CloudFront caches by default as normal responses [S232]; 302 and 307 only with an explicit
+# lifetime from the origin (they are temporary by meaning).
+_OK_CACHEABLE = frozenset({200, 203, 300, 301, 410})
+_EXPLICIT_ONLY = frozenset({302, 307})
+# Why these: the 4xx and 5xx CloudFront caches for the error caching minimum TTL [S232].
+_ERROR_CACHEABLE = frozenset({400, 403, 404, 405, 414, 416, 500, 501, 502, 503, 504})
+# Why one year: CloudFront's own default maximum TTL; a longer file value is a typo (seconds written as ms).
+_MAX_TTL = 31_536_000
+# Why these stay: RFC 9111 4.3.4 keeps the stored Content-Length on a 304, and a Set-Cookie is never stored (one
+# viewer's cookie must not reach the next).
+_NOT_UPDATED = frozenset({"content-length", "set-cookie"})
+
+
+class Behavior:
+    """One behaviour, precompiled. Why the index: it is part of the cache key, so two behaviours never share objects."""
+
+    __slots__ = ("index", "pattern", "cache", "min", "default", "max", "respect", "qs", "headers", "cookies",
+                 "stale", "error_ttl")
+
+    # Why: fields are filled by parse_cdn
+    def __init__(self, index):
+        self.index = index
+
+
+class Entry:
+    """One stored response and the times that decide what it may still be used for."""
+
+    __slots__ = ("status", "headers", "body", "stored_ms", "expires_ms", "stale_until_ms", "etag", "last_modified")
+
+    # Why validators are copied out: revalidation needs them, and the headers are kept as the origin sent them.
+    def __init__(self, resp, now_ms, ttl_s, stale_s):
+        self.status = resp.status_code
+        self.headers = resp.headers.copy()
+        self.body = resp.body
+        self.etag = resp.headers.get("etag")
+        self.last_modified = resp.headers.get("last-modified")
+        self.refresh(now_ms, ttl_s, stale_s)
+
+    def update_headers(self, headers):
+        """Merge a 304's headers into the stored ones. Why: RFC 9111 4.3.4, the stored response's headers are
+        updated with the 304's, so a 304 without Cache-Control keeps the stored max-age, and new validators win."""
+        for k, v in headers.items():
+            if k not in _NOT_UPDATED:
+                self.headers[k] = v
+        self.etag = self.headers.get("etag")
+        self.last_modified = self.headers.get("last-modified")
+
+    # Why: a new lifetime at store or after a 304
+    def refresh(self, now_ms, ttl_s, stale_s):
+        self.stored_ms = now_ms
+        self.expires_ms = now_ms + ttl_s * 1000
+        self.stale_until_ms = self.expires_ms + stale_s * 1000
+
+
+def _cache_control(headers):
+    """Cache-Control directives as {name: value or True}. Why lowercase names: directives are case-insensitive."""
+    out = {}
+    for item in (headers.get("cache-control") or "").split(","):
+        name, eq, value = item.strip().partition("=")
+        if name:
+            out[name.lower()] = value.strip().strip('"') if eq else True
+    return out
+
+
+def _seconds(cc, name):
+    """A delta-seconds directive as an int, or None when absent or malformed (RFC 9111 ignores a malformed one)."""
+    v = cc.get(name)
+    if isinstance(v, str) and v.isdigit():
+        return int(v)
+    return None
+
+
+def parse_cdn(config, lines, check_target):
+    """(origin, behaviours) from the file, each refusal at its line. Defaults are 24 section 17.5's."""
+    top = Cfg(config, lines, (), "the CDN file", {"cdn"})
+    c = top.sub("cdn", "cdn", {"origin", "behaviors"})
+    origin = c.text("origin", required=True)
+    check_target(origin, ("cdn", "origin"))
+    out = []
+    for i, raw in enumerate(c.items("behaviors")):
+        at = ("cdn", "behaviors", i)
+        r = Cfg(raw, lines, at, f"behavior {i + 1}",
+                {"path", "cache", "ttl", "respect_origin_headers", "cache_key", "serve_stale_seconds", "error_ttl_seconds"})
+        b = Behavior(i)
+        path = r.text("path", required=True)
+        # Why a leading '/' is added: CloudFront accepts "images/*" and "/images/*" as the same pattern.
+        b.pattern = compile_glob(path if path.startswith(("/", "*")) else "/" + path)
+        b.cache = r.flag("cache", False)
+        t = r.sub("ttl", f"behavior {i + 1} ttl", {"min_seconds", "default_seconds", "max_seconds"})
+        b.min = t.int("min_seconds", 0, 0, _MAX_TTL)
+        b.default = t.int("default_seconds", 60, 0, _MAX_TTL)
+        b.max = t.int("max_seconds", max(3600, b.default), 0, _MAX_TTL)
+        # Why: CloudFront refuses a cache policy unless minimum <= default <= maximum
+        if not b.min <= b.default <= b.max:
+            raise t.error("the TTLs must satisfy min_seconds <= default_seconds <= max_seconds")
+        b.respect = r.flag("respect_origin_headers", True)
+        k = r.sub("cache_key", f"behavior {i + 1} cache_key", {"query_strings", "headers", "cookies"})
+        qs = k.get("query_strings", "none")
+        if qs not in ("none", "all") and not (isinstance(qs, list) and all(isinstance(q, str) and q for q in qs)):
+            raise k.error("query_strings must be none, all or a list of names", "query_strings")
+        b.qs = qs if isinstance(qs, str) else tuple(qs)
+        for field in ("headers", "cookies"):
+            v = k.get(field, [])
+            if not isinstance(v, list) or not all(isinstance(x, str) and x for x in v):
+                raise k.error(f"{field} must be a list of names", field)
+        b.headers = tuple(h.lower() for h in k.get("headers", []))
+        b.cookies = tuple(k.get("cookies", []))
+        b.stale = r.int("serve_stale_seconds", 0, 0, _MAX_TTL)
+        b.error_ttl = r.int("error_ttl_seconds", 10, 0, _MAX_TTL)
+        out.append(b)
+    return origin, out
+
+
+@register("cdn")
+class CdnPart(HttpPart):
+    """Kind `cdn`. Failable: killing it refuses every connection. The cache lives at the edge, so a restart keeps it."""
+
+    # Why everything is read at load: the request path is one pattern scan over a few behaviours and one dict lookup.
+    def __init__(self, name, spec, env):
+        super().__init__(name, spec, env)
+        lat = env.latency
+        lines = spec.get("lines")
+        self._edge_us = ms_to_us(lat["edge_ms"], "edge_ms")
+        self._origin_timeout_ms = lat["origin_timeout_ms"]
+        self._origin, self._behaviors = parse_cdn(spec.get("config"), lines,
+                                                  lambda t, at: self._check_target(t, lines, *at))
+        self._cache = {}      # cache key -> Entry: one dict lookup per request (owner rule: O(1) lookup)
+        self._by_path = {}    # path -> set of keys, so invalidating one path never scans the cache
+        self._stats.update({"hits": 0, "misses": 0, "stale_hits": 0, "revalidated": 0, "stored": 0,
+                            "origin_requests": 0, "invalidated": 0})
+
+    # ---- the request path ---------------------------------------------------------------------------------------
+    def serve(self, req, ctx, options):
+        ctx.latency_us = self._edge_us
+        b = next((x for x in self._behaviors if x.pattern.fullmatch(req.path)), None)
+        # Why only GET and HEAD: CloudFront caches GET and HEAD [S232]; other methods always go to the origin.
+        if b is None or not b.cache or req.method not in ("GET", "HEAD"):
+            ctx.detail = {"cache": "bypass"}
+            return self._mark(self._fetch(req, ctx)[0], "MISS")
+        now = self._clock.now_ms
+        authorized = "authorization" in req.headers
+        key = self._key(b, req)
+        entry = None if authorized else self._cache.get(key)
+        ctx.detail = {"behavior": b.index + 1}
+        if entry is not None and now < entry.expires_ms:
+            self._stats["hits"] += 1
+            ctx.detail["cache"] = "hit"
+            return self._from_entry(entry, req, now)
+        resp, failed = self._fetch(req, ctx, entry)
+        if entry is not None and resp is not None and resp.status_code == 304:
+            # Why: the origin confirmed the stored copy; it gets a new lifetime and is served (CloudFront RefreshHit).
+            entry.update_headers(resp.headers)
+            ttl = self._ttl(b, entry.status, entry.headers)
+            # Why 0 when the merged headers forbid storing: the copy is served this once and revalidated next time.
+            entry.refresh(now, ttl if ttl is not None else 0, b.stale)
+            self._stats["revalidated"] += 1
+            ctx.detail["cache"] = "revalidated"
+            return self._from_entry(entry, req, now)
+        if entry is not None and (failed or resp.status_code >= 500) and now < entry.stale_until_ms:
+            # Why: an expired copy is served while the origin fails, inside the stale window (24 17.4, [S229]).
+            self._stats["stale_hits"] += 1
+            ctx.detail["cache"] = "stale"
+            return self._from_entry(entry, req, now)
+        self._stats["misses"] += 1
+        ctx.detail["cache"] = "miss"
+        if failed or req.method == "HEAD":
+            return self._mark(resp, "MISS")
+        ttl = self._ttl(b, resp.status_code, resp.headers, authorized)
+        if ttl is None:
+            return self._mark(resp, "MISS")
+        resp = resp.copy()
+        if "set-cookie" in resp.headers:
+            # Why dropped: a cookie set for one viewer must never be replayed to the next (Front Door strips it [S239]).
+            del resp.headers["set-cookie"]
+        cc = _cache_control(resp.headers)
+        stale = max(b.stale, _seconds(cc, "stale-if-error") or 0)
+        self._store(key, req.path, Entry(resp, now, ttl, stale))
+        return self._mark(resp, "MISS")
+
+    def _fetch(self, req, ctx, entry=None):
+        """(response, failed) from the origin; a refused, broken or slow origin becomes the CDN's own 502 or 504
+        (24 section 17.4) with failed=True. Why conditional headers: a stored copy with validators is revalidated."""
+        fwd = forwarded(req, "https", 443)
+        if entry is not None and (entry.etag or entry.last_modified):
+            headers = fwd.headers.copy()
+            if entry.etag:
+                headers["If-None-Match"] = entry.etag
+            if entry.last_modified:
+                headers["If-Modified-Since"] = entry.last_modified
+            fwd = fwd.copy(headers=headers)
+        self._stats["origin_requests"] += 1
+        try:
+            return self._forward(self._origin, fwd, self._origin_timeout_ms), False
+        except NoAnswer:
+            return error_response(504, "gateway_timeout"), True
+        except (ConnectRefused, ConnectionClosed):
+            return error_response(502, "bad_gateway"), True
+
+    def _ttl(self, b, status, headers, authorized=False):
+        """Seconds to keep a response, or None to not store it: CloudFront's rules [S229, S232]."""
+        cc = _cache_control(headers)
+        explicit = _seconds(cc, "s-maxage")
+        if explicit is None:
+            explicit = _seconds(cc, "max-age")
+        if explicit is None and "expires" in headers:
+            parsed = None
+            try:
+                parsed = email.utils.parsedate_to_datetime(headers["expires"])
+            except (TypeError, ValueError, IndexError):
+                pass
+            # Why an unparsable Expires counts as already expired: RFC 9111's rule for invalid dates.
+            explicit = 0 if parsed is None else max(0, int(parsed.timestamp()) - self._clock.epoch_ms // 1000)
+        if authorized and not ("public" in cc or "s-maxage" in cc or "must-revalidate" in cc):
+            # Why: a response to an authorized request is private unless the origin says it may be shared (RFC 9111,
+            # and Front Door's documented rule [S239]).
+            return None
+        if status in _ERROR_CACHEABLE:
+            return max(b.error_ttl, explicit or 0)
+        if status not in _OK_CACHEABLE and not (status in _EXPLICIT_ONLY and explicit is not None):
+            return None
+        if not b.respect:
+            return b.default
+        if "no-store" in cc or "no-cache" in cc or "private" in cc:
+            # Why the minimum when it is above 0: CloudFront then caches for the minimum TTL anyway [S229].
+            return b.min if b.min > 0 else None
+        if explicit is None:
+            return b.default
+        return min(max(explicit, b.min), b.max)
+
+    def _key(self, b, req):
+        """The cache key: behaviour, path, and only the query strings, headers and cookies the behaviour names [S230]."""
+        if b.qs == "all":
+            qs = tuple(sorted(req.query_params.items()))
+        elif b.qs == "none":
+            qs = ()
+        else:
+            qs = tuple((k, req.query_params[k]) for k in sorted(b.qs) if k in req.query_params)
+        hdrs = tuple(req.headers.get(h) for h in b.headers)
+        cookies = ()
+        if b.cookies:
+            jar = {}
+            for item in (req.headers.get("cookie") or "").split(";"):
+                k, _, v = item.strip().partition("=")
+                jar[k] = v
+            cookies = tuple(jar.get(c) for c in b.cookies)
+        return (b.index, req.path, qs, hdrs, cookies)
+
+    # Why: keep the path index in step with the cache
+    def _store(self, key, path, entry):
+        self._cache[key] = entry
+        self._by_path.setdefault(path, set()).add(key)
+        self._stats["stored"] += 1
+
+    def _from_entry(self, entry, req, now):
+        """A stored response as a hit: its status, headers and body, plus Age and X-Cache (HEAD: no body)."""
+        resp = Response(None if req.method == "HEAD" else entry.body, entry.status, entry.headers)
+        resp.headers["Age"] = str(max(0, (now - entry.stored_ms) // 1000))
+        resp.headers["X-Cache"] = "HIT"
+        return resp
+
+    # Why: X-Cache on a copy, never on the origin's own object
+    @staticmethod
+    def _mark(resp, value):
+        out = resp.copy()
+        out.headers["X-Cache"] = value
+        return out
+
+    # ---- for tests (Decision C7: the reader cannot purge; a test may) ---------------------------------------------
+    def invalidate(self, path):
+        """Drop stored objects for `path`, or every path under a prefix ending in '*' (CloudFront's invalidation
+        paths [S231]). Returns how many objects were dropped."""
+        if path.endswith("*"):
+            prefix = path[:-1]
+            paths = [p for p in self._by_path if p.startswith(prefix)]
+        else:
+            paths = [path] if path in self._by_path else []
+        dropped = 0
+        for p in paths:
+            for key in self._by_path.pop(p):
+                if self._cache.pop(key, None) is not None:
+                    dropped += 1
+        self._stats["invalidated"] += dropped
+        return dropped
+
+    # Why: hits, misses and the stored object count
+    def stats(self):
+        out = super().stats()
+        out["objects"] = len(self._cache)
+        return out

@@ -113,9 +113,20 @@ BLOCKED_MODULES = {
 # adds the clients `sql`, `redis`, `kv`, `docs`, `cql`, `blob` and `search` and the error classes of psycopg and redis-py (errors.py); L6 adds the front-door
 # names (APIRouter, HTTPException, ...). The real runtime package is never handed out: the reader gets a facade
 # holding just these names, so `katta.clock`, `katta.world` or `katta.sandbox` cannot be reached.
-PUBLIC_CLIENTS = frozenset({"sql", "redis", "kv", "docs", "cql", "blob", "search"})
+# L4c adds `queue`, `topic` and `stream` (24 sections 8.3, 9.3, 10.3).
+PUBLIC_CLIENTS = frozenset({"sql", "redis", "kv", "docs", "cql", "blob", "search", "queue", "topic", "stream"})
 # Why helpers beside the clients: the real libraries hand the reader a few values with the client (boto3's Key and Attr
 # condition builders, bson's ObjectId, pymongo's ReturnDocument and sort directions); like the clients they are bound
 # per world by `Sandbox.bind_public`, so the static check and the facade read one list.
-PUBLIC_HELPERS = frozenset({"Key", "Attr", "ObjectId", "ReturnDocument", "ASCENDING", "DESCENDING"})
+# Why TopicPartition and OffsetAndMetadata: kafka-python's consumer takes them in seek, position and commit (24 10.3).
+PUBLIC_HELPERS = frozenset({"Key", "Attr", "ObjectId", "ReturnDocument", "ASCENDING", "DESCENDING", "TopicPartition",
+                            "OffsetAndMetadata"})
 PUBLIC_NAMES = PUBLIC_CLIENTS | PUBLIC_HELPERS | frozenset(PUBLIC_ERRORS)
+
+# Why appended (L4d): the outbound HTTP client `http` and the `httpx` namespace that holds its exception classes
+# (24-FORMATS.md 14.4, 20.3). httpx's names clash with other libraries' (ReadTimeout, RequestError, ...), so they are
+# reached as `httpx.ReadTimeout`, never as bare names at the katta door.
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"http"}
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"httpx"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"http", "httpx"}
+BLOCKED_MODULES["httpx"] = "is the network library itself; use `from katta import http, httpx` instead"

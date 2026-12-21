@@ -15,9 +15,16 @@ from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
 from .clients.search import make_search_client
 from .clients.sql import make_sql_client
+from .clients.queue import make_queue_client
+from .clients.pubsub import make_topic_client
+from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
+from .clients.http import Timeout as _HttpTimeout, make_http_client
+from .http_errors import make_httpx_namespace
+from .parts.front import Scriptable
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
-from .parts.base import CallContext, Failable, PartConfigError, PartEnv, Request, Stateful
+from .parts.base import (CallContext, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
+                         Request, Stateful, WorkSource)
 from .parts.registry import part_class
 from .rand import Rand
 from .sandbox.core import Sandbox
@@ -29,7 +36,13 @@ from .trace import Hop, Trace
 _ACTIONS = {
     "kill": (Failable, "kill"), "restart": (Failable, "restart"), "slow": (Failable, "slow"),
     "flush": (Stateful, "flush"), "snapshot": (Stateful, "snapshot"),
+    # Why these four (L4c): the duplicate-message test (L-G07) switches a queue to deliver twice, and the "deliver
+    # queued messages" step lists and takes work; none is reachable from the reader's code.
+    "deliver_twice": (Duplicating, "deliver_twice"), "deliverable": (WorkSource, "deliverable_work"),
+    "pending_push": (PushSource, "pending_push_deliveries"), "take_push": (PushSource, "take_push_deliveries"),
 }
+# Why (L4d): a test scripts an outside service's failures ("fail the next 2 calls with 503") as a world action.
+_ACTIONS["script"] = (Scriptable, "script")
 
 
 # Why one World per test: parts, clock and seed are all rebuilt, so tests never share state.
@@ -58,8 +71,15 @@ class World:
         self.sandbox.bind_public("cql", make_cql_client(self))
         self.sandbox.bind_public("blob", make_blob_client(self))
         self.sandbox.bind_public("search", make_search_client(self))
-        for helper, value in (("Key", Key), ("Attr", Attr), *docs_helpers.items()):
+        self.sandbox.bind_public("queue", make_queue_client(self))
+        self.sandbox.bind_public("topic", make_topic_client(self))
+        self.sandbox.bind_public("stream", make_stream_client(self))
+        for helper, value in (("Key", Key), ("Attr", Attr), ("TopicPartition", TopicPartition),
+                              ("OffsetAndMetadata", OffsetAndMetadata), *docs_helpers.items()):
             self.sandbox.bind_public(helper, value)
+        # Why (L4d): the outbound HTTP client and a per-world `httpx` namespace (its exceptions and Timeout).
+        self.sandbox.bind_public("http", make_http_client(self))
+        self.sandbox.bind_public("httpx", make_httpx_namespace({"Timeout": _HttpTimeout}))
 
     # Why: every line the reader prints passes here, so the cap that keeps a runaway print from flooding the response
     #   lives in one place
@@ -89,6 +109,24 @@ class World:
             except (ValueError, KeyError) as err:
                 self.part_errors.append({"file": spec.get("file") or str(name), "line": 1, "column": 0,
                                          "rule": "part", "message": str(err.args[0]) if err.args else repr(err)})
+        self._link_parts(specs)
+
+    def _link_parts(self, specs):
+        """Second phase: each part that names others (a dead-letter queue, a subscription target) resolves them now.
+
+        Why after every part exists: a file may name a part declared later on the canvas; a bad name is reported with
+        the naming file and its line, like any other file mistake.
+        """
+        files = {spec.get("name"): spec.get("file") or str(spec.get("name")) for spec in specs}
+        links = PartLinks(self._parts)
+        for name, part in self._parts.items():
+            if not isinstance(part, Linked):
+                continue
+            try:
+                part.link(links)
+            except PartConfigError as err:
+                self.part_errors.append({"file": files.get(name, name), "line": err.line, "column": 0,
+                                         "rule": "part", "message": err.message})
 
     # Why kind is checked too: sql('link_cache') is a wiring mistake and must not hand out the cache.
     def has_part(self, name, kind):

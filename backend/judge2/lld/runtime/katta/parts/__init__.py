@@ -1,3 +1,5 @@
 """The part simulators. Importing this package registers every one of them (see registry.py)."""
 
-from . import sql, cache, kv, docs, widecol, blob, search  # noqa: F401  (imported for their `@register` side effect)
+from . import sql, cache, kv, docs, widecol, blob, search, queue, pubsub, stream  # noqa: F401  (imported for their `@register` side effect)
+# Why a second line: the front parts (L4d) register here; kept apart so parallel phases merge cleanly.
+from . import server, lb, gateway, cdn, waf, dns, outside  # noqa: F401,E402

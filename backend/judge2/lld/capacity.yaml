@@ -1136,6 +1136,14 @@ kinds:
         estimate: true
         why: "Service time of an append call."
         reasoning: "A managed API call in the same region; no published figure."
+      fetch_call_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html
+        read: "2026-12-21"
+        estimate: true
+        why: "Service time of one fetch (a consumer poll that finds records waiting); the simulated poll costs this."
+        reasoning: "A fetch is a request to the same managed service as an append in the same region, so it takes the same value as append_call_ms; the page gives call-rate and size limits, not a latency."
     concurrency:
       registered_push_consumers:
         value: 20
