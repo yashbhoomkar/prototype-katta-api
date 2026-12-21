@@ -19,7 +19,7 @@ Why this file exists: the deploy is a GitHub Actions workflow, and this explains
 `api.env` holds `GOOGLE_CLIENT_ID`, `MONGODB_URI`, `SESSION_SECRET`, `FRONTEND_ORIGIN`, `SIGNIN_REQUIRED` (default 0),
 `ACCOUNTS_DB` (default `techkatta_v2`; the live prototype's users stay in techkatta_proto; they are copied over in a later migration), `NODE_ENV=production`, `PORT=5200`, `CONTENT_DIR`, `PROBLEMS_DIR`, `JUDGES_DIR`, `SOLUTIONS_DIR` and `SITE_FILE` (`.../current/articles`, `.../current/problems`, `.../current/judges`, `.../current/solutions`, `.../current/site.json`, so a rollback restores all content) and
 `RELEASE_NAME` (shown by `/health`). **One-time after the deploy that adds the solution mark:** the Accepted-marks index on `submissions` gained a last key (`solvedWithSolution`), so Mongoose builds a new `userId_1_verdict_1_problem_1_finishedAt_1_solvedWithSolution_1` beside the old `userId_1_verdict_1_problem_1_finishedAt_1`; once the API is up, drop the old one (`db.submissions.dropIndex('userId_1_verdict_1_problem_1_finishedAt_1')`), because the new one serves every read it did. The old `AI_*` settings are gone; nothing reads them. Of the old `JUDGE_*` settings only `JUDGE_WORKERS` is read again (below), and
-`JUDGE_SOCKET_DIR` is new.
+`JUDGE_SOCKET_DIR` is new. `AUTH_DISABLED` (exactly `renovate`, only in the renovate deploy's `api.env`; never in the prototype's or production's) runs signed-in-only routes as the test user `katta-test`.
 
 **Service entry.** The unit already on the server runs `node backend/src/server.js`, which no longer exists. The deploy
 writes a systemd drop-in (`prototype.conf`, with the same `sudo` it always used) that clears `ExecStart` and sets

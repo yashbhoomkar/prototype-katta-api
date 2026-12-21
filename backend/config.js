@@ -32,4 +32,11 @@ const parseTrustProxy = (value) => {
   return v
 }
 
-module.exports = { TERMS_VERSION, normaliseOrigin, parseTrustProxy }
+// AUTH_DISABLED is a per-deployment switch that makes every signed-in-only route run as one fixed test user, so the renovate deployment can be exercised
+// without Google (owner decision 2026-12-21); it is NOT a secret and has no hostname check: only deploy-renovate.yml puts it in api.env
+// WHY the exact value 'renovate' and not "any truthy value": a typo, '1', 'true' or a value copied from another deployment must leave sign-in on,
+// so the one value that turns it off names the one deployment it is meant for; production and the prototype never set it
+const AUTH_DISABLED_VALUE = 'renovate'
+const resolveAuthDisabled = (env) => env.AUTH_DISABLED === AUTH_DISABLED_VALUE
+
+module.exports = { TERMS_VERSION, normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE }

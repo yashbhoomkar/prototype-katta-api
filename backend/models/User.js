@@ -13,6 +13,9 @@ const userSchema = new mongoose.Schema({
   terms: { at: { type: Date }, version: { type: String } },
   // admin flag for later; optional with no default so ordinary users carry no role
   role: { type: String },
+  // true only for the one fixed test account that AUTH_DISABLED=renovate runs requests as (services/testUser.js); optional with no default so
+  // real users carry no such field, and a stored row says plainly that it is a test account and never a person
+  test: { type: Boolean },
 })
 
 module.exports = mongoose.model('User', userSchema)

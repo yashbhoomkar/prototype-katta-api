@@ -48,7 +48,7 @@ function peakView(steady) {
 
 // Why one builder: every path out of the judge (a drawing that does not even load, a drawing with shape errors, a full run) ends in
 // the same shape, so a screen never has to ask "which kind of result is this?"
-function buildResult({ slug, mode, testsVersion, problemVersion, tests, designErrors = [], warnings = [], peak = null }) {
+function buildResult({ slug, mode, testsVersion, problemVersion, tests, designErrors = [], warnings = [], peak = null, baseCost = null }) {
   const { verdict, stage } = verdictFor(tests)
   return {
     format: 1,
@@ -67,6 +67,9 @@ function buildResult({ slug, mode, testsVersion, problemVersion, tests, designEr
     warnings,
     parts: peak === null ? [] : peak.parts,
     endpoints: peak === null ? [] : peak.endpoints,
+    // Why a field of its own and null for a drawing that could not be read: the monthly price estimate (price/) is information only and no
+    // stage or verdict reads it; the same function gives the web meter its number
+    baseCost,
   }
 }
 
