@@ -75,6 +75,8 @@ const RUNTIME_FILES = [
   // L5: the race runner (two requests at once, by deterministic replay) and its memory snapshot
   'katta/race_memory.py',
   'katta/race.py',
+  // L8: one test's steps (sends with captures, clock moves, one at_once) in one fresh world
+  'katta/testrun.py',
   // L4d: the front parts, their HTTP types and the outbound http client
   'katta/http_errors.py',
   'katta/parts/http_types.py',

@@ -3,12 +3,12 @@
 # The reader sees only the title of a hidden test that fails (21 section 7.4).
 # Why the alias race is here and not visible: 21 section 13 row 15 allows one visible race per problem in Run, and the
 # generic race L-G10 already makes it from the two creates of visible test L-S-us-03.
-# Wording of titles: Claude's choice, the owner approves it (21 section 13, row 19).
+# Wording of titles: Claude's choice, the owner approves it (21 section 13, row 19); L-S-us-07 and 08 approved 2026-12-21.
 
 # Why a race: two marketing tools can ask for one alias in the same moment; only an atomic write in the store gives
 # one winner, and a "check, then insert" in the code lets both in (the walk-through of 23 section 4, step 7).
 - id: L-S-us-07
-  title: Two creates with one alias at once give exactly one link
+  title: "Two creates for the same alias at the same moment: only one wins, the other gets 409 alias_taken"
   why: problem.yaml says a taken alias is refused with 409 alias_taken; two creates at once must not both get it.
   kind: race
   catches: [wrong/check-then-insert, wrong/in-memory-links, wrong/alias-overwrite]
@@ -34,7 +34,7 @@
 # hold over every response, not one request; two creates on two copies then opens in the other order catch a code
 # picker whose state lives in one copy.
 - id: L-S-us-08
-  title: A code always opens the same URL
+  title: A short code always opens its own URL, from any server copy
   why: problem.yaml says a code points at one URL while its link lives and no picked code is ever given to two links.
   kind: invariant
   catches: [wrong/in-memory-links, wrong/counter-per-copy]

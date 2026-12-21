@@ -536,6 +536,9 @@ class RaceSpec:
         self.setup = req.get("setup", [])
         self.requests = req["requests"]
         self.frontdoor = req.get("frontdoor")
+        # Why (L8): a test may send more requests after the race (testrun.py, "the alias works whichever create won");
+        # they run in each schedule's world once the racing requests finished, and their results join the schedule.
+        self.after = None
 
     # Why a fresh world per schedule: schedules must not see each other's data; the seed makes each start identical.
     # Why the front door (L6 part 2): racing sends enter through main.py, built from the same description.
@@ -557,7 +560,9 @@ class RaceSpec:
             _advance(world, run, None, order)
         snapshots = world.snapshots()
         diverged = next(({"request": r.index, "message": r.diverged} for r in runs if r.diverged), None)
-        return {
+        # Why after the snapshot: `tables` and `serial_match` describe what the race itself left behind
+        after = self.after(world) if self.after is not None else {}
+        return {**after,
             "label": label(steps, len(runs)),
             "steps": [[i, t] for i, t in steps],
             "order": "".join(_LETTERS[i] for i in order),
@@ -653,12 +658,17 @@ def _input_error(req):
     return None
 
 
-def run_race(req):
-    """Every schedule of one race (see the module text); the JSON shape of entry.run_race."""
+def run_race(req, after=None):
+    """Every schedule of one race (see the module text); the JSON shape of entry.run_race.
+
+    Why `after` (L8): a callable(world) -> dict run in each schedule's world after the racing requests (RaceSpec.after);
+    its keys are added to that schedule's answer. Trusted code only (testrun.py), never the reader's.
+    """
     error = _input_error(req)
     if error is not None:
         return _refused(error)
     spec = RaceSpec(req)
+    spec.after = after
     world = spec.fresh_world()
     violations = world.part_errors + world.sandbox.check_all()
     if violations:
