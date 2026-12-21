@@ -101,18 +101,18 @@ kinds:
     service: Amazon EC2 (m6i.large, Linux, on-demand)
     source: https://aws.amazon.com/ec2/pricing/on-demand/
     read_on: "2026-12-21"
-    note: "NOT READ. The page's instance price table is drawn by script and its text holds no m6i.large price (the EC2 pricing page and the m6i page were also tried)."
+    note: "m6i.large, Linux, On-Demand hourly rate. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: null }
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.096 }
 
   worker:
     canvas_kind: worker
     service: Amazon EC2 (m6i.large, Linux, on-demand)
     source: https://aws.amazon.com/ec2/pricing/on-demand/
     read_on: "2026-12-21"
-    note: "NOT READ, the same instance as the server kind; see there."
+    note: "The same instance and price as the server kind. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: null }
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.096 }
 
   scheduler:
     canvas_kind: scheduler
@@ -138,10 +138,10 @@ kinds:
     service: Amazon RDS for PostgreSQL (db.m7g.large, single-AZ, gp3 storage)
     source: https://aws.amazon.com/rds/postgresql/pricing/
     read_on: "2026-12-21"
-    note: "NOT READ. The page's single-AZ price tables are collapsed and drawn by script. Its only text prices are for other things (a db.r5.large Extended Support example at $0.200 an hour; a dedicated log volume at $0.125 per GiB), so neither is used."
+    note: "db.m7g.large, Single-AZ, Standard Instances table; General Purpose gp3 storage, Single-AZ. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: instance_hours, bill: unit_hour, unit: "instance-hour (a primary or a read replica)", usd: null }
-      - { id: storage, bill: gb_month, copies: units, unit: "GB-month of gp3 storage per instance", usd: null }
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour (a primary or a read replica)", usd: 0.168 }
+      - { id: storage, bill: gb_month, copies: units, unit: "GB-month of gp3 storage per instance", usd: 0.115 }
 
   key_value_store:
     canvas_kind: key-value-store
@@ -159,9 +159,9 @@ kinds:
     service: Amazon DocumentDB (instance-based cluster, db.r6g.large)
     source: https://aws.amazon.com/documentdb/pricing/
     read_on: "2026-12-21"
-    note: "The instance price is NOT READ (the page's only instance price is a db.r5.large example at $0.277 an hour, another type). Storage and I/O are read from the page's example for us-east-1."
+    note: "db.r6g.large, Provisioned On-Demand, Amazon DocumentDB Standard column (not I/O-Optimized). Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list. Storage and I/O are read from the page's example for us-east-1."
     lines:
-      - { id: instance_hours, bill: unit_hour, unit: "instance-hour (a primary or a replica)", usd: null }
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour (a primary or a replica)", usd: 0.263 }
       - { id: storage, bill: gb_month, copies: once, unit: "GB-month (the cluster volume is shared by its instances)", usd: 0.10 }
       - { id: io, bill: not_counted, unit: "million I/O requests", usd: 0.20, why: "I/O requests are 8 KB pages the engine touches, not the application's reads and writes" }
 
@@ -170,38 +170,38 @@ kinds:
     service: Amazon Keyspaces (for Apache Cassandra), on-demand
     source: https://aws.amazon.com/keyspaces/pricing/
     read_on: "2026-12-21"
-    note: "NOT READ. The page describes the charges but its text holds no dollar price for writes, reads or storage."
+    note: "On-demand capacity mode (Metering and regional pricing) and the Storage section. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: writes, bill: ops, ops: [write], per_ops: 1000000, unit: "million write request units", usd: null }
-      - { id: reads, bill: ops, ops: [read], per_ops: 1000000, unit: "million read request units", usd: null }
-      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: null }
+      - { id: writes, bill: ops, ops: [write], per_ops: 1000000, unit: "million write request units", usd: 0.625 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 1000000, unit: "million read request units", usd: 0.125 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.25 }
 
   cache:
     canvas_kind: cache
     service: Amazon ElastiCache (Valkey, cache.m7g.large node)
     source: https://aws.amazon.com/elasticache/pricing/
     read_on: "2026-12-21"
-    note: "NOT READ. The page's on-demand table is empty in its text. Its examples price other node types (cache.r7g.large at $0.1752 an hour in us-east-1) that are not the unit capacity.yaml counts, so they are not used."
+    note: "Valkey, on-demand, Standard cache nodes table, cache.m7g.large. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: null }
+      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: 0.1264 }
 
   queue:
     canvas_kind: queue
     service: Amazon SQS (standard queue)
     source: https://aws.amazon.com/sqs/pricing/
     read_on: "2026-12-21"
-    note: "NOT READ. The page's request price table is not in its text (only the free 1 million requests a month); a figure seen in other AWS pages is not the pricing page, so it is not used."
+    note: "Standard queues, the 1 million to 100 billion requests a month tier (the first 1 million a month are free). Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: requests, bill: ops, per_ops: 1000000, unit: "million requests", usd: null }
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million requests", usd: 0.40 }
 
   pubsub:
     canvas_kind: pubsub
     service: Amazon SNS (standard topic)
     source: https://aws.amazon.com/sns/pricing/
     read_on: "2026-12-21"
-    note: "NOT READ. The page says standard topics are priced by API requests (a 64 KB chunk is one request) but its text holds no dollar price."
+    note: "Standard topics, API requests after the first free 1 million a month. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: requests, bill: ops, per_ops: 1000000, unit: "million API requests", usd: null }
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million API requests", usd: 0.50 }
 
   event_stream:
     canvas_kind: event-stream
@@ -218,20 +218,20 @@ kinds:
     service: Amazon S3 (Standard)
     source: https://aws.amazon.com/s3/pricing/
     read_on: "2026-12-21"
-    note: "NOT READ. The page's Standard storage and request tables are not in its text; the only S3 Standard figure there ($0.0004 per 1,000 GET requests, in an Object Lambda example) is one line of a row that cannot be priced alone."
+    note: "S3 Standard, the first 50 TB a month tier; Requests and data retrievals table. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
     lines:
-      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: null }
-      - { id: writes, bill: ops, ops: [write], per_ops: 1000, unit: "1,000 PUT, COPY, POST and LIST requests", usd: null }
-      - { id: reads, bill: ops, ops: [read], per_ops: 1000, unit: "1,000 GET and other requests", usd: null }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.023 }
+      - { id: writes, bill: ops, ops: [write], per_ops: 1000, unit: "1,000 PUT, COPY, POST and LIST requests", usd: 0.005 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 1000, unit: "1,000 GET and other requests", usd: 0.0004 }
 
   search:
     canvas_kind: search-engine
     service: Amazon OpenSearch Service (r7g.large.search data node)
     source: https://aws.amazon.com/opensearch-service/pricing/
     read_on: "2026-12-21"
-    note: "The instance price is NOT READ (the page's table did not load; its example prices an r8g.large.search, another type). The EBS gp3 price is read from the page's example for us-east-1."
+    note: "r7g.large.search, On-Demand Instance pricing, Memory Optimized. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list. The EBS gp3 price is read from the page's example for us-east-1."
     lines:
-      - { id: node_hours, bill: unit_hour, unit: "data node-hour", usd: null }
+      - { id: node_hours, bill: unit_hour, unit: "data node-hour", usd: 0.178 }
       - { id: ebs_storage, bill: not_counted, unit: "GB-month of EBS gp3", usd: 0.122, why: "the size of the disk on each node is the reader's choice and the drawing does not give it" }
 
   # Why rows for these two: the judge knows them though capacity.yaml does not. A client is a caller drawn outside the system, and an

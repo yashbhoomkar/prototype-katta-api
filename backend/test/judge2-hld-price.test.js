@@ -245,6 +245,12 @@ for (const name of CORRECT) {
     assert.ok(result.baseCost.total > 0)
     assert.equal(result.baseCost.total, meter.total)
     assert.deepEqual(result.baseCost, meter)
+    // the web meter prices with GET /v1/hld/prices, which serves the table as JSON: the JSON copy must give the same number,
+    // so nothing in the table (a Map, a frozen object, a number format) is lost on the way to the browser
+    const served = JSON.parse(JSON.stringify(real))
+    const spec = await realProblem()
+    const d = await realDesign(`correct/${name}`)
+    assert.deepEqual(priceDesign({ design: d, costs: computeCosts(spec, d, computePaths(spec, d)), spec }, served), result.baseCost)
     // the browser's Run gives the same number as the server's
     const inputs = {
       problemYaml: fs.readFileSync(path.join(ROOT, 'problem.yaml'), 'utf8'),
