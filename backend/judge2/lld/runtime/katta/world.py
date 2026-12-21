@@ -62,6 +62,11 @@ class World:
         self._carry_us = 0
         self._parts = {}
         self.part_errors = []
+        # Why a hook and a depth (L5): the race runner (race.py) must see every call a racing request makes to a part,
+        # to pause it there or answer it from its record; only calls made by the request itself (depth 0) are switch
+        # points, since a call made inside a part (a server running another handler) belongs to that part's step.
+        self.race_hook = None
+        self._call_depth = 0
         self._build_parts(parts, latency or {})
         self.sandbox.bind_public("sql", make_sql_client(self))
         self.sandbox.bind_public("redis", make_redis_client(self))
@@ -138,6 +143,10 @@ class World:
     def parts_of_kind(self, kind):
         return [(name, part) for name, part in self._parts.items() if part.kind == kind]
 
+    # Why (L5): a race schedule ends with every data part's contents, to compare against the one-at-a-time orders.
+    def snapshots(self):
+        return {name: part.snapshot() for name, part in self._parts.items() if isinstance(part, Stateful)}
+
     # Why a dict by name: the meter and the result screen read every part's counters together.
     def part_stats(self):
         return {name: part.stats() for name, part in self._parts.items()}
@@ -161,18 +170,49 @@ class World:
         if ms:
             self.clock.advance(ms)
 
+    # Why: the race runner saves and sets the time a replayed request sees, carry included, so times stay exact.
+    def time_state(self):
+        return (self.clock.now_ms, self._carry_us)
+
+    def restore_time(self, state):
+        """Set the clock and the sub-millisecond carry; only the race runner calls this (see Clock.restore)."""
+        self.clock.restore(state[0])
+        self._carry_us = state[1]
+
+    # Why: the race runner copies a recorded call's hops into the trace of the request that is running now.
+    @property
+    def current_trace(self):
+        return self._trace
+
     def call_part(self, name, op, args=(), kwargs=None):
         """The one path from a reader's client to a part: open a hop, run the part, advance the clock, close the hop."""
+        if self.race_hook is not None and self._call_depth == 0:
+            if self.sandbox.loading:
+                # Why (code review of PR 155): a call made by a module's import-time code (`WARM = db.execute(...)`)
+                # is set-up, not the request's: it is neither recorded nor a switch point, it goes straight to the
+                # part, and it shows in no request's trace (as import lines do not; see _LoadTrace). The memory
+                # snapshot keeps such a module imported, so the call runs once whatever the schedule.
+                return self.live_call(name, op, args, kwargs, traced=False)
+            return self.race_hook.call(name, op, args, kwargs)
+        return self.live_call(name, op, args, kwargs)
+
+    def live_call(self, name, op, args=(), kwargs=None, traced=True):
+        """call_part without the race hook: the part really runs. Why public: the race hook ends here for a live call.
+
+        Why `traced`: an import-time call under the race runner belongs to no request's trace (see call_part).
+        """
         part = self._parts[name]
         ctx = CallContext(self.clock, self.rand)
-        if self._trace is not None:
+        if traced and self._trace is not None:
             scope = self._trace.hop(name, part.copy, op)
         else:  # a call outside a request (nothing records it): same path, no trace
             scope = contextlib.nullcontext(Hop(name, part.copy, op, self.clock.now_ms))
         with scope as hop:
+            self._call_depth += 1
             try:
                 return part.handle(Request(op, args, kwargs), ctx)
             finally:
+                self._call_depth -= 1
                 # Why in `finally`: a failed call still took time and still has facts (the statement that violated a
                 # constraint, its plan); the error itself keeps propagating to the reader's code.
                 self._advance_us(ctx.latency_us)
@@ -180,6 +220,27 @@ class World:
                     hop.operation = ctx.operation
                 if ctx.detail is not None:
                     hop.detail = ctx.detail
+
+    def run_calls(self, calls):
+        """Run run_world's list of calls (clock steps, actions, requests); return (traces, action_results).
+
+        Why on the world: run_world and the race runner's setup steps run the same list the same way.
+        """
+        traces, action_results = [], []
+        for call in calls:
+            if call.get("advance_ms"):
+                self.clock.advance(call["advance_ms"])
+            for act in call.get("actions", []):
+                try:
+                    result = self.perform(act["part"], act["action"], act.get("args"))
+                    action_results.append({"part": act["part"], "action": act["action"], "result": result})
+                except ValueError as err:
+                    action_results.append({"part": act["part"], "action": act["action"], "error": str(err)})
+            if "module" in call:
+                trace = self.request(call["module"], call["function"], call.get("args", []),
+                                     call.get("kwargs", {}), call.get("request_id"))
+                traces.append(trace.to_dict())
+        return traces, action_results
 
     # ---- requests -----------------------------------------------------------------------------------------------
     def request(self, module, function, args=(), kwargs=None, request_id=None):
