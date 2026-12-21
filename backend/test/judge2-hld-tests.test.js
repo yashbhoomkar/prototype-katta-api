@@ -422,3 +422,22 @@ test('chaos: a fault aimed at a client or any part the engine does not model is 
   assert.match(byId(r, 'H-S-t-07').summary, /no part "u" to try this on/)
   assert.notStrictEqual(byId(judgeDesign(await prep({ visible: [row('srvA')] }), roomy()), 'H-S-t-07').status, 'skip')
 })
+
+// ---------- vendor kinds (finding 3 of issue 143) ----------
+
+// Intent: a vendor component such as aws.rds stands for its generic block (components.json `block`), so a drawing that uses it is
+// judged exactly like the one with the block (sql-database), not refused as an unknown component (Design Error H-G00). The map
+// comes through the store, so judgeHld (Submit and Run) gets it without the caller passing anything.
+test('judgeHld: a vendor kind (aws.rds) is judged as its block, and an unknown vendor id is still refused', async () => {
+  const { judgeHld } = require('../judge2/hld')
+  const files = { 'tiny/problem.yaml': YAML.stringify(tinyProblem()), 'tiny/hld/hld.yaml': YAML.stringify(tinyHld()), 'tiny/hld/tests.visible.yaml': '[]', 'tiny/hld/tests.hidden.yaml': '[]' }
+  const judge = (doc) => judgeHld({ problem: 'tiny', design: doc, store: memoryStore(files), mode: 'submit' })
+  const block = await judge(roomy())
+  const vendor = await judge(roomy({ store: part('db', 'aws.rds', { replicas: 2 }) }))
+  assert.strictEqual(block.designErrors.length, 0)
+  assert.deepStrictEqual(vendor.designErrors, [])
+  assert.strictEqual(vendor.verdict, block.verdict)
+  assert.deepStrictEqual(vendor.tests.map((t) => [t.id, t.status]), block.tests.map((t) => [t.id, t.status]))
+  const unknown = await judge(roomy({ store: part('db', 'aws.no-such-thing', { replicas: 2 }) }))
+  assert.strictEqual(unknown.verdict, 'design_error')
+})
