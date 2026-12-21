@@ -1,0 +1,169 @@
+# The paste bin, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it: no cache, no database, no hit ratio
+# (decision of 2026-12-20: the reader sees what a request must do, the HLD judge keeps its own counts in hld/hld.yaml).
+# Source: the old statement content/problems/paste-bin.json (story, endpoints, errors and figures are kept from it).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: paste-bin
+title: Design a paste bin
+# Why easy: it is the same level as the problem it replaces (content/problems/paste-bin.json).
+difficulty: easy
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  **Uber Eats** engineers paste logs and config snippets to share in team chats. A paste is up to about **10 KB** of
+  text with a short id such as `paste.ubereats.example/Xk3p9Q`, and it never changes after it is created. (The numbers
+  and the design here are our own estimates, not Uber's.)
+
+  Design the service behind those pastes:
+  - **Engineers** create a paste and get back a short id to share. They make a few hundred a minute on a busy day.
+  - **Teammates** open a paste by its id. When an incident link goes round every team, thousands of them open pastes
+    each second, about 99 opens for every new paste, and the same pastes are opened again and again in their first day.
+
+# Why ids: the reader draws each caller on the canvas (HLD test H-G01) and endpoints name them by id.
+callers:
+  - id: teammate
+    name: Teammate's browser
+    description: Opens a paste from a link shared in a chat.
+  - id: engineer
+    name: Engineer's browser
+    description: Creates a paste and shares its id.
+
+# Why both endpoints in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is 99 % of the traffic, so it decides most of the design.
+  - title: Open a paste
+    method: GET
+    path: /pastes/{id}
+    called_by: [teammate]
+    # Why 0.99: the old statement's 4,455 opens and 45 creates out of 4,500 requests a second, 99 to 1.
+    traffic_share: 0.99
+    # Why 80 ms: the old statement's stricter figure (80 ms when an incident link goes round; 100 ms in a quiet hour).
+    target: { p99_ms: 80 }
+    request:
+      path_params:
+        # Why no pattern: the old statement only says the id is the one the create gave back; any other id is simply not found.
+        id: { type: string, min_length: 1, max_length: 32, description: The id that the create gave back }
+    response:
+      # Why 200: the old statement says every success is status 200.
+      status: 200
+      body:
+        type: object
+        fields:
+          id: { type: string, description: The id that was asked for }
+          body: { type: string, description: "The text of the paste, exactly as it was saved" }
+    errors:
+      - { status: 404, code: not_found, when: no paste was ever made with this id }
+    examples:
+      - name: a paste that exists
+        request: { path: { id: Xk3p9Q } }
+        response: { status: 200, body: { id: Xk3p9Q, body: "ERROR 503 from payments at 19:42\n  retry=3" } }
+      - name: an id that was never made
+        request: { path: { id: zzzz99 } }
+        response: { status: 404, body: { error: not_found } }
+    # Why true: opening a paste changes nothing, so a retry gives the same answer.
+    safe_to_retry: true
+    rules:
+      - The text comes back exactly as it was saved, spaces, tabs, blank lines and non-English letters included.
+      - If a copy kept for speed cannot answer, the paste must still open.
+    # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
+    work_per_request:
+      - One lookup of the paste by its id.
+
+  - title: Create a paste
+    method: POST
+    path: /pastes
+    called_by: [engineer]
+    traffic_share: 0.01
+    # Why 200 ms: the old statement gives no figure for a create; 200 ms is the same as the URL shortener's create.
+    target: { p99_ms: 200 }
+    request:
+      body:
+        type: object
+        fields:
+          # Why 1 to 10,000: the old statement's limits; a text of only spaces is a paste, the empty string is not.
+          body: { type: string, min_length: 1, max_length: 10000, description: "The text to save: 1 to 10,000 characters, kept exactly as written" }
+    response:
+      # Why 200: the old statement says every success is status 200.
+      status: 200
+      body:
+        type: object
+        fields:
+          id: { type: string, description: The short id of the new paste; no two pastes ever get the same id }
+    errors:
+      - { status: 400, code: empty_body, when: the body is the empty string; nothing is stored }
+      - { status: 413, code: too_large, when: "the body is longer than 10,000 characters; nothing is stored (exactly 10,000 is saved)" }
+    examples:
+      - name: a log snippet
+        request: { body: { body: "ERROR 503 from payments at 19:42\n  retry=3" } }
+        response: { status: 200, body: { id: Xk3p9Q } }
+      - name: a text of only spaces is still a paste
+        request: { body: { body: "   " } }
+        response: { status: 200, body: { id: a7Rt2m } }
+    # Why false: a retried create makes a second paste with a new id, so a retry is not harmless (the old statement has no
+    # retry promise; a second paste breaks no rule because each paste is new and never changes).
+    safe_to_retry: false
+    rules:
+      - No id is ever given to two pastes, even when two servers create a paste at the same moment.
+      - A text that is empty or longer than 10,000 characters is refused and nothing is stored.
+      - A paste that was created is never lost, even if one machine or one whole zone is lost, or a copy kept for speed is emptied.
+    work_per_request:
+      - Check the size of the text before anything is kept.
+      - Give the paste an id that no other paste has.
+      - Keep the paste so that it survives the loss of any one machine or zone.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom); each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Why 4,500: the old statement's peak, about 4,455 opens and 45 creates a second.
+  peak_rps: 4500
+  note: When an incident link goes round every team. About 99 of every 100 requests open a paste.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: paste
+      # Why 10,000: a paste is up to 10,000 characters, about 10 KB (the old statement); the id is a few bytes more.
+      record_bytes: 10000
+      # Why 5 crore: the old statement's pastes in total (about 500 GB).
+      initial_records: 50000000
+      # Claude's choice, owner to confirm: 2 lakh new pastes a day on average (a few hundred a minute at busy times,
+      # far fewer at night); the old statement gave no growth.
+      growth_per_day: 200000
+      note: An id and its text, which never changes.
+
+# Why: the hot-key tests need to know how uneven the opens are.
+key_skew:
+  # Why these numbers: the old statement says 10 lakh hot pastes out of 5 crore (2 %) are opened again and again in their
+  # first day; "most opens" is written as 90 %. Claude's choice, owner to confirm.
+  top_fraction: 0.02
+  top_share: 0.9
+  note: An incident paste is opened by every team in the same hour.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm. 64 server copies per part: one copy does about 200 requests a second
+# (capacity.yaml) and rush hour is 3 x the peak (13,500 a second needs 68 copies in all), so even two server groups
+# fit well under 64 each; the correct drawings use at most 40 in one part.
+caps:
+  copies: 64
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 16
+  shards: 8
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A paste never changes after it is created, and its id always opens the same text.
+  # Why a day: the old statement lets an opened paste be up to a day old; since nothing changes, an old copy is never wrong.
+  - Any copy kept for speed may keep a paste for at most one day.

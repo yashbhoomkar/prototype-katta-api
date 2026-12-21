@@ -1,0 +1,78 @@
+# Wrong design: the load balancer is one node.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
+# database, an object store). To be confirmed with the owner in phase H3, when the loader reads zones.
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: one load balancer node does 10,000 requests a second: fine at
+  the peak of 4,500, over 100 % at 3 x the peak, and nothing is left if it dies. Must fail rush hour and one-unit-
+  down.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G08, H-G12]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of GET /pastes/{id}.
+  - id: browser
+    kind: client
+    name: "Teammate's browser"
+    caller: teammate
+  # The caller of POST /pastes.
+  - id: engineer
+    kind: client
+    name: "Engineer's browser"
+    caller: engineer
+  # One node only: the flaw.
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes: { nodes: 1 }
+  # Servers do the work; 26 copies in zone a, so one zone lost leaves two thirds of them.
+  - id: api_a
+    kind: server
+    name: API servers (zone a)
+    zone: zone-a
+    sizes: { copies: 26 }
+    serves: ["GET /pastes/{id}", "POST /pastes"]
+  # Servers do the work; 26 copies in zone b, so one zone lost leaves two thirds of them.
+  - id: api_b
+    kind: server
+    name: API servers (zone b)
+    zone: zone-b
+    sizes: { copies: 26 }
+    serves: ["GET /pastes/{id}", "POST /pastes"]
+  # Servers do the work; 26 copies in zone c, so one zone lost leaves two thirds of them.
+  - id: api_c
+    kind: server
+    name: API servers (zone c)
+    zone: zone-c
+    sizes: { copies: 26 }
+    serves: ["GET /pastes/{id}", "POST /pastes"]
+  # Holds the hot pastes; 3 nodes so that one lost node leaves 2.
+  - id: cache
+    kind: cache
+    name: Paste cache
+    zone: null
+    sizes: { nodes: 3 }
+  # The durable store of pastes, regional so it has copies in every zone; 4 partitions do 12,000 reads a second if the cache is empty.
+  - id: store
+    kind: key-value-store
+    name: Pastes table
+    zone: null
+    sizes: { shards: 4 }
+# The drawing of design A with its one flaw.
+arrows:
+  - { from: browser, to: lb }
+  - { from: engineer, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

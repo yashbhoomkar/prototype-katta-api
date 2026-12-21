@@ -1,0 +1,83 @@
+# Correct design B: a CDN in front, then servers, a managed cache and SQL with read replicas.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
+# database, an object store). To be confirmed with the owner in phase H3, when the loader reads zones.
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Opens go through a CDN that answers the hot pastes at the edge; creates go to the load balancer directly. 36
+  servers in three zones (12 each) carry the share the CDN misses; a two-node cache; one SQL primary with 2 read
+  replicas as the durable store. Passes every test.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of GET /pastes/{id}.
+  - id: browser
+    kind: client
+    name: "Teammate's browser"
+    caller: teammate
+  # The caller of POST /pastes.
+  - id: engineer
+    kind: client
+    name: "Engineer's browser"
+    caller: engineer
+  # Answers the hot opens at the edge (a paste never changes and may be kept for a day); two copies so that losing one still leaves a path.
+  - id: cdn
+    kind: cdn
+    name: CDN for opens
+    zone: null
+    sizes: { copies: 2 }
+  # The one entry; 3 nodes so that losing one still leaves 20,000 requests a second (one node does 10,000).
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes: { nodes: 3 }
+  # Servers handle what the CDN misses and every create; 12 copies in zone a.
+  - id: api_a
+    kind: server
+    name: API servers (zone a)
+    zone: zone-a
+    sizes: { copies: 12 }
+    serves: ["GET /pastes/{id}", "POST /pastes"]
+  # Servers handle what the CDN misses and every create; 12 copies in zone b.
+  - id: api_b
+    kind: server
+    name: API servers (zone b)
+    zone: zone-b
+    sizes: { copies: 12 }
+    serves: ["GET /pastes/{id}", "POST /pastes"]
+  # Servers handle what the CDN misses and every create; 12 copies in zone c.
+  - id: api_c
+    kind: server
+    name: API servers (zone c)
+    zone: zone-c
+    sizes: { copies: 12 }
+    serves: ["GET /pastes/{id}", "POST /pastes"]
+  # Holds the hot pastes for opens that the CDN misses; two nodes so that one lost node leaves one.
+  - id: cache
+    kind: cache
+    name: Paste cache
+    zone: null
+    sizes: { nodes: 2 }
+  # The durable store of pastes: one primary and 2 read replicas, regional so copies are in every zone; an insert only if the id is free keeps every id to one paste.
+  - id: store
+    kind: sql-database
+    name: Pastes database
+    zone: null
+    sizes: { replicas: 2 }
+# Opens go browser to CDN to load balancer, creates go engineer to load balancer.
+arrows:
+  - { from: browser, to: cdn }
+  - { from: cdn, to: lb }
+  - { from: engineer, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }
