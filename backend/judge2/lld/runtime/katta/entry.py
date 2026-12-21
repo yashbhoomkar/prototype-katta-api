@@ -12,6 +12,7 @@ from .sandbox.astcheck import check_source
 from .sandbox.imports import build_modules
 from .sandbox.core import module_name_for
 from .world import World
+from .wiring import check_wiring
 from . import race as _race
 from .clock import Clock
 from .rand import Rand
@@ -71,6 +72,34 @@ def run_world(request_json):
     return json.dumps({"ok": True, "violations": [], "clock_ms": world.clock.now_ms, "traces": traces,
                        "action_results": action_results, "part_stats": world.part_stats(),
                        "deliveries": world.timeline.take_traces(), "timeline": world.timeline.stats()})
+
+
+# Why these rules are stage 2 (L7): a target the canvas does not connect (NotWiredError), a name another part's file
+# gives (a dead-letter queue, a schedule's target, a subscription) and where a caller enters (main.py) are wiring;
+# every other part error is a file that does not build.
+WIRING_RULES = frozenset({"wiring", "frontdoor"})
+
+
+def check_design(request_json):
+    """Stages 1 and 2 for one design (L7): build the world once and sort what it found.
+
+    Input  run_world's setup ("seed", "files", "parts" with each part's "arrows", "latency", optional "frontdoor")
+           plus "arrows": the canvas's [{from, to}].
+    Output {"build": [violations], "wiring": [violations]}; "wiring" is empty whenever "build" is not, because the
+           first failing stage is the verdict and a design that does not build cannot be traced (21 section 7.1).
+    Why one world for both: building it imports the reader's code, the one costly step, and every part check runs
+    while it is built; the wiring scan then reads the parts it built.
+    """
+    req = json.loads(request_json)
+    world = _world(req)
+    found = world.part_errors + world.sandbox.check_all()
+    build = [v for v in found if v.get("rule") not in WIRING_RULES]
+    if build:
+        return json.dumps({"build": build, "wiring": []})
+    wiring = [v for v in found if v.get("rule") in WIRING_RULES]
+    sources = {p: t for p, t in req.get("files", {}).items() if p.endswith(".py")}
+    wiring += check_wiring(world, req.get("parts", ()), sources, req.get("arrows") or ())
+    return json.dumps({"build": [], "wiring": wiring})
 
 
 def _world(req):

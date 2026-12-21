@@ -24,7 +24,7 @@ import ipaddress
 import math
 from collections import deque
 
-from .base import PartConfigError, ms_to_us
+from .base import NotWiredError, PartConfigError, ms_to_us
 from .front import Cfg, HttpPart, methods_of
 from .http_types import DEFAULT_CLIENT_IP, error_response
 from .registry import register
@@ -200,7 +200,7 @@ class WafPart(HttpPart):
         if target is None and self._arrows is not None and len(self._arrows) == 1:
             target = next(iter(self._arrows))
         if target is None:
-            raise PartConfigError(f"firewall {name!r} must have exactly one arrow, to the part it protects")
+            raise NotWiredError(f"firewall {name!r} must have exactly one arrow, to the part it protects")
         self._target = target
         self._stats.update({"allowed": 0, "blocked": 0, "counted": 0, "default": 0})
 
