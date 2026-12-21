@@ -8,16 +8,55 @@ import itertools
 
 from .base import PartConfigError, config_line
 from .docs_bson import hkey
-from .docs_query import values_at
 
 
-# Why shared by lookups and uniqueness: both must see the values the filter matcher sees, so an index and a scan agree.
+class ParallelArrays(Exception):
+    """A compound index met a document where two of its fields are different arrays (MongoDB code 171).
+
+    Why its own exception: the caller turns it into WriteError on a write and OperationFailure on create_index.
+    """
+
+
+# Why its own walk, not values_at: matching treats an array at the end of a path as itself and as each element, but
+#   MongoDB's index keys hold only the elements (an empty array is the one key []), never the whole array as well.
+def index_values(doc, field):
+    """(the keys `field` files `doc` under, deduplicated, [None] when missing; the dotted paths of arrays it crossed)."""
+    out, arrays = [], set()
+    _index_collect(doc, field.split("."), 0, "", out, arrays)
+    if not out:
+        return [None], arrays
+    return list({hkey(v): v for v in out}.values()), arrays
+
+
+# Why: the recursive walk behind index_values; same fan-out as values_at, except at the path's end
+def _index_collect(cur, segs, i, at, out, arrays):
+    if i == len(segs):
+        if type(cur) is list:
+            arrays.add(at)
+            if cur:
+                out.extend(cur)
+            else:
+                out.append([])
+        else:
+            out.append(cur)
+        return
+    seg = segs[i]
+    if type(cur) is dict:
+        if seg in cur:
+            _index_collect(cur[seg], segs, i + 1, f"{at}.{seg}" if at else seg, out, arrays)
+    elif type(cur) is list:
+        arrays.add(at)
+        if seg.isdigit() and int(seg) < len(cur):
+            _index_collect(cur[int(seg)], segs, i + 1, f"{at}.{seg}", out, arrays)
+        for el in cur:
+            if type(el) is dict:
+                _index_collect(el, segs, i, at, out, arrays)
+
+
+# Why shared by lookups and uniqueness: both file a document under the same keys, so a lookup sees what uniqueness sees.
 def field_values(doc, field):
-    """Every value `field` reaches in `doc` (Mongo's array fan-out, deduplicated), or [None] when it reaches none."""
-    vals = values_at(doc, field)
-    if not vals:
-        return [None]
-    return list({hkey(v): v for v in vals}.values())
+    """Every index key `field` reaches in `doc` (array elements, deduplicated), or [None] when it reaches none."""
+    return index_values(doc, field)[0]
 
 
 class Index:
@@ -39,16 +78,29 @@ class Index:
         self.by_first = {}                # hkey(first field value) -> {doc key: None}
         self.by_key = {} if unique else None   # hkey(all field values) -> doc key
 
-    # Why values_at, not get_path: a path through an array of sub-documents (items.sku) must file the document under
-    #   each element's value (a multikey index), the same values `matches` compares, or an IXSCAN on it finds nothing.
+    # Why index_values, not get_path: a path through an array of sub-documents (items.sku) must file the document
+    #   under each element's value (a multikey index), the same elements `matches` compares, or an IXSCAN finds nothing.
     def first_keys(self, doc):
-        """The keys a document is filed under: each value the path reaches (array elements too), or null when missing."""
+        """The keys a document is filed under: each element the path reaches, or null when missing."""
         return list(dict.fromkeys(hkey(v) for v in field_values(doc, self.fields[0][0])))
+
+    # Why refused: MongoDB cannot key a compound index on two different arrays of one document ("cannot index parallel
+    #   arrays", 171) rather than filing their cross product; fields under one shared array (a.x, a.y) are allowed.
+    def check_parallel(self, doc):
+        """Raise ParallelArrays when two fields of this compound index cross different arrays in `doc`."""
+        if len(self.fields) < 2:
+            return
+        hit = [(f, frozenset(index_values(doc, f)[1])) for f, _ in self.fields]
+        hit = [(f, a) for f, a in hit if a]
+        if len({a for _, a in hit}) > 1:
+            names = [f.rsplit(".", 1)[-1] for f, _ in hit[:2]]
+            raise ParallelArrays(f"cannot index parallel arrays [{names[1]}] [{names[0]}]")
 
     # Why one key per combination: a multikey unique index collides when two documents share any one element value
     #   (MongoDB), not only when their whole arrays are equal; a missing field counts as null, so two without it collide.
+    #   check_parallel runs first, so only fields under one shared array can multiply here.
     def unique_keys(self, doc):
-        """[(key tuple, value tuple)] for uniqueness: the product of every field's reachable values."""
+        """[(key tuple, value tuple)] for uniqueness: the product of every field's index keys."""
         per_field = [field_values(doc, f) for f, _ in self.fields]
         out = {}
         for combo in itertools.product(*per_field):
@@ -125,6 +177,11 @@ def parse_collections(config, lines):
             name = ix.get("name") or index_name(fields)
             if name in seen or name == "_id_":
                 raise PartConfigError(f"collection {cname!r}: two indexes are called {name!r}", line)
+            # Why refused: MongoDB keeps one index per key pattern (create_index answers 85), so the file may not
+            #   declare the same keys twice under two names either.
+            twin = next((x for x in col.indexes if x.fields == fields), None)
+            if twin is not None:
+                raise PartConfigError(f"collection {cname!r}: index {name!r} has the same keys as {twin.name!r}", line)
             seen.add(name)
             col.indexes.append(Index(name, fields, ix.get("unique", False), None))
         ttl = c.get("ttl")

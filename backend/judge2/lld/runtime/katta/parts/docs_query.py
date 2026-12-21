@@ -188,9 +188,9 @@ def equality_values(filt, field):
                     if inner is not None:
                         found = inner
         if found is not None:
-            # Why an array value is not used: {"tags": ["a", "b"]} compares the whole array, which a multikey index of
-            # elements cannot answer.
-            return None if any(type(v) in (list, dict) for v in found) else found
+            # Why a sub-document is not used: its key order decides equality, so it is left to a scan. An array value
+            #   is returned: the caller looks it up by its elements and lets `matches` drop the false hits.
+            return None if any(type(v) is dict for v in found) else found
     return None
 
 

@@ -12,7 +12,7 @@ handler that sends the same expression a thousand times parses it once.
 import re
 from decimal import Decimal
 
-from .kv_values import MISSING, copy_out, dtype, same, validation
+from .kv_values import MISSING, check_no_empty_sets, copy_out, dtype, same, validation
 
 # ---- tokens ------------------------------------------------------------------------------------------------------
 
@@ -289,9 +289,13 @@ class Binding:
     __slots__ = ("names", "values", "used_names", "used_values", "op")
 
     # Why the op: every error names the operation that failed.
+    # Why the empty-set check here: DynamoDB validates ExpressionAttributeValues before it reads the item, so an empty
+    #   set (`ADD tags :e`, `DELETE tags :e`, or one only a condition uses) is ValidationException, never
+    #   ConditionalCheckFailed; every request that builds a Binding gets the check before its condition runs.
     def __init__(self, names, values, op):
         self.names = names or {}
         self.values = values or {}
+        check_no_empty_sets(self.values, op)
         self.used_names = set()
         self.used_values = set()
         self.op = op

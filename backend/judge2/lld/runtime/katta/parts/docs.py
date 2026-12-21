@@ -18,13 +18,13 @@ The file is `<name>.yaml` (24 section 4.5):
 import datetime as _dt
 
 from ..errors import BulkWriteError, DocumentTooLarge, DuplicateKeyError, ExecutionTimeout, NetworkTimeout, \
-    OperationFailure, ServerSelectionTimeoutError
+    OperationFailure, ServerSelectionTimeoutError, WriteError
 from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
 from .cache_eviction import LazyHeap
 from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
 from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, matches,
                          project, sort_docs, upsert_seed, values_at)
-from .docs_schema import Collection, Index, check_fields, index_name, parse_collections
+from .docs_schema import Collection, Index, ParallelArrays, check_fields, index_name, parse_collections
 from .registry import register
 
 # Why 1 MiB: 24 section 4.2 picks the lowest limit of the three clouds (Firestore's), so a test is safe everywhere.
@@ -45,6 +45,16 @@ def _json(v):
     if t is bytes:
         return {"$bytes": v.hex()}
     return v
+
+
+# Why: the index holds array elements, not whole arrays, so equality with an array is looked up as MongoDB does: by
+#   its first element (an equal array holds it), by [] for an empty one, and by the whole array (an element of an outer
+#   array); `matches` then drops the false hits, so the lookup finds everything a scan would.
+def _lookup_keys(v):
+    """The index keys to read for an equality with `v`."""
+    if type(v) is not list:
+        return [hkey(v)]
+    return [hkey(v[0]) if v else hkey([]), hkey(v)]
 
 
 # Why: one simulated MongoDB server (DocumentDB in the capacity file) with its collections and indexes; Failable and
@@ -178,6 +188,14 @@ class DocsPart(Part, Failable, Stateful):
         """Raise DuplicateKeyError when `doc` would break `_id` or a unique index (other than its own entry)."""
         if key in col.docs and op == "insert":
             self._raise_duplicate(col, "_id_", {"_id": doc["_id"]})
+        # Why here: every write checks before it changes an index, so a parallel-array document is refused whole
+        #   (WriteError 171, as the server answers) and leaves no stale keys behind.
+        for ix in col.indexes:
+            try:
+                ix.check_parallel(doc)
+            except ParallelArrays as err:
+                msg = str(err)
+                raise WriteError(msg, code=171, details={"index": 0, "code": 171, "errmsg": msg}) from None
         for ix in col.indexes:
             if ix.unique:
                 # Why every combination: a multikey document collides on any one shared element value.
@@ -197,7 +215,7 @@ class DocsPart(Part, Failable, Stateful):
     def _candidates(self, col, filt):
         """(documents to examine, plan) using `_id` or an index when the filter pins its field, else a scan."""
         ids = equality_values(filt, "_id")
-        if ids is not None:
+        if ids is not None and not any(type(v) is list for v in ids):
             keys = dict.fromkeys(hkey(v) for v in ids)
             self._stats["index_lookups"] += 1
             return [(k, col.docs[k]) for k in keys if k in col.docs], "IDHACK"
@@ -206,7 +224,8 @@ class DocsPart(Part, Failable, Stateful):
             if vals is not None:
                 keys = {}
                 for v in vals:
-                    keys.update(ix.by_first.get(hkey(v), {}))
+                    for k in _lookup_keys(v):
+                        keys.update(ix.by_first.get(k, {}))
                 self._stats["index_lookups"] += 1
                 return [(k, col.docs[k]) for k in keys], f"IXSCAN {ix.name}"
         self._stats["collection_scans"] += 1
@@ -272,21 +291,26 @@ class DocsPart(Part, Failable, Stateful):
 
     # Why: insert_many: ordered stops at the first failure, unordered goes on; both report BulkWriteError
     def _insert_many(self, col, kw, ctx, op):
-        # Why every size first: pymongo raises DocumentTooLarge while encoding the batch, before anything is sent, so
-        #   one oversized document leaves the collection untouched rather than half-written.
-        for doc in kw["documents"]:
-            self._check_size(doc)
+        # Why no size pre-check: pymongo batches client-side (`_batched_op_msg_impl`): the documents before an oversized
+        #   one are encoded, sent and written, and DocumentTooLarge is raised only when the encoder reaches it, so the
+        #   earlier documents stay stored. _put_new checks the size first, so the oversized one stores nothing.
         inserted, errors = [], []
+        ctx.detail = {"collection": col.name, "inserted": 0}
         for i, doc in enumerate(kw["documents"]):
             try:
                 inserted.append(self._put_new(col, doc))
-            except DuplicateKeyError as err:
-                errors.append({"index": i, "code": 11000, "errmsg": str(err), "keyValue": err.details["keyValue"]})
+            except WriteError as err:
+                # Why every write error: a parallel-array refusal (171) lands in writeErrors like a duplicate key.
+                entry = {"index": i, "code": err.code, "errmsg": str(err)}
+                if isinstance(err, DuplicateKeyError):
+                    entry["keyValue"] = err.details["keyValue"]
+                errors.append(entry)
                 if kw.get("ordered", True):
                     break
-        ctx.detail = {"collection": col.name, "inserted": len(inserted)}
+            finally:
+                ctx.detail["inserted"] = len(inserted)
         if errors:
-            self._stats["duplicate_key_errors"] += len(errors)
+            self._stats["duplicate_key_errors"] += sum(e["code"] == 11000 for e in errors)
             raise BulkWriteError("batch op errors occurred", code=65,
                                  details={"writeErrors": errors, "writeConcernErrors": [], "nInserted": len(inserted),
                                           "nUpserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "upserted": []})
@@ -358,6 +382,11 @@ class DocsPart(Part, Failable, Stateful):
             if ix.name == name:
                 if ix.fields == fields and ix.unique == bool(kw.get("unique")) and ix.ttl_seconds == kw.get("ttl"):
                     return name  # Why: creating an existing index with the same options is a no-op in MongoDB
+                if ix.fields == fields:
+                    # Why 85, not 86: same name and keys with other options (unique, TTL) is IndexOptionsConflict;
+                    #   86 (IndexKeySpecsConflict) is for the same name over different keys.
+                    raise OperationFailure("An equivalent index already exists with the same name but different "
+                                           f"options. Requested index: {name}, existing index: {ix.name}", code=85)
                 raise OperationFailure(f"An existing index has the same name as the requested index: {name}", code=86)
         # Why refused: MongoDB keeps one index per key pattern; the same keys under a second name is
         #   IndexOptionsConflict (85), not a second index.
@@ -365,6 +394,12 @@ class DocsPart(Part, Failable, Stateful):
         if same is not None:
             raise OperationFailure(f"Index already exists with a different name: {same.name}", code=85)
         ix = Index(name, fields, bool(kw.get("unique")), kw.get("ttl"))
+        # Why before any key is filed: an index build over a parallel-array document fails whole (OperationFailure 171).
+        for doc in col.docs.values():
+            try:
+                ix.check_parallel(doc)
+            except ParallelArrays as err:
+                raise OperationFailure(f"Index build failed: {err}", code=171) from None
         if ix.unique:
             for key, doc in col.docs.items():
                 keys = ix.unique_keys(doc)

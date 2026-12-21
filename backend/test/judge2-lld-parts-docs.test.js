@@ -358,6 +358,76 @@ def handle():
   assert.strictEqual(r[2], 'OperationFailure(85): Index already exists with a different name: status_1')
 })
 
+// Why: review finding: create_index with the same name and keys but other options (unique, TTL) is
+// IndexOptionsConflict 85 in MongoDB; 86 stays for the same name over different keys.
+test('create_index: same name and keys with other options fail 85; same name over other keys fails 86', async () => {
+  const r = await respond(`
+def handle():
+    orders.create_index([("status", 1)])
+    return [err(lambda: orders.create_index([("status", 1)], unique=True)),
+            err(lambda: orders.create_index([("total", 1)], name="status_1"))]
+`)
+  assert.strictEqual(r[0], 'OperationFailure(85): An equivalent index already exists with the same name but different options. ' +
+    'Requested index: status_1, existing index: status_1')
+  assert.match(r[1], /^OperationFailure\(86\): An existing index has the same name/)
+})
+
+// Why: review finding: index keys held the whole array as well as its elements, so a unique index on tags collided on
+// equal whole arrays only by accident and an equality with an array relied on that extra key. Keys are the elements
+// (an empty array is the key []), uniqueness collides on a shared element only, and find with a whole array on an
+// indexed field still finds exactly what a scan finds (element lookup, then the filter).
+test('multikey: index keys are array elements; whole-array equality on an indexed field finds what a scan finds', async () => {
+  const { trace } = await runWorld({
+    code: prelude + `
+def handle():
+    orders.create_index("tags")
+    orders.insert_many([{"_id": 1, "tags": [1, 2]}, {"_id": 2, "tags": [2, 1]}, {"_id": 3, "tags": [[1, 2], 3]},
+                        {"_id": 4, "tags": []}, {"_id": 5, "tags": [[]]}, {"_id": 6, "tags": 1}, {"_id": 7}])
+    qs = [{"tags": [1, 2]}, {"tags": []}, {"tags": 1}, {"tags": {"$in": [[2, 1], 3]}}, {"tags": None}]
+    found = [sorted(d["_id"] for d in orders.find(q)) for q in qs]
+    scanned = [sorted(d["_id"] for d in orders.find({"$or": [q]})) for q in qs]
+    aliases.create_index("tags", unique=True)
+    aliases.insert_one({"_id": "x", "code": "x", "tags": ["a", "b"]})
+    same = err(lambda: aliases.insert_one({"_id": "y", "code": "y", "tags": ["b"]}))
+    return [found, scanned, same]
+`, parts: [db()],
+  })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  const [found, scanned, same] = trace.response
+  assert.deepStrictEqual(found, [[1, 3], [4, 5], [1, 2, 6], [2, 3], [7]])
+  assert.deepStrictEqual(scanned, found)
+  assert.match(same, /^DuplicateKeyError\(11000\): .*index: tags_1 dup key: \{ tags: 'b' \}/)
+  const plans = trace.hops.filter((h) => h.operation === 'find').map((h) => h.detail.plan)
+  assert.deepStrictEqual(plans.slice(0, 5), Array(5).fill('IXSCAN tags_1'))
+})
+
+// Why: review finding: a compound index over two arrays of one document filed their cross product; MongoDB refuses it
+// with "cannot index parallel arrays" (171): WriteError on insert and update, BulkWriteError entry in insert_many,
+// OperationFailure when create_index meets such a document. Fields under one shared array stay allowed.
+test('compound index: parallel arrays are refused with 171 on insert, update and create_index; one shared array is fine', async () => {
+  const r = await respond(`
+def handle():
+    orders.create_index([("a", 1), ("b", 1)])
+    out = [err(lambda: orders.insert_one({"_id": 1, "a": [1, 2], "b": [3]})), orders.insert_one({"_id": 2, "a": [1, 2], "b": 3}).inserted_id,
+           err(lambda: orders.update_one({"_id": 2}, {"$set": {"b": [4, 5]}})), orders.find_one({"_id": 2})["b"]]
+    try:
+        orders.insert_many([{"_id": 3, "a": 1}, {"_id": 4, "a": [1], "b": [2]}, {"_id": 5}])
+    except BulkWriteError as e:
+        out.append([x for w in e.details["writeErrors"] for x in (w["index"], w["code"])] + [e.details["nInserted"]])
+    aliases.insert_one({"_id": "p", "x": [1], "y": [2], "items": [{"s": 1, "q": 2}, {"s": 3, "q": 4}]})
+    out.append(err(lambda: aliases.create_index([("x", 1), ("y", 1)])))
+    out.append(aliases.create_index([("items.s", 1), ("items.q", 1)]))
+    return out
+`)
+  assert.strictEqual(r[0], 'WriteError(171): cannot index parallel arrays [b] [a]')
+  assert.strictEqual(r[1], 2)
+  assert.strictEqual(r[2], 'WriteError(171): cannot index parallel arrays [b] [a]')
+  assert.strictEqual(r[3], 3)
+  assert.deepStrictEqual(r[4], [1, 171, 1])
+  assert.strictEqual(r[5], 'OperationFailure(171): Index build failed: cannot index parallel arrays [y] [x]')
+  assert.strictEqual(r[6], 'items.s_1_items.q_1')
+})
+
 // ---- values -----------------------------------------------------------------------------------------------------
 
 // Why: BSON's rules surface in the reader's line: dates come back naive UTC with milliseconds, a Decimal or a date
@@ -427,9 +497,9 @@ def handle():
 })
 
 // Why: review findings: maxTimeMS 0 means no limit in MongoDB (it was failing every query at once), a negative value
-// is refused client-side with ValueError like pymongo, and insert_many checks every size before sending any, so one
-// oversized document stores nothing.
-test('max_time_ms 0 is no limit, negative is ValueError; insert_many with one oversized document stores nothing', async () => {
+// is refused client-side with ValueError like pymongo, and insert_many batches like pymongo's _batched_op_msg_impl:
+// the documents before an oversized one are written, then DocumentTooLarge stops the rest.
+test('max_time_ms 0 is no limit, negative is ValueError; insert_many writes the documents before an oversized one', async () => {
   const r = await respond(`
 def handle():
     seed()
@@ -437,12 +507,12 @@ def handle():
     return [len(list(orders.find().max_time_ms(0))), len(list(orders.find({}, max_time_ms=0))),
             err(lambda: orders.find().max_time_ms(-1)),
             err(lambda: orders.insert_many([{"_id": "ok1"}, big, {"_id": "ok2"}])),
-            orders.count_documents({"_id": {"$in": ["ok1", "ok2", "big"]}})]
+            sorted(d["_id"] for d in orders.find({"_id": {"$in": ["ok1", "ok2", "big"]}}))]
 `)
   assert.deepStrictEqual(r.slice(0, 2), [4, 4])
   assert.strictEqual(r[2], 'ValueError: max_time_ms must be greater than or equal to 0')
   assert.match(r[3], /^DocumentTooLarge: BSON document too large/)
-  assert.strictEqual(r[4], 0)
+  assert.deepStrictEqual(r[4], ['ok1'])
 })
 
 // Why: `docs(name)` resolves a declared collection, the part itself as a Database (`db["c"]`, `db.c`), and an
@@ -540,6 +610,9 @@ const BAD_FILES = [
   ['a bad ttl', 'collections:\n  s:\n    ttl: {field: seen}\n', 3, /ttl is \{field/],
   ['a $ in a collection name', 'collections:\n  "a$b": {}\n', 2, /collection name/],
   ['an unknown top-level setting', 'collections: {}\nreplicas: 2\n', 2, /unknown setting 'replicas'/],
+  // Why: review finding: MongoDB keeps one index per key pattern (create_index answers 85), so the file may not either.
+  ['the same keys twice', 'collections:\n  orders:\n    indexes:\n      - keys: {a: 1}\n      - keys: {a: 1}\n        name: again\n', 5,
+    /index 'again' has the same keys as 'a_1'/],
 ]
 for (const [label, text, line, message] of BAD_FILES) {
   test(`file: ${label} is refused with its line`, async () => {

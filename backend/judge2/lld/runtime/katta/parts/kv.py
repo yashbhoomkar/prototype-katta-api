@@ -14,6 +14,7 @@ The file is `<name>.yaml` (24 section 3.5):
         indexes: [...]                            # declared, not yet queryable (24 section 3.2, open question)
 """
 
+import base64
 from bisect import bisect_left, bisect_right, insort
 from decimal import Decimal
 
@@ -72,6 +73,12 @@ def _json(v):
     if t is set:
         return sorted((_json(x) for x in v), key=repr)
     return v
+
+
+# Why: AWS error messages print a key value as it travels on the wire: binary as base64 (YWJj), not b'abc'
+def _wire(v):
+    """A key value (S, N or B) spelled as DynamoDB's error messages spell it."""
+    return base64.b64encode(v).decode("ascii") if type(v) is bytes else v
 
 
 # Why: one simulated DynamoDB endpoint holding the tables of its file; Failable (kill, restart, slow) and Stateful
@@ -371,7 +378,7 @@ class KvPart(Part, Failable, Stateful):
             if sk_test[0] == "BETWEEN" and sk_test[1][0] > sk_test[1][1]:
                 # Why refused, not an empty range: DynamoDB rejects reversed bounds as a malformed request, so a
                 #   reader who swapped them learns it instead of silently reading nothing.
-                lo, hi = sk_test[1]
+                lo, hi = (_wire(v) for v in sk_test[1])
                 raise validation("Invalid KeyConditionExpression: The BETWEEN operator requires upper bound to be "
                                  "greater than or equal to lower bound; lower bound operand: AttributeValue: "
                                  f"{{{table.sk_type}:{lo}}}, upper bound operand: AttributeValue: {{{table.sk_type}:{hi}}}", op)

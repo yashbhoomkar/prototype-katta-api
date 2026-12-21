@@ -401,6 +401,41 @@ def handle():
   assert.strictEqual(r[6], 1)
 })
 
+// Why: review findings: an empty set in ExpressionAttributeValues is refused when the request is read, before the
+// condition runs (DynamoDB answers ValidationException, never ConditionalCheckFailed), for ADD and DELETE of an empty
+// set and for a value only a condition uses; nothing is written. A binary BETWEEN error spells its bounds in base64
+// like AWS (YWJj), not as Python bytes reprs.
+test('service errors: empty sets in ExpressionAttributeValues beat the condition; binary BETWEEN bounds in base64', async () => {
+  const BIN = 'tables:\n  blobs:\n    partition_key: {name: k, type: S}\n    sort_key: {name: b, type: B}\n'
+  const { trace, result } = await runWorld({
+    code: prelude + `
+blobs = kv("blobs")
+def handle():
+    s.put_item(Item={"session_id": "a", "tags": {"x"}})
+    miss = "attribute_exists(nope)"
+    return [code(lambda: s.update_item(Key={"session_id": "a"}, UpdateExpression="ADD tags :e", ConditionExpression=miss,
+                                       ExpressionAttributeValues={":e": set()})),
+            code(lambda: s.update_item(Key={"session_id": "a"}, UpdateExpression="DELETE tags :e", ConditionExpression=miss,
+                                       ExpressionAttributeValues={":e": set()})),
+            code(lambda: s.put_item(Item={"session_id": "b"}, ConditionExpression="tags = :e", ExpressionAttributeValues={":e": set()})),
+            code(lambda: s.delete_item(Key={"session_id": "a"}, ConditionExpression="tags = :e", ExpressionAttributeValues={":e": set()})),
+            code(lambda: s.update_item(Key={"session_id": "a"}, UpdateExpression="SET n = :n", ConditionExpression=miss,
+                                       ExpressionAttributeValues={":n": 1})).split(":")[0],
+            sorted(s.get_item(Key={"session_id": "a"})["Item"]["tags"]), "Item" in s.get_item(Key={"session_id": "b"}),
+            code(lambda: blobs.query(KeyConditionExpression=Key("k").eq("x") & Key("b").between(b"abd", b"abc")))]
+`, parts: [kvPart('sessions_store', FILE.replace('tables:\n', BIN))],
+  })
+  assert.ok(result.ok, JSON.stringify(result.violations))
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  const r = trace.response
+  const empty = 'ValidationException: One or more parameter values were invalid: An number set  may not be empty'
+  assert.deepStrictEqual(r.slice(0, 4), [empty, empty, empty, empty])
+  assert.strictEqual(r[4], 'ConditionalCheckFailedException')
+  assert.deepStrictEqual(r.slice(5, 7), [['x'], false])
+  assert.strictEqual(r[7], 'ValidationException: Invalid KeyConditionExpression: The BETWEEN operator requires upper bound to be ' +
+    'greater than or equal to lower bound; lower bound operand: AttributeValue: {B:YWJk}, upper bound operand: AttributeValue: {B:YWJj}')
+})
+
 // Why: a killed table answers 503 ServiceUnavailable at once (DynamoDB is a managed endpoint), data survives a restart;
 // a slow one past botocore's 60 s read timeout raises ReadTimeoutError and the write does not happen.
 test('faults: kill gives ServiceUnavailable 503, restart keeps data; slow past 60 s gives ReadTimeoutError, not applied', async () => {
