@@ -1,0 +1,2 @@
+Wrong: a taken alias is overwritten by an unconditional upsert (201, URL changed) instead of 409 alias_taken. Must fail L-S-us-03 and L-S-us-07.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

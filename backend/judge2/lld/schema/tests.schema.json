@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://techkatta.example/schemas/lld-tests.schema.json",
+  "title": "LLD judge problem-specific tests (<slug>/lld/tests.visible.yaml and tests.hidden.yaml)",
+  "description": "Why this schema exists: problem-specific tests are data rows of kinds the judge already has (23 sections 7.2 and 8), so a bad row must fail CI, not the runner at judging time. One schema serves both files because they differ only in who may see them (visible goes to the browser, hidden stays on the server). Kinds are the three forms of 23 section 7.2; check names stay open (a pattern), because a new check is one new file (23 section 8) and the registry arrives in L8. The step grammar is strict: a misspelt key in a step would silently send a different request. What a schema cannot say (ids unique, witnesses exist, endpoints and error codes exist in problem.yaml, captures defined before use) is checked by judge2/lld/load/problemFiles.js. Variables: a string that is exactly '$name' (or a path segment '$name') is a capture; '$$' at the start writes a literal '$'.",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/test"
+  },
+  "$defs": {
+    "test": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "why",
+        "kind",
+        "catches",
+        "steps"
+      ],
+      "properties": {
+        "id": {
+          "description": "L-S-<short slug>-<number>. Never changes and is never reused (23 section 7); a test taken out stays as a row with 'retired'.",
+          "type": "string",
+          "pattern": "^L-S-[a-z0-9]+-[0-9]{2,}$"
+        },
+        "title": {
+          "description": "One line the reader sees, also for hidden tests (21 section 7.4).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "why": {
+          "description": "Why the test exists (23 section 7). Why required: a test nobody can justify should be retired, not kept.",
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "description": "The three forms of 23 section 7.2. example: steps with expected responses; invariant: a rule over all responses of the test (needs a check); race: requests sent at once (needs an at_once step and a check).",
+          "enum": [
+            "example",
+            "invariant",
+            "race"
+          ]
+        },
+        "catches": {
+          "description": "The wrong designs, 'wrong/<folder>', that must fail this test. Why at least one: a test that catches nothing proves nothing (23 section 8, rule 1). That each one exists is checked by the loader; that it really fails is checked by the calibrate command.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^wrong/[a-z0-9][a-z0-9_-]*$"
+          }
+        },
+        "steps": {
+          "description": "Run in order on one fresh World (23 section 9).",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "check": {
+          "$ref": "#/$defs/check"
+        },
+        "retired": {
+          "description": "Date the test was taken out (YYYY-MM-DD). Why kept in the file: ids are never reused, so a retired test stays as a tombstone and is never run.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        }
+      },
+      "allOf": [
+        {
+          "description": "Why: an invariant or a race is a rule over all responses, so without a named check it would only be an example.",
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "invariant",
+                  "race"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "check"
+            ],
+            "type": "object"
+          }
+        },
+        {
+          "description": "Why: a race is two or more requests at once; without an at_once step nothing races.",
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "race"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "steps": {
+                "contains": {
+                  "type": "object",
+                  "required": [
+                    "at_once"
+                  ]
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "step": {
+      "description": "One of: a send, a clock advance, or a group of sends at once. Why if/then and not oneOf: the key that is present decides the kind, so an error names what is wrong with that kind instead of listing why it is not the other two.",
+      "type": "object",
+      "if": {
+        "required": [
+          "send"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/send"
+      },
+      "else": {
+        "if": {
+          "required": [
+            "advance"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/advance"
+        },
+        "else": {
+          "if": {
+            "required": [
+              "at_once"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/at_once"
+          },
+          "else": {
+            "required": [
+              "send"
+            ]
+          }
+        }
+      }
+    },
+    "send": {
+      "description": "A request through main.py. Why the endpoint is written 'METHOD /path': it is how problem.yaml and the reader name an endpoint, so a test reads like the description.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "send"
+      ],
+      "properties": {
+        "send": {
+          "description": "METHOD and the concrete path; a path segment may be a capture ('$code'). Why no query string: no problem uses one yet, and a later field is clearer than parsing it out of the path.",
+          "type": "string",
+          "pattern": "^(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_.~$/-]*$"
+        },
+        "body": {
+          "description": "The JSON body. Values are not checked against the shapes, because a test may send a wrong value on purpose (invalid_url).",
+          "type": "object"
+        },
+        "expect": {
+          "$ref": "#/$defs/expect"
+        },
+        "expect_any": {
+          "description": "Responses any one of which passes. Why: in a race the winner is not known, so each request may get the success or the listed error.",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/expect"
+          }
+        }
+      },
+      "not": {
+        "required": [
+          "expect",
+          "expect_any"
+        ]
+      }
+    },
+    "expect": {
+      "description": "The status and the fields that must match (21 section 3.2: extra fields pass, missing or wrong ones fail). A field whose value is '$name' captures the value the reader generated, or must equal it once captured.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "body": {
+          "type": "object"
+        }
+      }
+    },
+    "advance": {
+      "description": "Moves the simulated clock. Why a whole number and a unit: the clock counts integer milliseconds, so fractions would drift between runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "advance"
+      ],
+      "properties": {
+        "advance": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$"
+        }
+      }
+    },
+    "at_once": {
+      "description": "Sends started together, switched at every call to another part (23 section 7.1, L-G10; L5's race runner).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at_once"
+      ],
+      "properties": {
+        "at_once": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/send"
+          }
+        }
+      }
+    },
+    "check": {
+      "description": "A named check of 23 section 9 run over the test's responses, with its parameters. Why a name pattern and open params: each check validates its own parameters when the problem loads (registry in L8); a string means no parameters.",
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "else": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "params": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

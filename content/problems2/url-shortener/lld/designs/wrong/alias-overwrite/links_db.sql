@@ -1,0 +1,8 @@
+-- links_db.sql : the schema for this database.
+-- Why the code is the primary key: it makes the code unique (one winner per alias) and indexes the open's lookup.
+CREATE TABLE links (
+    code        VARCHAR(16)   PRIMARY KEY,
+    url         VARCHAR(2048) NOT NULL,
+    -- NULL means the link never expires.
+    expires_at  TIMESTAMPTZ
+);

@@ -1,0 +1,5 @@
+# link_cache.yaml  -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 1gb: 1 % of 100 million links take 90 % of the opens (problem.yaml), about 0.5 GB of entries; twice that for headroom.
+maxmemory: 1gb
+# Why allkeys-lru: every entry is a copy of the database, so the least recently opened can always go.
+maxmemory-policy: allkeys-lru

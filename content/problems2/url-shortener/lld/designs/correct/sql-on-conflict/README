@@ -1,0 +1,2 @@
+Correct: each write is one atomic INSERT ... ON CONFLICT (an alias is taken over only when its link expired, a picked code never), and picked codes come from one counter in the database.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

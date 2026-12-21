@@ -1,0 +1,2 @@
+Wrong: no unique rule on the code; check-then-insert lets two creates of one alias at once both succeed. Must fail L-S-us-07 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

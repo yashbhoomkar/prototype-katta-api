@@ -1,0 +1,98 @@
+# link_server.py -- the server's handlers. Copies are set on the canvas.
+# Calibration design (WRONG on purpose): sql-unique-catch for aliases, but picked codes come from a counter kept in
+# each server copy's memory, and the insert ignores a conflict, so two copies hand out the same code for two links.
+import re
+from datetime import UTC, datetime, timedelta
+
+from katta import APIRouter, BaseModel, HTTPException, UniqueViolation, sql
+
+router = APIRouter()
+db = sql("links_db")
+
+# Why the description's own patterns: the 400s must be given exactly when problem.yaml says.
+URL_RE = re.compile(r"^https?://[^/\s]+")
+CODE_RE = re.compile(r"^[A-Za-z0-9]{4,16}$")
+BASE62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+# WRONG: this counter lives in one copy's memory; the other copy has its own and starts at the same value.
+counter = [62 ** 3]
+
+
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+class CreateLink(BaseModel):
+    url: str
+    alias: str | None = None
+    expires_in_days: int | None = None
+
+
+def fail(status, code):
+    """The description's error body, {"error": code} (21 section 3.2)."""
+    raise HTTPException(status, detail={"error": code})
+
+
+def iso(moment):
+    """UTC ISO 8601 with Z, as problem.yaml shows expires_at."""
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+@router.get("/links/{code}")
+def open_link(code: str):
+    """Why: customers open a code (problem.yaml, GET /links/{code}); 200, 400, 404 or 410."""
+    if not CODE_RE.match(code):
+        fail(400, "invalid_code")
+    row = db.execute("SELECT url, expires_at FROM links WHERE code = %s", (code,)).fetchone()
+    if row is None:
+        fail(404, "not_found")
+    url, expires_at = row
+    # Why checked on every open: an expired link must answer 410 and never give its URL.
+    if expires_at is not None and expires_at <= datetime.now(UTC):
+        fail(410, "gone")
+    return {"code": code, "url": url}
+
+
+@router.post("/links", status_code=201)
+def create_link(body: CreateLink):
+    """Why: marketing creates a link (problem.yaml, POST /links); 201, 400 or 409."""
+    if not URL_RE.match(body.url) or len(body.url) > 2048:
+        fail(400, "invalid_url")
+    if body.alias is not None and not CODE_RE.match(body.alias):
+        fail(400, "invalid_alias")
+    days = body.expires_in_days
+    if days is not None and not 1 <= days <= 365:
+        fail(400, "invalid_expiry")
+    # Why whole seconds: the stored instant and the returned expires_at are then the same.
+    expires = None if days is None else (datetime.now(UTC) + timedelta(days=days)).replace(microsecond=0)
+    code = claim_alias(body.alias, body.url, expires) if body.alias else insert_picked(body.url, expires)
+    out = {"code": code, "url": body.url}
+    if expires is not None:
+        out["expires_at"] = iso(expires)
+    return out
+
+
+def claim_alias(alias, url, expires):
+    """Why its own function: an alias is the one create that can be refused (409) or take over an expired link."""
+    try:
+        db.execute("INSERT INTO links (code, url, expires_at) VALUES (%s, %s, %s)", (alias, url, expires))
+        return alias
+    except UniqueViolation:
+        # Why one conditional UPDATE: of two creates racing for an expired alias only one statement can match the
+        # row while it is still expired, so exactly one wins.
+        # Why NOT picked: a code the service picked is never given to a second link, even once its link expired
+        # (problem.yaml: "no code is ever given to two links"); only an alias may be taken again.
+        cur = db.execute("UPDATE links SET url = %s, expires_at = %s "
+                         "WHERE code = %s AND NOT picked AND expires_at <= now()", (url, expires, alias))
+        if cur.rowcount == 1:
+            return alias
+        fail(409, "alias_taken")
+
+
+def insert_picked(url, expires):
+    """Why its own function: a picked code must be new; the service, not marketing, chooses it."""
+    counter[0] += 1
+    n, code = counter[0], ""
+    while n:
+        n, digit = divmod(n, 62)
+        code = BASE62[digit] + code
+    # WRONG: "the counter never repeats", so a conflict is ignored and the code is returned anyway.
+    db.execute("INSERT INTO links (code, url, expires_at, picked) VALUES (%s, %s, %s, TRUE) "
+               "ON CONFLICT (code) DO NOTHING", (code, url, expires))
+    return code
