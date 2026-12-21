@@ -70,6 +70,8 @@ const RUNTIME_FILES = [
   'katta/clients/pubsub.py',
   'katta/clients/stream.py',
   'katta/entry.py',
+  // L7: stage 2, the calls in the code and the names in the files follow arrows of the canvas
+  'katta/wiring.py',
   // L5: the race runner (two requests at once, by deterministic replay) and its memory snapshot
   'katta/race_memory.py',
   'katta/race.py',

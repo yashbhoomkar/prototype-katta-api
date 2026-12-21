@@ -64,6 +64,12 @@ class PythonRuntime {
     return JSON.parse(this._entry.main_py(JSON.stringify(request)))
   }
 
+  // Stages 1 and 2 (L7, katta/entry.py check_design): run_world's setup plus { arrows: [{from, to}] } -> { build:
+  // [violations], wiring: [violations] }; wiring is empty while build is not. One world is built for both.
+  checkDesign(request) {
+    return JSON.parse(this._entry.check_design(JSON.stringify(request)))
+  }
+
   // Parses and rule-checks many .py files in one call: { path: text } -> { path: { ok, syntax, violations } }.
   parseFiles(files) {
     return JSON.parse(this._entry.parse_files(JSON.stringify({ files }))).files

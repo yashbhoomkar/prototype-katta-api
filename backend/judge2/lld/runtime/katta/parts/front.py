@@ -9,7 +9,7 @@ fake. A part that was never wired behaves like one with no arrow: nothing is lis
 
 import re
 
-from .base import Failable, Part, PartConfigError, config_line, ms_to_us
+from .base import Failable, NotWiredError, Part, PartConfigError, config_line, ms_to_us
 from .http_types import DEFAULT_CLIENT_IP, FORWARDER_IP, METHODS, ConnectRefused, HttpRequest, NoAnswer
 
 
@@ -80,7 +80,7 @@ class HttpPart(Part, Failable):
     def _check_target(self, target, lines, *at):
         """Refuse a target the canvas does not connect to this part, at the line that names it."""
         if self._arrows is not None and target not in self._arrows:
-            raise PartConfigError(f"{target!r} is not connected to {self.name}; draw an arrow from {self.name} to it, "
+            raise NotWiredError(f"{target!r} is not connected to {self.name}; draw an arrow from {self.name} to it, "
                                   f"or name one of: {', '.join(sorted(self._arrows)) or '(no arrows)'}",
                                   config_line(lines, *at))
 

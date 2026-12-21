@@ -22,7 +22,7 @@ The file is `dns.yaml` (24 section 19.5):
 
 import re
 
-from .base import Failable, Part, PartConfigError, config_line, ms_to_us
+from .base import Failable, NotWiredError, Part, PartConfigError, config_line, ms_to_us
 from .front import Cfg, HealthChecks
 from .http_types import NameNotFound
 from .registry import register
@@ -167,7 +167,7 @@ class DnsPart(Part, Failable):
         # Why: a record may only name a part the canvas connects to the zone
         def check_target(target, at):
             if arrows is not None and target not in arrows:
-                raise PartConfigError(f"{target!r} is not connected to {name}; draw an arrow to it",
+                raise NotWiredError(f"{target!r} is not connected to {name}; draw an arrow to it",
                                       config_line(lines, *at))
 
         defaults = {"interval_s": lat["health_interval_s"], "failure_threshold": lat["failure_threshold"]}
