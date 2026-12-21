@@ -21,7 +21,7 @@ import ast
 from . import owned
 from .astcheck import check_source
 from .rewrite import rewrite_attribute_stores
-from .errors import SandboxLimitError, SandboxViolation
+from .errors import RaceSignal, SandboxLimitError, SandboxViolation
 from .guard import RequestGuard, checked_response
 from .limits import Limits
 from .rules import PUBLIC_NAMES
@@ -155,6 +155,27 @@ class Sandbox:
         with RequestGuard(self._traced_files, _LoadTrace(), self._limits.MAX_STATEMENTS_PER_LOAD, self._limits):
             return self._load_local(name)
 
+    # --- the race runner's view of process memory (race_memory.py) -----------------------------------------
+    def loaded_modules(self):
+        """The reader's modules loaded so far, by name (a copy of the table).
+
+        Why: the race runner snapshots the memory a request can change, and that memory starts at these modules.
+        """
+        return dict(self._loaded)
+
+    def reader_files(self):
+        """The reader's .py paths. Why: a function is the reader's own exactly when its code comes from one of them."""
+        return frozenset(self._sources)
+
+    def unload_except(self, keep):
+        """Forget every loaded module whose name is not in `keep`.
+
+        Why: a module first imported by a request that the race runner then pauses must be imported again by the
+        replay, as if the paused attempt never happened.
+        """
+        for name in [n for n in self._loaded if n not in keep]:
+            del self._loaded[name]
+
     # --- calling -------------------------------------------------------------------------------------------
     def call(self, trace, module_name, function_name, args=(), kwargs=None):
         """Call one function of the reader's code as one request. Returns (ok, response_or_None).
@@ -180,6 +201,10 @@ class Sandbox:
             # SystemExit) cannot come from reader code (those names are refused), so it is a harness bug and is
             # re-raised.
             if isinstance(err, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+                raise
+            # Why the race runner's signals pass through: a paused or diverged request is not a reader error; the
+            # race runner (race.py) catches them and decides what the request does next.
+            if isinstance(err, RaceSignal):
                 raise
             trace.error = self._describe(err)
             return False, None

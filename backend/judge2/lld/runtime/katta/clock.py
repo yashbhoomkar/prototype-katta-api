@@ -52,3 +52,13 @@ class Clock:
             raise ValueError("the clock cannot go backwards")
         self._now_ms = ms
         return self._now_ms
+
+    def restore(self, ms):
+        """Set the clock to `ms`, earlier or later. ONLY the race runner's replay calls this (race.py).
+
+        Why an exception to "never backwards": a replayed request must see exactly the times it saw when it first ran,
+        and it is set forward again to the world's real time before it touches any part, so no part ever sees time
+        go back.
+        """
+        self._now_ms = self._check_ms(ms, "restore")
+        return self._now_ms

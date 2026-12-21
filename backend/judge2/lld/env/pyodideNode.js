@@ -41,6 +41,13 @@ class PythonRuntime {
     return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls })))
   }
 
+  // Runs requests "at the same time" under every schedule of a race (L5, katta/race.py): run_world's input plus
+  // { setup: [calls], requests: [{module, function, args, kwargs, request_id}], schedules?, max_single?, max_double? }
+  // -> { ok, violations, error, counts, schedules: [{ label, order, responses, traces, tables, ..., matches_serial }] }.
+  runRace(request) {
+    return JSON.parse(this._entry.run_race(JSON.stringify(request)))
+  }
+
   // Parses and rule-checks many .py files in one call: { path: text } -> { path: { ok, syntax, violations } }.
   parseFiles(files) {
     return JSON.parse(this._entry.parse_files(JSON.stringify({ files }))).files

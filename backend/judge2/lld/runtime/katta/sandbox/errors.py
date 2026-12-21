@@ -50,3 +50,14 @@ class MemoryLimitExceeded(SandboxLimitError):
 
 class ResponseTooLarge(SandboxLimitError):
     kind = "ResponseTooLarge"
+
+
+class RaceSignal(BaseException):
+    """Base of the race runner's own control signals (race.py): "pause this request here" and "this replay differs".
+
+    Why BaseException, and why here: the signal is raised inside a reader's call to a part and must travel up through
+    the reader's frames untouched. `except Exception` cannot catch a BaseException, and the static check already
+    refuses bare `except:`, the name `BaseException` and defining `__exit__`, so no reader construct can swallow it;
+    the sandbox (core.py) knows only this base so it can hand it back to the race runner instead of turning it into a
+    trace error.
+    """
