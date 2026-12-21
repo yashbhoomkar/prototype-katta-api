@@ -42,6 +42,8 @@ function bandEndpoint(e) {
   return { key: e.key, targetMs: e.targetMs, withinTarget: e.withinTarget, served: e.served }
 }
 
+// Why baseCost is not copied: the price estimate is information for the meter and Run only (22 section 10, H9b); the Submit
+// result and its stored record keep to the verdict and the banded figures, so leaving it out is deliberate
 function bandResult(result) {
   return {
     format: result.format,

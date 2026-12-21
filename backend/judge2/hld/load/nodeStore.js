@@ -8,6 +8,8 @@ const path = require('path')
 // the problems folder at the repository root, four levels above backend/judge2/hld/load (load, hld, judge2, backend)
 const DEFAULT_ROOT = path.join(__dirname, '..', '..', '..', '..', 'content', 'problems2')
 const CAPACITY_FILE = path.join(__dirname, '..', 'capacity.yaml')
+// Why a path of its own: the price table is one file per cloud under prices/ (only AWS exists so far)
+const PRICES_FILE = path.join(__dirname, '..', 'prices', 'aws.yaml')
 // Why a default path: the server runs from the repository (content/components.json beside content/problems2); a release that keeps
 // the file elsewhere passes it in (server.js passes COMPONENTS_FILE, the same variable the components list is read from)
 const DEFAULT_COMPONENTS_FILE = path.join(__dirname, '..', '..', '..', '..', 'content', 'components.json')
@@ -15,6 +17,7 @@ const DEFAULT_COMPONENTS_FILE = path.join(__dirname, '..', '..', '..', '..', 'co
 const JUDGE_FILES = Object.freeze({
   'capacity.yaml': CAPACITY_FILE,
   'tests/generic.yaml': path.join(__dirname, '..', 'tests', 'generic.yaml'),
+  'prices/aws.yaml': PRICES_FILE,
 })
 
 // Why guard the path: the store is given "<slug>/..." strings that may one day come from a request; `..` must not leave the root.

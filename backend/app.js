@@ -10,6 +10,7 @@ const createAuthRoutes = require('./routes/auth')
 const createMeRoutes = require('./routes/me')
 const createSiteRoutes = require('./routes/site')
 const createComponentRoutes = require('./routes/components')
+const createHldPriceRoutes = require('./routes/hldPrices')
 const createSimulateRoutes = require('./routes/simulate')
 const { createRunnerReachability } = require('./services/runnerClient')
 const { createHldSubmitRoutes } = require('./judge2/hld/submit')
@@ -21,11 +22,12 @@ const { createHldSubmitRoutes } = require('./judge2/hld/submit')
 // solutionStore is the loaded reference solutions (services/solutionStore.js); an option so older tests that build apps without content still work
 // submissionQueue (services/judgeQueue.js) turns Submit on together with judgeStore; submitLimits is { perMinute, perDay } per reader, an option for the same reason
 // hldSubmit is { controller } of judge2/hld/submit (the HLD judge's own Submit); an option for the same reason: apps built without it (older tests, previews) simply have no Submit for HLD
+// hldPrices is { json, etag } of services/hldPriceStore.js, the HLD judge's price table behind GET /v1/hld/prices; an option for the same reason: apps built without it have no such route
 // now is an injectable clock (default Date.now) for the routes whose answer depends on today's date, so a test pins the day instead of racing midnight
 // problemStats is { readAll, readOne } of services/finalStats.js, the submission counters behind the acceptance column; an option so apps built without a database (older tests) still serve problems
 // testUser is the fixed test account (services/testUser.js) that signed-in-only routes run as when the deployment has AUTH_DISABLED=renovate; null (the default, and what production and the prototype get) keeps Google sign-in required
 // trustProxy is Express's `trust proxy` setting (see below)
-const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, hldSubmit, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, testUser = null, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
+const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, hldSubmit, hldPrices, problemStats, verifyToken, googleClientId, sessionSecret, clientOrigin, signinRequired = false, testUser = null, secureCookie = false, quiet = false, release = '', meWriteLimit, simulateLimit, trustProxy = 'loopback', now }) => {
   const app = express()
   // WHY: in production nginx (on this same host) forwards every request, so without this req.ip would be 127.0.0.1 for everybody and the
   // per-IP limiter on /v1/simulate would be one shared bucket; 'loopback' trusts X-Forwarded-For only when the connection comes from this
@@ -68,6 +70,8 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   if (siteStore) v1.use('/site', createSiteRoutes(siteStore))
   // the components list is public like the site config: the canvas sidebar loads it before anyone signs in
   if (componentStore) v1.use('/components', createComponentRoutes(componentStore))
+  // the HLD price table is public too (the meter above the canvas loads it before sign-in); it sits beside, not under, /me: it holds no reader's data
+  if (hldPrices) v1.use('/hld/prices', createHldPriceRoutes(hldPrices))
   // the run is public too (a signed-out reader can press Run), with its own per-IP limiter instead of the per-user write limiter
   if (componentStore) v1.use('/simulate', createSimulateRoutes({ lookup: componentStore.lookup, limit: simulateLimit }))
   v1.use('/auth', createAuthRoutes({ verifyToken, sessionSecret, secureCookie, googleClientId, signinRequired, clientOrigin }, requireAuth))

@@ -24,6 +24,7 @@ const { retryPendingDeletions, onAccountDeleted } = require('./services/accountD
 const { createJudgeQueue } = require('./services/judgeQueue')
 const { createHldSubmit } = require('./judge2/hld/submit')
 const { createNodeStore } = require('./judge2/hld/load/nodeStore')
+const { loadHldPrices } = require('./services/hldPriceStore')
 const HldSubmission = require('./judge2/hld/submit/model')
 const { HldPassed } = require('./gates/hldPassed')
 const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
@@ -138,6 +139,10 @@ const start = async () => {
   // PROBLEMS2_DIR points elsewhere for previews and tests (the same habit as PROBLEMS_DIR), unset it reads content/problems2 next to the code; the vendor-to-block map comes from COMPONENTS_FILE (or content/components.json)
   const hldSubmit = createHldSubmit({ store: createNodeStore(process.env.PROBLEMS2_DIR || undefined, { componentsFile: process.env.COMPONENTS_FILE || undefined }), now: Date.now })
 
+  // the HLD judge's price table (judge2/hld/prices/aws.yaml) is read once here and checked like the content files, so a bad table stops the start
+  const hldPrices = await loadHldPrices()
+  console.log(`Loaded the HLD price table (${hldPrices.table.cloud}, read ${hldPrices.table.readOn})`)
+
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
   const verifyToken = async (credential) => {
@@ -155,6 +160,7 @@ const start = async () => {
     solutionStore,
     submissionQueue,
     hldSubmit,
+    hldPrices,
     // the submission counters behind the acceptance column (one batched read for the list, one lookup for a detail)
     problemStats: { readAll: readProblemStats, readOne: readProblemStat },
     verifyToken,

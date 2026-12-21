@@ -6,13 +6,14 @@
 //
 // ProblemStore: { readText(path) -> Promise<string | null>, readJudgeText(name) -> Promise<string> }. readText is the problems folder
 // (`<slug>/problem.yaml`, `<slug>/hld/...`); readJudgeText gives the judge's own data files ('capacity.yaml', 'tests/generic.yaml'),
-// which the browser bundles and Node reads (load/nodeStore.js). 'components.json' is the canvas's component list, read only for the
+// which the browser bundles and Node reads (load/nodeStore.js; 'prices/aws.yaml' is the hand-made price table). 'components.json' is the canvas's component list, read only for the
 // vendor id -> generic block map (aws.rds -> sql-database), so a vendor part is judged as the block it stands for. The browser's store has no hidden file, and Run never asks for one.
 const { buildCapacity, buildDesignGraph, blocksFromComponents, loadProblemSpec, parseYaml, HldLoadError } = require('./load')
 const { buildTestPlan } = require('./tests/plan')
 const { makeContext } = require('./tests/context')
 const { runPlan } = require('./tests/run')
 const { buildResult, testResult, peakView } = require('./verdict/result')
+const { buildPriceTable, priceDesign, requiredPriceKinds } = require('./price')
 
 const MODES = ['run', 'submit']
 
@@ -22,12 +23,17 @@ const configs = new WeakMap()
 // Why a function: the judge config (capacity table and generic tests) is the same for every drawing of a store, so it is read and parsed once per store and cached by the caller
 function loadConfig(store) {
   if (!configs.has(store)) {
-    configs.set(store, Promise.all([store.readJudgeText('capacity.yaml'), store.readJudgeText('tests/generic.yaml'), store.readJudgeText('components.json')]).then(([cap, gen, comps]) => ({
-      capacity: buildCapacity(parseYaml(cap, 'capacity.yaml')),
-      generic: parseYaml(gen, 'tests/generic.yaml'),
-      // Why here and once: without this map a vendor kind such as aws.rds is refused as unknown (Design Error H-G00) on Submit and Run
-      blocks: blocksFromComponents(JSON.parse(comps)),
-    })).catch((e) => {
+    configs.set(store, Promise.all([store.readJudgeText('capacity.yaml'), store.readJudgeText('tests/generic.yaml'), store.readJudgeText('components.json'), store.readJudgeText('prices/aws.yaml')]).then(([cap, gen, comps, priceText]) => {
+      const capacity = buildCapacity(parseYaml(cap, 'capacity.yaml'))
+      return {
+        capacity,
+        generic: parseYaml(gen, 'tests/generic.yaml'),
+        // Why here and once: without this map a vendor kind such as aws.rds is refused as unknown (Design Error H-G00) on Submit and Run
+        blocks: blocksFromComponents(JSON.parse(comps)),
+        // Why checked against the capacity kinds: a kind the judge knows must have a price row, or its parts would silently cost nothing
+        prices: buildPriceTable(parseYaml(priceText, 'prices/aws.yaml'), requiredPriceKinds(capacity)),
+      }
+    }).catch((e) => {
       // a failed load must not be remembered, or one bad read would break every later judgement
       configs.delete(store)
       throw e
@@ -59,7 +65,7 @@ async function prepareProblem({ problem, store, mode }) {
     mode === 'submit' ? readRows(store, `${problem}/hld/tests.hidden.yaml`) : [],
   ])
   const plan = buildTestPlan({ spec, generic: config.generic, visibleRows, hiddenRows, mode })
-  return { slug: problem, mode, spec, capacity: config.capacity, blocks: config.blocks, plan }
+  return { slug: problem, mode, spec, capacity: config.capacity, blocks: config.blocks, prices: config.prices, plan }
 }
 
 // Why separate: the drawing is the one untrusted input, and a drawing that cannot even be read must still end in a verdict (a Design
@@ -88,7 +94,7 @@ function unreadableDrawing(prepared, error) {
 // Why synchronous: once the files are loaded the judging is pure computation. `doc` is the drawing in the judged format
 // (parts, arrows, zone, sizes, Serves: design.schema.json). `options.blocks` resolves vendor ids (load/designGraph.js).
 function judgeDesign(prepared, doc, options = {}) {
-  const { spec, capacity, plan, blocks } = prepared
+  const { spec, capacity, plan, blocks, prices } = prepared
   let design
   try {
     // Why before ...options: the map comes from the store by default, and a caller (a test) may still hand in its own
@@ -107,7 +113,9 @@ function judgeDesign(prepared, doc, options = {}) {
   ]
   // the peak figures need paths that exist; a drawing with Design Errors has none worth showing
   const peak = shapeFailed ? null : peakView(ctx.steady({ multiplier: 1 }))
-  return buildResult({ slug: prepared.slug, mode: prepared.mode, testsVersion: spec.hld.testsVersion, problemVersion: spec.version, tests, designErrors, warnings, peak })
+  // Why from the same context: the meter prices the same costs, so its total is this number. Information only: no test, stage or verdict reads it (22 section 10, H9b)
+  const baseCost = priceDesign({ design, costs: ctx.costs, spec }, prices)
+  return buildResult({ slug: prepared.slug, mode: prepared.mode, testsVersion: spec.hld.testsVersion, problemVersion: spec.version, tests, designErrors, warnings, peak, baseCost })
 }
 
 // Why this signature (the task's): one call for a caller that judges one drawing, such as the Run screen or the Submit route

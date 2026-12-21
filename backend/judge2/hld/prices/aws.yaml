@@ -1,0 +1,254 @@
+# Why this file exists: the HLD canvas shows "about $X / month" above the drawing (H9b), and the judge reports the same number
+# next to its result as information only. Both read this one hand-made table so the meter and the judge agree. It is the HLD
+# judge's own copy (D14): the LLD judge and the web app's old frontend/src/problem/prices.json are never read or reused.
+# Why one file per cloud under prices/: Azure and Google Cloud each get a table of the same shape in their own PR (22 section 10,
+# H9b), so `prices/aws.yaml`, `prices/azure.yaml` and `prices/gcp.yaml` sit side by side and the code never names a cloud.
+# How it was made: by hand, by reading each service's public aws.amazon.com pricing page on the date below. No price API, no
+# bulk price file, no AWS CLI or connector was used, and nothing is refreshed on a schedule (owner, 2026-12-21: prices change little).
+# What "null" means: the page could not be read for that figure (AWS draws many price tables with a script, so the text never
+# reached the reader), so there is NO number and the note says why. A null is never a guess; the part is then reported as
+# "not priced" and the total says it is incomplete. Fill a null by reading the live page, then change `read_on` of that row.
+# How a line is billed (`bill`, a closed list that price/ implements):
+#   unit_hour    usd x the part's units x 730 hours (the units capacity.yaml counts: copies, nodes, shards, 1 + replicas)
+#   part_hour    usd x 730 hours, once per part, whatever its size (a service that is billed per load balancer, not per node)
+#   part_month   usd x 1, once per part (a hosted zone, a web ACL)
+#   ops          usd per `per_ops` operations; the operations are the work the part is asked to do (hld.yaml counts x the
+#                problem's traffic), over the month; `ops` names which (read, write); left out it is all of them
+#   gb_month     usd x the GB of data in the problem (records x record size today, not the horizon); `copies: units` bills it once
+#                per unit of the part (every database instance has its own disk), `copies: once` bills it once
+#   not_counted  a real charge that the drawing and the problem do not give the amount for (bytes, run time, connections);
+#                its price is kept here, it is listed in the result and it is NOT in the total, so the total is "at least"
+cloud: aws
+region: us-east-1
+region_name: US East (N. Virginia)
+basis: on-demand, no discounts, no free tier, basic tier, one region, a month of 730 hours
+currency: USD
+label: estimate
+# Why a table-level date: the meter shows it ("prices read 2026-12-21"); each row also keeps its own.
+read_on: "2026-12-21"
+hours_per_month: 730
+# Claude's choice, owner to confirm: the problem gives only the evening peak (traffic.peak_rps), not a monthly total. A month's
+# requests are taken as the peak rate for this share of every hour. 0.25 is a round "busy evening, quiet night" guess, not a measure.
+average_share_of_peak: 0.25
+# Why `version`: raise it when the shape changes (a new `bill`), so a stale browser bundle can be told from a current one.
+version: 1
+
+kinds:
+  # Why the keys are capacity.yaml's kind ids: the loader checks that every kind the judge knows has a row, so a new kind there
+  # fails here until it is priced (or marked null with a note).
+  dns:
+    canvas_kind: dns
+    service: Amazon Route 53 (public hosted zone, standard queries)
+    source: https://aws.amazon.com/route53/pricing/
+    read_on: "2026-12-21"
+    note: "First 25 hosted zones and first billion queries a month; both figures read from the page."
+    lines:
+      - { id: hosted_zone, bill: part_month, unit: "hosted zone per month", usd: 0.50 }
+      - { id: queries, bill: ops, per_ops: 1000000, unit: "million standard queries", usd: 0.40 }
+
+  waf:
+    canvas_kind: waf
+    service: AWS WAF (web ACL)
+    source: https://aws.amazon.com/waf/pricing/
+    read_on: "2026-12-21"
+    note: "The page says the web ACL and rule charges stop on 2027-02-01 and only the request charge stays; these are the charges up to 2027-01-31."
+    lines:
+      - { id: web_acl, bill: part_month, unit: "web ACL per month", usd: 5.00 }
+      - { id: rules, bill: not_counted, unit: "rule per month", usd: 1.00, why: "the drawing does not say how many rules the ACL holds" }
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million requests inspected", usd: 0.60 }
+
+  load_balancer:
+    canvas_kind: load-balancer
+    service: Elastic Load Balancing (Application Load Balancer)
+    source: https://aws.amazon.com/elasticloadbalancing/pricing/
+    read_on: "2026-12-21"
+    note: "One load balancer is billed once however many nodes the reader draws (AWS adds nodes itself)."
+    lines:
+      - { id: balancer_hours, bill: part_hour, unit: "Application Load Balancer-hour", usd: 0.0225 }
+      - { id: lcu_hours, bill: not_counted, unit: "LCU-hour", usd: 0.008, why: "LCUs depend on new connections, active connections, bytes and rules per request, which the problem does not give" }
+
+  api_gateway:
+    canvas_kind: api-gateway
+    service: Amazon API Gateway (HTTP API)
+    source: https://aws.amazon.com/api-gateway/pricing/
+    read_on: "2026-12-21"
+    note: "Read from the page's worked example (the full rate table did not load); the example does not name a region, so us-east-1 is not confirmed for the HTTP API rate. The first-300-million tier rate is used for every request. A REST API is $3.50 per million in the page's us-east-1 example."
+    lines:
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million HTTP API requests", usd: 1.00 }
+
+  cdn:
+    canvas_kind: cdn
+    service: Amazon CloudFront (pay-as-you-go, United States)
+    source: https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/
+    read_on: "2026-12-21"
+    note: "Paid rates, the monthly free allowance is not taken off. Requests are counted as HTTPS."
+    lines:
+      - { id: https_requests, bill: ops, per_ops: 10000, unit: "10,000 HTTPS requests", usd: 0.0100 }
+      - { id: data_out, bill: not_counted, unit: "GB out to the internet (the page's 9 TB tier after the free first 1 TB)", usd: 0.085, why: "the problem does not give the size of a response" }
+
+  function:
+    canvas_kind: function
+    service: AWS Lambda (x86)
+    source: https://aws.amazon.com/lambda/pricing/
+    read_on: "2026-12-21"
+    note: "Read from the page's worked examples; the page does not label them as the first tier, and its per-memory table did not load."
+    lines:
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million requests", usd: 0.20 }
+      - { id: compute, bill: not_counted, unit: "GB-second", usd: 0.0000166667, why: "memory size and run time of the handler are not in the drawing" }
+
+  server:
+    canvas_kind: server
+    service: Amazon EC2 (m6i.large, Linux, on-demand)
+    source: https://aws.amazon.com/ec2/pricing/on-demand/
+    read_on: "2026-12-21"
+    note: "m6i.large, Linux, On-Demand hourly rate. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.096 }
+
+  worker:
+    canvas_kind: worker
+    service: Amazon EC2 (m6i.large, Linux, on-demand)
+    source: https://aws.amazon.com/ec2/pricing/on-demand/
+    read_on: "2026-12-21"
+    note: "The same instance and price as the server kind. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.096 }
+
+  scheduler:
+    canvas_kind: scheduler
+    service: Amazon EventBridge Scheduler
+    source: https://aws.amazon.com/eventbridge/pricing/
+    read_on: "2026-12-21"
+    note: "Read from the page's worked example, which assumes a US West Region and the monthly free 14 million invocations, not taken off here."
+    lines:
+      - { id: invocations, bill: not_counted, unit: "million scheduler invocations", usd: 1.00, why: "the drawing does not say how many schedules run or how often" }
+
+  realtime_gateway:
+    canvas_kind: realtime-gateway
+    service: Amazon API Gateway (WebSocket API)
+    source: https://aws.amazon.com/api-gateway/pricing/
+    read_on: "2026-12-21"
+    note: "Read from the page's worked example for us-east-1; the page does not name the first-billion tier."
+    lines:
+      - { id: messages, bill: not_counted, unit: "million messages", usd: 1.00, why: "the problem does not give messages per connection" }
+      - { id: connection_minutes, bill: not_counted, unit: "million connection minutes", usd: 0.25, why: "the problem does not give how long connections stay open" }
+
+  sql_database:
+    canvas_kind: sql-database
+    service: Amazon RDS for PostgreSQL (db.m7g.large, single-AZ, gp3 storage)
+    source: https://aws.amazon.com/rds/postgresql/pricing/
+    read_on: "2026-12-21"
+    note: "db.m7g.large, Single-AZ, Standard Instances table; General Purpose gp3 storage, Single-AZ. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour (a primary or a read replica)", usd: 0.168 }
+      - { id: storage, bill: gb_month, copies: units, unit: "GB-month of gp3 storage per instance", usd: 0.115 }
+
+  key_value_store:
+    canvas_kind: key-value-store
+    service: Amazon DynamoDB (on-demand, Standard table class)
+    source: https://aws.amazon.com/dynamodb/pricing/on-demand/
+    read_on: "2026-12-21"
+    note: "Read from the page's worked examples for us-east-1 (the table did not load). One request unit per read and per write is assumed (items are about 1 KB, as in capacity.yaml). The first 25 GB of storage are free on AWS; they are not taken off."
+    lines:
+      - { id: writes, bill: ops, ops: [write], per_ops: 1000000, unit: "million write request units", usd: 0.625 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 1000000, unit: "million read request units", usd: 0.125 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.25 }
+
+  document_store:
+    canvas_kind: document-database
+    service: Amazon DocumentDB (instance-based cluster, db.r6g.large)
+    source: https://aws.amazon.com/documentdb/pricing/
+    read_on: "2026-12-21"
+    note: "db.r6g.large, Provisioned On-Demand, Amazon DocumentDB Standard column (not I/O-Optimized). Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list. Storage and I/O are read from the page's example for us-east-1."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour (a primary or a replica)", usd: 0.263 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month (the cluster volume is shared by its instances)", usd: 0.10 }
+      - { id: io, bill: not_counted, unit: "million I/O requests", usd: 0.20, why: "I/O requests are 8 KB pages the engine touches, not the application's reads and writes" }
+
+  wide_column_store:
+    canvas_kind: wide-column-database
+    service: Amazon Keyspaces (for Apache Cassandra), on-demand
+    source: https://aws.amazon.com/keyspaces/pricing/
+    read_on: "2026-12-21"
+    note: "On-demand capacity mode (Metering and regional pricing) and the Storage section. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: writes, bill: ops, ops: [write], per_ops: 1000000, unit: "million write request units", usd: 0.625 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 1000000, unit: "million read request units", usd: 0.125 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.25 }
+
+  cache:
+    canvas_kind: cache
+    service: Amazon ElastiCache (Valkey, cache.m7g.large node)
+    source: https://aws.amazon.com/elasticache/pricing/
+    read_on: "2026-12-21"
+    note: "Valkey, on-demand, Standard cache nodes table, cache.m7g.large. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: 0.1264 }
+
+  queue:
+    canvas_kind: queue
+    service: Amazon SQS (standard queue)
+    source: https://aws.amazon.com/sqs/pricing/
+    read_on: "2026-12-21"
+    note: "Standard queues, the 1 million to 100 billion requests a month tier (the first 1 million a month are free). Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million requests", usd: 0.40 }
+
+  pubsub:
+    canvas_kind: pubsub
+    service: Amazon SNS (standard topic)
+    source: https://aws.amazon.com/sns/pricing/
+    read_on: "2026-12-21"
+    note: "Standard topics, API requests after the first free 1 million a month. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million API requests", usd: 0.50 }
+
+  event_stream:
+    canvas_kind: event-stream
+    service: Amazon Kinesis Data Streams (provisioned mode)
+    source: https://aws.amazon.com/kinesis/data-streams/pricing/
+    read_on: "2026-12-21"
+    note: "Read from the page's worked example for us-east-1. Each written record is counted as one PUT payload unit (an assumption: the page's text does not give the size of a unit). Reads and extended retention are not counted."
+    lines:
+      - { id: shard_hours, bill: unit_hour, unit: "shard-hour", usd: 0.015 }
+      - { id: put_payload_units, bill: ops, ops: [write], per_ops: 1000000, unit: "million PUT payload units", usd: 0.014 }
+
+  object_storage:
+    canvas_kind: object-storage
+    service: Amazon S3 (Standard)
+    source: https://aws.amazon.com/s3/pricing/
+    read_on: "2026-12-21"
+    note: "S3 Standard, the first 50 TB a month tier; Requests and data retrievals table. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GB-month", usd: 0.023 }
+      - { id: writes, bill: ops, ops: [write], per_ops: 1000, unit: "1,000 PUT, COPY, POST and LIST requests", usd: 0.005 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 1000, unit: "1,000 GET and other requests", usd: 0.0004 }
+
+  search:
+    canvas_kind: search-engine
+    service: Amazon OpenSearch Service (r7g.large.search data node)
+    source: https://aws.amazon.com/opensearch-service/pricing/
+    read_on: "2026-12-21"
+    note: "r7g.large.search, On-Demand Instance pricing, Memory Optimized. Read in a browser, which draws the page's price table; US East (N. Virginia) chosen in the table's region list. The EBS gp3 price is read from the page's example for us-east-1."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "data node-hour", usd: 0.178 }
+      - { id: ebs_storage, bill: not_counted, unit: "GB-month of EBS gp3", usd: 0.122, why: "the size of the disk on each node is the reader's choice and the drawing does not give it" }
+
+  # Why rows for these two: the judge knows them though capacity.yaml does not. A client is a caller drawn outside the system, and an
+  # external service is something other people run; neither is a bill of the reader's.
+  client:
+    canvas_kind: client
+    service: null
+    source: https://aws.amazon.com/pricing/
+    read_on: "2026-12-21"
+    free: true
+    note: "A caller drawn outside the system (a phone, a marketing tool); it is not part of the reader's bill."
+    lines: []
+
+  external_service:
+    canvas_kind: external-service
+    service: null
+    source: https://aws.amazon.com/pricing/
+    read_on: "2026-12-21"
+    note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
+    lines: []
