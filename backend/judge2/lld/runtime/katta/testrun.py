@@ -19,6 +19,7 @@ import re
 
 from . import race as _race
 from .world import World
+from urllib.parse import quote   # Why: captured path values are encoded as in shapes.js
 
 # Why the tests' own name rule: a capture is exactly "$name" with this name (tests.schema.json, checks/values.js); any
 # other text that starts with "$" ("$5 off") is a plain value, so host and executor agree on what is a capture.
@@ -57,7 +58,9 @@ def _concrete(send, bindings):
     """One send with its captures filled in. Why path segments one by one: a capture fills a whole segment
     ("/links/$code"), never part of one, as the tests' grammar says (tests.schema.json)."""
     out = {k: v for k, v in send.items() if k not in ("path", "body", "query")}
-    out["path"] = "/".join(_substitute(seg, bindings) if seg.startswith("$") else seg
+    # Why str() and quote(): a captured id may be a number, and a captured text may hold "/" or "?"; a path segment
+    # must stay one segment, encoded as contract/shapes.js literal() encodes path values (review of PR #171).
+    out["path"] = "/".join(quote(str(_substitute(seg, bindings)), safe="") if seg.startswith("$") else seg
                            for seg in str(send.get("path", "/")).split("/"))
     for key in ("body", "query"):
         if key in send:

@@ -35,7 +35,8 @@ function testResult(test, outcome) {
   const verdict = failureVerdict(test.stage, f.trace ? f.trace.error : f.error || null)
   // Why nothing but the title for a hidden test: the reader's code could otherwise print hidden inputs back (21 7.4)
   if (test.visibility === 'hidden') return { ...out, status: 'fail', verdict, summary: test.title }
-  const where = f.check ? `check ${f.check}` : `step ${f.step + 1}${f.send !== undefined ? `, request ${f.send + 1} sent at once` : ''}`
+  // Why no step when f.step is null: the design could not run at all, so no step is to blame (review of PR #171)
+  const where = f.check ? `check ${f.check}` : f.step == null ? 'before the first step' : `step ${f.step + 1}${f.send !== undefined ? `, request ${f.send + 1} sent at once` : ''}`
   return {
     ...out,
     status: 'fail',
