@@ -1,0 +1,109 @@
+# Why this file exists: the generic tests H-G06 to H-G17 of the HLD judge (22-HLD-JUDGE-PLAN.md section 6.1) as data. Each row picks a
+# test kind (one file in kinds/) and gives it the default numbers every problem starts with, so a new generic test is one kind file
+# and one row here, and no judge code changes (section 7). H-G01 to H-G05 are shape rules, in shape/, and are not rows here.
+# A problem may retune a row or skip it in its own hld.yaml (`generic: { H-G08: { why, settings: { multiplier: 5 } } }`), each with
+# its reason. Settings use the parameter names written below.
+# Row fields: id (never changes, never reused), title, kind, shown (visible goes to the browser, hidden stays on the server),
+# stage (where the first failing stage gives the verdict: shape, load, rush, headroom, one_down, zone_down, chaos), params, why.
+# Every number below is Claude's choice, owner to confirm, unless a `why` says where it comes from.
+version: 1
+tests:
+  - id: H-G06
+    title: Peak
+    kind: load
+    shown: visible
+    stage: load
+    # Why 1 and only the busy check: this is "does the design carry the problem's own peak"; speed has its own row (H-G07), so a
+    # reader sees which of the two failed
+    params: { multiplier: 1, checks: [under_busy] }
+    why: At the problem's peak no part may be over 100 % busy, or requests are dropped on an ordinary day.
+  - id: H-G07
+    title: Speed targets
+    kind: load
+    shown: visible
+    stage: load
+    # Why no under_busy here: H-G06 owns "over 100 % busy"; this row owns speed (and, with it, dropped requests)
+    params: { multiplier: 1, checks: [within_target] }
+    why: At the peak every endpoint's p99 must be within the target the problem sets for it.
+  - id: H-G08
+    title: Rush hour
+    kind: load
+    shown: hidden
+    stage: rush
+    # Why 3: the plan's rush hour is 3 x the peak (22 section 6.1); a problem with a bigger spike sets its own (hld.yaml generic.H-G08)
+    params: { multiplier: 3, checks: [under_busy, within_target] }
+    why: A day busier than the one the reader was told about must not break the design; 3 x the peak is the usual rush, and a problem may change the 3.
+  - id: H-G09
+    title: Headroom
+    kind: headroom
+    shown: visible
+    stage: headroom
+    # Why 2: 21 section 6.1 stage 4, "2 x by default"
+    params: { min_multiplier: 2 }
+    why: The load is raised until something breaks; the design must hold at least twice the peak, or one good week breaks it.
+  - id: H-G10
+    title: Hot key
+    kind: hot_key
+    shown: hidden
+    stage: headroom
+    # Why 0.05: in a Zipf-like key space of about 10^8 keys the single most popular key takes about 5 % of requests (1 / (ln 10^8 + 0.58));
+    # a problem with a different skew retunes it (hld.yaml generic.H-G10), and a problem-specific row may ask for a harsher spike.
+    # No endpoint: the hot key is on the problem's biggest endpoint by traffic.
+    params: { share: 0.05, multiplier: 1 }
+    why: One popular key lands on one cache node or one database partition alone, however many there are; the design must carry it.
+  - id: H-G11
+    title: Data growth
+    kind: growth
+    shown: visible
+    stage: headroom
+    params: {}
+    why: The data after the problem's time span (for example 3 years) must fit the stores' nodes, or the design works now and fails later.
+  - id: H-G12
+    title: One unit down
+    kind: unit_down
+    shown: visible
+    stage: one_down
+    params: { checks: [under_busy, within_target] }
+    why: Each part on a path loses one copy, replica or node (or the whole part if it has one) and every endpoint must still work at the peak; every weak part is named.
+  - id: H-G13
+    title: One zone down
+    kind: zone_down
+    shown: hidden
+    stage: zone_down
+    # Why 10 s: the fault starts after the run has settled, the same moment as the other chaos tests
+    params: { at_s: 10 }
+    why: Each zone is lost in turn while the peak is running; zones that hold no part are not counted.
+  - id: H-G14
+    title: A part dies at the peak
+    kind: chaos
+    shown: visible
+    stage: chaos
+    # Why the busiest store's primary: 21 section 13 row 39. A SQL primary is the part whose loss takes the longest to heal (about
+    # 30 s of failed writes), so it is the one a design must survive; a store with no primary loses one unit.
+    params: { fault: { type: kill, target: busiest_db, at_s: 10 } }
+    why: 60 simulated seconds at the peak; the busiest store loses a unit (its primary) at 10 s, and errors must recover within the problem's limit.
+  - id: H-G15
+    title: Slow database
+    kind: chaos
+    shown: hidden
+    stage: chaos
+    # Why 5 x for the whole run: the plan's own figures (22 section 6.1: "5 x slower for 60 s")
+    params: { fault: { type: slow, target: busiest_db, at_s: 0, duration_s: 60, factor: 5 } }
+    why: The busiest store runs 5 x slower for the whole minute; errors and queues must stay within the problem's limits.
+  - id: H-G16
+    title: Cache emptied at the peak
+    kind: chaos
+    shown: hidden
+    stage: chaos
+    # Why no target: a flush with no target empties every cache
+    params: { fault: { type: flush, at_s: 10 } }
+    why: Every cache empties at 10 s; the stores behind it must survive the misses, or recover within the problem's limit.
+  - id: H-G17
+    title: Backlog drains
+    kind: backlog
+    shown: visible
+    stage: load
+    # Why 3 x for 10 s: a burst long enough to build a visible queue, short enough to leave time in the 60 s run for it to drain;
+    # the limit itself is the problem's (queue_drain_within_s), and a problem without one skips this test
+    params: { multiplier: 3, start_s: 10, duration_s: 10 }
+    why: After a burst every queue must empty within the problem's limit; only problems with a queue have one.

@@ -106,14 +106,14 @@ function specWithCacheRatio(spec, x) {
 
 // Why the whole run in one function: the state (units, queues, warmth, retries) is shared by every step, and passing it around
 // as arguments would only hide it. `input` is { spec, design, paths, costs, capacity } (as for runSteady); `scenario` is the steady
-// Scenario (multiplier, removed) plus `burst: { at, forS, multiplier }` and `faults: [{ fault, at, params }]`; `options` is the
+// Scenario (multiplier, removed) plus `burst: { at, forS, multiplier, endpoint? }` and `faults: [{ fault, at, params }]`; `options` is the
 // model (TIMELINE_DEFAULTS) plus `faults`, the registry that turns a fault id into an object { id, apply }.
 function runTimeline(input, scenario, options) {
   const cfg = resolveOptions(options)
   const { spec, design, paths, capacity } = input
   const sc = normalizeScenario(scenario, spec, design)
   if (sc.hotKey !== null) throw new RangeError('the timeline engine does not model a hot key (H-G10 is a steady test)')
-  const burst = readBurst(scenario?.burst)
+  const burst = readBurst(scenario?.burst, spec.endpoints.map((e) => e.key))
   const dt = cfg.stepMs / 1000
   const N = Math.round((cfg.durationS * 1000) / cfg.stepMs)
   // Why a ceil with a hair taken off: 40 s / 0.1 s is 400.00000000000006 in floating point and must not fall on step 401
@@ -413,7 +413,7 @@ function runTimeline(input, scenario, options) {
       routingDirty = false
     }
     const t = i * dt
-    const mult = sc.multiplier * (burst && t >= burst.at && t < burst.at + burst.forS ? burst.multiplier : 1)
+    const inBurst = burst !== null && t >= burst.at && t < burst.at + burst.forS
 
     // state shared by this step: how many requests land on a dead unit, and how a cache answers
     for (const ps of partList) {
@@ -428,7 +428,8 @@ function runTimeline(input, scenario, options) {
     // 1. demand per group: attempts (new requests + retries) x the row's count, the count following the cache's answer ratio
     D.fill(0)
     for (const e of eps) {
-      e.gen[0][i] = e.ep.peakRps * mult
+      // Why per endpoint: a traffic shape such as "sales open: 50 x the holds" raises one endpoint, not the whole service
+      e.gen[0][i] = e.ep.peakRps * sc.multiplier * (inBurst && (burst.endpoint === null || burst.endpoint === e.ep.key) ? burst.multiplier : 1)
       let attempts = e.gen[0][i]
       for (let k = 1; k <= e.retries; k++) {
         const src = i - retryGap
@@ -566,10 +567,13 @@ function runTimeline(input, scenario, options) {
   })
 }
 
-// Why checked with the rest: a burst is "extra load for a while" (a backlog test); a mistake in it must stop the run
-function readBurst(raw) {
+// Why checked with the rest: a burst is "extra load for a while" (a backlog test); a mistake in it must stop the run.
+// `endpoint` (optional, 'METHOD path') narrows the burst to one endpoint; left out, every endpoint is raised.
+function readBurst(raw, endpointKeys) {
   if (raw === undefined || raw === null) return null
-  return { at: notNegative(raw.at, 'burst.at'), forS: positive(raw.forS, 'burst.forS'), multiplier: positive(raw.multiplier, 'burst.multiplier') }
+  const endpoint = raw.endpoint ?? null
+  if (endpoint !== null && !endpointKeys.includes(endpoint)) throw new RangeError(`burst.endpoint "${endpoint}" is not an endpoint of the problem`)
+  return { at: notNegative(raw.at, 'burst.at'), forS: positive(raw.forS, 'burst.forS'), multiplier: positive(raw.multiplier, 'burst.multiplier'), endpoint }
 }
 
 module.exports = { runTimeline, TIMELINE_DEFAULTS }

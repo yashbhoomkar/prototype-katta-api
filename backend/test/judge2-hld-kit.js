@@ -89,4 +89,15 @@ async function realDesign(file) {
 // that leaves an error far below 1e-6
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps
 
-module.exports = { capacity, store, tinyProblem, tinyHld, tinySpec, BOTH, client, server, part, arrows, design, inputOf, realProblem, realDesign, near }
+// Why a memory store: the judge-level tests (verdicts, Run against Submit, the plan) need a whole problem in a few strings, with the
+// judge's own data files (capacity, generic tests) read for real. `files` maps "<slug>/..." paths to text; a missing path is null,
+// which is how the browser sees a hidden file.
+function memoryStore(files) {
+  return {
+    readText: async (p) => (Object.hasOwn(files, p) ? files[p] : null),
+    readJudgeText: (name) => store.readJudgeText(name),
+    listFiles: () => [],
+  }
+}
+
+module.exports = { memoryStore, capacity, store, tinyProblem, tinyHld, tinySpec, BOTH, client, server, part, arrows, design, inputOf, realProblem, realDesign, near }
