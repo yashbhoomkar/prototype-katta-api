@@ -6,7 +6,7 @@
 // Why one class with a list: a reader who fixes a drawing one error at a time gives up after the third round trip, so the
 // loaders collect every problem and throw once (21 section 6.1, "all problems are listed at once").
 class HldLoadError extends Error {
-  // code: one of invalid_problem, invalid_hld, invalid_design, invalid_capacity, invalid_yaml, missing_file;
+  // code: one of invalid_problem, invalid_hld, invalid_design, invalid_capacity, invalid_prices, invalid_yaml, missing_file;
   // problems: [{ where, message }], where names the field the way the author wrote it ("parts[2].sizes.copies")
   constructor(code, problems) {
     super(`${code}: ${problems.map((p) => `${p.where}: ${p.message}`).join('; ')}`)
