@@ -157,8 +157,7 @@ def push_event(delivery):
     Lambda); Decision 6's "raw body" is kept where it matters, since `Message` is exactly what was published with no
     JSON envelope inside it, and the handler reads `event["Records"]` as it does for a queue.
     """
-    attrs = {k: {"Type": v.get("DataType", "String"), "Value": v.get("StringValue")}
-             for k, v in (delivery.get("attributes") or {}).items()}
+    attrs = {k: _sns_attribute(v) for k, v in (delivery.get("attributes") or {}).items()}
     return {"Records": [{
         "EventSource": "aws:sns",
         "EventVersion": "1.0",
@@ -172,6 +171,18 @@ def push_event(delivery):
             "MessageAttributes": attrs,
         },
     }]}
+
+
+def _sns_attribute(attr):
+    """One MessageAttributes entry as SNS's Lambda event writes it: {"Type", "Value"}. Why base64 for Binary types:
+    the event is JSON, so SNS sends a binary value as the base64 of its bytes; String and Number keep their text."""
+    dtype = attr.get("DataType", "String")
+    if dtype.startswith("Binary"):
+        raw = attr.get("BinaryValue")
+        # Why text is encoded first: a reader may pass a str where boto3 expects bytes; its UTF-8 bytes are what goes out.
+        raw = raw.encode("utf-8") if isinstance(raw, str) else bytes(raw)
+        return {"Type": dtype, "Value": base64.b64encode(raw).decode("ascii")}
+    return {"Type": dtype, "Value": attr.get("StringValue")}
 
 
 def error_body(exc):

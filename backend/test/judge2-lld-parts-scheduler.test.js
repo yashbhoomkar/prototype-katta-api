@@ -251,3 +251,32 @@ got = run_day(sim, p, ms=7_200_000, settle=False)
   assert.strictEqual(result.ok, false)
   assert.deepStrictEqual(result.violations.map((v) => [v.file, v.line, v.message.includes('out of range 0 to 23')]), [['jobs.yaml', 3, true]])
 })
+
+// Why (PR #151 review): the attempt deadline bounds the target, so it starts when the world TAKES a fire. One long
+// tick (15 minutes of `every: 1 minute`) produces 15 fires before any is taken; none is skipped or failed by a
+// deadline that never began, and each succeeds when reported. The skip rule still bites on a taken, unsettled run:
+// later fires are skipped while it is in flight, and its deadline counts 180 s from the take, not from production.
+test('long tick: deadlines start at take; fires produced in one tick all run', async () => {
+  const out = await front(HELP + `
+sim, p = sched()
+sim.advance(900_000)
+fs = p.take_fires()
+oks = [p.report_result(f["fire_id"], True) for f in fs[:-1]]
+mid = dict(p.stats()["schedules"]["a"])
+sim.advance(60_000)
+sim.advance(119_999)
+before = [p.snapshot()["schedules"]["a"]["running"], p.stats()["schedules"]["a"]["failed_attempts"]]
+sim.advance(1)
+late = p.report_result(fs[-1]["fire_id"], True)
+[[(f["fire_id"], f["scheduled_ms"]) for f in fs], oks, mid, before, late, p.stats()["schedules"]["a"],
+ [f["fire_id"] for f in p.take_fires()]]
+`, { s: 'schedules:\n  a: {every: 1 minute, target: fn}\n' })
+  const [fs, oks, mid, before, late, counts, next] = out
+  assert.deepStrictEqual(fs, Array.from({ length: 15 }, (_, i) => [`a/${i + 1}/1`, (i + 1) * 60000]))
+  assert.deepStrictEqual(oks, Array(14).fill('ok'))
+  assert.deepStrictEqual(mid, { fires: 15, duplicates: 0, skipped: 0, retries: 0, succeeded: 14, failed_attempts: 0, dead_lettered: 0, dropped: 0 })
+  assert.deepStrictEqual(before, ['a/15/1', 0])
+  assert.strictEqual(late, 'ignored')
+  assert.deepStrictEqual(counts, { fires: 16, duplicates: 0, skipped: 2, retries: 0, succeeded: 14, failed_attempts: 1, dead_lettered: 0, dropped: 1 })
+  assert.deepStrictEqual(next, ['a/16/1'])
+})

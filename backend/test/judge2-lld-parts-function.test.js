@@ -376,3 +376,89 @@ f.restart()
 `)
   assert.deepStrictEqual(out, ['ConnectRefused', { n: 1 }, 2])
 })
+
+// Why (PR #151 review): Lambda discards an environment whose module-level code raised, so the failed call is a 502
+// and the next call runs init again in a fresh module: empty memory and a new generation, not the half-run one.
+test('init error: the environment is reset, so the next call starts from a fresh module', async () => {
+  const out = await front(FN + `
+s = Sim(); seen = []
+def init(env):
+    seen.append([env.generation, dict(env.memory)])
+    env.memory["half"] = True
+    if env.generation == 0:
+        raise RuntimeError("config missing")
+def h(event, context, env):
+    return ok({"gen": env.generation})
+f = fn(s, h, init=init)
+first = s.send("fn", "GET", "/")
+second = s.send("fn", "GET", "/")
+[first[0], first[2], second[2], seen, f.stats()["errors"]]
+`)
+  assert.deepStrictEqual(out[0], 502)
+  assert.deepStrictEqual(out[1], { errorMessage: 'config missing', errorType: 'RuntimeError' })
+  assert.deepStrictEqual(out[2], { gen: 1 })
+  assert.deepStrictEqual(out[3], [[0, {}], [1, {}]])
+  assert.strictEqual(out[4], 1)
+})
+
+// Why (PR #151 review): a run that raises after its deadline already passed is one timeout (the caller got 504 at the
+// deadline), never an error and a timeout at once; and a fault while building the event is the simulator's bug, so
+// it raises out of the trigger instead of being blamed on the reader as a function error.
+test('a late raise is one timeout; an event-building fault raises loudly', async () => {
+  const out = await front(FN + `
+s = Sim(); calls = []
+def h(event, context, env):
+    calls.append(1)
+    s.clock.advance(2500)
+    raise ValueError("too late")
+f = fn(s, h, timeout_seconds=2)
+r = s.send("fn", "GET", "/")
+st = f.stats()
+try:
+    f.run_push({"topic": "t"}, CallContext(s.clock, s.rand))
+    loud = None
+except KeyError as e:
+    loud = str(e)
+[r[0], st["timeouts"], st["errors"], loud, len(calls)]
+`)
+  assert.deepStrictEqual(out, [504, 1, 0, "'message_id'", 1])
+})
+
+// Why (PR #151 review): SNS's Lambda event carries a Binary attribute's value as the base64 of its bytes (the event
+// is JSON); String and Number keep their text.
+test('push event: a Binary message attribute is base64, String and Number stay text', async () => {
+  const out = await front(FN + `
+s = Sim(); seen = []
+f = fn(s, lambda event, context, env: seen.append(event), trigger="pubsub")
+d = {"topic": "t", "topic_arn": "arn:aws:sns:us-east-1:000000000000:t", "message_id": "m1", "message": "hi",
+     "timestamp_ms": 0, "subject": None, "attributes": {
+         "blob": {"DataType": "Binary", "BinaryValue": b"\\x00\\xffok"},
+         "kind": {"DataType": "String", "StringValue": "paid"},
+         "n": {"DataType": "Number", "StringValue": "3"}}}
+f.run_push(d, CallContext(s.clock, s.rand))
+seen[0]["Records"][0]["Sns"]["MessageAttributes"]
+`)
+  assert.deepStrictEqual(out, {
+    blob: { Type: 'Binary', Value: Buffer.from([0, 255, 111, 107]).toString('base64') },
+    kind: { Type: 'String', Value: 'paid' }, n: { Type: 'Number', Value: '3' },
+  })
+})
+
+// Why (PR #151 review): with no max_concurrency the account's default concurrency (capacity.yaml concurrency_max)
+// still caps runs in flight; a table with an account limit of 1 makes a nested call the overflowing run.
+test('concurrency: with no max_concurrency the account limit still throttles', async () => {
+  const lat = loadLatencyTable()
+  const small = { ...lat, function: { ...lat.function, concurrency_max: 1 } }
+  const out = await front(FN + `
+s = Sim(); inner = []
+def h(event, context, env):
+    if event["rawPath"] == "/outer":
+        inner.append(f.can_run())
+        inner.append(s.send("fn", "GET", "/inner")[0])
+    return ok({})
+f = fn(s, h)
+outer = s.send("fn", "GET", "/outer")[0]
+[outer, inner, f.can_run(), f.stats()["throttles"]]
+`, {}, small)
+  assert.deepStrictEqual(out, [200, [false, 429], true, 1])
+})

@@ -132,8 +132,11 @@ class FunctionPart(HttpPart):
         # Why None means unlimited: 24 12.5's default; the account limit still caps it (capacity.yaml).
         self.max_concurrency = None if cap is None else _whole(spec, "max_concurrency", None, 1,
                                                                lat["concurrency_max"], name)
+        # Why a cap that is never None: with no max_concurrency the account's default limit (capacity.yaml
+        # concurrency_max) still stops new runs, so a burst cannot grow environments without bound.
+        self._cap = lat["concurrency_max"] if self.max_concurrency is None else self.max_concurrency
         # Why min_warm <= max_concurrency: Lambda's provisioned concurrency cannot exceed reserved concurrency [S164].
-        self.min_warm = _whole(spec, "min_warm", 0, 0, self.max_concurrency or lat["concurrency_max"], name)
+        self.min_warm = _whole(spec, "min_warm", 0, 0, self._cap, name)
         self.trigger = spec.get("trigger", "http")
         if self.trigger not in TRIGGERS:
             raise PartConfigError(f"function {name!r}: trigger must be one of {', '.join(TRIGGERS)}, "
@@ -165,12 +168,12 @@ class FunctionPart(HttpPart):
     def can_run(self):
         """Whether an invocation would start now. Why: the world's queue poller asks before receiving, so a full
         function leaves messages in the queue (they wait) instead of taking and throttling them."""
-        return not self.down and (self.max_concurrency is None or self._busy < self.max_concurrency)
+        return not self.down and self._busy < self._cap
 
     def _acquire(self, now):
         """The environment a run uses, or None when the cap is reached. Why the lowest free warm one first: reuse
         avoids a cold start, and a fixed order keeps traces identical; then a free cold slot; then a new one."""
-        if self.max_concurrency is not None and self._busy >= self.max_concurrency:
+        if self._busy >= self._cap:
             return None
         pick = None
         for i in self._free:
@@ -236,24 +239,33 @@ class FunctionPart(HttpPart):
                         self._init(e)
                     except Exception as exc:  # noqa: BLE001  (an init error fails this invocation; init reruns next time)
                         self._stats["errors"] += 1
+                        # Why a reset: Lambda throws away an environment whose init failed, so the next call starts
+                        # from a fresh module (empty memory, a new generation) instead of a half-run one.
+                        e.reset()
                         return _Run("error", error=exc, env=e, cold=cold)
                 e.initialized = True
             request_id = str(uuid.UUID(int=self._rng.getrandbits(128), version=4))
             start = clock.now_ms
             context = LambdaContext(request_id, clock, start + self._timeout_ms)
+            # Why the event is built outside the handler's try: a fault in building it is the simulator's bug and
+            # must raise loudly, not be reported as the reader's function error.
+            event = build_event(request_id)
             try:
-                value = self._handler(build_event(request_id), context, e)
+                value = self._handler(event, context, e)
                 run = _Run("ok", value=value, request_id=request_id, env=e, cold=cold)
             except Exception as exc:  # noqa: BLE001  (any handler error is a function error, 24 12.4)
-                self._stats["errors"] += 1
                 run = _Run("error", error=exc, request_id=request_id, env=e, cold=cold)
             elapsed = clock.now_ms - start
             if elapsed + self.extra_latency_ms > self._timeout_ms:
+                # Why a timeout replaces an error: the caller saw the deadline pass before any raise could reach it,
+                # so a run that raised late is one timeout, never an error and a timeout counted twice.
                 self._stats["timeouts"] += 1
                 e.reset()
                 run = _Run("timeout", request_id=request_id, env=e, cold=cold)
                 cold_us += max(0, self._timeout_ms - elapsed) * 1000
             else:
+                if run.kind == "error":
+                    self._stats["errors"] += 1
                 cold_us += self.extra_latency_ms * 1000
             return run
         finally:
