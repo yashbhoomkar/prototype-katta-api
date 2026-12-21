@@ -139,9 +139,9 @@ const start = async () => {
   // PROBLEMS2_DIR points elsewhere for previews and tests (the same habit as PROBLEMS_DIR), unset it reads content/problems2 next to the code; the vendor-to-block map comes from COMPONENTS_FILE (or content/components.json)
   const hldSubmit = createHldSubmit({ store: createNodeStore(process.env.PROBLEMS2_DIR || undefined, { componentsFile: process.env.COMPONENTS_FILE || undefined }), now: Date.now })
 
-  // the HLD judge's price table (judge2/hld/prices/aws.yaml) is read once here and checked like the content files, so a bad table stops the start
+  // the HLD judge's price tables (judge2/hld/prices/<cloud>.yaml) are read once here and checked like the content files, so a bad table stops the start
   const hldPrices = await loadHldPrices()
-  console.log(`Loaded the HLD price table (${hldPrices.table.cloud}, read ${hldPrices.table.readOn})`)
+  console.log(`Loaded the HLD price tables (${Object.values(hldPrices.clouds).map((c) => `${c.table.cloud} read ${c.table.readOn}`).join(', ')})`)
 
   // verify ID tokens server-side with the audience set to our client id, so tokens minted for other apps are rejected
   const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID)
