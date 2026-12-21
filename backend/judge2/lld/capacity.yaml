@@ -793,6 +793,14 @@ kinds:
         estimate: true
         why: "Tail latency for the p99 target."
         reasoning: "Typical x 5 for garbage collection pauses and merges; no published figure."
+      index_typical_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/bp.html
+        read: "2026-12-21"
+        estimate: true
+        why: "Service time of one single-document index or delete request (the write hop in a trace)."
+        reasoning: "No published figure. The documents_indexed_per_s estimate assumes about 1 ms of shard work per copy; with the primary and one replica written in turn plus the request's round trip, about 5 ms per single-document request."
       index_to_searchable_s:
         value: 1
         unit: "s"

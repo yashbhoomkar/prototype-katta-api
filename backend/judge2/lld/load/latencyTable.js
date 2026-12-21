@@ -14,8 +14,22 @@ const CAPACITY_FILE = path.join(__dirname, '..', 'capacity.yaml')
 // Why 1 s: redis-py's default socket timeout is none; production clients set one of about a second, which is also
 // the point where a slow cache starts to hurt a request more than a database read would.
 // Why 1 ms: a refused connection on a reachable host answers at once (one round trip, not a timeout).
+// Why 60 s: botocore's default read_timeout; DynamoDB code rarely changes it, so a slow table waits that long.
+// Why 5 s (document): pymongo has no socket timeout by default; production clients set socketTimeoutMS of seconds, and
+// a "slow database" test must end in NetworkTimeout within a short simulated time (the same reasoning as SQL above).
+// Why 30 s: pymongo's default serverSelectionTimeoutMS, how long a call waits before saying no server is reachable.
+// Why 5 s and 2 s (wide-column): Cassandra's default read_request_timeout and write_request_timeout; the replicas'
+// timeouts end a slow request before the driver's own 10 s timeout, as in production.
 const SQL_STATEMENT_TIMEOUT_MS = 5000
 const CACHE_SOCKET_TIMEOUT_MS = 1000
+const KV_READ_TIMEOUT_MS = 60000
+const DOCS_SOCKET_TIMEOUT_MS = 5000
+const DOCS_SERVER_SELECTION_TIMEOUT_MS = 30000
+const CQL_READ_TIMEOUT_MS = 5000
+const CQL_WRITE_TIMEOUT_MS = 2000
+// Why 60 s (object storage): the S3 client is botocore too, with the same default read_timeout as the key-value store.
+// Why 10 s (search): opensearch-py's default `timeout=10` per request, which readers rarely change.
+const SEARCH_TIMEOUT_MS = 10000
 const REFUSED_MS = 1
 
 // Reads one numeric leaf (`value`) from the parsed document; throws with the path when it is missing, because a typo
@@ -26,7 +40,8 @@ function leaf(data, kind, group, key) {
   return node.value
 }
 
-// { 'sql-database': { read_ms, write_ms, timeout_ms, refused_ms }, cache: { op_ms, timeout_ms, refused_ms } }
+// { 'sql-database': { read_ms, write_ms, timeout_ms, refused_ms }, cache: { op_ms, timeout_ms, refused_ms }, and the
+// key-value, document and wide-column kinds with their read and write numbers and their clients' timeouts }
 // Typical values (not p99): a trace shows what a normal call costs; tail latency is the engine's concern (L10).
 function latencyTableFrom(data) {
   return {
@@ -41,6 +56,42 @@ function latencyTableFrom(data) {
       timeout_ms: CACHE_SOCKET_TIMEOUT_MS,
       refused_ms: REFUSED_MS,
     },
+    'key-value-store': {
+      read_ms: leaf(data, 'key-value-store', 'latency', 'read_typical_ms'),
+      write_ms: leaf(data, 'key-value-store', 'latency', 'write_typical_ms'),
+      timeout_ms: KV_READ_TIMEOUT_MS,
+      refused_ms: REFUSED_MS,
+    },
+    'document-database': {
+      read_ms: leaf(data, 'document-database', 'latency', 'read_typical_ms'),
+      write_ms: leaf(data, 'document-database', 'latency', 'write_typical_ms'),
+      timeout_ms: DOCS_SOCKET_TIMEOUT_MS,
+      server_selection_ms: DOCS_SERVER_SELECTION_TIMEOUT_MS,
+    },
+    'wide-column-database': {
+      read_ms: leaf(data, 'wide-column-database', 'latency', 'point_read_typical_ms'),
+      write_ms: leaf(data, 'wide-column-database', 'latency', 'write_typical_ms'),
+      read_timeout_ms: CQL_READ_TIMEOUT_MS,
+      write_timeout_ms: CQL_WRITE_TIMEOUT_MS,
+      refused_ms: REFUSED_MS,
+    },
+    // Why one number for reads and writes: S3 publishes a median for any small-object request (tens of ms), not a
+    // split; both fields exist so the meter can price them apart later without touching the part.
+    'object-storage': {
+      read_ms: leaf(data, 'object-storage', 'latency', 'small_object_median_ms'),
+      write_ms: leaf(data, 'object-storage', 'latency', 'small_object_median_ms'),
+      timeout_ms: KV_READ_TIMEOUT_MS,
+      refused_ms: REFUSED_MS,
+    },
+    // Why refresh_ms here: the default refresh interval (how long until a write is searchable) is a capacity number,
+    // so an index file that sets none takes it from capacity.yaml, not from Python.
+    'search-engine': {
+      read_ms: leaf(data, 'search-engine', 'latency', 'search_typical_ms'),
+      write_ms: leaf(data, 'search-engine', 'latency', 'index_typical_ms'),
+      refresh_ms: leaf(data, 'search-engine', 'latency', 'index_to_searchable_s') * 1000,
+      timeout_ms: SEARCH_TIMEOUT_MS,
+      refused_ms: REFUSED_MS,
+    },
   }
 }
 
@@ -51,4 +102,8 @@ function loadLatencyTable() {
   return cached
 }
 
-module.exports = { loadLatencyTable, latencyTableFrom, SQL_STATEMENT_TIMEOUT_MS, CACHE_SOCKET_TIMEOUT_MS, REFUSED_MS }
+module.exports = {
+  loadLatencyTable, latencyTableFrom, SQL_STATEMENT_TIMEOUT_MS, CACHE_SOCKET_TIMEOUT_MS, KV_READ_TIMEOUT_MS,
+  DOCS_SOCKET_TIMEOUT_MS, DOCS_SERVER_SELECTION_TIMEOUT_MS, CQL_READ_TIMEOUT_MS, CQL_WRITE_TIMEOUT_MS, SEARCH_TIMEOUT_MS,
+  REFUSED_MS,
+}

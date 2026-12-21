@@ -1,0 +1,397 @@
+"""The document database simulator: the MongoDB operations of 24-FORMATS.md section 4.2, with indexes and TTL.
+
+Each collection keeps its documents in a dict keyed by `_id` (the `_id_` index), and every declared index keeps a
+map from its first field's value to the documents holding it; a unique index also maps its whole key to the one
+document holding it. A find by `_id` or by an indexed field therefore never scans; any other filter scans the
+collection and says so in the hop's detail (`plan: COLLSCAN`, `examined`), for the later meter.
+
+The file is `<name>.yaml` (24 section 4.5):
+    collections:
+      orders:
+        indexes:
+          - keys: {user: 1, created: -1}
+          - keys: {code: 1}
+            unique: true
+        ttl: {field: expires_at, expire_after_seconds: 0}
+"""
+
+import datetime as _dt
+
+from ..errors import BulkWriteError, DocumentTooLarge, DuplicateKeyError, ExecutionTimeout, NetworkTimeout, \
+    OperationFailure, ServerSelectionTimeoutError
+from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
+from .cache_eviction import LazyHeap
+from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
+from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, get_path,
+                         matches, project, sort_docs, upsert_seed, values_at, _MISSING)
+from .docs_schema import Collection, Index, check_fields, index_name, parse_collections
+from .registry import register
+
+# Why 1 MiB: 24 section 4.2 picks the lowest limit of the three clouds (Firestore's), so a test is safe everywhere.
+MAX_DOCUMENT_BYTES = 1024 * 1024
+
+
+def _json(v):
+    """A stored value as plain JSON for snapshots, in MongoDB's extended-JSON spelling for the BSON-only types."""
+    t = type(v)
+    if t is dict:
+        return {k: _json(x) for k, x in v.items()}
+    if t is list:
+        return [_json(x) for x in v]
+    if isinstance(v, ObjectIdBase):
+        return {"$oid": str(v)}
+    if isinstance(v, _dt.datetime):
+        return {"$date": v.isoformat(timespec="milliseconds") + "Z"}
+    if t is bytes:
+        return {"$bytes": v.hex()}
+    return v
+
+
+# Why: one simulated MongoDB server (DocumentDB in the capacity file) with its collections and indexes; Failable and
+#   Stateful are the fault and test hooks
+@register("document-database")
+class DocsPart(Part, Failable, Stateful):
+    # Why the file is read here: a broken file stops the world with its line before any request runs.
+    def __init__(self, name, spec, env):
+        self.name = name
+        self._clock = env.clock
+        lat = env.latency
+        self._read_us = ms_to_us(lat["read_ms"], "read_ms")
+        self._write_us = ms_to_us(lat["write_ms"], "write_ms")
+        self._timeout_ms = lat["timeout_ms"]
+        self._selection_us = ms_to_us(lat["server_selection_ms"], "server_selection_ms")
+        self.collections = parse_collections(spec.get("config"), spec.get("lines"))
+        self._expiry = LazyHeap()   # (collection, doc key) -> epoch ms at which the document is gone
+        self._stats = {"operations": 0, "reads": 0, "writes": 0, "docs_examined": 0, "docs_returned": 0,
+                       "index_lookups": 0, "collection_scans": 0, "duplicate_key_errors": 0, "expired_docs": 0,
+                       "errors": 0}
+        # Why built once: one dict lookup per request; the flag says read or write latency.
+        self._ops = {"insert_one": (self._insert_one, True), "insert_many": (self._insert_many, True),
+                     "find": (self._find, False), "count_documents": (self._count, False),
+                     "update_one": (self._update, True), "update_many": (self._update, True),
+                     "find_one_and_update": (self._find_one_and_update, True),
+                     "delete_one": (self._delete, True), "delete_many": (self._delete, True),
+                     "create_index": (self._create_index, True)}
+
+    # ---- the Part contract ------------------------------------------------------------------------------------
+    def handle(self, request, ctx):
+        op = request.op
+        ctx.operation = op
+        found = self._ops.get(op)
+        if found is None:
+            raise ValueError(f"the document part has no operation {op!r}")
+        if self.down:
+            # Why after serverSelectionTimeoutMS: pymongo waits that long for a server before giving up, so a stopped
+            # database costs the request 30 s of simulated time, as at work.
+            ctx.latency_us = self._selection_us
+            self._stats["errors"] += 1
+            raise ServerSelectionTimeoutError(f"{self.name}:27017: [Errno 111] Connection refused, "
+                                              f"Timeout: {self._selection_us / 1e6:.1f}s")
+        handler, is_write = found
+        total_us = (self._write_us if is_write else self._read_us) + self.extra_latency_ms * 1000
+        if total_us > self._timeout_ms * 1000:
+            # Why not applied: the deterministic rule of every part (a request the client gave up on did not happen).
+            ctx.latency_us = self._timeout_ms * 1000
+            self._stats["errors"] += 1
+            raise NetworkTimeout(f"{self.name}:27017: timed out")
+        ctx.latency_us = total_us
+        kw = request.kwargs
+        max_ms = kw.get("max_time_ms")
+        if max_ms is not None and total_us > max_ms * 1000:
+            # Why the server's error and code 50: max_time_ms is a server-side limit; the query is stopped there.
+            ctx.latency_us = max_ms * 1000
+            self._stats["errors"] += 1
+            raise ExecutionTimeout("operation exceeded time limit", code=50)
+        self._purge()
+        self._stats["operations"] += 1
+        self._stats["writes" if is_write else "reads"] += 1
+        col = self.collections.get(kw["collection"])
+        if col is None:
+            # Why created on demand: MongoDB creates a collection on its first write; a read of an unknown one is empty.
+            col = Collection(kw["collection"])
+            if is_write:
+                self.collections[col.name] = col
+        try:
+            return handler(col, kw, ctx, op)
+        except OperationFailure as err:
+            self._stats["errors"] += 1
+            if isinstance(err, DuplicateKeyError):
+                self._stats["duplicate_key_errors"] += 1
+            raise
+
+    # Why the counts by collection too: the result screen shows how full each one is.
+    def stats(self):
+        return {**self._stats, "documents": {c.name: len(c.docs) for c in self.collections.values()}}
+
+    # ---- time to live -----------------------------------------------------------------------------------------
+    def _purge(self):
+        """Remove every document whose TTL time has come: gone for every read at its expiry (24 Decision 5)."""
+        for cname, key in self._expiry.pop_due(self._clock.epoch_ms):
+            col = self.collections[cname]
+            doc = col.docs.get(key)
+            if doc is not None:
+                self._unindex(col, key, doc)
+                del col.docs[key]
+                self._stats["expired_docs"] += 1
+
+    def _track_ttl(self, col, key, doc):
+        """Schedule the document's expiry from its TTL indexes (only dates count, the earliest of an array)."""
+        best = None
+        for ix in col.indexes:
+            if ix.ttl_seconds is None:
+                continue
+            dates = [v for v in values_at(doc, ix.fields[0][0]) if isinstance(v, _dt.datetime)]
+            if dates:
+                at = epoch_ms(min(dates)) + ix.ttl_seconds * 1000
+                best = at if best is None else min(best, at)
+        if best is None:
+            self._expiry.remove((col.name, key))
+        else:
+            self._expiry.set((col.name, key), best)
+
+    # ---- indexes ----------------------------------------------------------------------------------------------
+    def _index(self, col, key, doc):
+        for ix in col.indexes:
+            for k in ix.first_keys(doc):
+                ix.by_first.setdefault(k, {})[key] = None
+            if ix.unique:
+                ix.by_key[ix.unique_key(doc)] = key
+
+    # Why: the mirror of _index: an emptied bucket is dropped so a lookup never sees stale keys
+    def _unindex(self, col, key, doc):
+        for ix in col.indexes:
+            for k in ix.first_keys(doc):
+                bucket = ix.by_first.get(k)
+                if bucket is not None:
+                    bucket.pop(key, None)
+                    if not bucket:
+                        del ix.by_first[k]
+            if ix.unique:
+                ix.by_key.pop(ix.unique_key(doc), None)
+
+    def _duplicate(self, col, key, doc, op):
+        """Raise DuplicateKeyError when `doc` would break `_id` or a unique index (other than its own entry)."""
+        if key in col.docs and op == "insert":
+            self._raise_duplicate(col, "_id_", {"_id": doc["_id"]})
+        for ix in col.indexes:
+            if ix.unique:
+                holder = ix.by_key.get(ix.unique_key(doc))
+                if holder is not None and holder != key:
+                    shown = {f: (None if (v := get_path(doc, f)) is _MISSING else v) for f, _ in ix.fields}
+                    self._raise_duplicate(col, ix.name, shown)
+
+    # Why: MongoDB's E11000 message and details, so a reader can log or parse it as at work
+    def _raise_duplicate(self, col, index, key_values):
+        shown = ", ".join(f"{k}: {v!r}" for k, v in key_values.items())
+        msg = f"E11000 duplicate key error collection: {self.name}.{col.name} index: {index} dup key: {{ {shown} }}"
+        raise DuplicateKeyError(msg, code=11000, details={"index": 0, "code": 11000, "errmsg": msg,
+                                                          "keyPattern": {k: 1 for k in key_values},
+                                                          "keyValue": dict(key_values)})
+
+    def _candidates(self, col, filt):
+        """(documents to examine, plan) using `_id` or an index when the filter pins its field, else a scan."""
+        ids = equality_values(filt, "_id")
+        if ids is not None:
+            keys = dict.fromkeys(hkey(v) for v in ids)
+            self._stats["index_lookups"] += 1
+            return [(k, col.docs[k]) for k in keys if k in col.docs], "IDHACK"
+        for ix in col.indexes:
+            vals = equality_values(filt, ix.fields[0][0])
+            if vals is not None:
+                keys = {}
+                for v in vals:
+                    keys.update(ix.by_first.get(hkey(v), {}))
+                self._stats["index_lookups"] += 1
+                return [(k, col.docs[k]) for k in keys], f"IXSCAN {ix.name}"
+        self._stats["collection_scans"] += 1
+        return list(col.docs.items()), "COLLSCAN"
+
+    def _select(self, col, kw, ctx, limit=None):
+        """The documents (with their keys) matching the filter, sorted and paged, and the hop detail."""
+        filt = kw.get("filter") or {}
+        check_filter(filt)
+        cands, plan = self._candidates(col, filt)
+        sort = kw.get("sort")
+        skip = kw.get("skip") or 0
+        limit = kw.get("limit") if limit is None else limit
+        hits = []
+        examined = 0
+        # Why stop early only without a sort: a sorted read must see every match before it can take the first ones.
+        stop = None if sort else (skip + limit if limit else None)
+        for key, doc in cands:
+            examined += 1
+            if matches(doc, filt):
+                hits.append((key, doc))
+                if stop is not None and len(hits) >= stop:
+                    break
+        if sort:
+            order = {id(d): k for k, d in hits}
+            docs = sort_docs([d for _, d in hits], sort)
+            hits = [(order[id(d)], d) for d in docs]
+        hits = hits[skip:skip + limit] if limit else hits[skip:]
+        self._stats["docs_examined"] += examined
+        ctx.detail = {"collection": col.name, "plan": plan, "examined": examined, "returned": len(hits)}
+        return hits
+
+    # ---- writes -----------------------------------------------------------------------------------------------
+    def _check_size(self, doc):
+        size = bson_size(doc)
+        if size > MAX_DOCUMENT_BYTES:
+            raise DocumentTooLarge(f"BSON document too large ({size} bytes) - the connected server supports BSON "
+                                   f"document sizes up to {MAX_DOCUMENT_BYTES} bytes.")
+
+    def _put_new(self, col, doc):
+        """Insert one encoded document (it has its `_id`), after the size and uniqueness checks."""
+        self._check_size(doc)
+        key = hkey(doc["_id"])
+        self._duplicate(col, key, doc, "insert")
+        col.docs[key] = doc
+        self._index(col, key, doc)
+        self._track_ttl(col, key, doc)
+        return doc["_id"]
+
+    def _replace(self, col, key, old, new):
+        """Swap a document for its updated copy: checks first, so a failure leaves the old one in place."""
+        self._check_size(new)
+        self._duplicate(col, key, new, "update")
+        self._unindex(col, key, old)
+        col.docs[key] = new
+        self._index(col, key, new)
+        self._track_ttl(col, key, new)
+
+    # Why: insert_one: the client already gave the document its _id
+    def _insert_one(self, col, kw, ctx, op):
+        ctx.detail = {"collection": col.name}
+        return self._put_new(col, kw["document"])
+
+    # Why: insert_many: ordered stops at the first failure, unordered goes on; both report BulkWriteError
+    def _insert_many(self, col, kw, ctx, op):
+        inserted, errors = [], []
+        for i, doc in enumerate(kw["documents"]):
+            try:
+                inserted.append(self._put_new(col, doc))
+            except DuplicateKeyError as err:
+                errors.append({"index": i, "code": 11000, "errmsg": str(err), "keyValue": err.details["keyValue"]})
+                if kw.get("ordered", True):
+                    break
+        ctx.detail = {"collection": col.name, "inserted": len(inserted)}
+        if errors:
+            self._stats["duplicate_key_errors"] += len(errors)
+            raise BulkWriteError("batch op errors occurred", code=65,
+                                 details={"writeErrors": errors, "writeConcernErrors": [], "nInserted": len(inserted),
+                                          "nUpserted": 0, "nMatched": 0, "nModified": 0, "nRemoved": 0, "upserted": []})
+        return inserted
+
+    def _upsert(self, col, kw):
+        """The document an upsert inserts: the filter's equalities, then the update with $setOnInsert."""
+        doc = upsert_seed(kw.get("filter") or {})
+        apply_update(doc, kw["update"], True)
+        if "_id" not in doc:
+            doc = {"_id": kw["make_id"](), **doc}
+        else:
+            doc = {"_id": doc["_id"], **{k: v for k, v in doc.items() if k != "_id"}}
+        self._put_new(col, doc)
+        return doc
+
+    # Why: update_one and update_many: each match changes on a copy; an upsert runs only when nothing matched
+    def _update(self, col, kw, ctx, op):
+        check_update(kw["update"])
+        many = op == "update_many"
+        hits = self._select(col, kw, ctx, limit=None if many else 1)
+        modified = 0
+        for key, doc in hits:
+            new = copy_out(doc)
+            if apply_update(new, kw["update"], False):
+                self._replace(col, key, doc, new)
+                modified += 1
+        upserted = None
+        if not hits and kw.get("upsert"):
+            upserted = self._upsert(col, kw)["_id"]
+        ctx.detail["modified"] = modified
+        return {"matched": len(hits), "modified": modified, "upserted_id": upserted}
+
+    # Why: the atomic claim: find, change and return one document in one request
+    def _find_one_and_update(self, col, kw, ctx, op):
+        check_update(kw["update"])
+        spec = check_projection(kw.get("projection"))
+        hits = self._select(col, kw, ctx, limit=1)
+        if not hits:
+            if not kw.get("upsert"):
+                return None
+            doc = self._upsert(col, kw)
+            return project(doc, spec) if kw.get("return_after") else None
+        key, doc = hits[0]
+        new = copy_out(doc)
+        if apply_update(new, kw["update"], False):
+            self._replace(col, key, doc, new)
+        return project(new if kw.get("return_after") else doc, spec)
+
+    # Why: delete_one and delete_many: every index and the TTL schedule lose the document
+    def _delete(self, col, kw, ctx, op):
+        hits = self._select(col, kw, ctx, limit=None if op == "delete_many" else 1)
+        for key, doc in hits:
+            self._unindex(col, key, doc)
+            del col.docs[key]
+            self._expiry.remove((col.name, key))
+        return len(hits)
+
+    # Why: create_index from code: a new index over existing documents, refused if they break uniqueness
+    def _create_index(self, col, kw, ctx, op):
+        fields = kw["keys"]
+        try:
+            check_fields(fields, "create_index", 1)
+        except PartConfigError as err:
+            raise OperationFailure(err.message, code=67) from None
+        name = kw.get("name") or index_name(fields)
+        ctx.detail = {"collection": col.name, "index": name}
+        for ix in col.indexes:
+            if ix.name == name:
+                if ix.fields == fields and ix.unique == bool(kw.get("unique")) and ix.ttl_seconds == kw.get("ttl"):
+                    return name  # Why: creating an existing index with the same options is a no-op in MongoDB
+                raise OperationFailure(f"An existing index has the same name as the requested index: {name}", code=86)
+        ix = Index(name, fields, bool(kw.get("unique")), kw.get("ttl"))
+        if ix.unique:
+            for key, doc in col.docs.items():
+                holder = ix.by_key.get(ix.unique_key(doc))
+                if holder is not None:
+                    shown = {f: (None if (v := get_path(doc, f)) is _MISSING else v) for f, _ in fields}
+                    self._raise_duplicate(col, name, shown)
+                ix.by_key[ix.unique_key(doc)] = key
+        col.indexes.append(ix)
+        for key, doc in col.docs.items():
+            for k in ix.first_keys(doc):
+                ix.by_first.setdefault(k, {})[key] = None
+            if ix.ttl_seconds is not None:
+                self._track_ttl(col, key, doc)
+        return name
+
+    # ---- reads ------------------------------------------------------------------------------------------------
+    def _find(self, col, kw, ctx, op):
+        spec = check_projection(kw.get("projection"))
+        hits = self._select(col, kw, ctx)
+        self._stats["docs_returned"] += len(hits)
+        return [project(doc, spec) for _, doc in hits]
+
+    # Why: count_documents shares the find path, so its plan and examined count are reported the same way
+    def _count(self, col, kw, ctx, op):
+        return len(self._select(col, kw, ctx))
+
+    # ---- Stateful ---------------------------------------------------------------------------------------------
+    def flush(self):
+        """Empty every collection; the collections and their indexes stay. For the `flush` fault and test setup."""
+        for col in self.collections.values():
+            col.docs.clear()
+            for ix in col.indexes:
+                ix.by_first.clear()
+                if ix.unique:
+                    ix.by_key.clear()
+        self._expiry.clear()
+
+    def snapshot(self):
+        """Every live document of every collection in insertion order, plus each collection's index specs."""
+        self._purge()
+        return {"collections": {c.name: {"documents": [_json(d) for d in c.docs.values()],
+                                         "indexes": [{"name": ix.name, "keys": ix.spec(), "unique": ix.unique}
+                                                     for ix in c.indexes]}
+                                for c in self.collections.values()}}
+

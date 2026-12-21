@@ -248,7 +248,7 @@ test('schema: an index on a table that does not exist is reported with its line'
 test('registry: an unknown part kind is reported with the known kinds', async () => {
   const { result } = await runWorld({ code: 'def handle():\n    return 1\n', parts: [{ name: 'x', kind: 'teleporter' }] })
   assert.strictEqual(result.ok, false)
-  assert.match(result.violations[0].message, /no simulator for part kind 'teleporter'; known kinds: cache, sql-database/)
+  assert.match(result.violations[0].message, /no simulator for part kind 'teleporter'; known kinds: cache, document-database, key-value-store, object-storage, search-engine, sql-database, wide-column-database/)
 })
 
 // ---- the URL shortener's basics ----------------------------------------------------------------------------------

@@ -45,27 +45,59 @@ function shortYamlMessage(message) {
   return message.split(/ at line \d+, column \d+/)[0].split('\n')[0]
 }
 
-function yamlErrors(path, text) {
+// Dotted path ("tables.sessions.partition_key", list items by index) -> 1-based line, for every key and list item.
+// Why: the parts check the meaning of a YAML file in Python, which sees only the parsed data; this map lets a part say
+// "line 4" for a setting it refuses (base.py config_line), without a second YAML parser in Python.
+function yamlLines(doc, lineCounter) {
+  const lines = {}
+  const lineOf = (node) => (node && node.range ? lineCounter.linePos(node.range[0]).line : null)
+  const walk = (node, prefix) => {
+    if (YAML.isMap(node)) {
+      for (const pair of node.items) {
+        const key = YAML.isScalar(pair.key) ? String(pair.key.value) : String(pair.key)
+        const path = prefix ? `${prefix}.${key}` : key
+        const line = lineOf(pair.key)
+        if (line) lines[path] = line
+        walk(pair.value, path)
+      }
+    } else if (YAML.isSeq(node)) {
+      node.items.forEach((item, i) => {
+        const path = prefix ? `${prefix}.${i}` : String(i)
+        const line = lineOf(item)
+        if (line) lines[path] = line
+        walk(item, path)
+      })
+    }
+  }
+  walk(doc.contents, '')
+  return lines
+}
+
+// Parses one YAML file: its data, the line of every key (yamlLines) and the syntax errors, each with its line.
+function yamlConfig(path, text) {
   const out = []
+  const lineCounter = new YAML.LineCounter()
   // uniqueKeys: a duplicated key silently drops the first value in most parsers, which hides a copy-paste mistake.
-  const doc = YAML.parseDocument(text, { uniqueKeys: true })
+  const doc = YAML.parseDocument(text, { uniqueKeys: true, lineCounter })
   for (const err of doc.errors) {
     const pos = err.linePos && err.linePos[0]
     out.push({ kind: 'yaml', verdict: 'Compile Error', file: path, line: pos ? pos.line : 1, column: pos ? pos.col : 1, message: shortYamlMessage(err.message) })
   }
   let data = null
+  let lines = {}
   if (out.length === 0) {
     try {
       data = doc.toJS()
+      lines = yamlLines(doc, lineCounter)
     } catch (err) { // an alias to an anchor that does not exist throws here, not in doc.errors
       out.push({ kind: 'yaml', verdict: 'Compile Error', file: path, line: 1, column: 1, message: shortYamlMessage(String(err.message)) })
     }
   }
-  return { data, errors: out }
+  return { data, lines, errors: out }
 }
 
 // files: { path: text }. runtime: { parseFiles(files) } (the PythonRuntime). Returns the Workspace:
-// { ok, python: {path: {moduleName, source}}, config: {path: {data}}, sql: {path: {dialect, statements}},
+// { ok, python: {path: {moduleName, source}}, config: {path: {data, lines}}, sql: {path: {dialect, statements}},
 //   other: [path], errors: [{ kind, verdict, file, line, column, message, rule? }] }
 async function loadWorkspace(files, { runtime }) {
   const workspace = { ok: true, python: {}, config: {}, sql: {}, other: [], errors: [] }
@@ -100,9 +132,9 @@ async function loadWorkspace(files, { runtime }) {
       pythonSources[path] = text
       workspace.python[path] = { moduleName: name, source: text }
     } else if (kind === 'yaml') {
-      const { data, errors } = yamlErrors(path, text)
+      const { data, lines, errors } = yamlConfig(path, text)
       errors.forEach(addError)
-      workspace.config[path] = { data }
+      workspace.config[path] = { data, lines }
     } else if (kind === 'sql' || kind === 'cql') {
       const { statements, errors } = splitStatements(text)
       errors.forEach((e) => addError({ kind: 'sql', verdict: 'Compile Error', file: path, ...e }))
@@ -131,4 +163,4 @@ async function loadWorkspace(files, { runtime }) {
   return workspace
 }
 
-module.exports = { loadWorkspace, pathError, fileKind, moduleName, MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES }
+module.exports = { loadWorkspace, yamlConfig, pathError, fileKind, moduleName, MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES }

@@ -186,3 +186,14 @@ test('errors come out in a stable order whatever order the files were given in',
   const two = await loadWorkspace(Object.fromEntries(Object.entries(files).reverse()), { runtime: rt })
   assert.deepStrictEqual(one.errors, two.errors)
 })
+
+// Why: the parts check a YAML file's meaning in Python, which sees only parsed data; the loader's line map (every key
+// and list item by dotted path) is how a refused setting is reported at its line (L4b, base.py config_line).
+test('a YAML file carries the line of every key and list item for the parts to report errors at', async () => {
+  const ws = await loadWorkspace({ 'store.yaml': '# comment\ntables:\n  sessions:\n    partition_key: {name: id, type: S}\n    indexes:\n      - name: a\n      - name: b\n' }, { runtime: rt })
+  assert.deepStrictEqual(ws.config['store.yaml'].lines, {
+    tables: 2, 'tables.sessions': 3, 'tables.sessions.partition_key': 4, 'tables.sessions.partition_key.name': 4,
+    'tables.sessions.partition_key.type': 4, 'tables.sessions.indexes': 5, 'tables.sessions.indexes.0': 6,
+    'tables.sessions.indexes.0.name': 6, 'tables.sessions.indexes.1': 7, 'tables.sessions.indexes.1.name': 7,
+  })
+})

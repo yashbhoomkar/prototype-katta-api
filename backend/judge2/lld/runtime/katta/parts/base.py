@@ -16,6 +16,22 @@ class PartConfigError(Exception):
         self.line = line
 
 
+def config_line(lines, *path):
+    """The line of `path` in the reader's YAML file, or of its nearest parent that has one (1 when none is known).
+
+    Why: the host parses the YAML (Python reads no files) and sends the data plus a map of dotted paths to lines
+    (workspace.js); a part that refuses a setting must still say where it is, so the deepest known prefix is used.
+    """
+    lines = lines or {}
+    keys = [str(p) for p in path]
+    while keys:
+        line = lines.get(".".join(keys))
+        if line is not None:
+            return line
+        keys.pop()
+    return 1
+
+
 class Request:
     """One operation sent to a part: what the reader's client asked for, already checked on the client side."""
 

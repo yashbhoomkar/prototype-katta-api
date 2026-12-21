@@ -110,8 +110,12 @@ BLOCKED_MODULES = {
 
 # Why these names (and only these): `import katta` is the reader's door to the platform (24-FORMATS.md: `from katta
 # import APIRouter, HTTPException, http, sql, redis, ...`). The door holds only names the reader is meant to use. L4
-# adds the clients `sql` and `redis` and the error classes of psycopg and redis-py (errors.py); L6 adds the front-door
+# adds the clients `sql`, `redis`, `kv`, `docs`, `cql`, `blob` and `search` and the error classes of psycopg and redis-py (errors.py); L6 adds the front-door
 # names (APIRouter, HTTPException, ...). The real runtime package is never handed out: the reader gets a facade
 # holding just these names, so `katta.clock`, `katta.world` or `katta.sandbox` cannot be reached.
-PUBLIC_CLIENTS = frozenset({"sql", "redis"})
-PUBLIC_NAMES = PUBLIC_CLIENTS | frozenset(PUBLIC_ERRORS)
+PUBLIC_CLIENTS = frozenset({"sql", "redis", "kv", "docs", "cql", "blob", "search"})
+# Why helpers beside the clients: the real libraries hand the reader a few values with the client (boto3's Key and Attr
+# condition builders, bson's ObjectId, pymongo's ReturnDocument and sort directions); like the clients they are bound
+# per world by `Sandbox.bind_public`, so the static check and the facade read one list.
+PUBLIC_HELPERS = frozenset({"Key", "Attr", "ObjectId", "ReturnDocument", "ASCENDING", "DESCENDING"})
+PUBLIC_NAMES = PUBLIC_CLIENTS | PUBLIC_HELPERS | frozenset(PUBLIC_ERRORS)
