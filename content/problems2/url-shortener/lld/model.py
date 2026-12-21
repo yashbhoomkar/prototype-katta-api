@@ -54,7 +54,8 @@ def _parse_iso(text):
 class Link:
     """One link: its URL, when it expires (epoch ms, None for never) and whether the service picked its code."""
 
-    # Why `picked`: "no code is ever given to two links" is a rule about picked codes; an alias may be taken again.
+    # Why `picked`: "no code is ever given to two links" means a picked code is never given to a second link, not
+    # even to an alias after its link expired; only an alias may be taken again (problem.yaml, POST /links rules).
     __slots__ = ("url", "expires_ms", "picked")
 
     def __init__(self, url, expires_ms, picked):
@@ -69,7 +70,8 @@ class Model:
     def __init__(self):
         # Why a dict by code: the description's only key is the code; every rule is about one code.
         self.links = {}
-        # Why every code ever used: a picked code must never repeat, even after its link expired.
+        # Why every code ever used: the service never picks a code any earlier link had, alias or picked. (An alias
+        # may still take an expired alias's code, so the alias rule reads `Link.picked`, not this set.)
         self.used = set()
         # Why remembered answers: a cache may keep an answer for 60 s, so an answer given in the last 60 s is still
         # allowed for the same code even if the truth changed (created, expired, alias taken again).
@@ -82,7 +84,7 @@ class Model:
     # ---- the truth --------------------------------------------------------------------------------------------------
 
     def _live(self, link, now_ms):
-        """Why one helper: the open and the alias rule must agree on when a link stops living."""
+        """Why one helper: the open reads a link's expiry the same way at both instants it checks."""
         return link is not None and (link.expires_ms is None or now_ms < link.expires_ms)
 
     def _open_truth(self, code, now_ms):
@@ -156,13 +158,11 @@ class Model:
             return f"POST /links gave {status} {got}; allowed: " + "; ".join(f"{s} {b}" for s, b in errors)
         alias = body.get("alias")
         if alias is not None:
-            held = self.links.get(alias)
-            live_at = [self._live(held, sent_ms), self._live(held, done_ms)]
-            # Why "at either end": a link that expires during the request may be seen live or expired by the design.
-            if any(live_at) and self._same(_error(409, "alias_taken"), response):
+            may_hold, must_hold = self._alias_held(self.links.get(alias), sent_ms, done_ms)
+            if may_hold and self._same(_error(409, "alias_taken"), response):
                 return None
-            if all(live_at):
-                return f"POST /links with alias {alias!r} gave {status} {got}; the alias belongs to a live link: 409 alias_taken"
+            if must_hold:
+                return f"POST /links with alias {alias!r} gave {status} {got}; the code belongs to a live or picked link: 409 alias_taken"
         if status != 201:
             return f"POST /links gave {status} {got}; the create is valid and its code is free: 201"
         code = got.get("code")
@@ -180,6 +180,21 @@ class Model:
         self.links[code] = Link(body["url"], expires_ms, alias is None)
         self.used.add(code)
         return None
+
+    @staticmethod
+    def _alias_held(held, sent_ms, done_ms):
+        """(may, must): whether the alias's code may, or must, be refused with 409 alias_taken.
+
+        Why the same EXPIRY_SLACK_MS window as the open: the design's stored instant is known only to within a second
+        of the expires_at it returned, so inside that second around the expiry both 409 and 201 are honest, exactly as
+        200 and 410 are for an open. Why from sent_ms to done_ms: the design may read its clock at any moment between.
+        Why a picked code is always held: no code is ever given to two links, so an alias never takes a picked code.
+        """
+        if held is None:
+            return False, False
+        if held.picked or held.expires_ms is None:
+            return True, True
+        return sent_ms < held.expires_ms + EXPIRY_SLACK_MS, done_ms <= held.expires_ms - EXPIRY_SLACK_MS
 
     @staticmethod
     def _expiry(days, got, sent_ms, done_ms):

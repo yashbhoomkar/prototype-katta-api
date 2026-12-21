@@ -77,10 +77,12 @@ def take_alias(alias, url, expires):
     """Why its own function: an alias is the one create that can be refused (409) or take over an expired link."""
     # Why DO UPDATE ... WHERE expired: one statement inserts a new alias or takes over an expired one; a live one
     # matches neither, so RETURNING gives no row and the alias is taken.
+    # Why NOT links.picked: a code the service picked is never given to a second link, even once its link expired
+    # (problem.yaml: "no code is ever given to two links"); only an alias may be taken again.
     row = db.execute(
         "INSERT INTO links (code, url, expires_at) VALUES (%s, %s, %s) "
         "ON CONFLICT (code) DO UPDATE SET url = EXCLUDED.url, expires_at = EXCLUDED.expires_at "
-        "WHERE links.expires_at IS NOT NULL AND links.expires_at <= now() RETURNING code",
+        "WHERE NOT links.picked AND links.expires_at IS NOT NULL AND links.expires_at <= now() RETURNING code",
         (alias, url, expires)).fetchone()
     if row is None:
         fail(409, "alias_taken")
@@ -94,7 +96,7 @@ def take_next_code(url, expires):
         n = db.execute("INSERT INTO link_ids DEFAULT VALUES RETURNING id").fetchone()[0]
         code = base62(CODE_OFFSET + n)
         # Why DO NOTHING: an alias may already be this code; picked codes never take over any link, so skip it.
-        row = db.execute("INSERT INTO links (code, url, expires_at) VALUES (%s, %s, %s) "
+        row = db.execute("INSERT INTO links (code, url, expires_at, picked) VALUES (%s, %s, %s, TRUE) "
                          "ON CONFLICT (code) DO NOTHING RETURNING code", (code, url, expires)).fetchone()
         if row is not None:
             return code

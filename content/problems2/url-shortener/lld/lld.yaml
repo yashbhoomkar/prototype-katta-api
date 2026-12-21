@@ -3,6 +3,8 @@
 # version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
 # Claude's choice, owner to confirm: every number below.
 
+# Why: the short slug of this problem's test ids (L-S-us-NN); the checker refuses an id with any other prefix.
+short: us
 # Why 1: the first version of this problem's LLD tests; raise it on every change to a test, a setting or a skip.
 tests_version: 1
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.

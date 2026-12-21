@@ -75,7 +75,8 @@ def create_link(body: CreateLink):
 def claim_alias(alias, url, expires):
     """Why its own function: an alias is the one create that can be refused (409) or take over an expired link."""
     # WRONG: between this SELECT and the INSERT below another create can do the same SELECT and also find nothing.
-    live = db.execute("SELECT 1 FROM links WHERE code = %s AND (expires_at IS NULL OR expires_at > now())",
+    # Why picked counts as held: a code the service picked is never given to a second link, even once it expired.
+    live = db.execute("SELECT 1 FROM links WHERE code = %s AND (picked OR expires_at IS NULL OR expires_at > now())",
                       (alias,)).fetchone()
     if live is not None:
         fail(409, "alias_taken")
@@ -89,6 +90,7 @@ def insert_picked(url, expires):
     for _ in range(MAX_TRIES):
         code = "".join(secrets.choice(CODE_CHARS) for _ in range(CODE_LENGTH))
         if db.execute("SELECT 1 FROM links WHERE code = %s", (code,)).fetchone() is None:
-            db.execute("INSERT INTO links (code, url, expires_at) VALUES (%s, %s, %s)", (code, url, expires))
+            db.execute("INSERT INTO links (code, url, expires_at, picked) VALUES (%s, %s, %s, TRUE)",
+                       (code, url, expires))
             return code
     raise RuntimeError("no free code after several tries")

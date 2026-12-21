@@ -7,7 +7,8 @@
 // It reads problem.yaml itself (each judge's own load/ does, 23 section 1) and never imports HLD code (D14).
 // It does NOT validate problem.yaml against its schema: that is backend/scripts/check-problem.js (owned by neither judge).
 //
-// CLI: `npm run judge2:lld:check -- <slug>` prints one line per error, `<file>:<line>: <message>`, exit 1 on any error.
+// CLI: `npm run judge2:lld:check -- <slug>` (or `-- --all` for every problem with an lld/ folder, as CI runs it) prints
+// one line per error, `<file>:<line>: <message>`, exit 1 on any error.
 'use strict'
 
 const fs = require('fs')
@@ -33,11 +34,12 @@ const VAR_RE = /^\$([a-z_][a-z0-9_]*)$/
 
 // Why compiled once per process: the CLI and the tests check many folders; compiling per folder repeats the work.
 // strict stays on so a typo in a schema itself fails; strictRequired is off because "required" inside if/then names
-// properties declared by the parent, as in check-problem.js.
+// properties declared by the parent, as in check-problem.js. verbose gives each error its parentSchema, whose title
+// says what a bad property name should have been (schemaErrors).
 let validators = null
 function getValidators() {
   if (!validators) {
-    const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false })
+    const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, verbose: true })
     const load = (name) => ajv.compile(JSON.parse(fs.readFileSync(path.join(SCHEMA_DIR, name), 'utf8')))
     validators = { lld: load('lld.schema.json'), tests: load('tests.schema.json') }
   }
@@ -94,13 +96,19 @@ function lineOf(yamlFile, keys) {
 // Why ajv's messages are reworded: an author needs which key is extra, which values are allowed and, for a step, that
 // a step is one of three kinds. "if" errors are dropped: they only say a branch did not match, and the real error is
 // reported next to them.
+// "propertyNames" errors are dropped too: ajv reports the bad key in the error under it, which carries propertyName.
 function schemaErrors(yamlFile, ajvErrors, errors) {
   const seen = new Set()
   for (const e of ajvErrors) {
-    if (e.keyword === 'if') continue
+    if (e.keyword === 'if' || e.keyword === 'propertyNames') continue
     const keys = e.instancePath.split('/').slice(1).map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'))
     let message = e.message
-    if (e.keyword === 'additionalProperties') {
+    if (e.propertyName !== undefined) {
+      // Why the key is named and pointed at: "must match pattern" on the parent map does not say which key is wrong.
+      keys.push(e.propertyName)
+      const title = e.parentSchema && e.parentSchema.title
+      message = title ? `not ${title}` : `"${e.propertyName}" is not an allowed key here (${message})`
+    } else if (e.keyword === 'additionalProperties') {
       keys.push(e.params.additionalProperty)
       message = `"${e.params.additionalProperty}" is not allowed here (unknown field)`
     } else if (e.keyword === 'required') {
@@ -125,17 +133,53 @@ function schemaErrors(yamlFile, ajvErrors, errors) {
 
 // ---- problem.yaml: the endpoints the tests may use -----------------------------------------------------------------
 
-// Why only what the tests need: method, path segments, body field names, success status and fields, and the errors.
-function readEndpoints(problem) {
-  return (problem.endpoints || []).map((ep) => ({
-    method: ep.method,
-    path: ep.path,
-    segments: ep.path.split('/').slice(1),
-    bodyFields: ep.request && ep.request.body ? new Set(Object.keys(ep.request.body.fields || {})) : null,
-    status: ep.response && ep.response.status,
-    responseFields: ep.response && ep.response.body ? new Set(Object.keys(ep.response.body.fields || {})) : new Set(),
-    errors: (ep.errors || []).map((e) => ({ status: e.status, code: e.code })),
-  }))
+// A map, or {} for anything else. Why: problem.yaml is not schema-checked here (check-problem.js does that), so every
+// nested read must survive a wrong shape instead of crashing the checker.
+const mapOf = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+
+// Why only what the tests need: method, path segments and path_params rules, body field names, success status and
+// fields, and the errors. An endpoint without a method or path is reported (file and line) and left out, because
+// every test of it would otherwise crash the checker or match nothing.
+function readEndpoints(problem, errors) {
+  const err = (keys, message) => errors.push({ file: problem.label, line: lineOf(problem, keys), message: `${keys.join('.')}: ${message}` })
+  const list = mapOf(problem.data).endpoints
+  if (!Array.isArray(list)) {
+    err(['endpoints'], list === undefined ? 'is missing; the tests need the endpoints' : 'must be a list of endpoints')
+    return []
+  }
+  const out = []
+  list.forEach((raw, i) => {
+    const ep = mapOf(raw)
+    if (typeof ep.method !== 'string' || !ep.method) return err(['endpoints', i], 'an endpoint needs a method')
+    if (typeof ep.path !== 'string' || !ep.path.startsWith('/')) return err(['endpoints', i], 'an endpoint needs a path that starts with /')
+    const request = mapOf(ep.request)
+    const response = mapOf(ep.response)
+    // Why compiled here, once: every literal segment of every send is checked against these rules.
+    const pathParams = {}
+    for (const [name, rule] of Object.entries(mapOf(request.path_params))) {
+      const r = mapOf(rule)
+      let pattern = null
+      if (typeof r.pattern === 'string') {
+        try {
+          pattern = new RegExp(r.pattern)
+        } catch (e) {
+          err(['endpoints', i, 'request', 'path_params', name, 'pattern'], `is not a valid pattern (${e.message})`)
+        }
+      }
+      pathParams[name] = { min: r.min_length, max: r.max_length, pattern, source: r.pattern }
+    }
+    out.push({
+      method: ep.method,
+      path: ep.path,
+      segments: ep.path.split('/').slice(1),
+      pathParams,
+      bodyFields: request.body ? new Set(Object.keys(mapOf(mapOf(request.body).fields))) : null,
+      status: response.status,
+      responseFields: response.body ? new Set(Object.keys(mapOf(mapOf(response.body).fields))) : new Set(),
+      errors: (Array.isArray(ep.errors) ? ep.errors : []).map((e) => ({ status: mapOf(e).status, code: mapOf(e).code })),
+    })
+  })
+  return out
 }
 
 // The endpoint a concrete path belongs to. Why literal segments win: a template segment matches anything, so
@@ -192,7 +236,10 @@ function checkExpect(ep, expect, keys, err) {
     err([...keys, 'status'], `${ep.method} ${ep.path} never answers ${expect.status} (problem.yaml lists ${allowed})`)
     return
   }
-  const body = expect.body || {}
+  // Why a status alone is allowed: the schema makes body optional, and "some 400" is a fair expectation when the
+  // description lists more than one 400 and does not say which check comes first.
+  if (expect.body === undefined) return
+  const body = mapOf(expect.body)
   const keysOfBody = Object.keys(body)
   if (keysOfBody.length !== 1 || keysOfBody[0] !== 'error') {
     err([...keys, 'body'], `an error response is {error: <code>} (21 section 3.2)`)
@@ -202,6 +249,29 @@ function checkExpect(ep, expect, keys, err) {
     err([...keys, 'body', 'error'], `${ep.method} ${ep.path} has no ${expect.status} error "${body.error}" ` +
       `(problem.yaml lists ${listed.map((e) => e.code).join(', ')})`)
   }
+}
+
+// Why: main.py checks the path_params rules of problem.yaml (min_length, max_length, pattern) before any design code
+// runs, so a literal segment that breaks them always gets the endpoint's 400; a test expecting anything else would
+// fail every correct design. A captured '$name' is not checked: its value is only known when the test runs.
+function checkPathParams(ep, concrete, expects, keys, err) {
+  const segs = concrete.split('/').slice(1)
+  ep.segments.forEach((s, i) => {
+    const m = /^\{([^}]+)\}$/.exec(s)
+    const rule = m && ep.pathParams[m[1]]
+    if (!rule || VAR_RE.test(segs[i])) return
+    // Why: '$$x' is the escape for a literal '$x' (tests.schema.json).
+    const value = segs[i].startsWith('$$') ? segs[i].slice(1) : segs[i]
+    let broken = null
+    if (typeof rule.min === 'number' && value.length < rule.min) broken = `is shorter than min_length ${rule.min}`
+    else if (typeof rule.max === 'number' && value.length > rule.max) broken = `is longer than max_length ${rule.max}`
+    else if (rule.pattern && !rule.pattern.test(value)) broken = `does not match pattern ${rule.source}`
+    if (!broken || expects.some(([e]) => e.status === 400)) return
+    const codes = ep.errors.filter((e) => e.status === 400).map((e) => e.code)
+    const answer = codes.length ? `400 ${codes.join(' or ')}` : '400'
+    err([...keys, 'send'], `path parameter ${m[1]} "${value}" ${broken} (problem.yaml), so ${ep.method} ${ep.path} ` +
+      `answers ${answer}, not what this step expects`)
+  })
 }
 
 // Checks one send: its endpoint exists, its body fields exist, its expects fit, and its captures are bound in order.
@@ -224,6 +294,8 @@ function checkSend(step, keys, endpoints, bound, mayCapture, err) {
     err([...keys, 'send'], `no endpoint ${step.send} in problem.yaml (it has ${known})`)
     return
   }
+  const expects = step.expect ? [[step.expect, [...keys, 'expect']]] : (step.expect_any || []).map((e, i) => [e, [...keys, 'expect_any', i]])
+  checkPathParams(ep, concrete, expects, keys, err)
   if (step.body) {
     if (!ep.bodyFields) err([...keys, 'body'], `${ep.method} ${ep.path} takes no body`)
     else {
@@ -232,7 +304,6 @@ function checkSend(step, keys, endpoints, bound, mayCapture, err) {
       }
     }
   }
-  const expects = step.expect ? [[step.expect, [...keys, 'expect']]] : (step.expect_any || []).map((e, i) => [e, [...keys, 'expect_any', i]])
   for (const [expect, ekeys] of expects) {
     checkExpect(ep, expect, ekeys, err)
     for (const name of varsIn(expect.body)) {
@@ -253,12 +324,17 @@ function checkProblemFiles(slug, { root = DEFAULT_ROOT } = {}) {
   const { lld: validateLld, tests: validateTests } = getValidators()
 
   const problem = readYaml(path.join(dir, 'problem.yaml'), rel('problem.yaml'), errors)
-  const endpoints = problem ? readEndpoints(problem.data || {}) : []
+  const endpoints = problem ? readEndpoints(problem, errors) : []
 
   const lld = readYaml(path.join(lldDir, 'lld.yaml'), rel('lld/lld.yaml'), errors)
+  // Why null when lld.yaml is broken: the id prefix comes only from a valid lld.yaml, never guessed from the tests.
+  let short = null
   if (lld) {
     if (!validateLld(lld.data)) schemaErrors(lld, validateLld.errors, errors)
-    else checkLld(lld, problem, errors)
+    else {
+      checkLld(lld, problem, errors)
+      short = lld.data.short
+    }
   }
 
   // Why every file is checked before the cross-file rules: a schema error would make those rules report nonsense.
@@ -282,7 +358,7 @@ function checkProblemFiles(slug, { root = DEFAULT_ROOT } = {}) {
   if (!fs.existsSync(path.join(lldDir, 'model.py'))) errors.push({ file: rel('lld/model.py'), line: null, message: 'is missing; the race and random tests need the behaviour model' })
 
   const designs = readDesigns(lldDir, rel, errors)
-  if (schemaOk) checkTests(testFiles, endpoints, designs, rel, errors)
+  if (schemaOk) checkTests(testFiles, endpoints, designs, short, rel, errors)
 
   return { errors, lld: lld && lld.data, tests: testFiles.flatMap((f) => f.data || []) }
 }
@@ -344,9 +420,8 @@ function readDesigns(lldDir, rel, errors) {
 
 // The rules over all tests: ids, retired ids, witnesses, endpoints and captures.
 // Why over both files at once: ids and witnesses are one space for the problem, whichever file a test is in.
-function checkTests(testFiles, endpoints, designs, rel, errors) {
+function checkTests(testFiles, endpoints, designs, short, rel, errors) {
   const firstSeen = new Map()
-  const shortSlugs = new Map()
   const caught = new Set()
   const wrong = new Set(designs.wrong)
   for (const file of testFiles) {
@@ -361,8 +436,10 @@ function checkTests(testFiles, endpoints, designs, rel, errors) {
           err(['id'], `id was retired on ${retired.test.retired} (${retired.label}) and is never reused; give this test a new number`)
         } else err(['id'], `id is also used in ${earlier.label}; ids are unique across both test files`)
       } else firstSeen.set(test.id, { test, label: file.label })
-      const short = test.id.split('-')[2]
-      shortSlugs.set(short, (shortSlugs.get(short) || 0) + 1)
+      // Why the prefix comes from lld.yaml's short: the ids of a problem share it (L-S-us-...), so another prefix is
+      // a test copied from another problem. Taken from the problem, not from a majority of the tests, so the answer
+      // never depends on how many tests were copied or in which file they sit.
+      if (short && test.id.split('-')[2] !== short) err(['id'], `this problem's ids start with L-S-${short}- (short in lld.yaml)`)
       // Why a retired test is skipped from here on: it never runs, so its endpoints and witnesses may be gone.
       if (test.retired) return
       test.catches.forEach((c, j) => {
@@ -372,15 +449,6 @@ function checkTests(testFiles, endpoints, designs, rel, errors) {
       })
       checkSteps(test, endpoints, err)
     })
-  }
-  // Why one short slug: the ids of a problem share its prefix (L-S-us-...), so another prefix is a copied test.
-  if (shortSlugs.size > 1) {
-    const [main] = [...shortSlugs.entries()].sort((a, b) => b[1] - a[1])[0]
-    for (const file of testFiles) {
-      file.data.forEach((test, i) => {
-        if (test.id.split('-')[2] !== main) errors.push({ file: file.label, line: lineOf(file, [i, 'id']), message: `${test.id}: the other tests of this problem are L-S-${main}-NN` })
-      })
-    }
   }
   // Why: 23 section 8 rule 1 read from the other side; a wrong design no test fails is a mistake the tests miss.
   for (const name of designs.wrong) {
@@ -403,20 +471,35 @@ function checkSteps(test, endpoints, err) {
   }
 }
 
+// Every problem under `root` that has an lld/ folder, sorted. Why: CI checks them all, so a new problem's tests are
+// checked from its first commit without anyone adding it to a list.
+function problemsWithLld(root) {
+  return fs.readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, d.name, 'lld')))
+    .map((d) => d.name)
+    .sort()
+}
+
 // Why the CLI lives in the same file: one command for authors and CI, and the npm script is only a line (no new tool).
-function main(argv) {
-  const slug = argv[0]
-  if (!slug) {
-    console.error('usage: npm run judge2:lld:check -- <slug>')
+// `--all` checks every problem with an lld/ folder (what CI runs); `log` is injectable so the tests read the output.
+function main(argv, { root = DEFAULT_ROOT, log = console.log } = {}) {
+  const arg = argv[0]
+  if (!arg) {
+    log('usage: npm run judge2:lld:check -- <slug> | --all')
     return 2
   }
-  const { errors, tests } = checkProblemFiles(slug)
-  for (const e of errors) console.log(`${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`)
-  if (errors.length) return 1
-  console.log(`${slug}: lld/ files OK (${tests.filter((t) => !t.retired).length} tests)`)
-  return 0
+  const slugs = arg === '--all' ? problemsWithLld(root) : [arg]
+  let failed = false
+  for (const slug of slugs) {
+    const { errors, tests } = checkProblemFiles(slug, { root })
+    for (const e of errors) log(`${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`)
+    if (errors.length) failed = true
+    else log(`${slug}: lld/ files OK (${tests.filter((t) => !t.retired).length} tests)`)
+  }
+  if (!slugs.length) log('no problem has an lld/ folder')
+  return failed ? 1 : 0
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2))
 
-module.exports = { checkProblemFiles, findEndpoint }
+module.exports = { checkProblemFiles, findEndpoint, main }

@@ -76,8 +76,10 @@ def claim_alias(alias, url, expires):
     except UniqueViolation:
         # Why one conditional UPDATE: of two creates racing for an expired alias only one statement can match the
         # row while it is still expired, so exactly one wins.
-        cur = db.execute("UPDATE links SET url = %s, expires_at = %s WHERE code = %s AND expires_at <= now()",
-                         (url, expires, alias))
+        # Why NOT picked: a code the service picked is never given to a second link, even once its link expired
+        # (problem.yaml: "no code is ever given to two links"); only an alias may be taken again.
+        cur = db.execute("UPDATE links SET url = %s, expires_at = %s "
+                         "WHERE code = %s AND NOT picked AND expires_at <= now()", (url, expires, alias))
         if cur.rowcount == 1:
             return alias
         fail(409, "alias_taken")
@@ -91,6 +93,6 @@ def insert_picked(url, expires):
         n, digit = divmod(n, 62)
         code = BASE62[digit] + code
     # WRONG: "the counter never repeats", so a conflict is ignored and the code is returned anyway.
-    db.execute("INSERT INTO links (code, url, expires_at) VALUES (%s, %s, %s) ON CONFLICT (code) DO NOTHING",
-               (code, url, expires))
+    db.execute("INSERT INTO links (code, url, expires_at, picked) VALUES (%s, %s, %s, TRUE) "
+               "ON CONFLICT (code) DO NOTHING", (code, url, expires))
     return code

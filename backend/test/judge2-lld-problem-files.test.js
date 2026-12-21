@@ -8,7 +8,8 @@ const assert = require('node:assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { checkProblemFiles, findEndpoint } = require('../judge2/lld/load/problemFiles')
+const { checkProblemFiles, findEndpoint, main } = require('../judge2/lld/load/problemFiles')
+const { getPythonRuntime, runWorld, sqlPart, cachePart } = require('./judge2LldKit')
 
 const REAL_ROOT = path.join(__dirname, '..', '..', 'content', 'problems2')
 const SLUG = 'url-shortener'
@@ -133,6 +134,13 @@ test('lld.yaml: generic settings and skips name real generic tests, once', () =>
   assertError(errors, 'lld/lld.yaml:', 'L-G11 has settings and is skipped')
 })
 
+// Why (PR #163 review): a bad settings key must be named, with its own line, not reported as a pattern on the map.
+test('lld.yaml: a bad generic settings key is named', () => {
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), '  skips: []\n', '    L-G1x: { n: 1 }\n  skips: []\n'))
+  const line = fs.readFileSync(path.join(REAL_ROOT, SLUG, 'lld', 'lld.yaml'), 'utf8').split('\n').findIndex((l) => l === '  skips: []') + 1
+  assertError(errors, `lld/lld.yaml:${line}: generic.settings.L-G1x: not a generic test id (L-G01 to L-G15)`)
+})
+
 // Why: a skip without a real reason hides a judge bug as "not applicable" (23 section 8, rule 2).
 test('lld.yaml: a skip needs a reason', () => {
   const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), '  skips: []\n', '  skips:\n    - { test: L-G07, reason: short }\n'))
@@ -172,7 +180,16 @@ test('ids: a retired test needs no live witness', () => {
 // Why: the ids of one problem share its short slug; another prefix is a test copied from another problem.
 test('ids: every test of a problem has the same short slug', () => {
   const errors = errorsAfter((lld) => edit(hidden(lld), '- id: L-S-us-08\n', '- id: L-S-ue-08\n'))
-  assertError(errors, 'tests.hidden.yaml:', 'L-S-ue-08: the other tests of this problem are L-S-us-NN')
+  assertError(errors, 'tests.hidden.yaml:', "L-S-ue-08: this problem's ids start with L-S-us- (short in lld.yaml)")
+})
+
+// Why (PR #163 review): the prefix comes from lld.yaml, not from a majority of the tests, so when most tests carry
+// the wrong prefix they are the ones refused, and no answer depends on file order or counts.
+test('ids: the expected prefix is lld.yaml short, and short is required', () => {
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'short: us\n', 'short: ux\n'))
+  assert.strictEqual(errors.filter((e) => e.includes("this problem's ids start with L-S-ux-")).length, 8, errors.join('\n'))
+  const missing = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'short: us\n', ''))
+  assertError(missing, 'lld/lld.yaml', '"short" is required')
 })
 
 // Why: 23 section 8, rule 1: every test names a wrong design that exists and fails it.
@@ -240,6 +257,52 @@ test('endpoints: an error response body is {error: <code>}', () => {
   assertError(errors, 'tests.visible.yaml:', 'an error response is {error: <code>}')
 })
 
+// Why (PR #163 review): the schema makes an expect's body optional, so "status 404" alone is a valid expectation.
+test('endpoints: an error expect may give only its status', () => {
+  const errors = errorsAfter((lld) => edit(visible(lld), '      expect: { status: 404, body: { error: not_found } }', '      expect: { status: 404 }'))
+  assert.deepStrictEqual(errors, [])
+})
+
+// Why (PR #163 review): main.py refuses a path segment that breaks problem.yaml's path_params with the endpoint's 400
+// before a design runs, so a literal like "zz9" expecting 404 would fail every correct design.
+test('endpoints: a literal path segment must satisfy path_params, or the step must expect the 400', () => {
+  const send = '    - send: GET /links/zzzz99\n      expect: { status: 404, body: { error: not_found } }'
+  const short = errorsAfter((lld) => edit(visible(lld), send, send.replace('zzzz99', 'zz9')))
+  assertError(short, 'tests.visible.yaml:', 'path parameter code "zz9" is shorter than min_length 4', 'answers 400 invalid_code')
+  const long = errorsAfter((lld) => edit(visible(lld), send, send.replace('zzzz99', 'z'.repeat(17))))
+  assertError(long, 'tests.visible.yaml:', 'is longer than max_length 16')
+  const pattern = errorsAfter((lld) => edit(visible(lld), send, send.replace('zzzz99', 'zz_99')))
+  assertError(pattern, 'tests.visible.yaml:', '"zz_99" does not match pattern ^[A-Za-z0-9]+$')
+  const fine = errorsAfter((lld) => edit(visible(lld), send, '    - send: GET /links/zz9\n      expect: { status: 400, body: { error: invalid_code } }'))
+  assert.deepStrictEqual(fine, [])
+})
+
+// Why (PR #163 review): problem.yaml is not schema-checked here, so a broken endpoint list must be reported with its
+// file and line, never crash the checker.
+test('problem.yaml: malformed endpoints are reported, not a crash', () => {
+  const problemText = fs.readFileSync(path.join(REAL_ROOT, SLUG, 'problem.yaml'), 'utf8')
+  const noPath = errorsAfter((lld) => edit(path.join(lld, '..', 'problem.yaml'), '    path: /links\n', ''))
+  const line = problemText.split('\n').findIndex((l) => l.includes('- title: Create a link')) + 1
+  assertError(noPath, `url-shortener/problem.yaml:${line}: endpoints.1: an endpoint needs a path`)
+  const notList = errorsAfter((lld) => edit(path.join(lld, '..', 'problem.yaml'), 'endpoints:\n', 'endpoints: { a: 1 }\nold_endpoints:\n'))
+  assertError(notList, 'url-shortener/problem.yaml:', 'endpoints: must be a list of endpoints')
+})
+
+// Why (PR #163 review): CI runs `--all`, so every problem with an lld/ folder is checked and one without is skipped.
+test('CLI: --all checks every problem that has an lld/ folder', () => {
+  const { root, lld } = copyProblem()
+  try {
+    fs.mkdirSync(path.join(root, 'no-lld-yet'))
+    const lines = []
+    assert.strictEqual(main(['--all'], { root, log: (l) => lines.push(l) }), 0)
+    assert.deepStrictEqual(lines, ['url-shortener: lld/ files OK (8 tests)'])
+    fs.rmSync(path.join(lld, 'model.py'))
+    assert.strictEqual(main(['--all'], { root, log: () => {} }), 1)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 // Why: a misspelt body field (expires_days) would be dropped or refused by main.py and the test would test nothing.
 test('endpoints: body and response fields exist in the description', () => {
   const errors = errorsAfter((lld) => {
@@ -286,3 +349,117 @@ test('findEndpoint prefers literal segments over templates', () => {
   assert.strictEqual(findEndpoint(eps, 'GET', '/links/abc').path, '/links/{code}')
   assert.strictEqual(findEndpoint(eps, 'GET', '/links/abc/x'), null)
 })
+
+// ---- model.py and the correct designs (PR #163 review) -------------------------------------------------------------
+
+const LLD_DIR = path.join(REAL_ROOT, SLUG, 'lld')
+
+// Runs Python against a fresh Model loaded from the real model.py. Why evalTrusted: the model is our own code, not a
+// reader's, and only uses the standard library.
+async function withModel(body) {
+  const rt = await getPythonRuntime()
+  return rt.evalTrusted(`
+from datetime import datetime, timezone
+src = ${JSON.stringify(fs.readFileSync(path.join(LLD_DIR, 'model.py'), 'utf8'))}
+ns = {"__name__": "model"}
+exec(compile(src, "model.py", "exec"), ns)
+Model = ns["Model"]
+T0 = 1_800_000_000_000
+DAY = 86_400_000
+URL = "https://ubereats.example/offers/diwali"
+def iso(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat()
+def create(model, at, body, response):
+    return model.observe("POST", "/links", body, at, at, response)
+${body}`)
+}
+
+// Why: inside the second around a link's expiry the design's own stored instant decides, so a create of its alias may
+// honestly answer 409 or 201 there, exactly as an open may answer 200 or 410; outside that second only one is right.
+test('model: an alias near its old link\'s expiry may be refused or taken, as opens are', async () => {
+  const out = await withModel(`
+m = Model()
+assert create(m, T0, {"url": URL, "alias": "diwali", "expires_in_days": 1}, (201, {"code": "diwali", "url": URL, "expires_at": iso(T0 + DAY)})) is None
+E = T0 + DAY
+again = {"url": URL, "alias": "diwali"}
+taken = (409, {"error": "alias_taken"})
+made = (201, {"code": "diwali", "url": URL})
+[create(m.copy(), E - 500, again, made) is None, create(m.copy(), E + 500, again, taken) is None,
+ create(m.copy(), E - 2000, again, made) is None, create(m.copy(), E + 2000, again, taken) is None,
+ create(m.copy(), E + 2000, again, made) is None]`)
+  assert.deepStrictEqual(out, [true, true, false, false, true])
+})
+
+// Why: problem.yaml says "no code is ever given to two links", so an alias may not take a code the service picked,
+// even after that link expired (only an alias may be taken again).
+test('model: an alias never takes a picked code, even once its link expired', async () => {
+  const out = await withModel(`
+m = Model()
+assert create(m, T0, {"url": URL, "expires_in_days": 1}, (201, {"code": "abcd123", "url": URL, "expires_at": iso(T0 + DAY)})) is None
+later = T0 + 3 * DAY
+body = {"url": URL, "alias": "abcd123"}
+[create(m.copy(), later, body, (201, {"code": "abcd123", "url": URL})), create(m.copy(), later, body, (409, {"error": "alias_taken"}))]`)
+  assert.match(out[0], /live or picked link: 409 alias_taken/)
+  assert.strictEqual(out[1], null)
+})
+
+// The three correct designs: for each, its folder, the function that picks a code and the one that takes an alias.
+const CORRECT = [
+  ['sql-unique-catch', 'insert_picked', 'claim_alias'],
+  ['sql-cache-aside', 'insert_picked', 'claim_alias'],
+  ['sql-on-conflict', 'take_next_code', 'take_alias'],
+]
+
+// Why (PR #163 review): the correct designs must follow the same rule as the model: an expired picked code is never
+// taken by an alias, while an expired alias still is. Their own SQL runs on the SQL part; only the web framework names
+// (APIRouter, BaseModel, HTTPException), which arrive with L6, are stubbed.
+for (const [name, pick, alias] of CORRECT) {
+  test(`designs/correct/${name}: an alias takes an expired alias, never an expired picked code`, async () => {
+    const dir = path.join(LLD_DIR, 'designs', 'correct', name)
+    const server = fs.readFileSync(path.join(dir, 'link_server.py'), 'utf8').replace(
+      /^from katta import APIRouter, BaseModel, HTTPException, ((?:UniqueViolation, )?(?:redis, )?sql)$/m,
+      (_, keep) => `from katta import ${keep}
+
+
+class HTTPException(Exception):
+    def __init__(self, status_code, detail=None):
+        self.status_code = status_code
+
+
+class BaseModel:
+    pass
+
+
+class APIRouter:
+    def get(self, path, **kwargs):
+        return lambda fn: fn
+
+    post = get`)
+    assert.ok(server.includes('class APIRouter'), 'fixture: the katta import line was not found')
+    const app = `
+from datetime import UTC, datetime, timedelta
+import link_server
+
+
+def attempt(code, url):
+    try:
+        link_server.${alias}(code, url, None)
+        return "taken"
+    except link_server.HTTPException as e:
+        return e.status_code
+
+
+def handle():
+    past = datetime.now(UTC) - timedelta(days=1)
+    picked = link_server.${pick}("https://ubereats.example/a", past)
+    link_server.${alias}("diwali", "https://ubereats.example/b", past)
+    return [attempt(picked, "https://ubereats.example/c"), attempt("diwali", "https://ubereats.example/d")]
+`
+    const parts = [sqlPart('links_db', fs.readFileSync(path.join(dir, 'links_db.sql'), 'utf8'))]
+    if (fs.existsSync(path.join(dir, 'link_cache.yaml'))) parts.push(cachePart('link_cache'))
+    const { result, trace } = await runWorld({ code: app, parts, extraFiles: { 'link_server.py': server } })
+    assert.ok(result.ok, JSON.stringify(result.violations))
+    assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+    assert.deepStrictEqual(trace.response, [409, 'taken'])
+  })
+}

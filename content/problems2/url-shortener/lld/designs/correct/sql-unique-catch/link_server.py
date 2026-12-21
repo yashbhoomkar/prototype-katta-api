@@ -1,6 +1,6 @@
 # link_server.py -- the server's handlers. Copies are set on the canvas.
 # Calibration design (correct): one SQL table with the code as primary key; a taken alias is caught as a
-# UniqueViolation and reclaimed only by one atomic UPDATE when the old link has expired.
+# UniqueViolation and reclaimed only by one atomic UPDATE when the old link has expired and was an alias.
 import re
 import secrets
 import string
@@ -80,8 +80,10 @@ def claim_alias(alias, url, expires):
     except UniqueViolation:
         # Why one conditional UPDATE: of two creates racing for an expired alias only one statement can match the
         # row while it is still expired, so exactly one wins.
-        cur = db.execute("UPDATE links SET url = %s, expires_at = %s WHERE code = %s AND expires_at <= now()",
-                         (url, expires, alias))
+        # Why NOT picked: a code the service picked is never given to a second link, even once its link expired
+        # (problem.yaml: "no code is ever given to two links"); only an alias may be taken again.
+        cur = db.execute("UPDATE links SET url = %s, expires_at = %s "
+                         "WHERE code = %s AND NOT picked AND expires_at <= now()", (url, expires, alias))
         if cur.rowcount == 1:
             return alias
         fail(409, "alias_taken")
@@ -92,7 +94,8 @@ def insert_picked(url, expires):
     for _ in range(MAX_TRIES):
         code = "".join(secrets.choice(CODE_CHARS) for _ in range(CODE_LENGTH))
         try:
-            db.execute("INSERT INTO links (code, url, expires_at) VALUES (%s, %s, %s)", (code, url, expires))
+            db.execute("INSERT INTO links (code, url, expires_at, picked) VALUES (%s, %s, %s, TRUE)",
+                       (code, url, expires))
             return code
         except UniqueViolation:
             # Why never reclaimed: a picked code is never given to two links, even after its link expired.
