@@ -50,6 +50,10 @@ const RUNTIME_FILES = [
   'katta/parts/stream_log.py',
   'katta/parts/stream_schema.py',
   'katta/parts/stream.py',
+  // L4c part 2: the scheduler, its cron parser and its file's checks
+  'katta/parts/scheduler_cron.py',
+  'katta/parts/scheduler_schema.py',
+  'katta/parts/scheduler.py',
   'katta/clients/__init__.py',
   'katta/clients/sql.py',
   'katta/clients/redis.py',

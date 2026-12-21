@@ -175,12 +175,26 @@ function frontLatency(data) {
   }
 }
 
+// L4c part 2: the scheduler (24-FORMATS.md section 13). Why only these two numbers: the finest interval a schedule may
+// use, and how long an attempt may stay unreported before it counts as failed (Cloud Scheduler's attempt deadline).
+// The fire delay is not used (13.2: the judge fires exactly on time) and the fire rate is the engine's (L10).
+// Why a block of its own: like frontLatency, so parallel phases appending kinds merge without touching each other.
+function schedulerLatency(data) {
+  return {
+    scheduler: {
+      min_interval_s: leaf(data, 'scheduler', 'latency', 'min_interval_s'),
+      attempt_deadline_s: leaf(data, 'scheduler', 'limits', 'attempt_deadline_default_s'),
+    },
+  }
+}
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
   if (!cached) {
     const data = YAML.parse(fs.readFileSync(CAPACITY_FILE, 'utf8'))
     cached = { ...latencyTableFrom(data), ...frontLatency(data) }
+    Object.assign(cached, schedulerLatency(data))
   }
   return cached
 }
@@ -191,4 +205,5 @@ module.exports = {
   REFUSED_MS, MESSAGE_MAX_BYTES, STREAM_RECORD_MAX_BYTES, KAFKA_MAX_BLOCK_MS, KAFKA_REQUEST_TIMEOUT_MS,
 }
 module.exports.frontLatency = frontLatency
+module.exports.schedulerLatency = schedulerLatency
 module.exports.DNS_PROBE_TIMEOUT_MS = DNS_PROBE_TIMEOUT_MS
