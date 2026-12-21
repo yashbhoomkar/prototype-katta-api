@@ -8,8 +8,14 @@ path every call to a part takes, so the clock moves and the trace records in one
 import contextlib
 
 from . import parts as _parts  # noqa: F401  (importing registers every simulator)
+from .clients.blob import make_blob_client
+from .clients.cql import make_cql_client
+from .clients.docs import make_docs_client
+from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
+from .clients.search import make_search_client
 from .clients.sql import make_sql_client
+from .parts.kv_conditions import Attr, Key
 from .clock import Clock
 from .parts.base import CallContext, Failable, PartConfigError, PartEnv, Request, Stateful
 from .parts.registry import part_class
@@ -46,6 +52,14 @@ class World:
         self._build_parts(parts, latency or {})
         self.sandbox.bind_public("sql", make_sql_client(self))
         self.sandbox.bind_public("redis", make_redis_client(self))
+        self.sandbox.bind_public("kv", make_kv_client(self))
+        docs, docs_helpers = make_docs_client(self)
+        self.sandbox.bind_public("docs", docs)
+        self.sandbox.bind_public("cql", make_cql_client(self))
+        self.sandbox.bind_public("blob", make_blob_client(self))
+        self.sandbox.bind_public("search", make_search_client(self))
+        for helper, value in (("Key", Key), ("Attr", Attr), *docs_helpers.items()):
+            self.sandbox.bind_public(helper, value)
 
     # Why: every line the reader prints passes here, so the cap that keeps a runaway print from flooding the response
     #   lives in one place
@@ -80,6 +94,11 @@ class World:
     def has_part(self, name, kind):
         part = self._parts.get(name)
         return part is not None and part.kind == kind
+
+    # Why: a client factory resolves the reader's table or collection names across the parts of its kind, once per
+    #   world; it gets the parts in canvas order and never through a public attribute of the world
+    def parts_of_kind(self, kind):
+        return [(name, part) for name, part in self._parts.items() if part.kind == kind]
 
     # Why a dict by name: the meter and the result screen read every part's counters together.
     def part_stats(self):

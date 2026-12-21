@@ -3,6 +3,7 @@
 const { getPythonRuntime } = require('../judge2/lld/env/pyodideNode')
 const { loadLatencyTable } = require('../judge2/lld/load/latencyTable')
 const { splitStatements } = require('../judge2/lld/load/sqlStatements')
+const { yamlConfig } = require('../judge2/lld/load/workspace')
 
 // Runs one function of one reader module in a fresh world and returns its trace (plus the whole result).
 async function runOne(code, fn = 'handle', { seed = 1, args = [], kwargs = {}, extraFiles = {} } = {}) {
@@ -35,4 +36,18 @@ const sqlPart = (name, schemaText) => ({ name, kind: 'sql-database', file: `${na
 // A cache part from the parsed `<name>.yaml` settings.
 const cachePart = (name, config = {}) => ({ name, kind: 'cache', file: `${name}.yaml`, config })
 
-module.exports = { runOne, violationsOf, getPythonRuntime, runWorld, sqlPart, cachePart, loadLatencyTable }
+// A part whose `<name>.yaml` is parsed the way the real loader parses it: data plus the line of every key, so a refusal
+// can name its line. Throws on a YAML syntax error (the loader reports those; a part test should never hit one).
+function yamlPart(kind, name, text) {
+  const { data, lines, errors } = yamlConfig(`${name}.yaml`, text)
+  if (errors.length) throw new Error(`bad YAML in test: ${errors[0].message}`)
+  return { name, kind, file: `${name}.yaml`, config: data, lines }
+}
+const kvPart = (name, text) => yamlPart('key-value-store', name, text)
+const docsPart = (name, text) => yamlPart('document-database', name, text)
+const blobPart = (name, text) => yamlPart('object-storage', name, text)
+const searchPart = (name, text) => yamlPart('search-engine', name, text)
+// A wide-column part from the text of its `<name>.cql`, split like a .sql file (Decision 6: real CQL, CREATE TABLE only).
+const cqlPart = (name, text) => ({ name, kind: 'wide-column-database', file: `${name}.cql`, statements: splitStatements(text).statements })
+
+module.exports = { runOne, violationsOf, getPythonRuntime, runWorld, sqlPart, cachePart, kvPart, docsPart, cqlPart, blobPart, searchPart, loadLatencyTable }
