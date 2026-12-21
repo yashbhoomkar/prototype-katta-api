@@ -20,6 +20,7 @@ const { serveApp } = require('./helpers')
 
 const PRICES = path.join(__dirname, '..', 'judge2', 'hld', 'prices', 'aws.yaml')
 const rawText = fs.readFileSync(PRICES, 'utf8')
+// Why a fresh parse per call: tests edit their copy of the table, so each needs its own object, not a shared one
 const raw = () => YAML.parse(rawText)
 const REQUIRED = requiredPriceKinds(capacity)
 const real = buildPriceTable(raw(), REQUIRED)
@@ -38,6 +39,7 @@ const problemsOf = (fn) => {
   }
   assert.fail('expected the table to be refused')
 }
+// Why: most loader tests change one row of the real table, so this builds that table with one row patched
 const withKind = (kind, patch) => {
   const d = raw()
   d.kinds[kind] = { ...d.kinds[kind], ...patch }
@@ -138,6 +140,7 @@ const handTable = () =>
     },
   })
 
+// Why: the hand-checked example drawing (client, servers, cache, database) that the worked totals below are computed from
 function walkthrough(extra = []) {
   return design(
     [
@@ -152,11 +155,14 @@ function walkthrough(extra = []) {
     arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'cache'], ['srv', 'db']),
   )
 }
+// Why: the meter's own path to a price (route, count, price) with a small hand table, so a test checks arithmetic, not AWS figures
 const priceOf = (spec, d, table = handTable()) => {
   const paths = computePaths(spec, d)
   return priceDesign({ design: d, costs: computeCosts(spec, d, paths), spec }, table)
 }
+// Why: tests look up a part's price by its id; the result keeps parts as a list in drawing order
 const byId = (r) => Object.fromEntries(r.parts.map((p) => [p.id, p]))
+// Why: the result rounds each part to cents, so a worked figure is rounded the same way before comparing
 const cents = (x) => Math.round(x * 100) / 100
 
 // Intent: units from the drawing x 730 hours, operations from the problem's traffic, data from the problem; each worked out by hand.
@@ -230,6 +236,7 @@ async function meterTotal(name) {
   const d = await realDesign(`correct/${name}`)
   return priceDesign({ design: d, costs: computeCosts(spec, d, computePaths(spec, d)), spec }, real)
 }
+// Why: the server's own path (judgeHld on a calibration drawing) to compare with the meter's path above
 const judge = (name, s = createNodeStore()) => {
   const text = fs.readFileSync(path.join(ROOT, 'hld', 'designs', 'correct', `${name}.yaml`), 'utf8')
   return judgeHld({ problem: 'url-shortener', design: parseYaml(text, name), store: s, mode: 'run' })

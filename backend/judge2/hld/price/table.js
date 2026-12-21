@@ -10,15 +10,23 @@ const { deepFreeze } = require('../load/freeze')
 // Why a closed list: `bill` says how a line turns the drawing and the problem into a quantity (price/cost.js implements each), so a
 // new way to bill is new code and a row cannot invent one by spelling.
 const BILLS = ['unit_hour', 'part_hour', 'part_month', 'ops', 'gb_month', 'not_counted']
+// Why two values: a stored amount is billed either once per unit (each database instance has its own disk) or once per part (one
+// shared volume); a third way would be new code in cost.js, so a row cannot invent one
 const COPIES = ['units', 'once']
+// Why a full ISO date: the meter shows when each price was read, and a later reader re-reads the page after that date
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 // Why https and a host check: the source is shown to the reader as a link, so it must be one; only the cloud's own pricing pages are sources
 const SOURCE_RE = /^https:\/\/aws\.amazon\.com\/[A-Za-z0-9._~\-/]+$/
+// Why lower snake case: line ids are keys in the result's breakdown and in tests, so one spelling rule keeps them easy to match
 const ID_RE = /^[a-z][a-z0-9_]*$/
+// Why closed key lists (row, line, top level): a misspelt key (`usd ` or `per_op`) would otherwise be ignored silently and price
+// a part wrong; the loader names any key it does not know
 const ROW_KEYS = new Set(['canvas_kind', 'service', 'source', 'read_on', 'note', 'free', 'lines'])
 const LINE_KEYS = new Set(['id', 'bill', 'unit', 'usd', 'per_ops', 'ops', 'copies', 'why'])
 const TOP_KEYS = new Set(['version', 'cloud', 'region', 'region_name', 'basis', 'currency', 'label', 'read_on', 'hours_per_month', 'average_share_of_peak', 'kinds'])
 
+// Why these three small checks: the loader validates a hand-written YAML file, so it must tell a missing value, an empty string
+// and a non-number apart and name the row, instead of failing later inside the arithmetic
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isText = (v) => typeof v === 'string' && v.trim() !== ''
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
