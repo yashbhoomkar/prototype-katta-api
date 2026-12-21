@@ -226,7 +226,9 @@ class World:
             self.sandbox.bind_public(name, value)
         # Why after every name is bound and only when the files are clean: importing runs the reader's code, which
         # imports katta names and must never run code the static check refused.
-        if not self.part_errors and not self.sandbox.check_all():
+        # Why a wiring error does not stop the import (L7): the build stage must still see every import and handler
+        # error of the reader's files, and loading a handler needs no arrow.
+        if all(e["rule"] == "wiring" for e in self.part_errors) and not self.sandbox.check_all():
             self._load_code(parts)
         if frontdoor is not None:
             self._build_frontdoor(frontdoor)
@@ -246,6 +248,9 @@ class World:
         """Build each part from its spec; a bad file becomes an entry in `part_errors` (never a crash)."""
         datetime_cls = self.sandbox.facade_attr("datetime", "datetime")
         date_cls = self.sandbox.facade_attr("datetime", "date")
+        # Why the names that failed are kept (L7): main.py's entry check must not report a part that is on the canvas
+        # but whose file was refused; its own error already says what to fix.
+        self._failed = set()
         for spec in specs:
             name = spec.get("name")
             try:
@@ -257,9 +262,12 @@ class World:
                 env = PartEnv(self.clock, self.rand, latency[spec["kind"]], datetime_cls, date_cls)
                 self._parts[name] = cls(name, spec, env)
             except PartConfigError as err:
+                self._failed.add(name)
+                # Why the error's own rule (L7): a target the canvas does not connect is a wiring finding
                 self.part_errors.append({"file": spec.get("file") or str(name), "line": err.line, "column": 0,
-                                         "rule": "part", "message": err.message})
+                                         "rule": err.rule, "message": err.message})
             except (ValueError, KeyError) as err:
+                self._failed.add(name)
                 self.part_errors.append({"file": spec.get("file") or str(name), "line": 1, "column": 0,
                                          "rule": "part", "message": str(err.args[0]) if err.args else repr(err)})
         self._link_parts(specs)
@@ -278,8 +286,10 @@ class World:
             try:
                 part.link(links)
             except PartConfigError as err:
+                # Why "wiring" (L7): a link names another queue or part (a dead-letter queue, a subscription), and the
+                # brief puts "dead-letter queues exist and have the right kind" in the wiring stage.
                 self.part_errors.append({"file": files.get(name, name), "line": err.line, "column": 0,
-                                         "rule": "part", "message": err.message})
+                                         "rule": "wiring", "message": err.message})
 
     # ---- the reader's code in the parts (L6) ----------------------------------------------------------------------
     def _load_code(self, specs):
@@ -403,7 +413,7 @@ class World:
         error with main.py's line, not a crash or a vague 503 on the first request."""
         part = self._parts.get(entry)
         if part is None:
-            return "which is not a part on the canvas"
+            return None if entry in self._failed else "which is not a part on the canvas"
         if isinstance(part, HttpPart):
             return None
         if not isinstance(part, DnsPart):

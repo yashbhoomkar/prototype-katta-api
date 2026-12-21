@@ -1,0 +1,337 @@
+"""Stage 2, wiring (21-JUDGE-REWRITE.md section 7.1, 23-LLD-JUDGE-PLAN.md section 4): the calls the reader's code makes
+to other parts, and the names the parts' files give each other, must follow arrows of the canvas.
+
+Why in Python: the calls are found in the reader's syntax tree, with the same `ast` the sandbox checks it with, and a
+name such as `kv("sessions")` or `queue("orders")` names a table or a queue, which only the built parts can turn into
+the part that holds it. The checks the parts make themselves when they are built (a load balancer's `forward_to`, a
+DNS record, a scheduler's target that is not on the canvas) are already in the world's part errors with the rule
+"wiring"; this file adds what no part can see alone.
+
+Every finding is {file, line, column, rule: "wiring", message, arrow?}; `arrow` is {from, to} when drawing that arrow
+fixes it, so the screen can offer it.
+"""
+
+import ast
+
+from .clients.http import HTTP_KINDS
+from .parts.base import PartConfigError, config_line
+from .parts.function import check_queue_timeout
+from .parts.queue import find_queues
+from .sandbox.core import module_name_for
+from .sandbox.rules import PUBLIC_CLIENTS
+from .timeline import _source_of
+
+# Why these kinds: their `<name>.py` is imported and run for the part (world._CODE_KINDS), so their calls are the
+# part's calls. A `.py` no code part imports is never run, and its calls reach nothing.
+CODE_KINDS = ("server", "function", "worker")
+
+
+def _text(node, consts):
+    """The text a client's first argument names, or None when it is not known before running.
+
+    Why module constants too: `DB = "links_db"` then `sql(DB)` is ordinary code and names the part just as surely.
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.Name):
+        return consts.get(node.id)
+    return None
+
+
+def _module_constants(tree):
+    """Module-level names bound exactly once, to text. Why once: a name assigned twice may name either part."""
+    seen, consts = {}, {}
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        for t in targets:
+            if isinstance(t, ast.Name):
+                seen[t.id] = seen.get(t.id, 0) + 1
+                value = node.value
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    consts[t.id] = value.value
+    return {k: v for k, v in consts.items() if seen[k] == 1}
+
+
+def scan_module(source, local_modules):
+    """(calls, imports) of one reader module: calls as (client, name or None, line, column), imports as the local
+    modules it imports. Why both in one walk: the caller of a helper module's calls is every part that imports it."""
+    tree = ast.parse(source)
+    consts = _module_constants(tree)
+    aliases = {}
+    imports = set()
+    # Why two passes: an import may come after the function that uses it, as Python allows.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "katta":
+            for a in node.names:
+                if a.name in PUBLIC_CLIENTS:
+                    aliases[a.asname or a.name] = a.name
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            imports.update(m for m in (node.module, *(f"{node.module}.{a.name}" for a in node.names))
+                           if m in local_modules)
+        elif isinstance(node, ast.Import):
+            imports.update(a.name for a in node.names if a.name in local_modules)
+    calls = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in aliases:
+            arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
+            calls.append((aliases[node.func.id], None if arg is None else _text(arg, consts), node.lineno,
+                          node.col_offset))
+    # Why sorted: ast.walk is breadth-first, and findings must come in the file's own order.
+    calls.sort(key=lambda c: (c[2], c[3]))
+    return calls, imports
+
+
+def _owners(world, kind, attr, name):
+    """The parts of `kind` whose `attr` (tables, buckets, topics, ...) holds `name`. Why: kv, blob and topic name
+    what a part holds, not the part, as boto3 does."""
+    return [pname for pname, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
+
+
+def _one(found, what, name):
+    """(part, None) for exactly one owner, else (None, why). Why the same words as the clients: the reader sees at
+    build time what the first call would have answered."""
+    if len(found) == 1:
+        return found[0], None
+    if found:
+        return None, f"{what} {name!r} is declared in {len(found)} parts ({', '.join(found)}); rename one"
+    return None, f"there is no {what} called {name!r} on the canvas"
+
+
+def _by_part_name(world, kind, what):
+    """A resolver for clients that name the part itself (sql, redis, cql). Why one maker: the three differ only in
+    the kind they accept and the word in the message."""
+    return lambda name: (name, None) if world.has_part(name, kind) else (None, f"there is no {what} called {name!r} "
+                                                                            "on the canvas")
+
+
+def _resolvers(world):
+    """client -> name -> (part, None) or (None, why). Why each mirrors its client (clients/*.py): the part a call
+    reaches at run time is the part whose arrow is needed; a lookup that differed would check the wrong arrow."""
+    def docs(name):
+        parts = world.parts_of_kind("document-database")
+        if any(p == name for p, _ in parts):
+            return name, None
+        found = _owners(world, "document-database", "collections", name)
+        if not found and len(parts) == 1:
+            return parts[0][0], None
+        return _one(found, "document collection", name)
+
+    def search(name):
+        if world.has_part(name, "search-engine"):
+            return name, None
+        return _one(_owners(world, "search-engine", "indexes", name), "search index", name)
+
+    def queue(name):
+        return _one([p.name for p, _ in find_queues(world.parts_of_kind("queue"), name)], "queue", name)
+
+    def stream(name):
+        parts = world.parts_of_kind("event-stream")
+        owners = [p for p, part in parts if name in part.topics]
+        if not owners:
+            # Why: an undeclared topic goes to an auto-creating stream part, else the first (clients/stream.py route)
+            owners = [p for p, part in parts if part.auto_create][:1] or [p for p, _ in parts[:1]]
+        return _one(owners, "event stream topic", name)
+
+    http_parts = frozenset(n for kind in HTTP_KINDS for n, _ in world.parts_of_kind(kind))
+    zones = [(part.zone, n) for n, part in world.parts_of_kind("dns")]
+
+    def http(name):
+        if name in http_parts:
+            return name, None
+        low = name.lower().rstrip(".")
+        for zone, dns in zones:
+            # Why the zone's part: the client asks that DNS part first (clients/http.py resolve); what the record
+            # answers is the zone's own arrow, which its file check already holds to the canvas.
+            if low == zone or low.endswith("." + zone):
+                return dns, None
+        return None, f"no part or DNS zone on the canvas answers {name!r}"
+
+    return {
+        "sql": _by_part_name(world, "sql-database", "SQL database"),
+        "redis": _by_part_name(world, "cache", "cache"),
+        "cql": _by_part_name(world, "wide-column-database", "wide-column database"),
+        "kv": lambda n: _one(_owners(world, "key-value-store", "tables", n), "key-value table", n),
+        "blob": lambda n: _one(_owners(world, "object-storage", "buckets", n), "bucket", n),
+        "topic": lambda n: _one(_owners(world, "pubsub", "topics", n), "topic", n),
+        "docs": docs, "search": search, "queue": queue, "stream": stream, "http": http,
+    }
+
+
+class _Findings:
+    """The ordered, de-duplicated list of findings. Why de-duplicated: one call inside a loop or a helper imported by
+    two parts must be one line on the screen per missing arrow, not one per path to it."""
+
+    def __init__(self, arrows):
+        self.items = []
+        self._seen = set()
+        self.arrows = arrows
+
+    # Why a column (0-based, as the sandbox's findings): a line may hold two calls, and the editor marks the right one
+    def add(self, file, line, message, arrow=None, column=0):
+        key = (file, line, message)
+        if key not in self._seen:
+            self._seen.add(key)
+            item = {"file": file, "line": line or 1, "column": column, "rule": "wiring", "message": message}
+            if arrow is not None:
+                item["arrow"] = {"from": arrow[0], "to": arrow[1]}
+            self.items.append(item)
+
+    def need(self, src, dst, file, line, what, column=0):
+        """Report `what` unless the canvas has the arrow src -> dst. Why directed: a call, a delivery or a message
+        goes one way, and the arrow says which way the design lets it go."""
+        if src != dst and (src, dst) not in self.arrows:
+            self.add(file, line, f"{what} needs an arrow from {src} to {dst}; draw it on the canvas", (src, dst), column)
+
+
+def _callers(specs, sources):
+    """module -> the code parts whose file imports it, directly or through other local modules."""
+    local = {module_name_for(p) for p in sources}
+    graph = {}
+    for path, text in sources.items():
+        try:
+            graph[module_name_for(path)] = scan_module(text, local)[1]
+        except SyntaxError:   # Why skipped: stage 1 already refused the file, and stage 2 runs only when it passed
+            graph[module_name_for(path)] = set()
+    out = {}
+    for spec in specs:
+        if spec.get("kind") not in CODE_KINDS:
+            continue
+        file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{spec.get('name')}.py"
+        todo, seen = [module_name_for(file)], set()
+        while todo:
+            m = todo.pop()
+            if m in seen or m not in graph:
+                continue
+            seen.add(m)
+            out.setdefault(m, []).append(spec["name"])
+            todo.extend(graph[m])
+    return out
+
+
+def _check_calls(world, specs, sources, found):
+    """Every client call in the code must name a part the calling part has an arrow to. Why per caller part: a
+    helper module runs inside each part that imports it, so each needs its own arrow."""
+    resolve = _resolvers(world)
+    callers = _callers(specs, sources)
+    local = {module_name_for(p) for p in sources}
+    for path in sorted(sources):
+        parts = callers.get(module_name_for(path))
+        if not parts:
+            continue
+        calls, _ = scan_module(sources[path], local)
+        for client, name, line, col in calls:
+            if name is None:
+                # Why refused (Decided by Claude, owner to confirm): a name made while running cannot be checked
+                # against the arrows, and 21 section 7.1 asks that every call follows one.
+                found.add(path, line, f"{client}(...) must name its part with text, like {client}(\"name\"), so its "
+                                      "arrow can be checked", column=col)
+                continue
+            target, why = resolve[client](name)
+            if target is None:
+                found.add(path, line, f"{client}({name!r}): {why}", column=col)
+                continue
+            for caller in parts:
+                found.need(caller, target, path, line, f"{client}({name!r}) in {caller}", col)
+
+
+def _check_consumers(world, specs, found):
+    """A worker or function reads its source along an arrow from it; a queue-fed function's timeout is checked
+    against the queue's visibility timeout (24 Decision 13, function.check_queue_timeout) on every queue -> function
+    arrow."""
+    arrows = found.arrows
+    by_name = {s.get("name"): s for s in specs}
+    for spec in specs:
+        name, kind = spec.get("name"), spec.get("kind")
+        if kind not in ("worker", "function"):
+            continue
+        part = world.part(name)
+        try:
+            src = _source_of(spec)
+        except PartConfigError:   # Why: the timeline has already reported a source of the wrong shape
+            src = None
+        sources = {}
+        if src is not None and world.part(src[0]) is not None:
+            found.need(src[0], name, spec.get("file") or name, 1, f"{name} reads from {src[0]}, so it")
+            sources[src[0]] = src[1]
+        if kind != "function" or part is None:
+            continue
+        for a, b in sorted(arrows):
+            if b == name and world.has_part(a, "queue"):
+                sources.setdefault(a, None)
+        for qpart_name, inner in sorted(sources.items()):
+            qpart = world.part(qpart_name)
+            if qpart is None or qpart.kind != "queue":
+                continue
+            if inner is not None:
+                states = [st for _, st in find_queues([(qpart_name, qpart)], inner)]
+            else:
+                dlqs = {st.s.dlq_name for st in qpart.queues.values()}
+                states = [st for q, st in qpart.queues.items() if q not in dlqs]
+            qspec = by_name.get(qpart_name, {})
+            for st in states:
+                try:
+                    check_queue_timeout(part.timeout_seconds, st.s.visibility_ms // 1000, name, st.s.name)
+                except PartConfigError as err:
+                    found.add(qspec.get("file") or qpart_name,
+                              config_line(qspec.get("lines"), "queues", st.s.name, "visibility_timeout_seconds"),
+                              err.message)
+
+
+def _check_references(world, specs, found):
+    """Names one part's file gives another part: a scheduler's targets and dead letter, a queue's dead-letter queue
+    in another queue part, a topic's subscriptions. Their existence and kind are the parts' own wiring errors (the
+    timeline and Linked.link); here each needs its arrow, from the part that sends to the part that receives."""
+    for spec in specs:
+        name, file, lines = spec.get("name"), spec.get("file") or spec.get("name"), spec.get("lines")
+        part = world.part(name)
+        if part is None:
+            continue
+        if part.kind == "scheduler":
+            for schedule, target, dead_letter in part.targets():
+                for field, ref in (("target", target), ("dead_letter", dead_letter)):
+                    holder = _reference_part(world, ref, field == "dead_letter")
+                    if holder is not None:
+                        found.need(name, holder, file, config_line(lines, "schedules", schedule, field),
+                                   f"schedule {schedule!r}: {field} {ref!r}")
+        elif part.kind == "queue":
+            for qname, st in part.queues.items():
+                if st.dlq is not None:
+                    found.need(name, st.dlq[0].name, file, st.s.dlq_line,
+                               f"queue {qname!r}: dead-letter queue {st.s.dlq_name!r}")
+        elif part.kind == "pubsub":
+            for topic in part.topics.values():
+                for sub in topic.subs:
+                    to = sub.queue[0].name if sub.queue is not None else sub.push_target
+                    if to is not None:
+                        found.need(name, to, file, sub.to_line, f"topic {topic.name!r}: subscription to {sub.to!r}")
+                    if sub.dlq is not None:
+                        found.need(name, sub.dlq[0].name, file, sub.dlq_line,
+                                   f"topic {topic.name!r}: dead-letter queue {sub.dlq_name!r}")
+
+
+def _reference_part(world, ref, queue_only):
+    """The part a scheduler's target or dead letter reaches, in the timeline's order (_resolve_target): a part by
+    name, then a queue, then a topic. None when it does not resolve (the timeline has reported that already)."""
+    if ref is None:
+        return None
+    if not queue_only and world.part(ref) is not None and hasattr(world.part(ref), "run_scheduled"):
+        return ref
+    queues = find_queues(world.parts_of_kind("queue"), ref)
+    if len(queues) == 1:
+        return queues[0][0].name
+    if queue_only:
+        return None
+    for pname, p in world.parts_of_kind("pubsub"):
+        if ref in p.topics or (pname == ref and len(p.topics) == 1):
+            return pname
+    return None
+
+
+def check_wiring(world, specs, sources, arrows):
+    """Stage 2's own findings for a world whose files passed stage 1. `arrows` is the canvas's [{from, to}].
+    Why calls, then consumers, then references: the reader's own code first, as the screen lists it."""
+    found = _Findings({(a.get("from"), a.get("to")) for a in arrows if isinstance(a, dict)})
+    _check_calls(world, specs, sources, found)
+    _check_consumers(world, specs, found)
+    _check_references(world, specs, found)
+    return found.items
