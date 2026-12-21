@@ -233,6 +233,17 @@ class DnsPart(Part, Failable):
         ctx.detail = {"name": fqdn, "target": target, "cached": False}
         return {"name": fqdn, "target": target, "ttl": ttl, "cached": False}
 
+    def answer_targets(self):
+        """Every part a lookup can answer with, in record order (what _answer can return). Why: the world checks at
+        build that each is a part that answers HTTP before main.py sends a request to it (code review of PR 167)."""
+        out = []
+        for rec in self._records.values():
+            if rec.type == "CNAME" and _fqdn(rec.target, self.zone) in self._names:
+                continue  # Why skipped: a CNAME inside the zone is followed, never an answer itself
+            if rec.target not in out:
+                out.append(rec.target)
+        return out
+
     def _answer(self, fqdn):
         """(target part, TTL) for a name, following CNAMEs. Why the smallest TTL: each record in the chain is cached
         for its own TTL, so the whole answer is only good until the first of them expires."""

@@ -43,6 +43,12 @@ What the replay keeps exact, and how:
     request's changes to in-process memory happen only in its last attempt, i.e. after the requests that ran while it
     was paused. In the real system two racing requests run on different server copies (requests alternate between
     copies), so they share no memory; L6 binds each copy to its own modules.
+  * Requests through main.py (L6 part 2): a racing request may be a main.py send ({"send": {method, path, body}})
+    instead of a module function. Request i is pinned to server copy i+1 (World.copy_pin), in every attempt, so two
+    racing sends run on different copies as at work, and a replay meets the same copy's memory. The switch points are
+    the calls of the reader's handler (the outermost reader code, World._reader_depth); main.py and the front parts it
+    passes run again on each attempt (their counters count each attempt; their answers are the same, because the
+    clock and streams are replayed). Every copy's module table is in the memory snapshot.
   * Divergence: each replayed call is compared with its record (part, operation, arguments, clock), through a key
     of plain values built once per call (_KeyBuilder; no reader method runs). If the replay asks for something else,
     finishes with recorded calls left over, or uses every record and returns without reaching the call it was paused
@@ -434,7 +440,8 @@ def _advance(world, run, target, order):
     live_time, live_rand = world.time_state(), world.rand.state()
     sandbox = world.sandbox
     memory = _memory_step(world, lambda: MemorySnapshot(sandbox, exclude=world.rand.stream_objects(),
-                                                         guard=sandbox.run_guarded))
+                                                         guard=sandbox.run_guarded,
+                                                         extra_modules=world.reader_table_modules()))
     first = not run.started
     if first:
         run.started = True
@@ -454,12 +461,18 @@ def _advance(world, run, target, order):
     trace = None
     try:
         spec = run.spec
-        trace = world.request(spec["module"], spec["function"], spec.get("args", []), spec.get("kwargs", {}),
-                              run.request_id)
+        if "send" in spec:
+            # Why the pin: see the module text (each racing send on its own server copy, in every attempt)
+            world.copy_pin = run.index
+            trace = world.send(spec["send"], run.request_id)
+        else:
+            trace = world.request(spec["module"], spec["function"], spec.get("args", []), spec.get("kwargs", {}),
+                                  run.request_id)
     except RaceSignal:
         pass  # the attempt's own flag says which signal it was; see below
     finally:
         world.race_hook = None
+        world.copy_pin = None
         sandbox.on_loaded = None
         if not attempt.went_live:
             world.restore_time(live_time)
@@ -522,10 +535,12 @@ class RaceSpec:
         self.latency = req.get("latency")
         self.setup = req.get("setup", [])
         self.requests = req["requests"]
+        self.frontdoor = req.get("frontdoor")
 
     # Why a fresh world per schedule: schedules must not see each other's data; the seed makes each start identical.
+    # Why the front door (L6 part 2): racing sends enter through main.py, built from the same description.
     def fresh_world(self):
-        return World(self.seed, self.files, parts=self.parts, latency=self.latency)
+        return World(self.seed, self.files, parts=self.parts, latency=self.latency, frontdoor=self.frontdoor)
 
     def run_schedule(self, steps, world=None):
         """Run one schedule: `steps` ([request index, live calls or None]), then every request to its end in order.
@@ -610,6 +625,12 @@ def _input_error(req):
         return "`requests` must be a non-empty list"
     if len(requests) > len(_LETTERS):
         return f"a race takes at most {len(_LETTERS)} requests (one label letter each); got {len(requests)}"
+    for n, r in enumerate(requests):
+        # Why checked up front (L6 part 2): a request is a module function or a main.py send, never neither
+        if not isinstance(r, dict) or not (isinstance(r.get("send"), dict) or "module" in r):
+            return f"request {n} must be {{module, function, ...}} or {{send: {{method, path, ...}}}}"
+        if "send" in r and req.get("frontdoor") is None:
+            return f"request {n} is a main.py send: give the race a `frontdoor` (endpoints and callers)"
     for name in ("max_single", "max_double"):
         if name in req and not _is_count(req[name]):
             return f"`{name}` must be a whole number, 0 or more; got {req[name]!r}"

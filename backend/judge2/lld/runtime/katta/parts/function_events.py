@@ -188,6 +188,11 @@ def _sns_attribute(attr):
 def error_body(exc):
     """Lambda's function-error JSON (24 12.4). Field names `errorMessage` and `errorType` are unverified (the page that
     lists them returned nothing usable); `stackTrace` is left out so the caller never sees the reader's internals."""
+    # Why the record first (L6): the loader wraps the reader's error (a limit included) in a ReaderError whose record
+    # keeps the reader's own error type, which Lambda reports as errorType.
+    record = getattr(exc, "record", None)
+    if record is not None:
+        return {"errorMessage": str(record.get("message", "")), "errorType": record.get("kind", type(exc).__name__)}
     return {"errorMessage": str(exc), "errorType": type(exc).__name__}
 
 

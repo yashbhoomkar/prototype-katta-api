@@ -16,6 +16,7 @@ No `<name>.yaml`: the settings (`timeout_seconds`, `max_concurrency`, `min_warm`
 (24 12.5) and arrive as top-level keys of the part's spec, like a server's `copies`.
 """
 
+import copy
 import uuid
 from bisect import bisect_left, insort
 
@@ -291,7 +292,9 @@ class FunctionPart(HttpPart):
                                    "message": f"Task timed out after {self.timeout_seconds:.2f} seconds"}
             return error_response(504, "gateway_timeout")
         if run.kind == "error":
-            ctx.detail["error"] = {"kind": type(run.error).__name__, "message": str(run.error)}
+            # Why the record when there is one: see server.py; it names the reader's own error type
+            ctx.detail["error"] = getattr(run.error, "record", None) or {"kind": type(run.error).__name__,
+                                                                          "message": str(run.error)}
             return JSONResponse(error_body(run.error), 502)
         resp, reason = to_http_response(run.value)
         if resp is None:
@@ -310,6 +313,8 @@ class FunctionPart(HttpPart):
             return self.run_queue_batch(request.args[0], request.args[1], ctx)
         if request.op == "PUSH":
             return self.run_push(request.args[0], ctx)
+        if request.op == "SCHEDULE":
+            return self.run_scheduled(request.args[0], ctx)
         return super().handle(request, ctx)
 
     def run_queue_batch(self, queue_name, messages, ctx):
@@ -334,6 +339,17 @@ class FunctionPart(HttpPart):
         """
         ctx.operation = f"SNS {delivery['topic']}"
         return self._batch_result(self._run_event(lambda rid: push_event(delivery), ctx), [])
+
+    def run_scheduled(self, fire, ctx):
+        """Run the handler on one scheduler fire (an item of SchedulerPart.take_fires()): the event is the fire's
+        payload, as EventBridge Scheduler passes a Lambda target its Input [S167]. Same outcomes as a push; the
+        scheduler's own retry policy (report_result) decides what a failure leads to, so no Lambda retries are added
+        here (Decided by Claude, owner to confirm: the scheduler's policy is the one the reader configures).
+
+        Why a deep copy: the handler may change its event, and a retry or the duplicate fire must see the payload.
+        """
+        ctx.operation = f"Scheduler {fire['schedule']}"
+        return self._batch_result(self._run_event(lambda rid: copy.deepcopy(fire["payload"]), ctx), [])
 
     # Why a down function answers "unavailable" (not an exception): the poller keeps the work, as for a throttle.
     def _run_event(self, build, ctx):

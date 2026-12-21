@@ -130,3 +130,13 @@ PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"http"}
 PUBLIC_HELPERS = PUBLIC_HELPERS | {"httpx"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"http", "httpx"}
 BLOCKED_MODULES["httpx"] = "is the network library itself; use `from katta import http, httpx` instead"
+
+# Why appended (L6): the FastAPI subset a server file imports (24-FORMATS.md 14.1, 14.2): `from katta import APIRouter,
+# BaseModel, Field, HTTPException, Request, Response, JSONResponse, RedirectResponse`. They are classes, bound per world
+# like the clients (World._FRONT_NAMES), so this list and the facade cannot drift apart. main.py's own `app` and
+# `enter` are deliberately NOT here: main.py is read-only and is not run as reader code (frontdoor/mainpy.py), and a
+# reader who could call `enter` could skip the design.
+FRONT_NAMES = frozenset({"APIRouter", "BaseModel", "Field", "HTTPException", "Request", "Response", "JSONResponse",
+                         "RedirectResponse"})
+PUBLIC_HELPERS = PUBLIC_HELPERS | FRONT_NAMES
+PUBLIC_NAMES = PUBLIC_NAMES | FRONT_NAMES

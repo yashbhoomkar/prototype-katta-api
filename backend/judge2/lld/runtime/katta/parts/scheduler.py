@@ -33,7 +33,8 @@ class FireSource:
     """A part that produces timed work for the world to deliver (the scheduler's fires).
 
     Why an ability of its own (like PushSource): the world's action table names the ability an action needs, so a
-    test step "take the fires" or "report a result" reaches only a part that has fires. L6 adds the actions.
+    test step "take the fires" or "report a result" reaches only a part that has fires (World's actions
+    `pending_fires`, `take_fires`, `report_result`; the timeline drains it at every step).
     """
 
     def take_fires(self):
@@ -46,6 +47,11 @@ class FireSource:
 
     def report_result(self, fire_id, ok, error=None):
         """How the delivery of `fire_id` ended; returns what the scheduler did about it."""
+        raise NotImplementedError
+
+    def targets(self):
+        """(schedule, target, dead letter or None) for every schedule. Why: the world resolves each name once, at load,
+        so a target that is not on the canvas is reported with its line before anything fires."""
         raise NotImplementedError
 
 
@@ -289,6 +295,10 @@ class SchedulerPart(Part, FireSource):
                 a.taken = True
                 self._push(now + self._deadline_ms, _DEADLINE, a.index, a.fire_id)
         return out
+
+    # Why from the checked settings: the names are exactly what the file says, in file order
+    def targets(self):
+        return [(st.s.name, st.s.target, st.s.dead_letter) for st in self._states]
 
     def pending_fires(self):
         # Why copies: a test may look without taking, and must not change what the world later delivers
