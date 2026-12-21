@@ -5,7 +5,7 @@ What it does here: routing a request to a handler (Starlette's rules: first regi
 path that matches only for other methods answers 405 with Allow), turning what the handler returned or raised into a
 response (FastAPI's rules), running each request on one copy, and the faults of a copy (kill, restart, slow).
 
-What it leaves to L6: building the handlers from the reader's `<name>.py` (APIRouter, typed parameters and the 422
+What it leaves to L6 (done in frontdoor/handlers.py): building the handlers from the reader's `<name>.py` (APIRouter, typed parameters and the 422
 they give, one module instance per copy). L6 registers each one with `add_route(method, path, handler)`, where
 `handler(request, copy)` returns a value or a Response, or raises HTTPException. `copy.memory` is the copy's own
 process memory: L6 keeps the copy's module globals there, so data a reader keeps in memory differs between copies
@@ -223,7 +223,10 @@ class ServerPart(HttpPart):
         except Exception as exc:  # noqa: BLE001  (any handler error becomes a 500, as uvicorn does)
             # Why 500 with the traceback only in the trace: 24 section 14.3; the body never leaks internals.
             self._stats["handler_errors"] += 1
-            ctx.detail = {**(ctx.detail or {}), "error": {"kind": type(exc).__name__, "message": str(exc)}}
+            # Why the record when there is one (L6): a ReaderError carries the reader's own error kind, file and line
+            # (a limit included), which the trace shows; a plain exception gives its type and message.
+            record = getattr(exc, "record", None) or {"kind": type(exc).__name__, "message": str(exc)}
+            ctx.detail = {**(ctx.detail or {}), "error": record}
             resp = error_response(500, "internal")
         if req.method == "HEAD":
             # Why: a HEAD answer is the GET answer's status and headers without the body (Starlette does this).
