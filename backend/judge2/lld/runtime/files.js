@@ -86,6 +86,13 @@ const RUNTIME_FILES = [
   // L4c part 2: the function part and its event shapes
   'katta/parts/function_events.py',
   'katta/parts/function.py',
+  // L6: the front door (main.py, the FastAPI subset, typed parameters, loading each part's handlers)
+  'katta/frontdoor/__init__.py',
+  'katta/frontdoor/validate.py',
+  'katta/frontdoor/api.py',
+  'katta/frontdoor/handlers.py',
+  'katta/frontdoor/mainpy.py',
+  'katta/frontdoor/door.py',
   'katta/sandbox/__init__.py',
   'katta/sandbox/limits.py',
   'katta/sandbox/errors.py',

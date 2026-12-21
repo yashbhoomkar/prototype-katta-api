@@ -5,6 +5,7 @@ in and a string out cannot leak, and the same call works unchanged in the browse
 """
 
 import ast
+import hashlib
 import json
 
 from .sandbox.astcheck import check_source
@@ -47,15 +48,18 @@ def run_world(request_json):
     Input  {"seed": int|str, "files": {path: text},
             "parts": [{"name", "kind", ...the part's file: "statements" for SQL, "config" for a cache}],
             "latency": {kind: {numbers in ms}},
+            optional "frontdoor": {"endpoints": problem.yaml's endpoints, "callers": {caller id: {"enter": part}},
+                                   "caller_names": {caller id: name}} (L6: main.py is built from it),
             "calls": [{"module", "function", "args": [], "kwargs": {}, "advance_ms": 0, "request_id": opt,
-                       "actions": [{"part", "action", "args": {}}]}]}
+                       "actions": [{"part", "action", "args": {}}]}
+                      or {"send": {"method", "path", "query", "headers", "body" | "raw", "caller", "client_ip"}, ...}]}
     Output {"ok", "violations": [...], "clock_ms", "traces": [...], "action_results": [...], "part_stats": {...}};
     with violations nothing runs.
     Why `actions` on a call: a test steps the world (advance the clock, kill a part, flush, read a snapshot) between
     requests; a call without "module" only does those steps.
     """
     req = json.loads(request_json)
-    world = World(req["seed"], req.get("files", {}), parts=req.get("parts", ()), latency=req.get("latency"))
+    world = _world(req)
     # Why part errors count as violations: a broken schema or cache file is the reader's, reported with its file and line.
     violations = world.part_errors + world.sandbox.check_all()
     if violations:
@@ -64,6 +68,77 @@ def run_world(request_json):
     traces, action_results = world.run_calls(req.get("calls", []))
     return json.dumps({"ok": True, "violations": [], "clock_ms": world.clock.now_ms, "traces": traces,
                        "action_results": action_results, "part_stats": world.part_stats()})
+
+
+def _world(req):
+    """A World from run_world's input. Why one helper: run_world and send_request build their worlds the same way."""
+    return World(req["seed"], req.get("files", {}), parts=req.get("parts", ()), latency=req.get("latency"),
+                 frontdoor=req.get("frontdoor"))
+
+
+# Why worlds kept between calls (L6, D8): "Send a request" keeps the data between sends until the reader presses
+# "Reset data" (23 section 5), and a world is far cheaper to keep than to rebuild and replay every earlier send.
+_SESSIONS = {}
+# Why a cap: a browser tab opens one panel; a few sessions cover a reload or a second panel without letting a page
+# that invents session ids keep every world alive. The oldest goes first.
+MAX_SESSIONS = 4
+# Why these keys: a change to any of them is a different system, so the kept world no longer stands for it.
+_SETUP_KEYS = ("seed", "files", "parts", "latency", "frontdoor")
+
+
+# Why a digest: the files can be 200 KB; the kept key stays small and comparing it is cheap.
+def _setup_key(req):
+    text = json.dumps({k: req.get(k) for k in _SETUP_KEYS}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def send_request(request_json):
+    """"Send a request" (D8): one request through main.py into a world that keeps its data between sends.
+
+    Input  run_world's setup ("seed", "files", "parts", "latency", "frontdoor") plus "session" (any text),
+           optional "reset": true (drop the kept data first), optional "send" (the request, as a run_world call's
+           "send"), optional "advance_ms" and "actions" (applied before the request, as in run_world).
+    Output {"ok", "violations", "rebuilt", "main_py", "clock_ms", "trace" (or null), "action_results", "part_stats"}.
+    Why the setup is sent every time: the host holds no Python object; a changed file or canvas is noticed here and
+    builds a fresh world ("rebuilt": true), so a stale world can never answer for a new design.
+    """
+    req = json.loads(request_json)
+    sid = str(req.get("session", "default"))
+    key = _setup_key(req)
+    held = _SESSIONS.get(sid)
+    rebuilt = req.get("reset") or held is None or held[0] != key
+    if rebuilt:
+        _SESSIONS.pop(sid, None)
+        held = (key, _world(req))
+        _SESSIONS[sid] = held
+        while len(_SESSIONS) > MAX_SESSIONS:
+            del _SESSIONS[next(iter(_SESSIONS))]
+    world = held[1]
+    violations = world.part_errors + world.sandbox.check_all()
+    main_py = world.frontdoor.spec.text if world.frontdoor is not None else None
+    if violations:
+        return json.dumps({"ok": False, "violations": violations, "rebuilt": bool(rebuilt), "main_py": main_py,
+                           "clock_ms": 0, "trace": None, "action_results": [], "part_stats": {}})
+    call = {k: req[k] for k in ("advance_ms", "actions", "send", "request_id") if k in req}
+    traces, action_results = world.run_calls([call])
+    return json.dumps({"ok": True, "violations": [], "rebuilt": bool(rebuilt), "main_py": main_py,
+                       "clock_ms": world.clock.now_ms, "trace": traces[0] if traces else None,
+                       "action_results": action_results, "part_stats": world.part_stats()})
+
+
+def main_py(request_json):
+    """The text of main.py for {"endpoints", "callers", "caller_names"} (the editor shows it read-only, D7).
+
+    Output {"ok", "text", "error"}. Why apart from send_request: the editor shows main.py before any request is sent
+    and needs no world for it.
+    """
+    from .frontdoor.mainpy import FrontDoorError, build_frontdoor
+    req = json.loads(request_json)
+    try:
+        spec = build_frontdoor(req.get("endpoints"), req.get("callers") or {}, req.get("caller_names") or {})
+    except FrontDoorError as err:
+        return json.dumps({"ok": False, "text": None, "error": {"line": err.line, "message": err.message}})
+    return json.dumps({"ok": True, "text": spec.text, "error": None})
 
 
 def run_race(request_json):

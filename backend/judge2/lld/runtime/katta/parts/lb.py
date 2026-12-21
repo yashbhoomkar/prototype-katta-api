@@ -259,7 +259,9 @@ class LoadBalancerPart(HttpPart):
             # Why 503 for both "no copies" and "all unhealthy": 24 15.4 rules 1 and 4 (Decision C4; ALB itself fails
             # open when all are unhealthy [S192], the panel says so).
             return self._lb_error(503, "service_unavailable", ctx)
-        ctx.detail["copy"] = copy
+        # Why "target_copy", not "copy" (L6): the world reads a hop's own copy from detail["copy"]; this is the copy of
+        # the target group the balancer chose, which the server's own hop shows as its copy.
+        ctx.detail["target_copy"] = copy
         g.forwards[copy] += 1
         g.in_flight[copy] += 1
         try:

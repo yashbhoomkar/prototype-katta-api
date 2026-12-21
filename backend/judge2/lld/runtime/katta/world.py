@@ -20,7 +20,16 @@ from .clients.pubsub import make_topic_client
 from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
 from .clients.http import Timeout as _HttpTimeout, make_http_client
 from .http_errors import make_httpx_namespace
-from .parts.front import Scriptable
+from .parts.front import HttpPart, Network, Scriptable
+from .parts.http_types import (ConnectionClosed, ConnectRefused, HTTPException, HttpRequest, JSONResponse, NameNotFound,
+                               NoAnswer, RedirectResponse, Response, error_response)
+from .frontdoor.api import APIRouter, BaseModel, Field
+from .frontdoor.door import FrontDoor
+from .frontdoor.handlers import CodeLoader, attach_function, attach_server, attach_worker, check_entry
+from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
+from .frontdoor.validate import TypeHintError
+from .sandbox.core import module_name_for
+from .sandbox.errors import ReaderError
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
 from .parts.base import (CallContext, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
@@ -45,10 +54,94 @@ _ACTIONS = {
 _ACTIONS["script"] = (Scriptable, "script")
 
 
+# Why a table by kind (L6): which entry points a part's `<name>.py` provides is the kind's contract (a server's routes,
+# a function's handler, a worker's on_message); a new compute kind adds one row here and nothing else changes.
+_CODE_KINDS = {
+    "server": lambda world, part, loader: attach_server(world, part, loader, part.copies),
+    "function": lambda world, part, loader: _attach_function(part, loader),
+    "worker": lambda world, part, loader: (check_entry(loader, part.copies[0], "on_message", "on_message(msg)"),
+                                           attach_worker(part, loader, part.copies)),
+}
+
+
+class _BuildHolder:
+    """A throw-away process for importing a function's file once at load. Why: a function's environments start only
+    with its first invocation, but an import error must still be reported when the world is built, with its line."""
+
+    __slots__ = ("memory", "generation", "index")
+
+    # Why index 0: no environment has that number, so the import is never mistaken for a real environment's.
+    def __init__(self):
+        self.memory, self.generation, self.index = {}, 0, 0
+
+
+# Why the import at load: see _BuildHolder; the instance is thrown away, environments import on their own.
+def _attach_function(part, loader):
+    check_entry(loader, _BuildHolder(), "handler", "handler(event, context)")
+    attach_function(part, loader)
+
+
+# Why these names (L6): the FastAPI subset of 24-FORMATS.md 14.2, bound like the clients so the static check and the
+# facade read one list (rules.py FRONT_NAMES). `Request` is the HttpRequest every front part passes along.
+_FRONT_NAMES = {"APIRouter": APIRouter, "BaseModel": BaseModel, "Field": Field, "HTTPException": HTTPException,
+                "Request": HttpRequest, "Response": Response, "JSONResponse": JSONResponse,
+                "RedirectResponse": RedirectResponse}
+
+
+class WorldNetwork(Network):
+    """The Network the world gives its front parts (front.py): every forward is a hop through World.live_call.
+
+    Why one object for all parts: a forward needs nothing from the part that sends it; the trace nests the hop under
+    whatever hop is open, and the race runner's depth rule already treats it as part of that step.
+    """
+
+    # Why the world itself: only the world may run a part (the PartEnv rule keeps parts from each other).
+    def __init__(self, world):
+        self._world = world
+
+    # Why ConnectRefused for an unknown name: no arrow means nothing is listening (front.Network.send)
+    def send(self, part, request, timeout_ms=None, copy=None):
+        if part not in self._world._parts:
+            raise ConnectRefused(f"nothing called {part!r} is listening")
+        kwargs = {"timeout_ms": timeout_ms}
+        if copy is not None:
+            kwargs["copy"] = copy
+        return self._world.live_call(part, "HTTP", (request,), kwargs)
+
+    def probe(self, part, copy, path, timeout_ms):
+        """A health check: the part's own `probe` when it has one (a server runs the reader's /health), else up or
+        down. Why no trace while it runs: a check is not a request of the test (Network.probe), so the reader's
+        /health code and its calls must not show up as hops of whatever request is open."""
+        p = self._world._parts.get(part)
+        if p is None:
+            return None
+        probe = getattr(p, "probe", None)
+        if probe is None:
+            # Why 200 for a live part without a probe of its own: a load balancer or gateway in front answers its
+            # health path by forwarding; Decided by Claude, owner to confirm (the checker then sees it as up).
+            return None if getattr(p, "down", False) else 200
+        saved = self._world._trace
+        self._world._trace = None
+        try:
+            return probe(copy, path, timeout_ms)
+        finally:
+            self._world._trace = saved
+
+    # Why the real count: a server runs at least 2 copies whatever the canvas says (front.Network.copies)
+    def copies(self, part):
+        p = self._world._parts.get(part)
+        if p is None:
+            return 0
+        copies = getattr(p, "copies", None)
+        return len(copies) if isinstance(copies, list) else 1
+
+
 # Why one World per test: parts, clock and seed are all rebuilt, so tests never share state.
 class World:
     # Why parts and latency are arguments: the host (browser or server) loads the files and capacity.yaml; Python reads none.
-    def __init__(self, seed, files, limits=Limits, parts=(), latency=None):
+    # Why `frontdoor` (L6): the description's endpoints and the canvas's caller arrows, from which main.py is built;
+    # without it the world runs module functions only, as before.
+    def __init__(self, seed, files, limits=Limits, parts=(), latency=None, frontdoor=None):
         self.seed = seed
         self.clock = Clock()
         self.rand = Rand(seed)
@@ -67,7 +160,20 @@ class World:
         # points, since a call made inside a part (a server running another handler) belongs to that part's step.
         self.race_hook = None
         self._call_depth = 0
+        # Why (L6): who is calling right now ("link_server:2", or the caller id at main.py); a DNS zone keeps one
+        # resolver cache per client, and a server copy is one client.
+        self._caller = "main.py"
+        self.frontdoor = None
         self._build_parts(parts, latency or {})
+        # Why wired here (L6): a front part forwards through the world, so its Network exists once every part does;
+        # the wired parts are also the ones whose health checks the world ticks (tick_parts).
+        network = WorldNetwork(self)
+        self._ticking = []
+        for part in self._parts.values():
+            wire = getattr(part, "wire", None)
+            if wire is not None:
+                wire(network)
+                self._ticking.append(part)
         self.sandbox.bind_public("sql", make_sql_client(self))
         self.sandbox.bind_public("redis", make_redis_client(self))
         self.sandbox.bind_public("kv", make_kv_client(self))
@@ -85,6 +191,14 @@ class World:
         # Why (L4d): the outbound HTTP client and a per-world `httpx` namespace (its exceptions and Timeout).
         self.sandbox.bind_public("http", make_http_client(self))
         self.sandbox.bind_public("httpx", make_httpx_namespace({"Timeout": _HttpTimeout}))
+        for name, value in _FRONT_NAMES.items():
+            self.sandbox.bind_public(name, value)
+        # Why after every name is bound and only when the files are clean: importing runs the reader's code, which
+        # imports katta names and must never run code the static check refused.
+        if not self.part_errors and not self.sandbox.check_all():
+            self._load_code(parts)
+        if frontdoor is not None:
+            self._build_frontdoor(frontdoor)
 
     # Why: every line the reader prints passes here, so the cap that keeps a runaway print from flooding the response
     #   lives in one place
@@ -132,6 +246,136 @@ class World:
             except PartConfigError as err:
                 self.part_errors.append({"file": files.get(name, name), "line": err.line, "column": 0,
                                          "rule": "part", "message": err.message})
+
+    # ---- the reader's code in the parts (L6) ----------------------------------------------------------------------
+    def _load_code(self, specs):
+        """Import each code part's `<name>.py` for its copies and register its handlers; a failure is a part error.
+
+        Why only when the file exists: a part without its file is a build-stage finding (L7), and a world built for a
+        part test needs no code at all.
+        """
+        for spec in specs:
+            name = spec.get("name")
+            part = self._parts.get(name)
+            attach = _CODE_KINDS.get(spec.get("kind"))
+            if part is None or attach is None:
+                continue
+            file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{name}.py"
+            module = module_name_for(file)
+            if not self.sandbox.has_module(module):
+                continue
+            try:
+                attach(self, part, CodeLoader(self, name, file, module))
+            except ReaderError as err:
+                rec = err.record
+                self.part_errors.append({"file": rec.get("file") or file, "line": rec.get("line") or 1, "column": 0,
+                                         "rule": "import", "message": f"{rec.get('kind')}: {rec.get('message')}"})
+            except (PartConfigError, TypeHintError) as err:
+                self.part_errors.append({"file": file, "line": getattr(err, "line", 1), "column": 0, "rule": "handler",
+                                         "message": getattr(err, "message", str(err))})
+
+    def load_reader_module(self, module):
+        """A fresh import of the reader's `module` for one copy: (its module table, the module). ReaderError on a
+        failure. Why on the world: the import's import-time part calls must go through this world's parts."""
+        table = {}
+        return table, self.sandbox.load_into(table, module)
+
+    def run_reader(self, table, thunk, caller, passthrough=()):
+        """Run `thunk` (trusted code calling the reader's) as `caller`, with `table` as its modules, under the
+        request's limits; a reader error is recorded as the request's error (the first one) and raised again."""
+        previous, self._caller = self._caller, caller
+        try:
+            return self.sandbox.run_in(table, self._trace, thunk, passthrough)
+        except ReaderError as err:
+            if self._trace is not None and self._trace.error is None:
+                self._trace.error = err.record
+            raise
+        finally:
+            self._caller = previous
+
+    # Why a property: the handlers check a response's size with the same limits as a direct call
+    @property
+    def limits(self):
+        return self._limits
+
+    # Why public: the http client's DNS lookup names its resolver client by the caller
+    @property
+    def caller(self):
+        return self._caller
+
+    def tick_parts(self):
+        """Run the health checks due by now in every wired part (load balancers, gateways, DNS zones).
+
+        Why before every request and every fault: the parts have no event loop; a check due before a kill must see
+        the target alive, and one due after must see it dead (front.HealthChecks). Worker and scheduler ticks belong
+        to the delivery steps (L6 part 2).
+        """
+        now = self.clock.now_ms
+        for part in self._ticking:
+            part.tick(now)
+
+    # ---- the front door (L6) ----------------------------------------------------------------------------------------
+    def _build_frontdoor(self, frontdoor):
+        """main.py from the description's endpoints and the canvas's caller arrows; a problem is a part error."""
+        try:
+            spec = build_frontdoor(frontdoor.get("endpoints"), frontdoor.get("callers") or {},
+                                   frontdoor.get("caller_names") or {})
+        except FrontDoorError as err:
+            self.part_errors.append({"file": "main.py", "line": err.line, "column": 0, "rule": "frontdoor",
+                                     "message": err.message})
+            return
+        self.frontdoor = FrontDoor(spec, self)
+        for line, entry, route in self.frontdoor.entries():
+            if entry not in self._parts:
+                self.part_errors.append({"file": "main.py", "line": line, "column": 0, "rule": "frontdoor",
+                                         "message": f"{route.method} {route.path} enters at {entry!r}, which is not a "
+                                                    "part on the canvas"})
+
+    def enter_part(self, entry, host, caller, method, path, query, headers, body, client_ip):
+        """`enter(...)` of main.py: the caller's connection to the part its arrow points to, and what came back.
+
+        A DNS zone at the end of the arrow is asked for `host` first and the request goes to its answer. Why a
+        transport failure becomes a status here: the caller is a test or the reader's panel, which must see an answer;
+        Decided by Claude, owner to confirm: refused or unresolvable 503, broken 502, no answer 504.
+        """
+        previous, self._caller = self._caller, caller
+        try:
+            if not isinstance(self._parts[entry], HttpPart):
+                answer = self.live_call(entry, "RESOLVE", (host or DEFAULT_DNS_NAME,), {"client": caller})
+                entry = answer["target"]
+            req = HttpRequest(method, path, query, headers, body, client_ip=client_ip)
+            return self.live_call(entry, "HTTP", (req,), {"timeout_ms": None})
+        except (ConnectRefused, NameNotFound, KeyError):
+            return error_response(503, "service_unavailable")
+        except ConnectionClosed:
+            return error_response(502, "bad_gateway")
+        except NoAnswer:
+            return error_response(504, "gateway_timeout")
+        finally:
+            self._caller = previous
+
+    def send(self, send, request_id=None):
+        """Run one request through main.py and return its Trace. Why a hop for main.py: the path a reader sees starts
+        there (21 section 5: `main.py -> lb -> link_server_1 -> ...`)."""
+        if self.frontdoor is None:
+            raise ValueError("this world has no main.py: give run_world a `frontdoor` with the endpoints and callers")
+        self.tick_parts()
+        self._request_count += 1
+        rid = request_id if request_id is not None else f"r{self._request_count}"
+        trace = Trace(self.clock, rid)
+        self._trace = trace
+        self._log.clear()
+        try:
+            label = f"{str(send.get('method', 'GET')).upper()} {send.get('path', '/')}"
+            with trace.hop("main.py", 1, label) as hop:
+                resp, facts = self.frontdoor.send(send)
+                hop.detail = {**facts, "status": resp.status_code}
+            trace.response = resp.to_dict()
+        finally:
+            self._trace = None
+        trace.logs = list(self._log)
+        trace.finish()
+        return trace
 
     # Why kind is checked too: sql('link_cache') is a wiring mistake and must not hand out the cache.
     def has_part(self, name, kind):
@@ -220,6 +464,11 @@ class World:
                     hop.operation = ctx.operation
                 if ctx.detail is not None:
                     hop.detail = ctx.detail
+                    # Why (L6): a part with copies says which one served (server.py's detail "copy"), so the trace
+                    # reads `link_server` copy 2, the copy that really ran the handler.
+                    copy = ctx.detail.get("copy") if isinstance(ctx.detail, dict) else None
+                    if type(copy) is int:
+                        hop.copy = copy
 
     def run_calls(self, calls):
         """Run run_world's list of calls (clock steps, actions, requests); return (traces, action_results).
@@ -230,6 +479,8 @@ class World:
         for call in calls:
             if call.get("advance_ms"):
                 self.clock.advance(call["advance_ms"])
+            if call.get("actions"):
+                self.tick_parts()
             for act in call.get("actions", []):
                 try:
                     result = self.perform(act["part"], act["action"], act.get("args"))
@@ -240,6 +491,9 @@ class World:
                 trace = self.request(call["module"], call["function"], call.get("args", []),
                                      call.get("kwargs", {}), call.get("request_id"))
                 traces.append(trace.to_dict())
+            elif "send" in call:
+                # Why (L6): a request through main.py, as the tests and "Send a request" send it
+                traces.append(self.send(call["send"], call.get("request_id")).to_dict())
         return traces, action_results
 
     # ---- requests -----------------------------------------------------------------------------------------------

@@ -291,7 +291,9 @@ class FunctionPart(HttpPart):
                                    "message": f"Task timed out after {self.timeout_seconds:.2f} seconds"}
             return error_response(504, "gateway_timeout")
         if run.kind == "error":
-            ctx.detail["error"] = {"kind": type(run.error).__name__, "message": str(run.error)}
+            # Why the record when there is one: see server.py; it names the reader's own error type
+            ctx.detail["error"] = getattr(run.error, "record", None) or {"kind": type(run.error).__name__,
+                                                                          "message": str(run.error)}
             return JSONResponse(error_body(run.error), 502)
         resp, reason = to_http_response(run.value)
         if resp is None:
