@@ -14,6 +14,12 @@ const COORD_MAX = 10000
 // a region inside a zone inside a network inside a subnet is the deepest real diagram; deeper only hides a loop or a mistake
 const MAX_GROUP_DEPTH = 4
 const NODE_LABEL_MAX = 60
+// the HLD judge's Serves list on a code part (judge2/hld/load/designGraph.js): "METHOD /path" keys. The pattern is copied, not imported, so the old
+// and the new judge stay uncoupled (21-JUDGE-REWRITE.md 8); test/canvas.test.js compares it with the judge's own schema so the two cannot drift apart.
+const ENDPOINT_KEY_REGEX = /^(GET|POST|PUT|PATCH|DELETE) \/[A-Za-z0-9_./{}-]*$/
+// the bounds keep one part's list small (a real problem has a handful of endpoints) so 200 nodes of them still fit the saved-size cap
+const SERVES_MAX = 32
+const SERVES_KEY_MAX = 120
 const EDGE_LABEL_MAX = 40
 // the group kinds the client can draw; anything else would reopen as an unstyled box
 const GROUP_KINDS = ['region', 'zone', 'network', 'subnet', 'group']
@@ -25,7 +31,8 @@ const PITCH_MAX = 90
 // allowed keys per object, so a typo or a field from a newer client is refused instead of silently stored
 const TOP_KEYS = new Set(['v', 'nodes', 'groups', 'edges', 'view'])
 // `file` and `app` are the judge's two fields on a part (JUDGE.md 9.1): which file holds a part's code, and which of the problem's clients a client part is
-const NODE_KEYS = new Set(['id', 'component', 'pos', 'label', 'parent', 'props', 'file', 'app'])
+// `serves` is the HLD judge's field on a code part: the endpoints this server or function answers (22-HLD-JUDGE-PLAN.md section 3)
+const NODE_KEYS = new Set(['id', 'component', 'pos', 'label', 'parent', 'props', 'file', 'app', 'serves'])
 const GROUP_KEYS = new Set(['id', 'kind', 'label', 'pos', 'size', 'parent'])
 const EDGE_KEYS = new Set(['from', 'to', 'label'])
 const VIEW_KEYS = new Set(['target', 'dist', 'yaw', 'pitch'])
@@ -85,7 +92,26 @@ const checkProps = (input, spec, path) => {
   return { props }
 }
 
-// one node; returns { error } or { node } with the keys in the fixed canonical order (id, component, pos, label, parent, props, file, app)
+// a Serves list: a bounded array of distinct endpoint keys; returns { error } or { serves } as a copy, in the order written
+// WHY the order is kept and an empty list is valid: the page lists endpoints in the problem's order, and an empty list is a real answer ("this server
+// serves nothing") that must not fall back to the page's starting list; WHY a repeat is refused: the judge refuses it too, so a save that passed here
+// would fail at Run. The value is not echoed (client text of any length).
+const checkServes = (v, path) => {
+  if (!Array.isArray(v)) return { error: `${path} must be a list of endpoints like "GET /links/{code}"` }
+  if (v.length > SERVES_MAX) return { error: `${path} must have at most ${SERVES_MAX} endpoints` }
+  const seen = new Set()
+  for (let i = 0; i < v.length; i++) {
+    const k = v[i]
+    if (typeof k !== 'string' || k.length > SERVES_KEY_MAX || !ENDPOINT_KEY_REGEX.test(k)) {
+      return { error: `${path}[${i}] must be an endpoint like "GET /links/{code}" of at most ${SERVES_KEY_MAX} characters` }
+    }
+    if (seen.has(k)) return { error: `${path}[${i}] lists an endpoint twice` }
+    seen.add(k)
+  }
+  return { serves: [...v] }
+}
+
+// one node; returns { error } or { node } with the keys in the fixed canonical order (id, component, pos, label, parent, props, file, app, serves)
 // lookup (component id -> block spec) both says which components exist and holds the settings each one accepts
 const checkNode = (n, i, lookup) => {
   const path = `canvas.nodes[${i}]`
@@ -122,6 +148,14 @@ const checkNode = (n, i, lookup) => {
     if (typeof n.app !== 'string' || !APP_REGEX.test(n.app)) return { error: `${path}.app must match ${APP_REGEX.source}` }
     if (spec.block !== 'client') return { error: `${path}.app is only for client parts` }
     node.app = n.app
+  }
+  // WHY only server and function: they are the two blocks whose code ends a request (the judge's `route: code`); a Serves list on any other part
+  // could never be read and would only mislead; checked on the block, so a vendor service (aws.lambda) is judged as the block it fills
+  if (n.serves !== undefined) {
+    if (spec.block !== 'server' && spec.block !== 'function') return { error: `${path}.serves is only for server and function parts` }
+    const r = checkServes(n.serves, `${path}.serves`)
+    if (r.error) return r
+    node.serves = r.serves
   }
   return { node }
 }
@@ -271,4 +305,4 @@ const validateCanvas = (input, lookup) => {
   return { doc, text }
 }
 
-module.exports = { validateCanvas, ID_REGEX, MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH }
+module.exports = { validateCanvas, ENDPOINT_KEY_REGEX, SERVES_MAX, SERVES_KEY_MAX, ID_REGEX, MAX_NODES, MAX_GROUPS, MAX_EDGES, MAX_GROUP_DEPTH }

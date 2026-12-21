@@ -1,10 +1,11 @@
 // tests: the canvas validator (models/Canvas.js), a plain function with no database: one valid document, then one failing case per rule.
 const { test } = require('node:test')
 const assert = require('node:assert')
-const { validateCanvas, MAX_NODES, MAX_GROUPS, MAX_EDGES } = require('../models/Canvas')
+const { validateCanvas, MAX_NODES, MAX_GROUPS, MAX_EDGES, ENDPOINT_KEY_REGEX, SERVES_MAX, SERVES_KEY_MAX } = require('../models/Canvas')
 const { MAX_CANVAS_BYTES } = require('../models/Workspace')
 const { loadComponents } = require('../services/componentStore')
 const path = require('path')
+const fs = require('fs')
 
 // the real components file is the fixture: the validator takes the resolved lookup (id -> block spec), and the props rules are only
 // meaningful against the settings the shipped blocks really declare, so a changed block fails these tests too
@@ -458,4 +459,126 @@ test('number settings are rounded to 2 decimals', () => {
   assert.strictEqual('props' in check(withProps('cdn', { hitRatio: 0.801 })).doc.nodes[1], false)
   // 0.995 rounds up to 1, which is over the 0.99 maximum, so it is clamped
   assert.deepStrictEqual(check(withProps('cdn', { hitRatio: 0.995 })).doc.nodes[1].props, { hitRatio: 0.99 })
+})
+
+// ---- gap 1 of issue #145: a Serves list on a server or function part ----
+
+// a canvas with one node of the given component and a `serves` value, for the Serves tests below
+const withServes = (component, serves) => ({ v: 1, nodes: [{ id: 'n', component, pos: [0, 0, 0], serves }], groups: [], edges: [] })
+
+// Intent: the reader's Serves list survives a save (the HLD judge reads it from the saved canvas), in the order written, on a block and on a vendor service that fills it
+test('serves is accepted on a server or function, also through a vendor service, and keeps its order', () => {
+  const list = ['POST /links', 'GET /links/{code}']
+  for (const component of ['server', 'function', 'aws.ec2', 'aws.lambda']) {
+    const r = check(withServes(component, list))
+    assert.strictEqual(r.error, undefined, component)
+    assert.deepStrictEqual(r.doc.nodes[0].serves, list, component)
+  }
+  // the saved text is a fixed point, and the stored list is a copy (never the request's own array)
+  const doc = withServes('server', list)
+  const r = check(doc)
+  assert.notStrictEqual(r.doc.nodes[0].serves, doc.nodes[0].serves)
+  assert.strictEqual(check(JSON.parse(r.text)).text, r.text)
+})
+
+// Intent: an empty list is a real answer ("serves nothing") and must be stored, or the page would fall back to its starting list and the reader's unticking would be lost
+test('an empty serves list is kept', () => {
+  assert.deepStrictEqual(check(withServes('server', [])).doc.nodes[0].serves, [])
+})
+
+// Intent: serves comes last in a node, after file and app, so the canonical text is one text whatever order the client wrote the keys in
+test('serves comes last in a node', () => {
+  const r = check({ v: 1, nodes: [{ serves: ['GET /a'], file: 'api.py', props: { instances: 3 }, label: 'x', pos: [1, 2, 3], component: 'server', id: 'n1' }], groups: [], edges: [] })
+  assert.strictEqual(r.error, undefined)
+  assert.deepStrictEqual(Object.keys(r.doc.nodes[0]), ['id', 'component', 'pos', 'label', 'props', 'file', 'serves'])
+})
+
+// Intent: only the two blocks whose code ends a request have a Serves list; on any other part it could never be read and would mislead the next reader of the canvas
+test('serves is refused on every part that is not a server or function', () => {
+  for (const component of ['client', 'cache', 'sql-database', 'load-balancer', 'worker', 'aws.rds', 'aws.cloudfront']) {
+    refuses(withServes(component, ['GET /a']), /^canvas\.nodes\[0\]\.serves is only for server and function parts/)
+  }
+})
+
+// Intent: anything that is not a clean list of distinct endpoint keys in the judge's form is refused with a message that names the entry, because the judge would refuse it at Run
+test('serves refuses a wrong shape, a bad key, a repeat and an oversize list', () => {
+  refuses(withServes('server', 'GET /a'), /^canvas\.nodes\[0\]\.serves must be a list of endpoints/)
+  refuses(withServes('server', { 'GET /a': true }), /^canvas\.nodes\[0\]\.serves must be a list/)
+  refuses(withServes('server', null), /^canvas\.nodes\[0\]\.serves must be a list/)
+  for (const bad of [5, null, '', 'GET', 'GET /a b', 'FETCH /a', 'get /a', 'GET a', ' GET /a', 'GET /a\n', 'GET /<script>']) {
+    refuses(withServes('server', ['GET /ok', bad]), /^canvas\.nodes\[0\]\.serves\[1\] must be an endpoint like "GET \/links\/\{code\}"/)
+  }
+  refuses(withServes('server', ['GET /a', 'GET /a']), /^canvas\.nodes\[0\]\.serves\[1\] lists an endpoint twice/)
+  const many = Array.from({ length: SERVES_MAX + 1 }, (_, i) => `GET /e${i}`)
+  refuses(withServes('server', many), new RegExp(`^canvas\\.nodes\\[0\\]\\.serves must have at most ${SERVES_MAX} endpoints`))
+  assert.strictEqual(check(withServes('server', many.slice(1))).error, undefined, 'exactly the maximum is fine')
+  const long = `GET /${'a'.repeat(SERVES_KEY_MAX)}`
+  refuses(withServes('server', [long]), /^canvas\.nodes\[0\]\.serves\[0\] must be an endpoint/)
+  assert.strictEqual(check(withServes('server', [long.slice(0, SERVES_KEY_MAX)])).error, undefined, 'exactly the maximum length is fine')
+  // the offending value is client text and is not echoed back
+  assert.ok(!check(withServes('server', ['GET /ok', 'ZZZ-secret-marker'])).error.includes('ZZZ-secret-marker'))
+})
+
+// Intent: the pattern is a copy of the judge's (the two judges import nothing from each other), so it is compared with the judge's own schema; a change there fails here, not in a reader's Run
+test('the serves key pattern is the HLD judge\'s own', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'judge2', 'hld', 'schema', 'design.schema.json'), 'utf8'))
+  const pattern = JSON.stringify(schema).match(/"pattern":"(\^\(GET\|POST[^"]*)"/)[1].replace(/\\\\/g, '\\')
+  assert.strictEqual(ENDPOINT_KEY_REGEX.source.replace(/\\\//g, '/'), pattern.replace(/\\\//g, '/'))
+})
+
+// ---- gap 2 of issue #145: the sizes the correct drawings use can be set on the canvas ----
+
+// Intent: a reader can set the number of load-balancer nodes and of CDN or function copies; each setting keeps what the judge reads (1 to 1000, default 1) and passes
+// through a vendor service of the block, so aws.cloudfront and aws.lambda have it too
+test('load-balancer nodes and cdn / function copies are settings, kept on a block and on its vendor services', () => {
+  const props = (component, p) => check(withProps(component, p)).doc.nodes[1].props
+  for (const [block, key, vendor] of [['load-balancer', 'nodes', 'aws.application-load-balancer'], ['cdn', 'copies', 'aws.cloudfront'], ['function', 'copies', 'aws.lambda']]) {
+    for (const component of [block, vendor]) {
+      assert.deepStrictEqual(LOOKUP.get(component).props.find((p) => p.key === key), { key, title: key === 'nodes' ? 'Nodes' : 'Copies', kind: 'int', min: 1, max: 1000, default: 1, unit: key }, component)
+      assert.deepStrictEqual(props(component, { [key]: 3 }), { [key]: 3 }, component)
+      // the default is dropped and a value over the range is clamped, like every other setting
+      assert.strictEqual(check(withProps(component, { [key]: 1 })).doc.nodes[1].props, undefined, component)
+      assert.deepStrictEqual(props(component, { [key]: 5000 }), { [key]: 1000 }, component)
+      refuses(withProps(component, { [key]: 2.5 }), new RegExp(`props\\.${key} must be a whole number from 1 to 1000`))
+    }
+  }
+  // the CDN keeps its older setting beside the new one
+  assert.deepStrictEqual(props('cdn', { hitRatio: 0.5, copies: 2 }), { hitRatio: 0.5, copies: 2 })
+})
+
+// Intent: every size a calibration drawing uses is a setting the canvas has, with a value inside the setting's range, and each setting is the size its block's capacity row reads
+// (units_from); so no correct drawing needs a number the reader cannot enter. The map mirrors SIZE_PROPS in the web's src/judge2/hld/design.js.
+test('every size in the HLD calibration drawings can be set on the canvas', () => {
+  const { capacity } = require('./judge2-hld-kit')
+  const { parseYaml, blocksFromComponents } = require('../judge2/hld/load')
+  const blocks = blocksFromComponents(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'content', 'components.json'), 'utf8')))
+  const PROP_OF = {
+    server: { copies: 'instances' }, worker: { copies: 'instances' }, function: { copies: 'copies' }, cdn: { copies: 'copies' }, 'load-balancer': { nodes: 'nodes' },
+    'realtime-gateway': { nodes: 'instances' }, 'sql-database': { replicas: 'replicas' }, 'document-database': { replicas: 'replicas' }, 'key-value-store': { shards: 'partitions' },
+    'wide-column-database': { shards: 'nodes' }, 'event-stream': { shards: 'partitions' }, 'search-engine': { shards: 'nodes' }, cache: { nodes: 'nodes' },
+  }
+  const root = path.join(__dirname, '..', '..', 'content', 'problems2')
+  let seen = 0
+  for (const slug of fs.readdirSync(root).filter((d) => fs.statSync(path.join(root, d)).isDirectory())) {
+    const dir = path.join(root, slug, 'hld', 'designs')
+    if (!fs.existsSync(dir)) continue
+    for (const folder of fs.readdirSync(dir)) {
+      for (const file of fs.readdirSync(path.join(dir, folder))) {
+        const design = parseYaml(fs.readFileSync(path.join(dir, folder, file), 'utf8'), file)
+        for (const p of design.parts) {
+          for (const [size, value] of Object.entries(p.sizes ?? {})) {
+            const block = Object.hasOwn(blocks, p.kind) ? blocks[p.kind] : p.kind
+            const key = PROP_OF[block]?.[size]
+            const def = LOOKUP.get(p.kind).props.find((d) => d.key === key)
+            assert.ok(def, `${slug}/${folder}/${file}: ${p.id} (${p.kind}) has no setting for ${size}`)
+            assert.ok(value >= def.min && value <= def.max, `${file}: ${p.id}.${size}=${value} is outside ${def.key} ${def.min}..${def.max}`)
+            seen += 1
+          }
+        }
+      }
+    }
+  }
+  assert.ok(seen > 20, 'the drawings were really read')
+  // the load balancer's and the CDN's and the function's setting is the size their capacity row counts units from
+  for (const [canvasKind, unitsFrom] of [['load-balancer', 'nodes'], ['cdn', 'copies'], ['function', 'copies']]) assert.strictEqual(capacity.kinds[capacity.byCanvasKind[canvasKind]].unitsFrom, unitsFrom)
 })
