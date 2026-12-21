@@ -341,3 +341,64 @@ test('the price store fails fast on a bad table', async () => {
   const s = { readJudgeText: (n) => (n === 'prices/aws.yaml' ? Promise.resolve(YAML.stringify(d)) : store.readJudgeText(n)) }
   await assert.rejects(loadHldPrices(s), (e) => /HLD price load failed/.test(e.message) && /kinds\.cache: is missing/.test(e.message) && /kinds\.queue\.source/.test(e.message))
 })
+
+// Intent: the Azure table (H9b, second cloud) keeps the same promises as AWS: East US, the estimate label, every kind the judge knows,
+// and a source on Azure's own pricing pages with a date on every row
+test('the Azure table loads with every kind, East US, and an azure.microsoft.com source and date on every row', async () => {
+  const { clouds } = await loadHldPrices()
+  const az = clouds.azure.table
+  assert.equal(az.cloud, 'azure')
+  assert.equal(az.region, 'eastus')
+  assert.equal(az.label, 'estimate')
+  assert.equal(az.hoursPerMonth, 730)
+  assert.deepEqual(Object.keys(az.kinds).sort(), Object.keys(real.kinds).sort())
+  for (const row of Object.values(az.kinds)) {
+    assert.match(row.source, /^https:\/\/azure\.microsoft\.com\//, `${row.id} source`)
+    assert.match(row.readOn, /^\d{4}-\d{2}-\d{2}$/, `${row.id} date`)
+    assert.ok(row.note.length > 0, `${row.id} note`)
+  }
+})
+
+// Intent: a row may cite only its own cloud's pages, and a cloud outside the list is refused
+test('the loader refuses a source from another cloud and an unknown cloud', () => {
+  const d = raw()
+  d.kinds.queue.source = 'https://azure.microsoft.com/en-us/pricing/details/storage/queues/'
+  assert.throws(() => buildPriceTable(d), (e) => e.problems.some((p) => p.where === 'kinds.queue.source'))
+  const az = YAML.parse(fs.readFileSync(path.join(__dirname, '../judge2/hld/prices/azure.yaml'), 'utf8'))
+  az.kinds.dns.source = 'https://aws.amazon.com/route53/pricing/'
+  assert.throws(() => buildPriceTable(az), (e) => e.problems.some((p) => p.where === 'kinds.dns.source'))
+  const odd = raw()
+  odd.cloud = 'constructor'
+  assert.throws(() => buildPriceTable(odd), (e) => e.problems.some((p) => p.where === 'cloud'))
+})
+
+// Intent: the meter can read another cloud's table by name; the plain route stays AWS (the table the judge's base cost reads)
+test('GET /v1/hld/prices?cloud=azure serves the Azure table, the plain route stays AWS, an unknown cloud is a 404', async () => {
+  const hldPrices = await loadHldPrices()
+  const url = await serveApp(servers, { hldPrices })
+  const az = await fetch(`${url}/v1/hld/prices?cloud=azure`)
+  assert.equal(az.status, 200)
+  assert.equal((await az.json()).cloud, 'azure')
+  assert.notEqual(az.headers.get('etag'), (await fetch(`${url}/v1/hld/prices`)).headers.get('etag'))
+  assert.equal((await (await fetch(`${url}/v1/hld/prices?cloud=aws`)).json()).cloud, 'aws')
+  assert.equal((await fetch(`${url}/v1/hld/prices?cloud=toString`)).status, 404)
+})
+
+// Intent: the Google Cloud table (H9b, third cloud) keeps the same promises: us-central1, every kind the judge knows, a cloud.google.com
+// source and a date on every row; a kind Google Cloud has no managed service for is "not priced" (no lines), never free
+test('the Google Cloud table loads with every kind, us-central1, and a cloud.google.com source and date on every row', async () => {
+  const hldPrices = await loadHldPrices()
+  const g = hldPrices.clouds.gcp.table
+  assert.equal(g.cloud, 'gcp')
+  assert.equal(g.region, 'us-central1')
+  assert.equal(g.label, 'estimate')
+  assert.deepEqual(Object.keys(g.kinds).sort(), Object.keys(real.kinds).sort())
+  for (const row of Object.values(g.kinds)) {
+    assert.match(row.source, /^https:\/\/cloud\.google\.com\//, `${row.id} source`)
+    assert.match(row.readOn, /^\d{4}-\d{2}-\d{2}$/, `${row.id} date`)
+    if (row.service === null) assert.equal(row.free || row.lines.length === 0, true, `${row.id} has no lines`)
+  }
+  assert.equal(g.kinds.realtime_gateway.free, false)
+  const url = await serveApp(servers, { hldPrices })
+  assert.equal((await (await fetch(`${url}/v1/hld/prices?cloud=gcp`)).json()).cloud, 'gcp')
+})
