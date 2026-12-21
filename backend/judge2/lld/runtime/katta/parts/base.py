@@ -1,0 +1,126 @@
+"""The Part contract (23-LLD-JUDGE-PLAN.md section 9) and the two optional abilities.
+
+Why this shape: the request path (World.call_part) must never ask "is this a SQL part?", so every simulator answers
+the same two calls, `handle(request, ctx)` and `stats()`. Abilities that only some real parts have are separate
+mixins (interface segregation): a cache can be killed and flushed, a load balancer can be killed but holds no data.
+"""
+
+
+class PartConfigError(Exception):
+    """A part's file (schema, YAML settings) broke a rule; the world reports it like a static-check violation."""
+
+    # Why a line number: the reader's file is shown with the error, so it says where to look.
+    def __init__(self, message, line=1):
+        super().__init__(message)
+        self.message = message
+        self.line = line
+
+
+class Request:
+    """One operation sent to a part: what the reader's client asked for, already checked on the client side."""
+
+    # Why __slots__: a heavy request makes hundreds of these, and nothing may add attributes to them.
+    __slots__ = ("op", "args", "kwargs")
+
+    # Why op, args, kwargs (not a SQL or Redis shape): every kind of part receives the same request type.
+    def __init__(self, op, args=(), kwargs=None):
+        self.op = op
+        self.args = args
+        self.kwargs = kwargs or {}
+
+
+class CallContext:
+    """What the world gives a part for one call, and what the part reports back through it.
+
+    Why a context object (not return values): a call can FAIL (an error is raised) and still cost simulated time
+    and leave facts for the trace (the statement that violated a constraint, its plan). Fields set before the
+    raise are kept by the world.
+    """
+
+    __slots__ = ("clock", "rand", "latency_us", "operation", "detail")
+
+    # Why every field starts empty: a part sets only what it knows (latency, operation label, detail).
+    def __init__(self, clock, rand):
+        self.clock = clock          # read-only use: `ctx.clock.now_ms` is the time the call starts
+        self.rand = rand            # the world's seeded streams; a part draws from its OWN named stream
+        self.latency_us = 0         # simulated cost of the call in microseconds; the world advances the clock by it
+        self.operation = None       # label for the trace hop ("SELECT", "SET"); None keeps the client's label
+        self.detail = None          # JSON-able facts for the hop (SQL text, plan); None adds nothing
+
+
+class PartEnv:
+    """What the world gives a part at construction: the shared simulated facilities, never the world itself.
+
+    Why not pass the World: a part that could reach the world could call other parts or change the clock behind the
+    meter's back; this object holds only what a simulator legitimately needs (dependency inversion, plan section 10).
+    """
+
+    __slots__ = ("clock", "rand", "latency", "datetime_cls", "date_cls")
+
+    # Why plain fields: the part reads them once at construction and never changes them.
+    def __init__(self, clock, rand, latency, datetime_cls, date_cls):
+        self.clock = clock
+        self.rand = rand
+        self.latency = latency            # this kind's numbers from capacity.yaml, loaded by the host (ms)
+        self.datetime_cls = datetime_cls  # the reader-visible datetime classes, so rows hold the reader's types
+        self.date_cls = date_cls
+
+
+def ms_to_us(ms, what):
+    """Milliseconds from the latency table (may be fractional, e.g. 0.5) as whole microseconds."""
+    if type(ms) not in (int, float) or ms < 0:
+        raise ValueError(f"latency {what} must be a non-negative number of milliseconds, got {ms!r}")
+    return round(ms * 1000)
+
+
+class Part:
+    """One simulated kind of part. Subclasses set `kind` (the capacity.yaml kind) and register themselves."""
+
+    kind = None
+    copy = 1  # Why 1: replicas are an engine concern (L10); one logical copy holds the state
+
+    def handle(self, request, ctx):
+        """Run one request and return its reply, or raise the error the real driver would raise."""
+        raise NotImplementedError
+
+    def stats(self):
+        """Counters the meter reads (operations, hits, evictions); plain JSON-able numbers."""
+        raise NotImplementedError
+
+
+class Failable:
+    """A part that can be killed and restarted, or made slow (the `kill` and `slow` faults of plan section 9).
+
+    Why the state lives here and the reaction in `handle`: a down part must raise ITS client's error
+    (OperationalError for SQL, ConnectionError for a cache), which only the simulator knows.
+    """
+
+    down = False
+    extra_latency_ms = 0
+
+    # Why only a flag: the reaction (which error, how fast) belongs to the part's own handle().
+    def kill(self):
+        self.down = True
+
+    # Why data stays: a process restart is not a wipe; the `flush` action models an emptied part.
+    def restart(self):
+        self.down = False
+
+    # Why integers: the clock counts whole milliseconds.
+    def slow(self, extra_ms):
+        # Why validated: a negative or fractional value would make the clock go backwards or drift.
+        if type(extra_ms) is not int or extra_ms < 0:
+            raise ValueError("slow: extra_ms must be a non-negative int number of milliseconds")
+        self.extra_latency_ms = extra_ms
+
+
+class Stateful:
+    """A part that holds data: it can be emptied (the `flush` fault) and read back for assertions."""
+
+    # Why abstract here: only parts that hold data implement it.
+    def flush(self):
+        raise NotImplementedError
+
+    def snapshot(self):
+        """The part's whole data as plain JSON-able values (for checks and the result screen)."""
+        raise NotImplementedError

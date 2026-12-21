@@ -1,0 +1,74 @@
+// The Environment's PythonRuntime for Node: the one place in the LLD judge that imports Pyodide (plan section 10, D).
+// Everything else gets a `runtime` object passed in, so the browser can pass its own Pyodide and tests can pass a fake.
+const fs = require('fs')
+const { RUNTIME_FILES, runtimeFilePath } = require('../runtime/files')
+
+// Where the katta package lives inside Pyodide's file system; added to sys.path once.
+const RUNTIME_ROOT = '/katta_rt'
+
+// Pyodide's string hash is randomised per process unless told otherwise, which would reorder sets of strings
+// between runs and make two runs of the same seed print different traces. The browser build must pass the same
+// value (PYTHONHASHSEED=0) for browser and server traces to match.
+const PYODIDE_ENV = { PYTHONHASHSEED: '0' }
+
+// One runtime per process: loading Pyodide takes seconds, and every request after the first reuses it.
+// The promise (not the finished object) is cached so two callers racing at start-up share one load.
+let runtimePromise = null
+
+// Writes every runtime file from the single list into Pyodide's file system.
+// Reads from disk each time the runtime loads (once per process), so an edited file is picked up on restart.
+function installRuntimeFiles(pyodide) {
+  for (const rel of RUNTIME_FILES) {
+    const target = `${RUNTIME_ROOT}/${rel}`
+    pyodide.FS.mkdirTree(target.slice(0, target.lastIndexOf('/')))
+    pyodide.FS.writeFile(target, fs.readFileSync(runtimeFilePath(rel), 'utf8'))
+  }
+  pyodide.runPython(`import sys\nif ${JSON.stringify(RUNTIME_ROOT)} not in sys.path: sys.path.insert(0, ${JSON.stringify(RUNTIME_ROOT)})`)
+}
+
+// The small API over the Python entry points. JSON strings cross the boundary both ways: no Pyodide proxy objects
+// to destroy, and the same calls work in the browser.
+class PythonRuntime {
+  constructor(pyodide) {
+    this._entry = pyodide.pyimport('katta.entry')
+  }
+
+  // Runs the reader's code in a fresh World: { seed, files: {path: text}, parts: [{name, kind, ...file contents}],
+  // latency: {kind: {ms numbers}} (from capacity.yaml, loaded by the host), calls: [{module, function, args, kwargs,
+  // advance_ms, request_id, actions: [{part, action, args}]}] } -> { ok, violations, clock_ms, traces,
+  // action_results, part_stats }.
+  runInWorld({ seed, files = {}, parts = [], latency = null, calls = [] }) {
+    return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls })))
+  }
+
+  // Parses and rule-checks many .py files in one call: { path: text } -> { path: { ok, syntax, violations } }.
+  parseFiles(files) {
+    return JSON.parse(this._entry.parse_files(JSON.stringify({ files }))).files
+  }
+
+  // Runs TRUSTED harness code (never the reader's) and returns its last expression as JSON. For tests of the
+  // runtime's own classes (clock, random streams), which the reader can never reach.
+  evalTrusted(code) {
+    return JSON.parse(this._entry.eval_trusted(code))
+  }
+}
+
+async function createPythonRuntime() {
+  // Why this require is inside the function: only this file knows Pyodide exists, and requiring it lazily keeps
+  // modules that never run Python (the capacity tests, the problem loader) from paying for it.
+  const { loadPyodide } = require('pyodide')
+  const pyodide = await loadPyodide({ env: PYODIDE_ENV, stdout: () => {}, stderr: () => {} })
+  installRuntimeFiles(pyodide)
+  return new PythonRuntime(pyodide)
+}
+
+// Returns the process-wide runtime, loading it on first use.
+function getPythonRuntime() {
+  if (!runtimePromise) {
+    // A failed load must not be cached forever: clear it so a later call can retry.
+    runtimePromise = createPythonRuntime().catch((err) => { runtimePromise = null; throw err })
+  }
+  return runtimePromise
+}
+
+module.exports = { getPythonRuntime, PythonRuntime, RUNTIME_ROOT, PYODIDE_ENV }
