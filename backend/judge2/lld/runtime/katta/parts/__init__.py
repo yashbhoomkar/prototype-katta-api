@@ -8,3 +8,5 @@ from . import worker  # noqa: F401,E402
 # Why a line of its own: L4c part 2's function part (24-FORMATS.md section 12) registers here; parallel phases each add
 # a line, so merges stay clean.
 from . import function  # noqa: F401,E402
+# Why its own line (L4c part 2): the scheduler registers here; parallel phases each add a line so merges stay clean.
+from . import scheduler  # noqa: F401,E402
