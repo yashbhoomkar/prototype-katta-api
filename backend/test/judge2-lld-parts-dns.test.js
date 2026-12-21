@@ -155,3 +155,14 @@ test('file refusals carry their line', async () => {
   assert.deepStrictEqual(out.arrow[0], 3)
   assert.match(out.label[1], /not a valid DNS label/)
 })
+
+// Why: a DNS health check probes the target server as a whole (Network.probe with copy=None); one dead copy leaves the
+// record healthy because the other copy still answers.
+test('health check of a server target: one dead copy keeps the record healthy', async () => {
+  const out = await run(`
+s = setup()
+s.parts["lb_main"].kill(copy=1); s.advance(60000)
+[resolve(s, "www")[0], s.parts["dns"].stats()["healthy"]]
+`)
+  assert.deepStrictEqual(out, ['lb_main', { 'api.example.test->lb_main': true }])
+})

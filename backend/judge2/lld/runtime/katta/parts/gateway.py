@@ -37,6 +37,7 @@ from .registry import register
 
 # Why a variable segment is a whole segment: HTTP API path variables are `{name}` segments [S214].
 _VAR = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+# Why these: the authentication kinds taken from API Gateway (24 section 16.2); other authorizers are refused.
 _AUTH = ("none", "api_key", "jwt")
 
 

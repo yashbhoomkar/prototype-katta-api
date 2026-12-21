@@ -41,7 +41,10 @@ from .registry import register
 _TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "object": dict, "array": list}
 # Why a value per type: a success body built from the template needs a placeholder when the request has none.
 _ZERO = {"string": "", "integer": 0, "number": 0, "boolean": False, "object": {}, "array": []}
+# Why a whole segment: an endpoint path variable is a `{name}` segment, as in the gateway's routes.
 _VAR = re.compile(r"^\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+# Why: the default body of a scripted error the file documents no body for (Decision C9 for 429).
+_SCRIPTED_ERRORS = {429: "too_many_requests", 503: "service_unavailable"}
 
 
 class Endpoint:
@@ -317,7 +320,8 @@ class OutsidePart(HttpPart, Stateful, Scriptable):
         if script.status == 429 and not any(k.lower() == "retry-after" for k in headers):
             headers["Retry-After"] = "1"   # Why: Decision C9, every 429 says when to come back
         if body is None:
-            body = {"error": "service_unavailable" if script.status == 503 else "provider_error"}
+            # Why a table: Decision C9 fixes the 429 body; 503 and 429 name what happened, any other code is generic.
+            body = {"error": _SCRIPTED_ERRORS.get(script.status, "provider_error")}
         return JSONResponse(body, script.status, headers)
 
     def _perform(self, ep, req, params, entry):

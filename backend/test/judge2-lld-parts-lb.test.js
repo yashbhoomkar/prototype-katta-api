@@ -247,3 +247,25 @@ r + [s.send("lb", "GET", "/links/a")]
   assert.strictEqual(a[a.length - 1], 'ConnectRefused')
   assert.deepStrictEqual(a, await run(code))
 })
+
+// Why: Decision C8: behind a load balancer the server's TCP peer is the balancer, so `request.client.host` is the
+// forwarding part's fixed internal address and the end client shows only in X-Forwarded-For.
+test('forwarding: client.host is the balancer, the end client only in X-Forwarded-For', async () => {
+  const out = await run(`
+s, srv = setup()
+srv.add_route("GET", "/who", lambda req, copy: {"host": req.client.host, "xff": req.headers.get("x-forwarded-for")})
+s.parts["lb"]._rules[0].paths += (__import__("re").compile("/who"),)
+s.send("lb", "GET", "/who", client_ip="203.0.113.5")[2]
+`)
+  assert.deepStrictEqual(out, { host: '10.0.0.2', xff: '203.0.113.5' })
+})
+
+// Why: a server runs at least 2 copies even when the canvas says 1 (21 7.2), and the balancer must spread over all of
+// them (Network.copies is the real count), so "data kept in one copy's memory" shows behind a load balancer too.
+test('a canvas count of 1 still spreads over the two copies the server runs', async () => {
+  const out = await run(`
+s, srv = setup(copies=1)
+[copies(s, 4), [c.memory["n"] for c in srv.copies]]
+`)
+  assert.deepStrictEqual(out, [[1, 2, 1, 2], [2, 2]])
+})

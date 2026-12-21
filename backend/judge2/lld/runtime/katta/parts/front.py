@@ -10,7 +10,7 @@ fake. A part that was never wired behaves like one with no arrow: nothing is lis
 import re
 
 from .base import Failable, Part, PartConfigError, config_line, ms_to_us
-from .http_types import DEFAULT_CLIENT_IP, METHODS, ConnectRefused, HttpRequest, NoAnswer
+from .http_types import DEFAULT_CLIENT_IP, FORWARDER_IP, METHODS, ConnectRefused, HttpRequest, NoAnswer
 
 
 class Network:
@@ -38,7 +38,11 @@ class Network:
         raise NotImplementedError
 
     def copies(self, part):
-        """How many copies `part` runs (the canvas setting), or 0 when no such part is connected."""
+        """How many copies `part` really runs, or 0 when no such part is connected.
+
+        Why the real count, not the canvas setting: a server always runs at least 2 copies (server.py), and a load
+        balancer that spread over only the canvas's 1 would hide the "data kept in one copy's memory" bug.
+        """
         raise NotImplementedError
 
 
@@ -152,14 +156,16 @@ def forwarded(req, proto, port):
 
     Why only when absent: ALB appends the address of whoever connected to it; parts have no addresses, so a second
     front part would only repeat the caller's. The first entry part records the caller and later ones keep it.
+    Why the client address is replaced every time: the next part's TCP peer is this forwarding part, so
+    `request.client.host` behind it is FORWARDER_IP, never the end client's (Decision C8).
     """
     if "x-forwarded-for" in req.headers:
-        return req
+        return req if req.client_ip == FORWARDER_IP else req.copy(client_ip=FORWARDER_IP)
     headers = req.headers.copy()
     headers["X-Forwarded-For"] = req.client_ip or DEFAULT_CLIENT_IP
     headers["X-Forwarded-Proto"] = proto
     headers["X-Forwarded-Port"] = str(port)
-    return req.copy(headers=headers)
+    return req.copy(headers=headers, client_ip=FORWARDER_IP)
 
 
 def compile_glob(pattern):

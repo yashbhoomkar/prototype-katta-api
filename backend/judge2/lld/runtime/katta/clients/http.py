@@ -164,6 +164,19 @@ class Response:
         return f"<Response [{self.status_code} {self.reason_phrase}]>"
 
 
+def _redirect_method(status, method):
+    """The method of the follow-up request, as httpx's Client._redirect_method chooses it.
+
+    Why 302 too: browsers (and so httpx) turn a 302 into GET for every method but HEAD, though RFC 9110 allows keeping
+    it; 301 changes only a POST; 307 and 308 keep the method and body.
+    """
+    if status in (302, 303) and method != "HEAD":
+        return "GET"
+    if status == 301 and method == "POST":
+        return "GET"
+    return method
+
+
 class Client:
     """httpx.Client bound to one part as its base URL."""
 
@@ -228,7 +241,8 @@ class Client:
 
     def request(self, method, url, *, content=None, data=None, files=None, json=None, params=None, headers=None,
                 follow_redirects=_UNSET, timeout=_UNSET):
-        """Send one request; follow redirects when asked (httpx: 303 always, and 301/302 for a POST, become GET)."""
+        """Send one request; follow redirects when asked (httpx: 303 and 302 turn any non-HEAD method into GET, 301 only
+        a POST)."""
         if data is not None or files is not None:
             raise ValueError("form data and file uploads are not available in the simulated http client; send json=")
         if content is not None and json is not None:
@@ -259,8 +273,10 @@ class Client:
             if len(history) >= MAX_REDIRECTS:
                 raise TooManyRedirects("Exceeded maximum allowed redirects.", request=resp.request)
             history.append(resp)
-            if resp.status_code == 303 or (resp.status_code in (301, 302) and method == "POST"):
-                method, body = ("HEAD" if method == "HEAD" else "GET"), b""
+            new_method = _redirect_method(resp.status_code, method)
+            if new_method != method:
+                # Why the body goes: httpx drops it (and its headers) when a redirect switches the method to GET.
+                method, body = new_method, b""
                 hdrs = hdrs.copy()
                 if "content-type" in hdrs:
                     del hdrs["content-type"]

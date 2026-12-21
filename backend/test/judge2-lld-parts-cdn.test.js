@@ -183,6 +183,19 @@ r + [hits["n"], s.parts["cdn"].stats()["revalidated"]]
   assert.deepStrictEqual(out, [[200, 'MISS', null, 1], [200, 'HIT', '0', 1], [200, 'HIT', '1', 1], 2, 1])
 })
 
+// Why RFC 9111 4.3.4: a 304 updates the stored headers, so a 304 without Cache-Control keeps the stored max-age=300
+// (not the behaviour's 60 s default): 100 s after the revalidation the copy is still a hit.
+test('revalidation: a 304 without Cache-Control keeps the stored max-age', async () => {
+  const out = await run(`
+s, srv, hits, state = setup(); state["etag"] = '"v1"'; state["cc"] = "max-age=300"
+r = [get(s, "/links/a")]
+s.clock.advance(301000); state["cc"] = None; r.append(get(s, "/links/a"))
+s.clock.advance(100000); r.append(get(s, "/links/a"))
+r + [hits["n"]]
+`)
+  assert.deepStrictEqual(out, [[200, 'MISS', null, 1], [200, 'HIT', '0', 1], [200, 'HIT', '100', 1], 2])
+})
+
 // Why: Decision C7: the reader cannot purge, a test can: invalidating a path or a prefix drops those objects only.
 test('invalidation by path and by prefix', async () => {
   const out = await run(`

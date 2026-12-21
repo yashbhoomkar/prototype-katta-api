@@ -11,7 +11,9 @@ from ..errors import (ClientError, InvalidParameterException, InvalidParameterVa
                       ParamValidationError)
 from ..parts.pubsub import TOPIC_ARN_PREFIX
 
+# Why: Publish's one required parameter, as botocore's model has it (a missing one is ParamValidationError).
 _REQUIRED = {"Message"}
+# Why: the Publish parameters the subset keeps (24 9.3); any other is refused or unknown.
 _OPTIONAL = {"TopicArn", "Subject", "MessageAttributes", "MessageGroupId", "MessageDeduplicationId"}
 # Why refused by name: real Publish parameters outside the subset (24 9.2, 9.3) must say "not available here".
 _REFUSED_PARAMS = {

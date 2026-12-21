@@ -163,6 +163,36 @@ test('file refusals carry their line', async () => {
 
 // ---- the reader's http client, end to end in a world ------------------------------------------------------------
 
+// Why: Decision C9: every 429 carries {"error": "too_many_requests"}; a scripted 429 on a route whose file documents
+// no 429 body gets it by default (as a scripted 503 gets service_unavailable).
+test('scripts: a 429 with no documented body says too_many_requests', async () => {
+  const out = await run(`
+s, p = setup()
+p.script(route="GET /charges/{id}", status=429)
+r = s.send("payments", "GET", "/v1/charges/x")
+[r[0], r[1]["retry-after"], r[2]]
+`)
+  assert.deepStrictEqual(out, [429, '1', { error: 'too_many_requests' }])
+})
+
+// Why httpx's redirect rules (Decision C2): 303 and 302 turn every method but HEAD into GET, 301 turns only a POST
+// into GET, 307 keeps the method; switching to GET drops the body. A fake hop answers the redirect, then echoes.
+test('http client: redirect methods and bodies follow httpx', async () => {
+  const out = await front(`
+from katta.clients.http import Client
+def call(host, req, t_ms):
+    if req.path.startswith("/r/"):
+        return Response(None, int(req.path[3:]), {"Location": "/echo"}), 0
+    return JSONResponse({"method": req.method, "body": req.body.decode()}), 0
+c = Client(call, {"svc"}, "svc", 5.0, None, True)
+def go(method, status):
+    r = c.request(method, "/r/%d" % status, content=None if method == "HEAD" else "x")
+    return "HEAD" if method == "HEAD" else [r.json()["method"], r.json()["body"]]
+[go("PUT", 302), go("DELETE", 303), go("POST", 301), go("PUT", 301), go("POST", 307), go("HEAD", 302)]
+`)
+  assert.deepStrictEqual(out, [['GET', ''], ['GET', ''], ['GET', ''], ['PUT', 'x'], ['POST', 'x'], 'HEAD'])
+})
+
 const world = (code, calls) => runWorld({ code, parts: [outsidePart('payments', PAY)], calls: calls || [{ module: 'app', function: 'handle' }] })
 
 // Why: httpx's shapes are what the reader codes against (24 14.4): status_code, case-insensitive headers, json(),

@@ -18,21 +18,14 @@ import uuid
 from ..errors import (ClientError, EndpointConnectionError, InvalidMessageContents, MessageNotInflight, OverLimit,
                       ReadTimeoutError, ReceiptHandleIsInvalid)
 from .base import Duplicating, Failable, Linked, Part, PartConfigError, Stateful, WorkSource, ms_to_us
-from .queue_schema import DEDUP_WINDOW_MS, VISIBILITY_MAX_S, parse_queues
+from .queue_schema import DEDUP_WINDOW_MS, ID_CHARS, OK_META, SEQ_BASE, VISIBILITY_MAX_S, parse_queues
 from .queue_store import DELAYED, IN_FLIGHT, STATE_NAMES, VISIBLE, Msg, QueueState
 from .registry import register
 
-# Why only these two fields: boto3 adds a random RequestId; a random id would break "same seed, same trace" (the
-# rule of every botocore part here).
-_OK_META = {"HTTPStatusCode": 200, "RetryAttempts": 0}
 # Why SQS's allowed characters (the XML 1.0 set, [S103]): any other character in a body is InvalidMessageContents.
 _BAD_CHAR = re.compile("[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]")
-# Why SQS's rule for group and deduplication ids: 1 to 128 characters, letters, digits and ASCII punctuation.
-_ID_CHARS = re.compile(r"^[!-~]{1,128}$")
 # Why a tag inside the handle: a handle from another queue or a typed string is refused instead of read as a message.
 _HANDLE_TAG = "katta-sqs"
-# Why 10**19: real FIFO sequence numbers are 20-digit decimal strings; starting there keeps that width for any test.
-_SEQ_BASE = 10 ** 19
 # Why the endpoint text: botocore's connection and timeout errors name the URL the client was talking to.
 _ENDPOINT = "https://sqs.us-east-1.amazonaws.com/"
 QUEUE_URL_PREFIX = _ENDPOINT + "000000000000/"
@@ -41,7 +34,7 @@ QUEUE_URL_PREFIX = _ENDPOINT + "000000000000/"
 def _ok(body=None):
     """A successful reply with its ResponseMetadata, as boto3 returns it."""
     out = dict(body) if body else {}
-    out["ResponseMetadata"] = dict(_OK_META)
+    out["ResponseMetadata"] = dict(OK_META)
     return out
 
 
@@ -205,7 +198,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         if s.fifo:
             state.next_seq += 1
             seq = state.next_seq
-            seq_text = "%020d" % (_SEQ_BASE + seq)
+            seq_text = "%020d" % (SEQ_BASE + seq)
             expires = now + DEDUP_WINDOW_MS
             state.dedup[dedup_id] = (expires, message_id, seq_text)
             state.dedup_times.append((expires, dedup_id))
@@ -214,7 +207,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             state.store(Msg(self._iid(), message_id, body, md5, now, group, seq), now, delay_ms)
         if copies == 2:
             self._stats["duplicated"] += 1
-        return message_id, (None if seq is None else "%020d" % (_SEQ_BASE + seq))
+        return message_id, (None if seq is None else "%020d" % (SEQ_BASE + seq))
 
     def _redrive(self, state, msg, now):
         """Move a message past its max_receive_count to the dead-letter queue (24 8.2) and keep its MessageId.
@@ -269,7 +262,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                          f"than {self._max_bytes} bytes.", op)
         group, dedup_id = params.get("MessageGroupId"), params.get("MessageDeduplicationId")
         for pname, value in (("MessageGroupId", group), ("MessageDeduplicationId", dedup_id)):
-            if value is not None and not _ID_CHARS.match(value):
+            if value is not None and not ID_CHARS.match(value):
                 raise _bad_value(op, pname, value, "it must be 1 to 128 letters, digits or punctuation")
         delay = params.get("DelaySeconds")
         if delay is not None and not 0 <= delay <= 900:

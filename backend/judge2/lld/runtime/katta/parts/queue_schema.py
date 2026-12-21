@@ -32,6 +32,13 @@ RECEIVE_COUNT_MAX = 1000        # SQS RedrivePolicy maxReceiveCount upper bound
 # Why 5 minutes: SQS FIFO (and SNS FIFO) accept a repeated deduplication id inside this window without delivering it
 # twice [S100]; an API rule, not a capacity number.
 DEDUP_WINDOW_MS = 300_000
+# Why only these two fields: boto3 adds a random RequestId; a random id would break "same seed, same trace" (shared by
+# the SQS and SNS parts, whose replies carry the same metadata).
+OK_META = {"HTTPStatusCode": 200, "RetryAttempts": 0}
+# Why SQS's (and SNS FIFO's) rule for group and deduplication ids: 1 to 128 letters, digits and ASCII punctuation.
+ID_CHARS = re.compile(r"^[!-~]{1,128}$")
+# Why 10**19: real FIFO sequence numbers (SQS and SNS) are 20-digit decimal strings; starting there keeps that width.
+SEQ_BASE = 10 ** 19
 # Why: 24 8.5's default retention (4 days) and 24 Decision 4's dead-letter count (default 3)
 RETENTION_DEFAULT_S = 345_600
 MAX_RECEIVE_DEFAULT = 3

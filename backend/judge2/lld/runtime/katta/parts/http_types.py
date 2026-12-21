@@ -23,6 +23,10 @@ BODYLESS = frozenset({100, 101, 102, 103, 204, 304})
 # Why a fixed address: Decision C8 gives `enter(...)` an optional client_ip; with none, the caller is one address from
 # the documentation range (RFC 5737), so a WAF rule or X-Forwarded-For still has a value and traces stay identical.
 DEFAULT_CLIENT_IP = "192.0.2.10"
+# Why a fixed private address: behind a load balancer, gateway or CDN the server's TCP peer is that part, not the
+# end client (Decision C8: the reader sees the client only through X-Forwarded-For). Parts have no addresses of their
+# own, so every forwarding part connects from this one (RFC 1918); traces stay identical.
+FORWARDER_IP = "10.0.0.2"
 
 
 def reason_phrase(status):
@@ -150,7 +154,8 @@ class HttpRequest:
         self.client_ip = client_ip
         self.path_params = dict(path_params or {})
 
-    # Why Starlette's name: `request.client.host` is how FastAPI code reads the caller's address.
+    # Why Starlette's name: `request.client.host` is how FastAPI code reads the caller's address. Behind a forwarding
+    # part it is FORWARDER_IP (front.forwarded sets it), so the end client shows only in X-Forwarded-For (C8).
     @property
     def client(self):
         return _Client(self.client_ip or DEFAULT_CLIENT_IP)

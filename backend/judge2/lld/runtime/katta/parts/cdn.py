@@ -36,6 +36,9 @@ _EXPLICIT_ONLY = frozenset({302, 307})
 _ERROR_CACHEABLE = frozenset({400, 403, 404, 405, 414, 416, 500, 501, 502, 503, 504})
 # Why one year: CloudFront's own default maximum TTL; a longer file value is a typo (seconds written as ms).
 _MAX_TTL = 31_536_000
+# Why these stay: RFC 9111 4.3.4 keeps the stored Content-Length on a 304, and a Set-Cookie is never stored (one
+# viewer's cookie must not reach the next).
+_NOT_UPDATED = frozenset({"content-length", "set-cookie"})
 
 
 class Behavior:
@@ -62,6 +65,15 @@ class Entry:
         self.etag = resp.headers.get("etag")
         self.last_modified = resp.headers.get("last-modified")
         self.refresh(now_ms, ttl_s, stale_s)
+
+    def update_headers(self, headers):
+        """Merge a 304's headers into the stored ones. Why: RFC 9111 4.3.4, the stored response's headers are
+        updated with the 304's, so a 304 without Cache-Control keeps the stored max-age, and new validators win."""
+        for k, v in headers.items():
+            if k not in _NOT_UPDATED:
+                self.headers[k] = v
+        self.etag = self.headers.get("etag")
+        self.last_modified = self.headers.get("last-modified")
 
     # Why: a new lifetime at store or after a 304
     def refresh(self, now_ms, ttl_s, stale_s):
@@ -167,8 +179,10 @@ class CdnPart(HttpPart):
         resp, failed = self._fetch(req, ctx, entry)
         if entry is not None and resp is not None and resp.status_code == 304:
             # Why: the origin confirmed the stored copy; it gets a new lifetime and is served (CloudFront RefreshHit).
-            ttl = self._ttl(b, entry.status, resp.headers)
-            entry.refresh(now, ttl if ttl is not None else b.default, b.stale)
+            entry.update_headers(resp.headers)
+            ttl = self._ttl(b, entry.status, entry.headers)
+            # Why 0 when the merged headers forbid storing: the copy is served this once and revalidated next time.
+            entry.refresh(now, ttl if ttl is not None else 0, b.stale)
             self._stats["revalidated"] += 1
             ctx.detail["cache"] = "revalidated"
             return self._from_entry(entry, req, now)

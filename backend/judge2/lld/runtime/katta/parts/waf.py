@@ -33,17 +33,40 @@ from .registry import register
 _WINDOWS = (60, 120, 300, 600)
 
 
+class RateWindow:
+    """One client IP's matching requests in a rate rule's window, as per-second buckets.
+
+    Why buckets: a deque of every timestamp grows with the limit (up to 2 billion); counts per second are bounded by
+    the window (at most 600 buckets) and adding a request is O(1) amortised.
+    """
+
+    __slots__ = ("buckets", "total")
+
+    # Why a deque of [second, count]: new seconds append on the right, expired ones leave on the left
+    def __init__(self):
+        self.buckets = deque()
+        self.total = 0
+
+    def expire(self, now_s, window_s):
+        """Drop the seconds that left the window; True when nothing is left."""
+        b = self.buckets
+        while b and b[0][0] <= now_s - window_s:
+            self.total -= b.popleft()[1]
+        return not b
+
+
 class WafRule:
     """One rule, precompiled: networks parsed, path test chosen, method set built."""
 
     __slots__ = ("priority", "name", "nets", "path_kind", "path", "methods", "limit", "window_ms", "action",
-                 "status", "seen", "matched")
+                 "status", "seen", "matched", "sweep_ms")
 
-    # Why `seen`: a rate-based rule keeps one sliding window of timestamps per client IP (AWS tracks each rule
-    # instance separately [S246]).
+    # Why `seen`: a rate-based rule keeps one sliding window per client IP (AWS tracks each rule instance separately
+    # [S246]); `sweep_ms` is when IPs that stopped sending are next dropped.
     def __init__(self):
         self.seen = {}
         self.matched = 0
+        self.sweep_ms = 0
 
     def conditions(self, req, ip):
         """True when every condition the rule gives holds for the request (an AND, as one AWS statement)."""
@@ -70,20 +93,37 @@ class WafRule:
         """Count this request in the IP's window; the seconds until it falls back under the limit, or 0 if under.
 
         Why every matching request counts (blocked ones too): AWS counts the requests it evaluates, so a client that
-        keeps sending stays blocked until it slows down.
+        keeps sending stays blocked until it slows down. Why whole seconds: the window is counted in per-second
+        buckets (RateWindow); AWS itself evaluates rate rules on a coarser period.
         """
-        q = self.seen.get(ip)
-        if q is None:
-            q = self.seen[ip] = deque()
-        cutoff = now_ms - self.window_ms
-        while q and q[0] <= cutoff:
-            q.popleft()
-        q.append(now_ms)
-        if len(q) <= self.limit:
+        window_s = self.window_ms // 1000
+        now_s = now_ms // 1000
+        if now_ms >= self.sweep_ms:
+            # Why once per window: drops IPs whose buckets all expired, so the table holds only active clients; the
+            # sweep's cost is spread over a window of requests.
+            for k in [k for k, w in self.seen.items() if w.expire(now_s, window_s)]:
+                del self.seen[k]
+            self.sweep_ms = now_ms + self.window_ms
+        w = self.seen.get(ip)
+        if w is None:
+            w = self.seen[ip] = RateWindow()
+        else:
+            w.expire(now_s, window_s)
+        if w.buckets and w.buckets[-1][0] == now_s:
+            w.buckets[-1][1] += 1
+        else:
+            w.buckets.append([now_s, 1])
+        w.total += 1
+        if w.total <= self.limit:
             return 0
-        # Why this entry: once it leaves the window, only `limit - 1` older requests remain, so one more passes.
-        frees_at = q[len(q) - self.limit] + self.window_ms
-        return max(1, math.ceil((frees_at - now_ms) / 1000))
+        # Why this bucket: once the seconds up to it leave the window, at most `limit - 1` requests remain, so one
+        # more passes. Only a blocked request walks the buckets, and at most the window's seconds of them.
+        excess, dropped = w.total - self.limit + 1, 0
+        for sec, count in w.buckets:
+            dropped += count
+            if dropped >= excess:
+                return max(1, math.ceil(((sec + window_s) * 1000 - now_ms) / 1000))
+        return 1
 
 
 def parse_waf(config, lines):

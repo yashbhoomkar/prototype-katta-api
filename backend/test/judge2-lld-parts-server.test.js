@@ -151,6 +151,19 @@ r
   assert.deepStrictEqual(out, [200, { status: 'ok' }, null, null, 503, 404, 1])
 })
 
+// Why: the Network contract lets a DNS check probe a server as a whole (copy=None): healthy while any live copy
+// answers, no answer once every copy is down.
+test('health probe of the whole server: any live copy answers', async () => {
+  const out = await front(APP + `
+s = Sim(); srv = app(s)
+r = [srv.probe(None, "/health", 5000)]
+srv.kill(copy=1); r.append(srv.probe(None, "/health", 5000))
+srv.kill(copy=2); r.append(srv.probe(None, "/health", 5000))
+r
+`)
+  assert.deepStrictEqual(out, [200, 200, null])
+})
+
 // Why: routes the subset cannot serve are refused when the file loads, with a message naming the problem (24 14.2),
 // and a canvas copy count of the wrong type stops the world.
 test('route and copy refusals', async () => {

@@ -231,11 +231,24 @@ class ServerPart(HttpPart):
         return resp
 
     def probe(self, copy, path, timeout_ms):
-        """One health check of one copy (what a Network's probe calls): its status, or None when no answer in time.
+        """One health check (what a Network's probe calls): the status of `copy`, or None when no answer in time.
 
-        Why not through serve: a health check is not a request of the test (Network.probe); it is not counted.
+        With copy=None the server is checked as a whole, as a DNS check sees it (Network.probe): healthy when any live
+        copy answers, so the first 2xx or 3xx wins, else the first status any copy gave, None when none answers.
+        Why not through serve: a health check is not a request of the test; it is not counted.
         """
-        c = self._copy(copy)
+        if copy is None:
+            first = None
+            for c in self.copies:
+                status = self._probe_copy(c, path, timeout_ms)
+                if status is not None and 200 <= status < 400:
+                    return status
+                first = status if first is None else first
+            return first
+        return self._probe_copy(self._copy(copy), path, timeout_ms)
+
+    # Why apart: the whole-server check above runs it per copy
+    def _probe_copy(self, c, path, timeout_ms):
         if c.down or self._request_us + c.extra_ms * 1000 > timeout_ms * 1000:
             return None
         route, found = self._find("GET", path)

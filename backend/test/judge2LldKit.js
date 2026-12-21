@@ -82,12 +82,7 @@ class FakeNet(Network):
         p = self.sim.parts.get(part)
         if p is None:
             return None
-        if hasattr(p, "copies"):
-            live = [c.index for c in p.copies if not c.down]
-            if copy is None:
-                if not live:
-                    return None
-                copy = live[0]
+        if hasattr(p, "probe"):
             return p.probe(copy, path, timeout_ms)
         return None if p.down else 200
     def copies(self, part):

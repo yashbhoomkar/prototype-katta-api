@@ -26,16 +26,16 @@ from ..errors import (ClientError, EndpointConnectionError, InvalidParameterExce
                       ReadTimeoutError)
 from .base import Failable, Linked, Part, PartConfigError, PushSource, Stateful, WorkSource, config_line, ms_to_us
 from .queue import find_queues
-from .queue_schema import DEDUP_WINDOW_MS
+from .queue_schema import DEDUP_WINDOW_MS, ID_CHARS, OK_META, SEQ_BASE
 from .registry import register
 
-# Why only these two fields: boto3 adds a random RequestId; it would break "same seed, same trace".
-_OK_META = {"HTTPStatusCode": 200, "RetryAttempts": 0}
+# Why the endpoint text: botocore's connection and timeout errors name the URL the client was talking to.
 _ENDPOINT = "https://sns.us-east-1.amazonaws.com/"
 # Why an ARN of a fixed account: boto3 code passes TopicArn, and SNS's event shapes carry it; the account is not real.
 TOPIC_ARN_PREFIX = "arn:aws:sns:us-east-1:000000000000:"
 # Why SNS's topic-name rule (1 to 256 letters, digits, '-' and '_', '.fifo' allowed at the end): refused at load.
 _TOPIC_NAME = re.compile(r"^(?=.{1,256}$)[A-Za-z0-9_-]+(\.fifo)?$")
+# Why: the fields 24 section 9.5 defines for a topic and a subscription; any other is a typo to report.
 _TOPIC_FIELDS = frozenset({"type", "subscriptions"})
 _SUB_FIELDS = frozenset({"to", "filter", "dead_letter"})
 # Why 5 keys: SNS's limit on attribute names in one filter policy; a longer policy would be refused by the service.
@@ -44,14 +44,12 @@ _FILTER_KEYS_MAX = 5
 _ATTRIBUTES_MAX = 10
 # Why SNS's Subject rule: at most 100 printable ASCII characters, no line breaks.
 _SUBJECT = re.compile(r"^[\x20-\x7e]{1,100}$")
-_ID_CHARS = re.compile(r"^[!-~]{1,128}$")
-_SEQ_BASE = 10 ** 19
 
 
 # Why: boto3 adds ResponseMetadata to every reply
 def _ok(body):
     out = dict(body)
-    out["ResponseMetadata"] = dict(_OK_META)
+    out["ResponseMetadata"] = dict(OK_META)
     return out
 
 
@@ -342,7 +340,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                 raise _invalid("The topic should either have ContentBasedDeduplication enabled or "
                                "MessageDeduplicationId provided explicitly")
             for pname, value in (("MessageGroupId", group), ("MessageDeduplicationId", dedup_id)):
-                if not _ID_CHARS.match(value):
+                if not ID_CHARS.match(value):
                     raise _invalid(f"{pname} Reason: it must be 1 to 128 letters, digits or punctuation")
         elif group is not None or dedup_id is not None:
             pname = "MessageGroupId" if group is not None else "MessageDeduplicationId"
@@ -371,7 +369,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         seq = None
         if topic.fifo:
             topic.next_seq += 1
-            seq = "%020d" % (_SEQ_BASE + topic.next_seq)
+            seq = "%020d" % (SEQ_BASE + topic.next_seq)
             topic.dedup[dedup_id] = (now + DEDUP_WINDOW_MS, message_id, seq)
             times.append((now + DEDUP_WINDOW_MS, dedup_id))
         topic.published += 1

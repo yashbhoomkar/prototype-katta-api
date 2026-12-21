@@ -27,6 +27,7 @@ from .front import Cfg, HealthChecks
 from .http_types import NameNotFound
 from .registry import register
 
+# Why these four: the record types 24 section 19.2 keeps (records point at parts, Decision C12).
 _TYPES = ("A", "AAAA", "CNAME", "ALIAS")
 # Why named: real record types outside the subset get "not available here", not "unknown" (24 section 19.2).
 _REFUSED_TYPES = frozenset({"MX", "TXT", "SRV", "CAA", "NS", "SOA", "PTR", "NAPTR", "SPF", "DS", "HTTPS", "SVCB",

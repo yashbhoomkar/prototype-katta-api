@@ -201,7 +201,8 @@ class LoadBalancerPart(HttpPart):
         self._stats.update({"rules": {}, "lb_errors": {"502": 0, "503": 0, "504": 0}, "default_rule": 0})
 
     def _wired(self):
-        """Learn each group's copies from the canvas. Why at wire time: copies are a canvas setting (21 4.2)."""
+        """Learn how many copies each group's server really runs (at least 2, Network.copies). Why at wire time: the
+        count is fixed once the world is built (21 4.2), and spreading over every copy catches per-copy memory bugs."""
         for g in self._groups.values():
             g.checks = HealthChecks(g.hc_interval_ms, g.healthy_after, g.unhealthy_after, self._clock.now_ms)
             for copy in range(1, (self._net.copies(g.name) or 0) + 1):
@@ -250,15 +251,14 @@ class LoadBalancerPart(HttpPart):
     def _forward_to(self, g, req, ctx):
         ctx.detail["target_group"] = g.name
         states = g.checks.targets if g.checks is not None else {}
-        healthy = [c for c, st in states.items() if st.healthy]
-        if not healthy:
+        now = self._clock.now_ms
+        copy = self._sticky_copy(g, req, states, now) if g.sticky and states else None
+        if copy is None and states:
+            copy = self._choose(g, states, now)
+        if copy is None:
             # Why 503 for both "no copies" and "all unhealthy": 24 15.4 rules 1 and 4 (Decision C4; ALB itself fails
             # open when all are unhealthy [S192], the panel says so).
             return self._lb_error(503, "service_unavailable", ctx)
-        now = self._clock.now_ms
-        copy = self._sticky_copy(g, req, healthy, now) if g.sticky else None
-        if copy is None:
-            copy = self._choose(g, healthy, now)
         ctx.detail["copy"] = copy
         g.forwards[copy] += 1
         g.in_flight[copy] += 1
@@ -284,26 +284,35 @@ class LoadBalancerPart(HttpPart):
     def _epoch_s(self, now_ms):
         return (self._clock.epoch_ms - self._clock.now_ms + now_ms) // 1000
 
-    def _choose(self, g, healthy, now):
-        """The algorithm's pick among healthy copies (24 15.2, [S191])."""
+    def _choose(self, g, states, now):
+        """The algorithm's pick among healthy copies (24 15.2, [S191]), or None when none is healthy.
+
+        Why `states[c].healthy` is tested in the loops: no list of healthy copies is built per request; only slow start,
+        which weighs every healthy copy, collects them.
+        """
+        n = len(states)
         if g.algorithm == "least_outstanding_requests":
             # Why rotation on ties: with equal in-flight counts ALB spreads requests instead of always picking copy 1.
-            order = sorted(healthy, key=lambda c: ((c - 1 - g.next) % len(g.checks.targets)))
-            pick = min(order, key=lambda c: g.in_flight[c])
-            g.next = pick % len(g.checks.targets)
+            pick = None
+            for step in range(n):
+                c = (g.next + step) % n + 1
+                if states[c].healthy and (pick is None or g.in_flight[c] < g.in_flight[pick]):
+                    pick = c
+            if pick is not None:
+                g.next = pick % n
             return pick
-        ramping = {c: g.checks.targets[c].since_ms for c in healthy
-                   if g.slow_ms and g.checks.targets[c].since_ms is not None
-                   and now - g.checks.targets[c].since_ms < g.slow_ms}
-        if ramping and len(healthy) > 1:
-            return self._smooth_pick(g, healthy, ramping, now)
-        n = len(g.checks.targets)
+        if g.slow_ms:
+            healthy = [c for c, st in states.items() if st.healthy]
+            ramping = {c: states[c].since_ms for c in healthy
+                       if states[c].since_ms is not None and now - states[c].since_ms < g.slow_ms}
+            if ramping and len(healthy) > 1:
+                return self._smooth_pick(g, healthy, ramping, now)
         for step in range(n):
             c = (g.next + step) % n + 1
-            if c in healthy:
+            if states[c].healthy:
                 g.next = c % n
                 return c
-        return healthy[0]
+        return None
 
     @staticmethod
     def _smooth_pick(g, healthy, ramping, now):
@@ -321,7 +330,7 @@ class LoadBalancerPart(HttpPart):
         g.current[pick] -= total
         return pick
 
-    def _sticky_copy(self, g, req, healthy, now):
+    def _sticky_copy(self, g, req, states, now):
         """The copy the request's AWSALB cookie names, if it is still valid and healthy. Why fall back silently: ALB
         routes a request with a stale cookie by the algorithm and sets a new cookie [S191]."""
         cookie = req.headers.get("cookie")
@@ -331,7 +340,8 @@ class LoadBalancerPart(HttpPart):
             k, _, v = part.strip().partition("=")
             if k == STICKY_COOKIE:
                 found = _untoken(v)
-                if found and found[0] == g.name and found[1] in healthy and now < found[2]:
+                st = states.get(found[1]) if found else None
+                if st is not None and st.healthy and found[0] == g.name and now < found[2]:
                     return found[1]
         return None
 
