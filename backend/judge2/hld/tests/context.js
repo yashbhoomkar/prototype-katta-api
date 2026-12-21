@@ -50,6 +50,12 @@ function makeContext({ spec, design, capacity }) {
       loaded ??= analyseLoad(input, { multiplier: 1 })
       return [...new Set(loaded.parts.map((p) => p.part.zone).filter((z) => z !== null))].sort()
     },
+    // Why: the parts the engine knows (clients, external parts and kinds with no capacity row are not among them); a fault that names
+    // any other part throws in the engine, so a test resolves its target against this list, not against the whole drawing
+    engineParts() {
+      loaded ??= analyseLoad(input, { multiplier: 1 })
+      return loaded.parts.map((p) => p.part)
+    },
     // Why: parts that carry any work (they appear in the DeclaredCosts), in drawing order; "each part on a path" means these
     loadedParts() {
       const ids = new Set(costs.flatMap((c) => c.rows.map((r) => r.part)))

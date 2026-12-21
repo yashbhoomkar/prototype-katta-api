@@ -409,3 +409,16 @@ test('unit_down and zone_down: a regional one-unit queue is skipped with a note,
   assert.strictEqual(w.status, 'fail')
   assert.deepStrictEqual(w.details.data.weak.map((x) => x.part), ['db'])
 })
+
+// ---------- chaos target must be a part the engine knows (finding 2 of issue 143) ----------
+
+// Intent: a row that names a client (on the drawing, but it does no work, so the engine has no part for it) must be a skip like
+// "the drawing has no such part", not a RangeError out of the judge (which was a 500 on Submit); a real part id still runs
+test('chaos: a fault aimed at a client or any part the engine does not model is a skip, not an exception', async () => {
+  const row = (target) => ({ id: 'H-S-t-07', title: 'Kill a part', why: 'w', kind: 'chaos', fault: { type: 'kill', target, at_s: 10 }, catches: ['wrong/a'] })
+  const p = await prep({ visible: [row('u')] })
+  const r = judgeDesign(p, roomy())
+  assert.strictEqual(byId(r, 'H-S-t-07').status, 'skip')
+  assert.match(byId(r, 'H-S-t-07').summary, /no part "u" to try this on/)
+  assert.notStrictEqual(byId(judgeDesign(await prep({ visible: [row('srvA')] }), roomy()), 'H-S-t-07').status, 'skip')
+})
