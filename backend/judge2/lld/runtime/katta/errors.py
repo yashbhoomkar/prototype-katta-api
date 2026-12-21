@@ -1,4 +1,5 @@
-"""The error classes the reader can catch: the names of `psycopg.errors` and `redis.exceptions`.
+"""The error classes the reader can catch: the names of psycopg, redis-py, botocore, pymongo, cassandra-driver,
+opensearch-py and kafka-python.
 
 Why they exist: a reader's `except UniqueViolation:` or `except redis.ConnectionError` must work in the simulated
 world exactly as it does against the real driver (plan section 5: "their errors are real too"). The class names and
@@ -192,15 +193,475 @@ class RedisDataError(RedisError):
 
 RedisDataError.__name__ = RedisDataError.__qualname__ = "DataError"
 
+# ---- key-value store: botocore (24-FORMATS.md section 3.4) --------------------------------------------------------
+
+class BotoCoreError(Exception):
+    """botocore.exceptions.BotoCoreError: the base of the SDK's own (not service) errors, such as a read timeout."""
+
+
+# Why its own class (not a ClientError): botocore raises it when the socket waits longer than `read_timeout`; the
+# service never answered, so there is no error code. 24 section 3.4 names it for the timeout case.
+class ReadTimeoutError(BotoCoreError):
+    # Why endpoint_url: botocore's message names the URL the client was waiting on.
+    def __init__(self, endpoint_url):
+        super().__init__(f'Read timeout on endpoint URL: "{endpoint_url}"')
+        self.endpoint_url = endpoint_url
+
+
+# Why: botocore checks the reader's arguments before sending (an unknown or missing parameter, a wrong type); the
+# message lists every problem, as the real one does.
+class ParamValidationError(BotoCoreError):
+    def __init__(self, report):
+        super().__init__(f"Parameter validation failed:\n{report}")
+        self.report = report
+
+
+class ClientError(Exception):
+    """botocore.exceptions.ClientError: every error DynamoDB answers with. The code is in `e.response["Error"]["Code"]`.
+
+    Why the real constructor (error_response, operation_name): readers copy `e.response["Error"]["Code"] ==
+    "ConditionalCheckFailedException"` from production code, and the message format is botocore's own.
+    """
+
+    # Why the HTTP status inside ResponseMetadata: botocore puts it there, and retry code reads it.
+    def __init__(self, error_response, operation_name):
+        err = error_response.get("Error", {})
+        super().__init__(f"An error occurred ({err.get('Code', 'Unknown')}) when calling the {operation_name} "
+                         f"operation: {err.get('Message', 'Unknown')}")
+        self.response = error_response
+        self.operation_name = operation_name
+
+
+# Why modelled subclasses: botocore builds one ClientError subclass per error code the service models, so both
+# `except ClientError` with a code check and `except table.meta.client.exceptions.ConditionalCheckFailedException`
+# work. Only the codes the simulator raises are defined.
+class ConditionalCheckFailedException(ClientError):
+    pass
+
+
+# Why: the modelled error for a table that does not exist (a `kv("name")` that matches no table on the canvas)
+class ResourceNotFoundException(ClientError):
+    pass
+
+
+# ---- document database: pymongo and bson (24-FORMATS.md section 4.4) -----------------------------------------------
+
+class PyMongoError(Exception):
+    """pymongo.errors.PyMongoError: the base of every driver error, so `except PyMongoError` catches them all."""
+
+
+# Why: the base of "could not reach the server"; a retry loop is written against it
+class ConnectionFailure(PyMongoError):
+    pass
+
+
+# Why: pymongo's "the operation may succeed if retried" class, parent of the two timeouts below
+class AutoReconnect(ConnectionFailure):
+    pass
+
+
+# Why: a socket read that waited longer than socketTimeoutMS (a slow server)
+class NetworkTimeout(AutoReconnect):
+    pass
+
+
+# Why: no server answered within serverSelectionTimeoutMS (a stopped server)
+class ServerSelectionTimeoutError(AutoReconnect):
+    pass
+
+
+# Why: pymongo raises it for a wrong client set-up; here a `docs(name)` that names no collection or database
+class ConfigurationError(PyMongoError):
+    pass
+
+
+# Why: pymongo raises it for a misuse of a cursor (an option set after it started returning documents)
+class InvalidOperation(PyMongoError):
+    pass
+
+
+class OperationFailure(PyMongoError):
+    """pymongo.errors.OperationFailure: the server refused the operation. `code` is the server's error number."""
+
+    # Why code and details: readers check `e.code == 11000`, and `details` carries the server's whole reply.
+    def __init__(self, error, code=None, details=None):
+        super().__init__(error)
+        self.code = code
+        self.details = details if details is not None else {"ok": 0.0, "errmsg": error, "code": code}
+
+    # Why a property: pymongo exposes the message as `e._message`/str(e) and the raw reply as `details`.
+    @property
+    def message(self):
+        return self.args[0] if self.args else ""
+
+
+# Why: a single write the server refused (a bad update operator), the parent of DuplicateKeyError
+class WriteError(OperationFailure):
+    pass
+
+
+# Why its own class: `except DuplicateKeyError` is how a reader handles a taken name or a second claim (code 11000)
+class DuplicateKeyError(WriteError):
+    pass
+
+
+# Why: insert_many reports its failures together, with the index of each failed document in `details`
+class BulkWriteError(OperationFailure):
+    pass
+
+
+# Why: a query that ran past its max_time_ms (server code 50)
+class ExecutionTimeout(OperationFailure):
+    pass
+
+
+class BSONError(Exception):
+    """bson.errors.BSONError: the base of encoding errors, raised before anything reaches the server."""
+
+
+# Why: a value BSON cannot hold (a date without a time, a Decimal, a set) fails in the driver, as here
+class InvalidDocument(BSONError):
+    pass
+
+
+# Why: bson raises it for `ObjectId("not hex")`, the usual result of a bad id in a URL
+class InvalidId(BSONError):
+    pass
+
+
+# Why a subclass of InvalidDocument: pymongo's DocumentTooLarge is one, so either catch works
+class DocumentTooLarge(InvalidDocument):
+    pass
+
+
+# ---- wide-column database: cassandra-driver (24-FORMATS.md section 5.4) --------------------------------------------
+
+class DriverException(Exception):
+    """cassandra.DriverException: the base of the driver's errors."""
+
+
+# Why the driver's tree: `except Timeout` catches both server timeouts, `except RequestValidationException` every bad query.
+class RequestExecutionException(DriverException):
+    pass
+
+
+# Why: not enough replicas alive for the consistency level (kept for `except Unavailable` in copied code)
+class Unavailable(RequestExecutionException):
+    pass
+
+
+# Why: the parent of ReadTimeout and WriteTimeout, so `except Timeout` catches a slow cluster either way
+class Timeout(RequestExecutionException):
+    pass
+
+
+# Why: replicas did not answer a read within read_request_timeout (a slow cluster)
+class ReadTimeout(Timeout):
+    pass
+
+
+# Why: replicas did not acknowledge a write within write_request_timeout (a slow cluster)
+class WriteTimeout(Timeout):
+    pass
+
+
+# Why: the parent of the replica failures below, as in the driver
+class CoordinationFailure(RequestExecutionException):
+    pass
+
+
+# Why kept: a replica failed a read; defined so copied `except ReadFailure` code does not raise NameError
+class ReadFailure(CoordinationFailure):
+    pass
+
+
+# Why kept: a replica failed a write; same reason as ReadFailure
+class WriteFailure(CoordinationFailure):
+    pass
+
+
+# Why: the parent of the "your query is wrong" errors, which are never worth a retry
+class RequestValidationException(DriverException):
+    pass
+
+
+# Why: a query outside CQL or outside the subset, or a value of the wrong type for its column
+class InvalidRequest(RequestValidationException):
+    pass
+
+
+# Why kept: the simulated cluster has no users, so it is never raised; defined for copied code
+class Unauthorized(RequestValidationException):
+    pass
+
+
+# Why: the parent of AlreadyExists, as in the driver
+class ConfigurationException(RequestValidationException):
+    pass
+
+
+# Why: a CREATE TABLE for a table the .cql file already made
+class AlreadyExists(ConfigurationException):
+    pass
+
+
+# Why kept: the driver's own request timeout; the cluster's shorter timeouts fire first here, as in production
+class OperationTimedOut(DriverException):
+    pass
+
+
+class NoHostAvailable(Exception):
+    """cassandra.cluster.NoHostAvailable: no node could be reached. `errors` maps each host to its error."""
+
+    # Why errors: the driver puts the per-host reason there, and readers log it.
+    def __init__(self, message, errors):
+        super().__init__(message, errors)
+        self.errors = errors
+
+
+# ---- object storage: botocore's S3 client (24-FORMATS.md section 6.4) -------------------------------------------
+
+# Why modelled subclasses of ClientError: boto3's S3 client models these two codes, so `except s3.exceptions.NoSuchKey`
+# and `except ClientError` with `e.response["Error"]["Code"] == "NoSuchKey"` both work, as at work. PreconditionFailed
+# and ConditionalRequestConflict are not modelled by boto3 and stay plain ClientErrors.
+class NoSuchKey(ClientError):
+    pass
+
+
+# Why: a `blob("name")` whose bucket no object-storage part declares answers this at its first call
+class NoSuchBucket(ClientError):
+    pass
+
+
+# ---- queue and pub/sub: botocore's SQS and SNS clients (24-FORMATS.md sections 8.4 and 9.4) -----------------------
+
+# Why its own class: botocore raises it when the endpoint refuses the connection (a killed queue or topic part); the
+# service never answered, so there is no error code (24 8.4 "The queue part is down").
+class EndpointConnectionError(BotoCoreError):
+    # Why endpoint_url: botocore's message names the URL it could not reach.
+    def __init__(self, endpoint_url):
+        super().__init__(f'Could not connect to the endpoint URL: "{endpoint_url}"')
+        self.endpoint_url = endpoint_url
+
+
+# Why modelled subclasses of ClientError: boto3's SQS client models these codes, so `except sqs.exceptions.OverLimit`
+# and `except ClientError` with a code check both work (24 8.4). Codes the SQS model leaves plain (InvalidParameterValue,
+# MissingParameter, UnsupportedOperation) are raised as plain ClientErrors.
+class QueueDoesNotExist(ClientError):
+    pass
+
+
+# Why: a receipt handle that this queue never issued (a typo, another queue's handle)
+class ReceiptHandleIsInvalid(ClientError):
+    pass
+
+
+# Why: change_message_visibility on a message whose visibility already ran out
+class MessageNotInflight(ClientError):
+    pass
+
+
+# Why: too many messages received and not deleted (the in-flight cap), on a short-poll receive
+class OverLimit(ClientError):
+    pass
+
+
+# Why: a body with characters SQS does not accept (control characters other than tab, newline, return)
+class InvalidMessageContents(ClientError):
+    pass
+
+
+# Why the SNS codes as modelled classes: boto3's SNS client models them (24 9.4), and readers catch them by name.
+class NotFoundException(ClientError):
+    pass
+
+
+# Why: a publish SNS refuses (empty or too long message, FIFO parameters on a standard topic or missing on a FIFO one)
+class InvalidParameterException(ClientError):
+    pass
+
+
+# Why: a message attribute SNS refuses (bad DataType, empty value)
+class InvalidParameterValueException(ClientError):
+    pass
+
+
+# ---- event stream: kafka-python (24-FORMATS.md section 10.4) ------------------------------------------------------
+
+class KafkaError(RuntimeError):
+    """kafka.errors.KafkaError: the base of every client error. `retriable` says whether a retry may succeed.
+
+    Why RuntimeError: kafka-python's base class derives from it, so `except RuntimeError` in copied code still works.
+    """
+
+    retriable = False
+    invalid_metadata = False
+
+
+# Why kept although kafka-python marks retriability with an attribute: 24 section 10.4 lists it from the source read,
+# and code that catches it must find it; the retriable errors below derive from it.
+class RetriableError(KafkaError):
+    retriable = True
+
+
+# Why: send(...).get() or a commit that did not finish in time, and a send to a topic whose metadata never came
+class KafkaTimeoutError(RetriableError):
+    pass
+
+
+# Why: the broker could not be reached
+class KafkaConnectionError(RetriableError):
+    invalid_metadata = True
+
+
+# Why: a commit after the group gave this member's partitions to another member (a rebalance)
+class CommitFailedError(KafkaError):
+    pass
+
+
+# Why: a partition with no committed offset and an auto_offset_reset that is neither earliest nor latest
+class NoOffsetForPartitionError(KafkaError):
+    pass
+
+
+# Why: a call the consumer's state does not allow (position or seek on a partition it is not assigned)
+class IllegalStateError(KafkaError):
+    pass
+
+
+# Why: a consumer or producer setting the client refuses at construction
+class KafkaConfigurationError(KafkaError):
+    pass
+
+
+# Why: a record bigger than the stream's limit; kafka-python raises it from send() before anything is sent
+class MessageSizeTooLargeError(KafkaError):
+    errno = 10
+
+
+# Why: kafka-python raises it when no broker can be reached at all; here `stream(...)` with no event stream on the canvas
+class NoBrokersAvailable(KafkaError):
+    pass
+
+
+# ---- search engine: opensearch-py (24-FORMATS.md section 7.4) ------------------------------------------------------
+
+class OpenSearchException(Exception):
+    """opensearchpy.exceptions.OpenSearchException: the base of every client error."""
+
+
+# Why its own class: opensearch-py raises it at set-up for a client that cannot work; here `search("x")` with no search
+# engine or index called x on the canvas, so the wiring mistake surfaces on the reader's own line.
+class ImproperlyConfigured(Exception):
+    pass
+
+
+# Why: the body could not be turned into JSON (a set, an object); the client refuses it before sending, as the real one
+class SerializationError(OpenSearchException):
+    pass
+
+
+class TransportError(OpenSearchException):
+    """opensearchpy.exceptions.TransportError: an HTTP error answer. args are (status_code, error, info).
+
+    Why the real three-argument shape and __str__: readers check `e.status_code == 404` and `e.error`, and log str(e),
+    which opensearch-py builds from the status, the error type and the root cause's reason.
+    """
+
+    # Why properties over args: opensearch-py stores the three values in args and reads them back this way.
+    @property
+    def status_code(self):
+        return self.args[0]
+
+    @property
+    def error(self):
+        return self.args[1]
+
+    @property
+    def info(self):
+        return self.args[2] if len(self.args) > 2 else None
+
+    def __str__(self):
+        cause = ""
+        info = self.info
+        if isinstance(info, dict) and isinstance(info.get("error"), dict):
+            root = (info["error"].get("root_cause") or [{}])[0]
+            cause = repr(root.get("reason")) if root.get("reason") is not None else ""
+        return "%s(%s)" % (type(self).__name__, ", ".join(x for x in (str(self.status_code), repr(self.error), cause) if x))
+
+
+class SearchConnectionError(TransportError):
+    """opensearchpy.exceptions.ConnectionError: the cluster could not be reached (a killed search part).
+
+    Why exported as `OpenSearchConnectionError`: the katta door is one namespace and `ConnectionError` is already
+    redis-py's; the class still prints as ConnectionError, and `except TransportError` catches it as in opensearch-py.
+    """
+
+    # Why opensearch-py's own text: "ConnectionError(<reason>) caused by: <cause>".
+    def __str__(self):
+        return "ConnectionError(%s) caused by: %s" % (self.error, self.info)
+
+
+SearchConnectionError.__name__ = SearchConnectionError.__qualname__ = "ConnectionError"
+
+
+class SearchConnectionTimeout(SearchConnectionError):
+    """opensearchpy.exceptions.ConnectionTimeout: no answer within the client's timeout (a slow search part).
+
+    Why exported as `OpenSearchConnectionTimeout`: `ConnectionTimeout` is already psycopg's name at the katta door.
+    """
+
+    # Why opensearch-py's own text: "ConnectionTimeout caused by - <cause>".
+    def __str__(self):
+        return "ConnectionTimeout caused by - %s" % (self.info,)
+
+
+SearchConnectionTimeout.__name__ = SearchConnectionTimeout.__qualname__ = "ConnectionTimeout"
+
+
+# Why the three status classes: opensearch-py maps 404, 409 and 400 to them, and readers catch them by name.
+class NotFoundError(TransportError):
+    pass
+
+
+# Why: 409, a version conflict or `op_type="create"` on an id that exists
+class ConflictError(TransportError):
+    pass
+
+
+# Why: 400, a query or a document the engine refuses
+class RequestError(TransportError):
+    pass
+
+
+# Why a table of export names: three classes print under a library's own name but are exported under another, because
+# the katta door is one namespace shared by every library (psycopg, redis-py and opensearch-py share some names).
+_EXPORTED_AS = {RedisDataError: "RedisDataError", SearchConnectionError: "OpenSearchConnectionError",
+                SearchConnectionTimeout: "OpenSearchConnectionTimeout"}
+
 # Why one table of the public names: `sandbox/rules.py` builds PUBLIC_NAMES from it and the katta facade copies the
 # classes from it, so a class added here is importable and nothing else is.
-PUBLIC_ERRORS = {cls.__name__ if cls is not RedisDataError else "RedisDataError": cls for cls in (
+PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
     Error, InterfaceError, DatabaseError, DataError, IntegrityError, ProgrammingError, OperationalError,
     InternalError, NotSupportedError, UniqueViolation, NotNullViolation, CheckViolation, ForeignKeyViolation,
     UndefinedTable, UndefinedColumn, AmbiguousColumn, UndefinedFunction, DatatypeMismatch, _PgSyntaxError,
     DivisionByZero, StringDataRightTruncation, NumericValueOutOfRange, InvalidTextRepresentation, FeatureNotSupported,
     QueryCanceled, AdminShutdown, ConnectionTimeout,
-    RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError)}
+    RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError,
+    BotoCoreError, ReadTimeoutError, ParamValidationError, ClientError, ConditionalCheckFailedException, ResourceNotFoundException,
+    PyMongoError, ConnectionFailure, AutoReconnect, NetworkTimeout, ServerSelectionTimeoutError, ConfigurationError,
+    InvalidOperation, OperationFailure, WriteError, DuplicateKeyError, BulkWriteError, ExecutionTimeout, BSONError,
+    InvalidDocument, InvalidId, DocumentTooLarge,
+    DriverException, RequestExecutionException, Unavailable, Timeout, ReadTimeout, WriteTimeout, CoordinationFailure,
+    ReadFailure, WriteFailure, RequestValidationException, InvalidRequest, Unauthorized, ConfigurationException,
+    AlreadyExists, OperationTimedOut, NoHostAvailable,
+    NoSuchKey, NoSuchBucket,
+    OpenSearchException, ImproperlyConfigured, SerializationError, TransportError, SearchConnectionError,
+    SearchConnectionTimeout, NotFoundError, ConflictError, RequestError,
+    EndpointConnectionError, QueueDoesNotExist, ReceiptHandleIsInvalid, MessageNotInflight, OverLimit,
+    InvalidMessageContents, NotFoundException, InvalidParameterException, InvalidParameterValueException,
+    KafkaError, RetriableError, KafkaTimeoutError, KafkaConnectionError, CommitFailedError, NoOffsetForPartitionError,
+    IllegalStateError, KafkaConfigurationError, MessageSizeTooLargeError, NoBrokersAvailable)}
 
 # Why exported under these names for the rest of the runtime: the SQL simulator raises the psycopg syntax error
 # without a name clash against Python's own.

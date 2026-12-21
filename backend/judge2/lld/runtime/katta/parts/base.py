@@ -16,6 +16,22 @@ class PartConfigError(Exception):
         self.line = line
 
 
+def config_line(lines, *path):
+    """The line of `path` in the reader's YAML file, or of its nearest parent that has one (1 when none is known).
+
+    Why: the host parses the YAML (Python reads no files) and sends the data plus a map of dotted paths to lines
+    (workspace.js); a part that refuses a setting must still say where it is, so the deepest known prefix is used.
+    """
+    lines = lines or {}
+    keys = [str(p) for p in path]
+    while keys:
+        line = lines.get(".".join(keys))
+        if line is not None:
+            return line
+        keys.pop()
+    return 1
+
+
 class Request:
     """One operation sent to a part: what the reader's client asked for, already checked on the client side."""
 
@@ -123,4 +139,84 @@ class Stateful:
 
     def snapshot(self):
         """The part's whole data as plain JSON-able values (for checks and the result screen)."""
+        raise NotImplementedError
+
+
+class Linked:
+    """A part whose file names other parts (a dead-letter queue, a subscription's target), resolved once the world
+    has built every part.
+
+    Why a second phase: a file may name a part declared later on the canvas, so names can only be checked after all
+    parts exist; a bad name is a PartConfigError at its own line, reported like any other file mistake. Later phases
+    also require an arrow on the canvas for each such name (the wiring check); this phase checks only that it exists.
+    """
+
+    def link(self, links):
+        """Resolve the names in this part's file through `links` (a PartLinks); raise PartConfigError on a bad one."""
+        raise NotImplementedError
+
+
+class PartLinks:
+    """What `Linked.link` may look up: the other parts by name or by kind, never the world itself.
+
+    Why not the World: linking must not run requests, move the clock or reach the sandbox (the PartEnv rule).
+    """
+
+    __slots__ = ("_parts",)
+
+    # Why a reference to the dict (not a copy): the world never changes its parts after building them.
+    def __init__(self, parts):
+        self._parts = parts
+
+    # Why None for a missing name: the caller names the file and line of the bad reference in its own error.
+    def part(self, name):
+        return self._parts.get(name)
+
+    # Why canvas order: resolution that walks several parts must give the same answer on every run.
+    def parts_of_kind(self, kind):
+        return [(name, part) for name, part in self._parts.items() if part.kind == kind]
+
+
+class WorkSource:
+    """A messaging part that holds work for consumers (a queue's messages, a stream's records, a topic's pushes).
+
+    Why a world-facing listing: a test step "deliver queued messages" (21 section 7.3) and the consumer runtime of
+    phase L4c part 2 must know what is deliverable now without calling the reader's client or recording a hop.
+    """
+
+    def deliverable_work(self):
+        """Plain JSON-able rows describing what a consumer could receive now (and when the next item is due)."""
+        raise NotImplementedError
+
+
+class Duplicating:
+    """A queue that can deliver every message twice: the generic test L-G07 (23 section 7.1, "Duplicate message").
+
+    Why a switch on the part (set by tests through `World.perform`, never by the reader): at-least-once delivery means
+    a correct consumer must tolerate a second copy, and only a forced copy of EVERY message proves it does.
+    """
+
+    duplicate_delivery = False
+
+    # Why a bool check: a typo such as on="yes" must not silently leave the switch off.
+    def deliver_twice(self, on=True):
+        if type(on) is not bool:
+            raise ValueError("deliver_twice: on must be true or false")
+        self.duplicate_delivery = on
+        return on
+
+
+class PushSource:
+    """A part that pushes messages to compute parts (a pub/sub topic's function subscriptions).
+
+    Why the world drains them (not the part calling the function): a part never runs reader code; the world's
+    consumer runtime (L4c part 2) takes due deliveries and invokes the target, recording its own hops.
+    """
+
+    def pending_push_deliveries(self, target=None):
+        """Every delivery not yet taken (due or not), oldest first, optionally only those for `target`."""
+        raise NotImplementedError
+
+    def take_push_deliveries(self, target=None):
+        """Remove and return the deliveries due now, oldest first, optionally only those for `target`."""
         raise NotImplementedError
