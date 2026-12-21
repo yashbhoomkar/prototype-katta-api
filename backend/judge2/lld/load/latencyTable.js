@@ -31,6 +31,15 @@ const CQL_WRITE_TIMEOUT_MS = 2000
 // Why 10 s (search): opensearch-py's default `timeout=10` per request, which readers rarely change.
 const SEARCH_TIMEOUT_MS = 10000
 const REFUSED_MS = 1
+// Why 256 KiB (queue and pub/sub): 24-FORMATS.md part B Decision 3, the lowest message limit the main clouds all pass
+// (capacity.yaml keeps SQS's own 1 MiB for reference). Why 1 MiB (event stream): Decision 8, Event Hubs Standard.
+// These are judge rules, not capacity, so they are named here beside the clients' own settings.
+const MESSAGE_MAX_BYTES = 256 * 1024
+const STREAM_RECORD_MAX_BYTES = 1024 * 1024
+// Why 60 s and 30 s (event stream): kafka-python's max_block_ms (how long send() waits for a topic's metadata) and
+// request_timeout_ms (how long any request to the cluster waits), both its defaults.
+const KAFKA_MAX_BLOCK_MS = 60000
+const KAFKA_REQUEST_TIMEOUT_MS = 30000
 
 // Reads one numeric leaf (`value`) from the parsed document; throws with the path when it is missing, because a typo
 // in this file would otherwise silently give a part zero latency.
@@ -92,6 +101,38 @@ function latencyTableFrom(data) {
       timeout_ms: SEARCH_TIMEOUT_MS,
       refused_ms: REFUSED_MS,
     },
+    // Why the API limits (batch size, long-poll maximum, in-flight cap, default visibility, retention cap) come from
+    // capacity.yaml too: they are published numbers with sources there, and the simulator must enforce the same ones.
+    // The client is botocore, so its read timeout is the same as the key-value store's.
+    queue: {
+      send_ms: leaf(data, 'queue', 'latency', 'send_typical_ms'),
+      receive_ms: leaf(data, 'queue', 'latency', 'receive_typical_ms'),
+      long_poll_max_s: leaf(data, 'queue', 'latency', 'long_poll_wait_max_s'),
+      in_flight_max: leaf(data, 'queue', 'concurrency', 'in_flight_max'),
+      receive_batch_max: leaf(data, 'queue', 'concurrency', 'receive_batch_max'),
+      visibility_default_s: leaf(data, 'queue', 'concurrency', 'visibility_timeout_default_s'),
+      retention_max_s: leaf(data, 'queue', 'limits', 'retention_max_s'),
+      message_max_bytes: MESSAGE_MAX_BYTES,
+      timeout_ms: KV_READ_TIMEOUT_MS,
+      refused_ms: REFUSED_MS,
+    },
+    // Why delivery_ms: a queue subscriber sees a published message after this delay, on the simulated clock.
+    pubsub: {
+      publish_ms: leaf(data, 'pubsub', 'latency', 'publish_call_ms'),
+      delivery_ms: leaf(data, 'pubsub', 'latency', 'publish_to_delivery_ms'),
+      message_max_bytes: MESSAGE_MAX_BYTES,
+      timeout_ms: KV_READ_TIMEOUT_MS,
+      refused_ms: REFUSED_MS,
+    },
+    // Why propagation_ms: a consumer sees a record this long after its append (a poll right after a send finds none).
+    'event-stream': {
+      append_ms: leaf(data, 'event-stream', 'latency', 'append_call_ms'),
+      fetch_ms: leaf(data, 'event-stream', 'latency', 'fetch_call_ms'),
+      propagation_ms: leaf(data, 'event-stream', 'latency', 'propagation_ms'),
+      record_max_bytes: STREAM_RECORD_MAX_BYTES,
+      max_block_ms: KAFKA_MAX_BLOCK_MS,
+      request_timeout_ms: KAFKA_REQUEST_TIMEOUT_MS,
+    },
   }
 }
 
@@ -105,5 +146,5 @@ function loadLatencyTable() {
 module.exports = {
   loadLatencyTable, latencyTableFrom, SQL_STATEMENT_TIMEOUT_MS, CACHE_SOCKET_TIMEOUT_MS, KV_READ_TIMEOUT_MS,
   DOCS_SOCKET_TIMEOUT_MS, DOCS_SERVER_SELECTION_TIMEOUT_MS, CQL_READ_TIMEOUT_MS, CQL_WRITE_TIMEOUT_MS, SEARCH_TIMEOUT_MS,
-  REFUSED_MS,
+  REFUSED_MS, MESSAGE_MAX_BYTES, STREAM_RECORD_MAX_BYTES, KAFKA_MAX_BLOCK_MS, KAFKA_REQUEST_TIMEOUT_MS,
 }

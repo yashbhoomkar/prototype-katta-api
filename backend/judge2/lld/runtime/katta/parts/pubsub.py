@@ -1,0 +1,456 @@
+"""The pub/sub simulator: SNS's Publish in the boto3 client shape, fanning out to queues and functions
+(24-FORMATS.md section 9, Decisions 5 and 6).
+
+A publish copies the message to every subscription whose filter matches. A queue subscription is a send into that
+queue part (the raw body, never an SNS envelope: Decision 6), visible there after the publish-to-delivery time from
+capacity.yaml. A function subscription is a push: it is recorded as a pending delivery that the world's consumer
+runtime (L4c part 2) takes and runs; this part never runs reader code.
+
+The file is `<name>.yaml` (24 section 9.5):
+    topics:
+      order_events:
+        type: standard                      # standard | fifo
+        subscriptions:
+          - to: email_q                     # a queue, or a function on the canvas
+            filter: {kind: [paid, shipped]} # string attributes: one value or one of a list
+            dead_letter: {queue: events_dlq}  # optional: where failed pushes go (used by the consumer runtime)
+          - to: audit_q
+"""
+
+import hashlib
+import re
+import uuid
+from collections import deque
+
+from ..errors import (ClientError, EndpointConnectionError, InvalidParameterException, InvalidParameterValueException,
+                      ReadTimeoutError)
+from .base import Failable, Linked, Part, PartConfigError, PushSource, Stateful, WorkSource, config_line, ms_to_us
+from .queue import find_queues
+from .queue_schema import DEDUP_WINDOW_MS
+from .registry import register
+
+# Why only these two fields: boto3 adds a random RequestId; it would break "same seed, same trace".
+_OK_META = {"HTTPStatusCode": 200, "RetryAttempts": 0}
+_ENDPOINT = "https://sns.us-east-1.amazonaws.com/"
+# Why an ARN of a fixed account: boto3 code passes TopicArn, and SNS's event shapes carry it; the account is not real.
+TOPIC_ARN_PREFIX = "arn:aws:sns:us-east-1:000000000000:"
+# Why SNS's topic-name rule (1 to 256 letters, digits, '-' and '_', '.fifo' allowed at the end): refused at load.
+_TOPIC_NAME = re.compile(r"^(?=.{1,256}$)[A-Za-z0-9_-]+(\.fifo)?$")
+_TOPIC_FIELDS = frozenset({"type", "subscriptions"})
+_SUB_FIELDS = frozenset({"to", "filter", "dead_letter"})
+# Why 5 keys: SNS's limit on attribute names in one filter policy; a longer policy would be refused by the service.
+_FILTER_KEYS_MAX = 5
+# Why 10: SNS refuses more message attributes than this (and raw delivery to SQS carries at most 10, [S135]).
+_ATTRIBUTES_MAX = 10
+# Why SNS's Subject rule: at most 100 printable ASCII characters, no line breaks.
+_SUBJECT = re.compile(r"^[\x20-\x7e]{1,100}$")
+_ID_CHARS = re.compile(r"^[!-~]{1,128}$")
+_SEQ_BASE = 10 ** 19
+
+
+# Why: boto3 adds ResponseMetadata to every reply
+def _ok(body):
+    out = dict(body)
+    out["ResponseMetadata"] = dict(_OK_META)
+    return out
+
+
+def _error(cls, code, message, op="Publish"):
+    """SNS's error as botocore raises it (24 9.4): the modelled ClientError subclass with SNS's code and wording."""
+    return cls({"Error": {"Code": code, "Message": message, "Type": "Sender"},
+                "ResponseMetadata": {"HTTPStatusCode": 404 if code == "NotFound" else 400}}, op)
+
+
+# Why: SNS prefixes every InvalidParameter message with "Invalid parameter: "
+def _invalid(message):
+    return _error(InvalidParameterException, "InvalidParameter", f"Invalid parameter: {message}")
+
+
+# Why: SNS's ParameterValueInvalid code for a bad message attribute
+def _invalid_value(message):
+    return _error(InvalidParameterValueException, "ParameterValueInvalid", message)
+
+
+class Subscription:
+    """One subscription: its target name and filter from the file; the resolved target after linking."""
+
+    __slots__ = ("index", "to", "policy", "dlq_name", "to_line", "dlq_line", "queue", "push_target", "dlq")
+
+    # Why the lines are kept: a bad target is only known at link time and must still name its line.
+    def __init__(self, index, to, policy, dlq_name, to_line, dlq_line):
+        self.index = index
+        self.to = to
+        self.policy = policy           # None (everything) or {attribute: frozenset of allowed string values}
+        self.dlq_name = dlq_name
+        self.to_line = to_line
+        self.dlq_line = dlq_line
+        self.queue = None              # (queue part, QueueState) for a queue subscription
+        self.push_target = None        # the part name for a push subscription
+        self.dlq = None
+
+    def matches(self, attributes):
+        """SNS's attribute filter: every key of the policy must be a String attribute with one of its values [S132].
+        Why only String: a policy of strings never matches a Number or Binary attribute on SNS."""
+        if self.policy is None:
+            return True
+        for key, allowed in self.policy.items():
+            attr = attributes.get(key)
+            if attr is None or attr.get("DataType") != "String" or attr.get("StringValue") not in allowed:
+                return False
+        return True
+
+
+class Topic:
+    """One topic: type, subscriptions, and the FIFO state (deduplication window and sequence numbers)."""
+
+    __slots__ = ("name", "fifo", "subs", "dedup", "dedup_times", "next_seq", "published")
+
+    # Why every field is set here: the publish path reads them and never re-checks the file
+    def __init__(self, name, fifo, subs):
+        self.name = name
+        self.fifo = fifo
+        self.subs = subs
+        self.dedup = {}
+        self.dedup_times = deque()
+        self.next_seq = 0
+        self.published = 0
+
+
+def _policy(value, tname, lines, at):
+    """A filter map checked at its line: the subset of 24 9.2 (exact match and one-of-a-list on strings)."""
+    if not isinstance(value, dict) or not value:
+        raise PartConfigError(f"topic {tname!r}: a filter maps attribute names to a value or a list of values",
+                              config_line(lines, *at))
+    if len(value) > _FILTER_KEYS_MAX:
+        raise PartConfigError(f"topic {tname!r}: a filter may name at most {_FILTER_KEYS_MAX} attributes",
+                              config_line(lines, *at))
+    out = {}
+    for key, allowed in value.items():
+        values = allowed if isinstance(allowed, list) else [allowed]
+        if not values or not all(type(v) is str for v in values):
+            # Why refused with the names (24 9.2 "Refused first"): a number, a range or an operator map is valid SNS
+            # but outside the subset, and silently matching nothing would hide the mistake.
+            raise PartConfigError(f"topic {tname!r}: filter {key!r} must be a text value or a list of text values; "
+                                  "numeric matches, ranges, prefix, anything-but and body filters are not available yet",
+                                  config_line(lines, *at, key))
+        out[str(key)] = frozenset(values)
+    return out
+
+
+# Why: each subscription is checked at its own line; targets are resolved later, at link time
+def _subscriptions(value, tname, lines, at):
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise PartConfigError(f"topic {tname!r}: subscriptions must be a list", config_line(lines, *at))
+    subs = []
+    for i, sub in enumerate(value):
+        sat = at + (i,)
+        if not isinstance(sub, dict):
+            raise PartConfigError(f"topic {tname!r}: each subscription is {{to, filter, dead_letter}}",
+                                  config_line(lines, *sat))
+        unknown = sorted(set(sub) - _SUB_FIELDS)
+        if unknown:
+            raise PartConfigError(f"topic {tname!r}: unknown subscription setting {unknown[0]!r}; known: dead_letter, "
+                                  "filter, to", config_line(lines, *sat, unknown[0]))
+        to = sub.get("to")
+        if not isinstance(to, str) or not to:
+            raise PartConfigError(f"topic {tname!r}: a subscription needs `to:` naming a queue or a function",
+                                  config_line(lines, *sat, "to"))
+        policy = None if sub.get("filter") is None else _policy(sub["filter"], tname, lines, sat + ("filter",))
+        dlq_name, dlq_line = None, None
+        dl = sub.get("dead_letter")
+        if dl is not None:
+            dlq_line = config_line(lines, *sat, "dead_letter")
+            if not isinstance(dl, dict) or set(dl) != {"queue"} or not isinstance(dl["queue"], str):
+                raise PartConfigError(f"topic {tname!r}: dead_letter must be {{queue: <a queue name>}}", dlq_line)
+            dlq_name = dl["queue"]
+            dlq_line = config_line(lines, *sat, "dead_letter", "queue")
+        subs.append(Subscription(i, to, policy, dlq_name, config_line(lines, *sat, "to"), dlq_line))
+    return subs
+
+
+def parse_topics(config, lines, part_name):
+    """The topics of `<name>.yaml`; with none declared, one standard topic named after the part with no
+    subscriptions (24 9.5's default)."""
+    if config is None or (isinstance(config, dict) and config.get("topics") is None and not set(config) - {"topics"}):
+        return {part_name: Topic(part_name, False, [])}
+    if not isinstance(config, dict) or set(config) - {"topics"}:
+        extra = sorted(set(config) - {"topics"}) if isinstance(config, dict) else None
+        raise PartConfigError(f"unknown setting {extra[0]!r}; the pub/sub file holds `topics:`" if extra
+                              else "the pub/sub file must be a mapping with `topics:`",
+                              config_line(lines, *(extra[:1] if extra else [])))
+    topics = config["topics"]
+    if not isinstance(topics, dict) or not topics:
+        raise PartConfigError("`topics` must map topic names to their settings", config_line(lines, "topics"))
+    out = {}
+    for tname, t in topics.items():
+        at = ("topics", tname)
+        if not isinstance(tname, str) or not _TOPIC_NAME.match(tname):
+            raise PartConfigError(f"topic name {tname!r} must be 1 to 256 letters, digits, '-' or '_'",
+                                  config_line(lines, *at))
+        t = t if t is not None else {}
+        if not isinstance(t, dict):
+            raise PartConfigError(f"topic {tname!r} must be a mapping (type, subscriptions)", config_line(lines, *at))
+        unknown = sorted(set(t) - _TOPIC_FIELDS)
+        if unknown:
+            raise PartConfigError(f"topic {tname!r}: unknown setting {unknown[0]!r}; known: subscriptions, type",
+                                  config_line(lines, *at, unknown[0]))
+        kind = t.get("type", "standard")
+        if kind not in ("standard", "fifo"):
+            raise PartConfigError(f"topic {tname!r}: type must be standard or fifo", config_line(lines, *at, "type"))
+        out[tname] = Topic(tname, kind == "fifo", _subscriptions(t.get("subscriptions"), tname, lines,
+                                                                  at + ("subscriptions",)))
+    return out
+
+
+def _one_queue(queue_parts, name, what, line):
+    """The single queue called `name`, or a refusal at `line`."""
+    found = find_queues(queue_parts, name)
+    if len(found) > 1:
+        raise PartConfigError(f"{what}: queue {name!r} is declared in two queue parts; rename one", line)
+    return found[0] if found else None
+
+
+# Why: one simulated SNS endpoint holding the topics of its file; Failable (kill, restart, slow), Stateful (flush,
+#   snapshot), Linked (subscription targets), WorkSource and PushSource (the pushes waiting for the consumer runtime)
+@register("pubsub")
+class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
+    # Why everything is checked here: a broken file stops the world with its line before any request runs.
+    def __init__(self, name, spec, env):
+        self.name = name
+        self._clock = env.clock
+        lat = env.latency
+        self._publish_us = ms_to_us(lat["publish_ms"], "publish_ms")
+        self._delivery_ms = lat["delivery_ms"]
+        self._timeout_ms = lat["timeout_ms"]
+        self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
+        self._max_bytes = lat["message_max_bytes"]
+        self.topics = parse_topics(spec.get("config"), spec.get("lines"), name)
+        self._rng = env.rand.stream(f"pubsub:{name}")
+        self._push = deque()   # pending push deliveries, in publish order
+        self._stats = {"publishes": 0, "queue_deliveries": 0, "push_deliveries": 0, "filtered_out": 0,
+                       "deduplicated": 0, "errors": 0}
+
+    # ---- linking --------------------------------------------------------------------------------------------------
+    def link(self, links):
+        """Resolve each subscription: a queue by name first, else a part that takes pushes (a function).
+
+        Why queues first: 24 9.2 makes a worker read through a queue, so a name that is a queue is always the queue.
+        Why `accepts_push` on the target's class: this part must not name compute kinds; the function simulator
+        (part 2) declares that it takes pushes, and nothing else does.
+        """
+        queue_parts = links.parts_of_kind("queue")
+        for topic in self.topics.values():
+            for sub in topic.subs:
+                what = f"topic {topic.name!r}, subscription to {sub.to!r}"
+                target = _one_queue(queue_parts, sub.to, what, sub.to_line)
+                if target is not None:
+                    if target[1].s.fifo != topic.fifo:
+                        # Why refused (24 9.2): a FIFO topic delivers to FIFO queues only, and a standard topic cannot
+                        # keep a FIFO queue's group order.
+                        raise PartConfigError(f"{what}: a {'fifo' if topic.fifo else 'standard'} topic can only "
+                                              f"deliver to a {'fifo' if topic.fifo else 'standard'} queue",
+                                              sub.to_line)
+                    sub.queue = target
+                else:
+                    part = links.part(sub.to)
+                    if part is None or not getattr(part, "accepts_push", False):
+                        raise PartConfigError(f"{what}: no queue or function called {sub.to!r} on the canvas",
+                                              sub.to_line)
+                    sub.push_target = sub.to
+                if sub.dlq_name is not None:
+                    dlq = _one_queue(queue_parts, sub.dlq_name, what, sub.dlq_line)
+                    if dlq is None:
+                        raise PartConfigError(f"{what}: dead-letter queue {sub.dlq_name!r} is not declared in any "
+                                              "queue file", sub.dlq_line)
+                    if dlq[1].s.fifo != topic.fifo:
+                        raise PartConfigError(f"{what}: the dead-letter queue must be "
+                                              f"{'fifo' if topic.fifo else 'standard'} like the topic", sub.dlq_line)
+                    sub.dlq = dlq
+
+    # ---- the Part contract ------------------------------------------------------------------------------------
+    def handle(self, request, ctx):
+        op = request.op
+        ctx.operation = op
+        if op != "Publish":
+            raise ValueError(f"the pub/sub part has no operation {op!r}")
+        if self.down:
+            ctx.latency_us = self._refused_us
+            self._stats["errors"] += 1
+            raise EndpointConnectionError(_ENDPOINT)
+        params = request.kwargs
+        topic = self.topics[params["TopicName"]]   # the client resolved the name
+        total_us = self._publish_us + self.extra_latency_ms * 1000
+        if total_us > self._timeout_ms * 1000:
+            ctx.latency_us = self._timeout_ms * 1000
+            self._stats["errors"] += 1
+            raise ReadTimeoutError(_ENDPOINT)
+        ctx.latency_us = total_us
+        try:
+            return self._publish(topic, params, ctx)
+        except ClientError:
+            self._stats["errors"] += 1
+            raise
+
+    # Why per topic: the meter prices fan-out by how many copies each publish made.
+    def stats(self):
+        return {**self._stats, "published": {t.name: t.published for t in self.topics.values()},
+                "pending_push": len(self._push)}
+
+    # ---- publish ------------------------------------------------------------------------------------------------
+    def _check(self, topic, params):
+        """SNS's service checks in its own wording (24 9.4), before anything is delivered."""
+        message = params["Message"]
+        if not message:
+            raise _invalid("Empty message")
+        attrs = params.get("MessageAttributes") or {}
+        if len(attrs) > _ATTRIBUTES_MAX:
+            raise _invalid_value(f"Number of message attributes [{len(attrs)}] exceeds the allowed maximum "
+                                 f"[{_ATTRIBUTES_MAX}].")
+        size = len(message.encode("utf-8"))
+        for aname, attr in attrs.items():
+            dtype = attr.get("DataType", "")
+            if dtype.split(".")[0] not in ("String", "Number", "Binary"):
+                raise _invalid_value(f"The message attribute '{aname}' has an invalid message attribute type, the set "
+                                     "of supported type prefixes is Binary, Number, and String.")
+            value = attr.get("BinaryValue") if dtype.startswith("Binary") else attr.get("StringValue")
+            if value is None or value in ("", b""):
+                raise _invalid_value(f"The message attribute '{aname}' must contain non-empty message attribute "
+                                     "value for message attribute type '" + dtype.split(".")[0] + "'.")
+            if dtype.startswith("Number"):
+                try:
+                    float(value)
+                except ValueError:
+                    raise _invalid_value(f"Could not cast message attribute '{aname}' value to number.") from None
+            # Why attributes count toward the size: SNS's 256 KiB limit covers the message and its attributes.
+            size += len(aname.encode("utf-8")) + len(dtype) + len(value if isinstance(value, bytes)
+                                                                  else str(value).encode("utf-8"))
+        if size > self._max_bytes:
+            # Why the judge's 256 KiB (24 Decision 3), with SNS's own refusal text.
+            raise _invalid("Message too long")
+        subject = params.get("Subject")
+        if subject is not None and not _SUBJECT.match(subject):
+            raise _invalid("Subject")
+        group, dedup_id = params.get("MessageGroupId"), params.get("MessageDeduplicationId")
+        if topic.fifo:
+            if group is None:
+                raise _invalid("The MessageGroupId parameter is required for FIFO topics")
+            if dedup_id is None:
+                # Why required: 24 9.5 gives FIFO topics no content-based deduplication setting, so every FIFO publish
+                # names its deduplication id, as SNS asks when the topic has none.
+                raise _invalid("The topic should either have ContentBasedDeduplication enabled or "
+                               "MessageDeduplicationId provided explicitly")
+            for pname, value in (("MessageGroupId", group), ("MessageDeduplicationId", dedup_id)):
+                if not _ID_CHARS.match(value):
+                    raise _invalid(f"{pname} Reason: it must be 1 to 128 letters, digits or punctuation")
+        elif group is not None or dedup_id is not None:
+            pname = "MessageGroupId" if group is not None else "MessageDeduplicationId"
+            raise _invalid(f"{pname} Reason: The request includes {pname} parameter that is not valid for this topic "
+                           "type")
+        return message, attrs, size
+
+    # Why: one publish = checks, FIFO deduplication, then one copy per matching subscription
+    def _publish(self, topic, params, ctx):
+        now = self._clock.now_ms
+        message, attrs, size = self._check(topic, params)
+        group, dedup_id = params.get("MessageGroupId"), params.get("MessageDeduplicationId")
+        times = topic.dedup_times
+        while times and times[0][0] <= now:
+            _, did = times.popleft()
+            if did in topic.dedup and topic.dedup[did][0] <= now:
+                del topic.dedup[did]
+        if topic.fifo and dedup_id in topic.dedup:
+            # Why the first publish's ids and no delivery: SNS FIFO deduplicates inside 5 minutes, like SQS FIFO.
+            _, mid, seq = topic.dedup[dedup_id]
+            self._stats["deduplicated"] += 1
+            ctx.detail = {"topic": topic.name, "deduplicated": True, "message_id": mid}
+            return _ok({"MessageId": mid, "SequenceNumber": seq})
+        # Why a seeded uuid: SNS's MessageId is a uuid; drawn from this part's stream it repeats per seed.
+        message_id = str(uuid.UUID(int=self._rng.getrandbits(128), version=4))
+        seq = None
+        if topic.fifo:
+            topic.next_seq += 1
+            seq = "%020d" % (_SEQ_BASE + topic.next_seq)
+            topic.dedup[dedup_id] = (now + DEDUP_WINDOW_MS, message_id, seq)
+            times.append((now + DEDUP_WINDOW_MS, dedup_id))
+        topic.published += 1
+        self._stats["publishes"] += 1
+        delivered, pushed, skipped = [], [], 0
+        md5 = hashlib.md5(message.encode("utf-8")).hexdigest()
+        for sub in topic.subs:
+            if not sub.matches(attrs):
+                skipped += 1
+                continue
+            if sub.queue is not None:
+                # Why stored even when the queue part is killed: SNS keeps retrying an SQS subscriber until it answers,
+                # so the message is there once the queue is back; the publisher never sees a subscriber's outage
+                # (24 9.4). Retry timing is not simulated (unverified how long SNS retries an SQS endpoint).
+                qpart, qstate = sub.queue
+                qpart._process(qstate, now)
+                # Why the raw body and no attributes (24 Decision 6): the queue subset has no message attributes, so
+                # the subscriber gets exactly the published text; the delivery time is capacity.yaml's.
+                qpart.store_message(qstate, message, now, self._delivery_ms + qstate.s.delay_ms,
+                                    group if topic.fifo else None, dedup_id if topic.fifo else None, md5)
+                delivered.append(qstate.s.name)
+            else:
+                self._push.append({
+                    "target": sub.push_target, "topic": topic.name, "topic_arn": TOPIC_ARN_PREFIX + topic.name,
+                    "subscription": sub.index, "message_id": message_id, "message": message,
+                    "subject": params.get("Subject"), "attributes": {k: dict(v) for k, v in attrs.items()},
+                    "timestamp_ms": self._clock.epoch_ms, "due_ms": now + self._delivery_ms,
+                    "group_id": group, "sequence_number": seq,
+                    "dead_letter": None if sub.dlq is None else sub.dlq[1].s.name})
+                pushed.append(sub.push_target)
+        self._stats["queue_deliveries"] += len(delivered)
+        self._stats["push_deliveries"] += len(pushed)
+        self._stats["filtered_out"] += skipped
+        ctx.detail = {"topic": topic.name, "message_id": message_id, "bytes": size, "queues": delivered,
+                      "pushes": pushed, "filtered_out": skipped}
+        out = {"MessageId": message_id}
+        if seq is not None:
+            out["SequenceNumber"] = seq
+        return _ok(out)
+
+    # ---- PushSource and WorkSource ------------------------------------------------------------------------------
+    def pending_push_deliveries(self, target=None):
+        return [dict(d) for d in self._push if target is None or d["target"] == target]
+
+    def take_push_deliveries(self, target=None):
+        """Remove and return the due pushes (for `target`, or all), keeping the rest in order.
+
+        Why a rebuild: this runs once per world step, not per request, and keeps publish order for both lists.
+        """
+        now = self._clock.now_ms
+        taken, kept = [], deque()
+        for d in self._push:
+            (taken if d["due_ms"] <= now and (target is None or d["target"] == target) else kept).append(d)
+        self._push = kept
+        return taken
+
+    def deliverable_work(self):
+        """Per push target: how many pushes are due now, how many wait, and when the next one is due."""
+        now = self._clock.now_ms
+        rows = {}
+        for d in self._push:
+            row = rows.setdefault(d["target"], {"target": d["target"], "due": 0, "pending": 0, "next_due_ms": None})
+            row["pending"] += 1
+            if d["due_ms"] <= now:
+                row["due"] += 1
+            elif row["next_due_ms"] is None or d["due_ms"] < row["next_due_ms"]:
+                row["next_due_ms"] = d["due_ms"]
+        return list(rows.values())
+
+    # ---- Stateful ---------------------------------------------------------------------------------------------
+    def flush(self):
+        """Drop pending pushes and FIFO deduplication windows; topics and subscriptions stay."""
+        self._push.clear()
+        for t in self.topics.values():
+            t.dedup.clear()
+            t.dedup_times.clear()
+
+    # Why: tests assert what was published and what waits to be pushed
+    def snapshot(self):
+        return {"topics": {t.name: {"type": "fifo" if t.fifo else "standard", "published": t.published,
+                                    "subscriptions": [s.to for s in t.subs]} for t in self.topics.values()},
+                "pending_push": self.pending_push_deliveries()}
