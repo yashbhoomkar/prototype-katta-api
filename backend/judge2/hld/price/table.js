@@ -1,5 +1,5 @@
 'use strict'
-// Why this file exists: prices/aws.yaml is typed by hand from public pages, so a typo (a misspelt `bill`, a price in the wrong
+// Why this file exists: prices/<cloud>.yaml (aws, azure) is typed by hand from public pages, so a typo (a misspelt `bill`, a price in the wrong
 // field, a row with no source) must stop the judge at load, not show a wrong "$ / month" to a reader. It turns the parsed file
 // into a frozen PriceTable and checks the promises the plan makes (22 section 10, H9b): every row carries its source URL and the
 // date it was read, a table-level date, and every kind the judge knows has a row. A price may be null only with a note saying why.
@@ -15,8 +15,12 @@ const BILLS = ['unit_hour', 'part_hour', 'part_month', 'ops', 'gb_month', 'not_c
 const COPIES = ['units', 'once']
 // Why a full ISO date: the meter shows when each price was read, and a later reader re-reads the page after that date
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-// Why https and a host check: the source is shown to the reader as a link, so it must be one; only the cloud's own pricing pages are sources
-const SOURCE_RE = /^https:\/\/aws\.amazon\.com\/[A-Za-z0-9._~\-/]+$/
+// Why https and a host check: the source is shown to the reader as a link, so it must be one; only the cloud's own pricing pages are sources.
+// Why a closed list of clouds: one table per cloud (22 section 10, H9b), and each cloud's rows may only cite that cloud's own pages
+const SOURCE_HOSTS = Object.freeze({ aws: 'aws.amazon.com', azure: 'azure.microsoft.com', gcp: 'cloud.google.com' })
+const CLOUDS = Object.freeze(Object.keys(SOURCE_HOSTS))
+const PATH_RE = /^[A-Za-z0-9._~\-/]+$/
+const isSource = (url, host) => typeof url === 'string' && url.startsWith(`https://${host}/`) && PATH_RE.test(url.slice(`https://${host}/`.length))
 // Why lower snake case: line ids are keys in the result's breakdown and in tests, so one spelling rule keeps them easy to match
 const ID_RE = /^[a-z][a-z0-9_]*$/
 // Why closed key lists (row, line, top level): a misspelt key (`usd ` or `per_op`) would otherwise be ignored silently and price
@@ -80,6 +84,9 @@ function buildPriceTable(doc, requiredKinds = []) {
   for (const key of Object.keys(doc)) if (!TOP_KEYS.has(key)) problems.add(key, `is not a known field (expected ${[...TOP_KEYS].join(', ')})`)
   if (doc.version !== 1) problems.add('version', `expected 1, got ${JSON.stringify(doc.version)}`)
   for (const f of ['cloud', 'region', 'region_name', 'basis', 'currency']) if (!isText(doc[f])) problems.add(f, 'is required text')
+  if (isText(doc.cloud) && !CLOUDS.includes(doc.cloud)) problems.add('cloud', `expected one of ${CLOUDS.join(', ')}`)
+  // Why a host even for a bad cloud: every row is still checked, so one run of the loader names every problem
+  const host = Object.hasOwn(SOURCE_HOSTS, doc.cloud) ? SOURCE_HOSTS[doc.cloud] : SOURCE_HOSTS.aws
   // Why exactly "estimate": the plan says the meter is labelled so, and the label travels with the numbers
   if (doc.label !== 'estimate') problems.add('label', 'expected "estimate"')
   if (!isText(doc.read_on) || !DATE_RE.test(doc.read_on)) problems.add('read_on', 'expected the date the table was read, as YYYY-MM-DD in quotes')
@@ -100,7 +107,7 @@ function buildPriceTable(doc, requiredKinds = []) {
     else canvasKinds[raw.canvas_kind] = id
     // service is null only for a row that is not billed (a client) or cannot be priced (an external service)
     if (raw.service !== null && !isText(raw.service)) problems.add(`${where}.service`, 'expected the service name, or null when no service is billed')
-    if (!isText(raw.source) || !SOURCE_RE.test(raw.source)) problems.add(`${where}.source`, 'expected the public https://aws.amazon.com/... page the prices were read from')
+    if (!isText(raw.source) || !isSource(raw.source, host)) problems.add(`${where}.source`, `expected the public https://${host}/... page the prices were read from`)
     if (!isText(raw.read_on) || !DATE_RE.test(raw.read_on)) problems.add(`${where}.read_on`, 'expected the date the page was read, as YYYY-MM-DD in quotes')
     if (!isText(raw.note)) problems.add(`${where}.note`, 'is required: say what was read, and why when a price is missing')
     if (raw.free !== undefined && raw.free !== true) problems.add(`${where}.free`, 'expected true or leave it out')
@@ -140,4 +147,4 @@ function buildPriceTable(doc, requiredKinds = []) {
   })
 }
 
-module.exports = { buildPriceTable, BILLS }
+module.exports = { buildPriceTable, BILLS, CLOUDS }
