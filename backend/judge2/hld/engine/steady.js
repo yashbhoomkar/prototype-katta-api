@@ -220,6 +220,29 @@ function waitMs(group, endpoint, sc) {
   return hotCounts ? Math.max(group.waitMs, group.hotWaitMs) : group.waitMs
 }
 
+// Why a function of its own: the timeline engine (H5) sums an endpoint's p99 along its path at every step, and it must do so
+// the same way the steady engine does, so the rule lives once. `own` maps a part to its own time on the endpoint (ms).
+// The p99 of the endpoint is its slowest route: parts in a row add up, parts side by side (three server groups behind one
+// balancer) do not, because a request goes to one of them. So: the longest chain of front parts to a serving part (the
+// paths come in order, sources first), then everything that serving part calls, one after the other; the slowest serving part
+// sets the figure. Behind a CDN this is the miss route, the one the slowest 1 % take.
+function slowestRouteMs(path, own) {
+  const incoming = new Map()
+  for (const e of path.edges) (incoming.get(e.to) ?? incoming.set(e.to, []).get(e.to)).push(e.from)
+  const dist = new Map()
+  for (const n of path.nodes) {
+    let before = 0
+    for (const from of incoming.get(n.part) ?? []) before = Math.max(before, dist.get(from) ?? 0)
+    dist.set(n.part, n.as === 'client' ? 0 : before + (own.get(n.part) ?? 0))
+  }
+  let p99 = 0
+  for (const sv of path.serving) {
+    const below = sv.calls.reduce((sum, c) => sum + (own.get(c.part) ?? 0), 0)
+    p99 = Math.max(p99, dist.get(sv.part) + below)
+  }
+  return p99
+}
+
 // Why this is the public steady entry point: one call gives everything a test needs (the plan's EngineReport for a steady load).
 // Pure: the same input gives a deep-equal, frozen report. Latency model: see queueing.js. An endpoint's p99 is the SUM of the
 // p99 of the parts along its slowest route (see the comment where it is summed), each row costing the hop, the part's unloaded
@@ -256,24 +279,9 @@ function runSteady(input, scenario) {
       }
     }
 
-    // The p99 of the endpoint is its slowest route: parts in a row add up, parts side by side (three server groups behind one
-    // balancer) do not, because a request goes to one of them. So: the longest chain of front parts to a serving part (the
-    // paths come in order, sources first), then everything that serving part calls, one after the other; the slowest serving part
-    // sets the figure. Behind a CDN this is the miss route, the one the slowest 1 % take.
+    // The p99 of the endpoint is its slowest route (see slowestRouteMs)
     const path = pathByEp.get(ep.key)
-    const incoming = new Map()
-    for (const e of path.edges) (incoming.get(e.to) ?? incoming.set(e.to, []).get(e.to)).push(e.from)
-    const dist = new Map()
-    for (const n of path.nodes) {
-      let before = 0
-      for (const from of incoming.get(n.part) ?? []) before = Math.max(before, dist.get(from) ?? 0)
-      dist.set(n.part, n.as === 'client' ? 0 : before + (own.get(n.part) ?? 0))
-    }
-    let p99 = 0
-    for (const sv of path.serving) {
-      const below = sv.calls.reduce((sum, c) => sum + (own.get(c.part) ?? 0), 0)
-      p99 = Math.max(p99, dist.get(sv.part) + below)
-    }
+    const p99 = slowestRouteMs(path, own)
 
     const rate = load.rateOf.get(ep.key)
     // an endpoint no part serves has no route at all: every request fails (the shape rules report why, in phase H6)
@@ -335,4 +343,4 @@ function runSteady(input, scenario) {
   return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled })
 }
 
-module.exports = { analyseLoad, runSteady, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
+module.exports = { analyseLoad, runSteady, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
