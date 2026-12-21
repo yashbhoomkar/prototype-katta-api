@@ -20,12 +20,13 @@ from .clients.pubsub import make_topic_client
 from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
 from .clients.http import Timeout as _HttpTimeout, make_http_client
 from .http_errors import make_httpx_namespace
+from .parts.dns import DnsPart
 from .parts.front import HttpPart, Network, Scriptable
 from .parts.http_types import (ConnectionClosed, ConnectRefused, HTTPException, HttpRequest, JSONResponse, NameNotFound,
                                NoAnswer, RedirectResponse, Response, error_response)
 from .frontdoor.api import APIRouter, BaseModel, Field
 from .frontdoor.door import FrontDoor
-from .frontdoor.handlers import CodeLoader, attach_function, attach_server, attach_worker, check_entry
+from .frontdoor.handlers import INSTANCE_KEY, CodeLoader, attach_function, attach_server, attach_worker, check_entry
 from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
@@ -81,9 +82,14 @@ class _BuildHolder:
         self.memory, self.generation, self.index = {}, 0, 0
 
 
-# Why the import at load: see _BuildHolder; the instance is thrown away, environments import on their own.
+# Why the import at load: see _BuildHolder; the instance is thrown away, environments import on their own. Why its
+# table is forgotten too (code review of PR 167): no copy runs it, so the race runner must not snapshot it.
 def _attach_function(part, loader):
-    check_entry(loader, _BuildHolder(), "handler", "handler(event, context)")
+    holder = _BuildHolder()
+    try:
+        check_entry(loader, holder, "handler", "handler(event, context)")
+    finally:
+        loader.world.forget_reader_table((part.name, holder.index))
     attach_function(part, loader)
 
 
@@ -177,8 +183,9 @@ class World:
         # two concurrent requests do at work; None outside a race.
         self.copy_pin = None
         # Why every copy's module table is kept (L6 part 2): the race runner snapshots the memory of each copy, not
-        # only of the sandbox's own table.
-        self._reader_tables = []
+        # only of the sandbox's own table. Why by (part, copy index), each with its holder (code review of PR 167): a
+        # restarted copy's new import replaces its old one, so the map holds one table per copy and never grows.
+        self._reader_tables = {}
         # Why a set (L6 part 2): the timeline runs only parts whose handler file was loaded; a function without its
         # file has nothing to run, so its pushes and messages wait.
         self._coded = set()
@@ -302,17 +309,29 @@ class World:
                 self.part_errors.append({"file": file, "line": getattr(err, "line", 1), "column": 0, "rule": "handler",
                                          "message": getattr(err, "message", str(err))})
 
-    def load_reader_module(self, module):
-        """A fresh import of the reader's `module` for one copy: (its module table, the module). ReaderError on a
-        failure. Why on the world: the import's import-time part calls must go through this world's parts."""
+    def load_reader_module(self, module, key, holder):
+        """A fresh import of the reader's `module` for the copy `holder` (kept under `key`, (part, copy index)):
+        (its module table, the module). ReaderError on a failure. Why on the world: the import's import-time part
+        calls must go through this world's parts."""
         table = {}
-        self._reader_tables.append(table)
-        return table, self.sandbox.load_into(table, module)
+        loaded = self.sandbox.load_into(table, module)
+        self._reader_tables[key] = (holder, table)
+        return table, loaded
+
+    # Why: a throw-away import (the function's build check) is no copy's memory
+    def forget_reader_table(self, key):
+        self._reader_tables.pop(key, None)
 
     def reader_table_modules(self):
-        """Every module of every copy's own table (servers, workers, function environments), for the race runner's
-        memory snapshot. Why a list of modules: the snapshot walks them as roots, like the sandbox's own modules."""
-        return [m for table in self._reader_tables for m in table.values()]
+        """Every module of every LIVE copy's own table (servers, workers, function environments), for the race
+        runner's memory snapshot. Why a list of modules: the snapshot walks them as roots, like the sandbox's own
+        modules. Why only a table its copy still runs: a restarted copy's old import is garbage, not memory."""
+        out = []
+        for holder, table in self._reader_tables.values():
+            inst = holder.memory.get(INSTANCE_KEY)
+            if inst is not None and inst.table is table and inst.generation == holder.generation:
+                out.extend(table.values())
+        return out
 
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):
@@ -373,10 +392,28 @@ class World:
             return
         self.frontdoor = FrontDoor(spec, self)
         for line, entry, route in self.frontdoor.entries():
-            if entry not in self._parts:
+            problem = self._entry_problem(entry)
+            if problem is not None:
                 self.part_errors.append({"file": "main.py", "line": line, "column": 0, "rule": "frontdoor",
-                                         "message": f"{route.method} {route.path} enters at {entry!r}, which is not a "
-                                                    "part on the canvas"})
+                                         "message": f"{route.method} {route.path} enters at {entry!r}, {problem}"})
+
+    def _entry_problem(self, entry):
+        """Why a caller's arrow cannot end at `entry`, or None. Why at build (code review of PR 167): enter_part
+        sends HTTP to the entry, or to the part a DNS zone answers with; anything else must be the reader's wiring
+        error with main.py's line, not a crash or a vague 503 on the first request."""
+        part = self._parts.get(entry)
+        if part is None:
+            return "which is not a part on the canvas"
+        if isinstance(part, HttpPart):
+            return None
+        if not isinstance(part, DnsPart):
+            return f"a {part.kind}: a caller's arrow goes to a part that answers HTTP, or to a DNS zone"
+        for target in part.answer_targets():
+            got = self._parts.get(target)
+            if not isinstance(got, HttpPart):
+                what = "no part on the canvas" if got is None else f"a {got.kind}"
+                return f"and {entry!r} answers with {target!r}, {what}: a DNS answer must be a part that answers HTTP"
+        return None
 
     def enter_part(self, entry, host, caller, method, path, query, headers, body, client_ip):
         """`enter(...)` of main.py: the caller's connection to the part its arrow points to, and what came back.
@@ -392,7 +429,8 @@ class World:
                 entry = answer["target"]
             req = HttpRequest(method, path, query, headers, body, client_ip=client_ip)
             return self.live_call(entry, "HTTP", (req,), {"timeout_ms": None})
-        except (ConnectRefused, NameNotFound, KeyError):
+        except (ConnectRefused, NameNotFound):
+            # Why no KeyError here: every entry and DNS answer was checked when the world was built (_entry_problem)
             return error_response(503, "service_unavailable")
         except ConnectionClosed:
             return error_response(502, "bad_gateway")

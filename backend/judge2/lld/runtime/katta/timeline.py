@@ -89,7 +89,9 @@ class Timeline:
         self._push_sources = []      # pub/sub part names, canvas order
         self._workers = []           # worker parts, canvas order
         self._mappings = []          # (function, queue client, batch size, queue part): event source mappings
-        self._targets = {}           # scheduler target name -> ("invoke" | "queue" | "topic", name)
+        # Why keyed by (name, field) (code review of PR 167): a target and a dead letter may share a name (a function
+        # and a queue both called `jobs`) and resolve differently, so one cache by name alone mixed them up.
+        self._targets = {}           # (name, "target" | "dead_letter") -> ("invoke" | "queue" | "topic", name)
         self._pushes = []            # [due_ms, seq, delivery, attempt]: pushes waiting to run (first or a retry)
         self._seq = 0
         self._count = 0              # deliveries recorded so far (the `d<n>` ids)
@@ -175,14 +177,17 @@ class Timeline:
         the reader's mistake in the scheduler's file and must name its line, not fail at the first fire."""
         for schedule, target, dead_letter in part.targets():
             for field, name in (("target", target), ("dead_letter", dead_letter)):
-                if name is None or name in self._targets:
+                if name is None:
                     continue
-                found = self._resolve_target(name, field == "dead_letter")
+                key = (name, field)
+                found = self._targets.get(key)
+                if found is None:
+                    found = self._resolve_target(name, field == "dead_letter")
                 if found is None:
                     want = "a queue" if field == "dead_letter" else "a function, queue or topic"
                     raise PartConfigError(f"schedule {schedule!r}: {field} {name!r} is not {want} on the canvas",
                                           config_line(spec.get("lines"), "schedules", schedule, field))
-                self._targets[name] = found
+                self._targets[key] = found
 
     def _resolve_target(self, name, queue_only):
         """("invoke" | "queue" | "topic", name) for a scheduler target. Why this order: a part with that name is meant
@@ -273,13 +278,13 @@ class Timeline:
         source = world.part(scheduler)
         if item["kind"] == "dead_letter":
             with self._delivery((scheduler, source.copy, f"dead letter {item['schedule']}")) as trace:
-                ok, error = self._send_to(("queue", self._targets[item["target"]][1]), item["payload"])
+                ok, error = self._send_to(self._targets[(item["target"], "dead_letter")], item["payload"])
                 trace.response = {"outcome": "ok" if ok else "error", "fire_id": item["fire_id"], "error": error}
             self._stats["dead_letters_sent"] += ok
             return
         self._stats["fires"] += 1
         with self._delivery((scheduler, source.copy, f"fire {item['schedule']}")) as trace:
-            ok, error = self._send_to(self._targets[item["target"]], item["payload"], item)
+            ok, error = self._send_to(self._targets[(item["target"], "target")], item["payload"], item)
             result = source.report_result(item["fire_id"], ok, error)
             trace.response = {"outcome": "ok" if ok else "error", "fire_id": item["fire_id"],
                               "duplicate": item["duplicate"], "scheduler": result, "error": error}
@@ -325,22 +330,34 @@ class Timeline:
 
     def _run_push(self, entry):
         """One attempt of one push. Why a throttle or a down function waits (not an attempt): Lambda keeps an
-        asynchronous event queued while it cannot start a run; only a run that fails uses up a retry."""
+        asynchronous event queued while it cannot start a run; only a run that fails uses up a retry.
+
+        Why can_run is asked first (code review of PR 167): a push waiting for a down or full function is no attempt,
+        so it makes no call, records no delivery trace and is not counted; it is looked at again next step.
+        """
         _, seq, d, attempt = entry
         world, target = self._world, d["target"]
-        if not world.has_code(target):
-            self._pushes.append(entry)   # Why kept: no handler file yet; the push waits as for a down function
+        fn = world.part(target)
+        if not world.has_code(target) or not fn.can_run():
+            # Why kept: no handler file yet, or the function cannot start a run; the push waits for it
+            entry[0] = self._clock.now_ms + STEP_MS
+            self._pushes.append(entry)
             return
-        self._stats["pushes"] += 1
-        with self._delivery(None) as trace:
+        scope = self._delivery(None)
+        with scope as trace:
             res = world.live_call(target, "PUSH", (d,), {})
             outcome = res["outcome"]
             trace.response = {"outcome": outcome, "attempt": attempt, "message_id": d["message_id"],
                               "error": res.get("error")}
             if outcome in ("throttled", "unavailable"):
+                # Why still handled: a function may refuse after can_run said yes (its own cap); that refusal is no
+                # attempt either, so its trace is dropped and it is not counted.
+                scope.discard = True
                 entry[0] = self._clock.now_ms + STEP_MS
                 self._pushes.append(entry)
-            elif outcome != "ok":
+                return
+            self._stats["pushes"] += 1
+            if outcome != "ok":
                 if attempt <= len(PUSH_RETRY_WAITS_MS):
                     self._stats["push_retries"] += 1
                     self._pushes.append([self._clock.now_ms + PUSH_RETRY_WAITS_MS[attempt - 1], seq, d, attempt + 1])
@@ -392,12 +409,14 @@ class Timeline:
 class _DeliveryScope:
     """Opens a Trace for one delivery on the world and keeps it when something was recorded."""
 
-    __slots__ = ("_tl", "_root", "_trace", "_hop", "_saved")
+    __slots__ = ("_tl", "_root", "_trace", "_hop", "_saved", "discard")
 
-    # Why the root is kept until entry: the hop must start when the delivery starts, not when the scope is made
+    # Why the root is kept until entry: the hop must start when the delivery starts, not when the scope is made.
+    # Why `discard`: the caller may learn inside the scope that what it recorded was no attempt (_run_push).
     def __init__(self, timeline, root):
         self._tl = timeline
         self._root = root
+        self.discard = False
 
     # Why the world's own begin/end: hops and printed lines must reach this trace and nothing else's
     def __enter__(self):
@@ -415,7 +434,8 @@ class _DeliveryScope:
         if self._hop is not None:
             self._hop.__exit__(exc_type, exc, tb)
         world.end_delivery(self._trace, self._saved)
-        # Why a delivery with no hop is dropped: an idle worker step or a poll that found nothing did no work.
-        if self._trace.hops and exc_type is None:
+        # Why a delivery with no hop is dropped: an idle worker step or a poll that found nothing did no work; one
+        # marked `discard` was a refusal, not an attempt (_run_push).
+        if self._trace.hops and exc_type is None and not self.discard:
             self._tl._keep(self._trace)
         return False

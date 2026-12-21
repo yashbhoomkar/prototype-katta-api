@@ -322,3 +322,136 @@ test('functions and workers: handler(event, context) per environment; a worker w
   const w = await run({ files: { 'mailer.py': 'X = 1\n' }, parts: [{ name: 'mailer', kind: 'worker' }], calls: [] })
   assert.match(w.violations[0].message, /mailer\.py has no function on_message\(msg\)/)
 })
+
+// ---- PR #167 review findings ----------------------------------------------------------------------------------------
+
+// A one-endpoint description of its own for the handler-level checks below (test data, not a problem).
+const THING = [{ title: 'Make a thing', method: 'POST', path: '/things', called_by: ['app'], request: {}, response: { status: 201 } }]
+const thingWorld = (code, calls = []) => run({
+  files: { 'thing_server.py': code },
+  parts: [{ name: 'thing_server', kind: 'server' }],
+  frontdoor: { endpoints: THING, callers: { app: 'thing_server' } },
+  calls,
+})
+
+// Why: review finding 1, `from __future__ import annotations` makes every hint text; a nested model's field naming
+// another model must resolve with the module's names (once, at load), so the body check, the reader's own
+// `Model(...)` and model_dump work on a request instead of failing with a 500.
+test('future annotations: a nested BaseModel body, Model(...) and model_dump work on a request', async () => {
+  const code = `from __future__ import annotations
+from katta import APIRouter, BaseModel
+router = APIRouter()
+
+
+class Tag(BaseModel):
+    label: str
+
+
+class Thing(BaseModel):
+    name: str
+    tag: Tag
+    note: str | None = None
+
+
+@router.post("/things", status_code=201)
+def make(body: Thing):
+    again = Thing(name=body.name, tag=Tag(label=body.tag.label.upper()))
+    return again.model_dump()
+`
+  const r = await thingWorld(code, [send('POST', '/things', { body: { name: 'a', tag: { label: 'x' } } }),
+    send('POST', '/things', { body: { name: 'a', tag: { label: 3 } } })])
+  assert.strictEqual(r.ok, true, JSON.stringify(r.violations))
+  const [made, bad] = r.traces.map((t) => t.response)
+  assert.deepStrictEqual([made.status_code, made.body], [201, { name: 'a', tag: { label: 'X' }, note: null }])
+  assert.deepStrictEqual([bad.status_code, bad.body.detail[0].loc], [422, ['body', 'tag', 'label']])
+})
+
+// Why: review finding 3, a text hint Python itself cannot build (`int[str]`) must be a reported part error naming the
+// hint at the handler's line, never a TypeError out of the world's build.
+test('future annotations: an unbuildable text hint is a part error naming the hint', async () => {
+  for (const hint of ['int[str]', 'None[int]', 'List[int, str]', 'Optional[int, str]']) {
+    const code = `from __future__ import annotations\nfrom katta import APIRouter\nrouter = APIRouter()\n\n@router.post("/things", status_code=201)\ndef make(q: ${hint}):\n    return {}\n`
+    const r = await thingWorld(code)
+    assert.strictEqual(r.ok, false, hint)
+    assert.strictEqual(r.violations[0].line, 5, hint)
+    assert.ok(r.violations[0].message.includes(`'${hint}'`), r.violations[0].message)
+  }
+})
+
+// Why: review finding 2 (security), a parameter's default_factory is the reader's code: it must run inside the
+// request's guard like the handler, so its error is a ReaderError with the reader's line in the trace.
+test('a default_factory runs as the reader\'s code: its error names its own line', async () => {
+  const code = `from katta import APIRouter, Field
+router = APIRouter()
+
+
+def first_page():
+    return {}["no page"]
+
+
+@router.post("/things", status_code=201)
+def make(page: int = Field(default_factory=first_page)):
+    return {"page": page}
+`
+  const r = await thingWorld(code, [send('POST', '/things')])
+  assert.strictEqual(r.ok, true, JSON.stringify(r.violations))
+  assert.strictEqual(r.traces[0].response.status_code, 500)
+  assert.deepStrictEqual(r.traces[0].error, { kind: 'KeyError', message: "'no page'", file: 'thing_server.py', line: 6 })
+})
+
+// Why: review finding 4, a caller's arrow must end at a part that answers HTTP or at a DNS zone, and a zone that
+// answers with a part that does not answer HTTP is the same mistake; both are found when the world is built.
+test('front door: an entry that is no HTTP part, or a DNS answer naming one, is a frontdoor part error', async () => {
+  const mq = yamlPart('queue', 'mq', 'queues:\n  jobs: {}\n')
+  const r = await run({ files: { 'link_server.py': 'from katta import APIRouter\nrouter = APIRouter()\n' },
+    parts: [{ name: 'link_server', kind: 'server' }, mq], frontdoor: { ...FRONTDOOR, callers: { customer: 'mq', marketing: 'link_server' } }, calls: [] })
+  assert.strictEqual(r.ok, false)
+  assert.deepStrictEqual([r.violations[0].file, r.violations[0].rule], ['main.py', 'frontdoor'])
+  assert.match(r.violations[0].message, /enters at 'mq', a queue/)
+  const dns = yamlPart('dns', 'dns', 'dns:\n  zone: example.test\n  records:\n    - { name: api, type: ALIAS, target: mq }\n')
+  const r2 = await run({ files: { 'link_server.py': 'from katta import APIRouter\nrouter = APIRouter()\n' },
+    parts: [{ name: 'link_server', kind: 'server' }, mq, dns], frontdoor: { ...FRONTDOOR, callers: { customer: { enter: 'dns', host: 'api' }, marketing: 'link_server' } }, calls: [] })
+  assert.strictEqual(r2.ok, false)
+  assert.match(r2.violations[0].message, /'dns' answers with 'mq', a queue/)
+})
+
+// Why: review finding 7, the race runner snapshots every copy's module table; only live copies' tables may be kept,
+// or the list grows with every restart (and holds the throw-away import of a function's file).
+test('reader tables: only live copies are kept, through restarts and the function build import', async () => {
+  const rt = await getPythonRuntime()
+  const out = rt.evalTrusted(`
+import json
+from katta.world import World
+latency = json.loads(${JSON.stringify(JSON.stringify(LATENCY))})
+files = {"srv.py": "from katta import APIRouter\\nrouter = APIRouter()\\n\\n@router.get('/x')\\ndef x():\\n    return {}\\n",
+         "fn.py": "def handler(event, context):\\n    return {}\\n",
+         "app.py": "from katta import http\\ndef hit():\\n    return http('srv').get('/x').status_code\\n"}
+w = World(1, files, parts=[{"name": "srv", "kind": "server", "file": "srv.py"},
+                           {"name": "fn", "kind": "function", "file": "fn.py"}], latency=latency)
+start = len(w.reader_table_modules())
+codes = []
+for _ in range(3):
+    w.perform("srv", "restart", {"copy": 1})
+    codes += [w.request("app", "hit").response, w.request("app", "hit").response]
+[w.part_errors, start, len(w.reader_table_modules()), codes]
+`)
+  assert.deepStrictEqual(out[0], [])
+  // Why 2: the server's two copies; the function has no environment yet (its build import was thrown away)
+  assert.deepStrictEqual([out[1], out[2]], [2, 2])
+  assert.deepStrictEqual(out[3], [200, 200, 200, 200, 200, 200])
+})
+
+// Why: review finding 8, the session cap drops the least recently used world: a panel that keeps sending must keep
+// its data while other sessions come and go.
+test('Send a request: the session cap drops the least recently used session', async () => {
+  const runtime = await getPythonRuntime()
+  const d = design('correct/sql-unique-catch')
+  const setup = { seed: 1, ...d, latency: LATENCY, frontdoor: FRONTDOOR, send: { method: 'GET', path: '/links/zz' } }
+  const at = (session) => runtime.sendRequest({ ...setup, session }).rebuilt
+  for (const s of ['lru-1', 'lru-2', 'lru-3', 'lru-4']) assert.strictEqual(at(s), true)
+  assert.strictEqual(at('lru-1'), false)
+  assert.strictEqual(at('lru-5'), true)
+  // Why lru-1 is kept and lru-2 rebuilt: lru-1 was used after lru-2, so lru-2 was the one dropped
+  assert.strictEqual(at('lru-1'), false)
+  assert.strictEqual(at('lru-2'), true)
+})

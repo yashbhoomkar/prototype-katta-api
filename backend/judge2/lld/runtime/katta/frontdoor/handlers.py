@@ -27,7 +27,7 @@ from ..sandbox.errors import ReaderError
 from ..sandbox.guard import checked_response
 from .api import APIRouter, BaseModel, FieldInfo
 from .validate import (REQUIRED, _BAD, FieldSpec, TypeHintError, TypeSpec, check_value, model_fields,
-                       parse_json_body, type_spec, validate_fields, _text_hint)
+                       parse_json_body, resolve_models, type_spec, validate_fields, _text_hint)
 
 # Why a key in the copy's memory: server.py, worker.py and function.py reset `memory` on a restart or cold start,
 # so a module instance kept there dies with its process; the generation is checked too, in case a part keeps memory.
@@ -69,7 +69,8 @@ class CodeLoader:
         """The module instance of a copy (`holder` has `memory`, `generation`, `index`), imported on first use."""
         got = holder.memory.get(INSTANCE_KEY)
         if got is None or got.generation != holder.generation:
-            table, module = self._world.load_reader_module(self.module)
+            table, module = self._world.load_reader_module(self.module, (self.part, holder.index), holder)
+            _resolve_models(table)
             got = ModuleInstance(holder.generation, table, module)
             holder.memory[INSTANCE_KEY] = got
         return got
@@ -77,6 +78,18 @@ class CodeLoader:
     def run(self, instance, holder, thunk, passthrough=()):
         """Run `thunk` (which calls the reader) as code of this copy: its module table, the request's limits."""
         return self._world.run_reader(instance.table, thunk, f"{self.part}:{holder.index}", passthrough)
+
+
+def _resolve_models(table):
+    """Resolve every BaseModel of a fresh import with its module's names (validate.resolve_models), or refuse the file.
+
+    Why a PartConfigError at the class's line: a text hint naming nothing, or one outside the subset, is the reader's
+    mistake in that class, and it must be reported when the world is built, not as a 500 on the first request.
+    """
+    failed = resolve_models(table.values())
+    if failed:
+        klass, err = failed[0]
+        raise PartConfigError(str(err), getattr(klass, "__firstlineno__", 1))
 
 
 # ---- servers ---------------------------------------------------------------------------------------------------------
@@ -293,11 +306,17 @@ def _server_handler(loader, index, limits):
         if binder is None:
             binder = _binder_for(inst.module, loader.file, index)
             inst.binders[index] = binder
-        kwargs, refused = binder.kwargs(request)
-        if refused is not None:
-            return refused
         sub = _SubResponse() if binder.response_arg else None
-        content = loader.run(inst, copy, lambda: binder.invoke(kwargs, sub, limits), passthrough=(HTTPException,))
+
+        # Why the parameters are filled inside the same run as the handler (code review of PR 167, security): a
+        # `Field(default_factory=...)` is the reader's code, so it must run under the request's budget, with this
+        # copy's module table, and its error must be a ReaderError with the reader's line.
+        def call():
+            kwargs, refused = binder.kwargs(request)
+            if refused is not None:
+                return refused
+            return binder.invoke(kwargs, sub, limits)
+        content = loader.run(inst, copy, call, passthrough=(HTTPException,))
         return binder.response(content, sub)
     return handler
 

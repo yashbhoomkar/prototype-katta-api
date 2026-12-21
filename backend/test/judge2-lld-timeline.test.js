@@ -298,3 +298,56 @@ def add_item(body: NewItem):
   assert.strictEqual(strict.ok, true, JSON.stringify(strict))
   assert.ok(strict.schedules.every((s) => s.matches_serial !== null && s.diverged === null))
 })
+
+// ---- PR #167 review findings ----------------------------------------------------------------------------------------
+
+// Why: review finding 5, a schedule's target and another's dead letter may share a name (a function and a queue both
+// called `jobs`); each must resolve as its own field asks, whatever order the schedules come in.
+test('scheduler wiring: a target and a dead letter with one name resolve apart; a dead letter must be a queue', async () => {
+  const fn = 'def handler(event, context=None):\n    print(event["job"])\n'
+  const jobsQueue = 'queues:\n  jobs: {}\n'
+  const sched = schedulerPart('cron', `schedules:
+  first:
+    every: 1 minute
+    target: fn
+    payload: {job: first}
+    dead_letter: jobs
+  second:
+    every: 1 minute
+    target: jobs
+    payload: {job: second}
+`)
+  const r = await run({
+    files: { 'fn.py': fn, 'jobs.py': fn },
+    parts: [queuePart('mq', jobsQueue), sched, { name: 'fn', kind: 'function', file: 'fn.py', trigger: 'schedule' },
+      { name: 'jobs', kind: 'function', file: 'jobs.py', trigger: 'schedule' }],
+    calls: [{ advance_ms: 60_000 }, { actions: [{ part: 'mq', action: 'snapshot' }] }],
+  })
+  assert.strictEqual(r.part_stats.jobs.invocations, 1)
+  assert.deepStrictEqual(r.action_results[0].result.queues.jobs, [])
+  const runtime = await getPythonRuntime()
+  const bad = runtime.runInWorld({
+    seed: 1, latency: LATENCY, files: { 'fn.py': fn }, calls: [],
+    parts: [schedulerPart('cron', 'schedules:\n  a:\n    every: 1 minute\n    target: fn\n  b:\n    every: 1 minute\n    target: fn\n    dead_letter: fn\n'),
+      { name: 'fn', kind: 'function', file: 'fn.py', trigger: 'schedule' }],
+  })
+  assert.strictEqual(bad.ok, false)
+  assert.match(bad.violations[0].message, /schedule 'b': dead_letter 'fn' is not a queue on the canvas/)
+  assert.strictEqual(bad.violations[0].line, 8)
+})
+
+// Why: review finding 6, a push waiting for a down function is not an attempt: no delivery trace, no count, until
+// the function can run again; then one real attempt runs and is recorded.
+test('pub/sub push to a down function waits without traces, then runs once it is back', async () => {
+  const fn = 'def handler(event, context=None):\n    print(event["Records"][0]["Sns"]["Message"])\n'
+  const topics = 'topics:\n  order_events:\n    subscriptions:\n      - to: fn\n'
+  const r = await run({
+    files: { 'fn.py': fn },
+    parts: [topicPart('events', topics), { name: 'fn', kind: 'function', file: 'fn.py', trigger: 'pubsub' }],
+    calls: [{ actions: [{ part: 'fn', action: 'kill' }] }, { module: 'app', function: 'publish', args: ['o-1'] },
+      { advance_ms: 1000 }, { actions: [{ part: 'fn', action: 'restart' }] }, { advance_ms: 200 }],
+  })
+  assert.deepStrictEqual(r.deliveries.map((d) => [d.response.attempt, d.response.outcome, d.logs]), [[1, 'ok', ['o-1']]])
+  assert.ok(r.deliveries[0].start_ms >= 1000, String(r.deliveries[0].start_ms))
+  assert.deepStrictEqual([r.timeline.pushes, r.timeline.pending_pushes], [1, 0])
+})

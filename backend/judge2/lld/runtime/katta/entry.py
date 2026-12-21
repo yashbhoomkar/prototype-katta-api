@@ -83,7 +83,7 @@ def _world(req):
 # "Reset data" (23 section 5), and a world is far cheaper to keep than to rebuild and replay every earlier send.
 _SESSIONS = {}
 # Why a cap: a browser tab opens one panel; a few sessions cover a reload or a second panel without letting a page
-# that invents session ids keep every world alive. The oldest goes first.
+# that invents session ids keep every world alive. The least recently used goes first.
 MAX_SESSIONS = 4
 # Why these keys: a change to any of them is a different system, so the kept world no longer stands for it.
 _SETUP_KEYS = ("seed", "files", "parts", "latency", "frontdoor")
@@ -117,6 +117,10 @@ def send_request(request_json):
         _SESSIONS[sid] = held
         while len(_SESSIONS) > MAX_SESSIONS:
             del _SESSIONS[next(iter(_SESSIONS))]
+    else:
+        # Why moved to the end on a hit (code review of PR 167): the dict's order is then least recently used first,
+        # so the cap drops a session nobody is sending to, not the panel in use that happened to open first.
+        _SESSIONS[sid] = _SESSIONS.pop(sid)
     world = held[1]
     violations = world.part_errors + world.sandbox.check_all()
     main_py = world.frontdoor.spec.text if world.frontdoor is not None else None

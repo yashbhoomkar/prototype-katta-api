@@ -291,33 +291,60 @@ def parse_json_body(raw):
 
 # ---- type hints ----------------------------------------------------------------------------------------------------
 
-def model_fields(model, names=None):
+def model_fields(model, names=None, owners=None):
     """The FieldSpecs of a BaseModel subclass, from its annotations through its bases (cached when it can be).
 
     Why `names`: a module with `from __future__ import annotations` gives text annotations; a name in them (another
-    model) is looked up in the handler's module, which only the loader knows.
+    model) is looked up in the handler's module, which only the loader knows. Why `owners` ({class: its module's
+    names}): a base class from another module reads its text hints with its own module's names (resolve_models).
+    Why the cache once every text hint had names: the request path (validate_model, __init__, model_dump) has no names
+    to give, so it must find the fields resolved at load (code review of PR 167, a nested model's body was a 500).
     """
     cached = model.__dict__.get("__katta_fields__")
     if cached is not None:
         return cached
-    fields, has_text = [], False
+    unresolved = False
     seen = {}
     for klass in reversed(model.__mro__):
         if not getattr(klass, "_katta_model", False) or klass.__dict__.get("_katta_root"):
             continue
+        klass_names = owners.get(klass, names) if owners else names
         for name, hint in _own_annotations(klass).items():
             if name.startswith("_") or typing.get_origin(hint) is typing.ClassVar:
                 continue
-            has_text = has_text or isinstance(hint, str)
+            unresolved = unresolved or (isinstance(hint, str) and klass_names is None)
             default = klass.__dict__.get(name, REQUIRED)
-            spec, default, factory = _field_from(hint, default, f"field {name!r} of {model.__name__}", names)
+            spec, default, factory = _field_from(hint, default, f"field {name!r} of {model.__name__}", klass_names)
             seen[name] = FieldSpec(name, spec, default, factory)
     fields = list(seen.values())
-    if not has_text:
+    if not unresolved:
         # Why set on the class from trusted code: the reader's static check refuses dunder names, so it cannot forge
         # or replace this cache.
         type.__setattr__(model, "__katta_fields__", fields)
     return fields
+
+
+def resolve_models(modules):
+    """Resolve and cache the fields of every BaseModel class the given modules define, each with its own module's names.
+
+    Why at load, once per copy's import: text hints (`from __future__ import annotations`) can only be read with the
+    module's names, which the request path does not have; every model a handler, `Model(...)` or model_dump reaches is
+    then already cached. Returns [(class, TypeHintError)] for the hints that cannot be read, for the loader to report.
+    """
+    owners = {}
+    for module in modules:
+        names = module.__dict__
+        mod_name = names.get("__name__")
+        for value in names.values():
+            if isinstance(value, type) and getattr(value, "_katta_model", False) and value.__module__ == mod_name:
+                owners.setdefault(value, names)
+    failed = []
+    for klass, names in owners.items():
+        try:
+            model_fields(klass, names, owners)
+        except TypeHintError as err:
+            failed.append((klass, err))
+    return failed
 
 
 def _own_annotations(klass):
@@ -374,7 +401,13 @@ def _text_hint(text, names, where):
             args = tuple(ev(a) for a in arg.elts) if isinstance(arg, ast.Tuple) else (ev(arg),)
             return base[args if len(args) > 1 else args[0]]
         raise TypeHintError(f"{where}: the type hint {text!r} is not one the server can check")
-    return ev(node)
+    try:
+        return ev(node)
+    except TypeError as err:
+        # Why caught: Python itself refuses some hints only when they are built (`int[str]`, `None[int]`,
+        # `List[int, str]`, `Optional[int, str]`); that is the reader's mistake, reported as one, never a crash of the
+        # world's build (code review of PR 167).
+        raise TypeHintError(f"{where}: the type hint {text!r} is not valid ({err})") from None
 
 
 def type_spec(hint, where, names=None):
