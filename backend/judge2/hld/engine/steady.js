@@ -1,0 +1,338 @@
+'use strict'
+// Why this file exists: the steady half of the HLD engine (22 section 5, "Steady load"). Given the drawing, the work per request
+// and a Scenario, it answers four questions for each part and endpoint without any clock or randomness:
+//   1. how much is asked of each part (demand = endpoint rate x multiplier x the DeclaredCosts count),
+//   2. how much each part can do (capacity.yaml: value x units, or a shared account/namespace budget, or a per-partition limit),
+//   3. so how busy it is and how much it must drop above 100 %,
+//   4. how long a request takes (a M/M/c queue per part, summed along the endpoint's path plus the hops).
+// It is split in two so the timeline engine (phase H5) can reuse the per-part maths: `analyseLoad` does 1 to 3 and nothing about
+// time; `runSteady` adds 4 and the endpoint figures. It knows no test, no verdict and no kind by name: kinds are rows of ops.js.
+const { deepFreeze } = require('../load/freeze')
+const { capacityOf } = require('../load/capacity')
+const { HIT_RATIO_RE, r12 } = require('../load/problemSpec')
+const { computeCosts } = require('../costs')
+const { opFor, isKeyed } = require('./ops')
+const { TAIL, p99WaitMs } = require('./queueing')
+
+// Why 1 ms: every call between two parts crosses a network inside one Region; low single-digit ms is the usual cost and a
+// round number is easy for a reader to check. Added once per row of DeclaredCosts, because each row is one call.
+const HOP_MS = 1
+// Why a cap on busy: a part with no units left has capacity 0, and demand / 0 has no usable number (it would not survive JSON).
+// 1,000 (100,000 %) is far above any verdict threshold and still a number.
+const BUSY_CAP = 1000
+// Why 30 s: a request to a part with no units left waits for a timeout; 30 s is the longest request timeout in capacity.yaml
+const DOWN_WAIT_MS = 30000
+// Why this separator: part ids may contain `-` and `_` but never a NUL, so (part, op) and (part, limit) keys cannot collide
+const SEP = '\u0000'
+
+// Why checked here and not trusted: a Scenario is built by code (a test kind) and a bad one gives a wrong verdict silently,
+// so a mistake in it must stop the run loudly. RangeError because it is a programming error, not a drawing problem.
+function normalizeScenario(scenario, spec, design) {
+  const s = scenario ?? {}
+  const multiplier = s.multiplier ?? 1
+  if (typeof multiplier !== 'number' || !Number.isFinite(multiplier) || multiplier <= 0) {
+    throw new RangeError(`scenario.multiplier must be a number above 0, got ${JSON.stringify(multiplier)}`)
+  }
+  let hotKey = null
+  if (s.hotKey !== undefined && s.hotKey !== null) {
+    const { endpoint, share } = s.hotKey
+    if (!spec.endpoints.some((e) => e.key === endpoint)) throw new RangeError(`scenario.hotKey.endpoint "${endpoint}" is not an endpoint of the problem`)
+    if (typeof share !== 'number' || !(share > 0) || share > 1) throw new RangeError(`scenario.hotKey.share must be above 0 and at most 1, got ${JSON.stringify(share)}`)
+    hotKey = { endpoint, share }
+  }
+  const removed = {}
+  const ids = new Map(design.parts.map((p) => [p.id, p]))
+  // sorted, so the echo in the report is the same whatever order the caller wrote the keys in
+  for (const id of Object.keys(s.removed ?? {}).sort()) {
+    const n = s.removed[id]
+    if (!ids.has(id) || ids.get(id).route === 'source') throw new RangeError(`scenario.removed names "${id}", which is not a part of the drawing`)
+    if (!Number.isInteger(n) || n < 0) throw new RangeError(`scenario.removed.${id} must be a whole number from 0, got ${JSON.stringify(n)}`)
+    if (n > 0) removed[id] = n
+  }
+  return { multiplier, hotKey, removed }
+}
+
+// Why a copy with every hit ratio at 1: a hot key is, by definition, the key everyone asks for, so after its first request a
+// cache holds it and a CDN answers it. Running the SAME costs step on that spec gives the hot key's own count per request
+// (cache get 1, database read 0, and 0 at the origin behind a CDN) without a second copy of the cost rules. Where the drawing
+// has no cache the costs step already counts the ratio as 0, so the hot key goes to the store: exactly the viral-link failure.
+function certainHitSpec(spec) {
+  return { ...spec, hld: { ...spec.hld, hidden: spec.hld.hidden.map((h) => (HIT_RATIO_RE.test(h.name) ? { ...h, value: 1 } : h)) } }
+}
+
+// Why one function for "how many units are left": removing units (a copy lost, a zone's share lost) is the one thing the
+// Scenario does to capacity, and the timeline engine needs the same answer at every step.
+// A function is the one kind whose units are also capped by the provider: each function has its own ceiling and the account has
+// one (21 section 13, row 31: 250, an estimate). When the functions of a drawing ask for more than the account allows, each gets
+// its share of the account's cap.
+function functionUnits(design, capacity, removed) {
+  const eff = new Map()
+  let total = 0
+  for (const p of design.parts) {
+    if (p.capKind !== 'function') continue
+    const perFunction = capacityOf(capacity, 'function', 'max_environments', p.sizes).total
+    const e = Math.min(Math.max(0, p.units - (removed[p.id] ?? 0)), perFunction)
+    eff.set(p.id, e)
+    total += e
+  }
+  const account = eff.size > 0 ? capacityOf(capacity, 'function', 'account_max_environments', {}).total : 0
+  const scale = total > account ? account / total : 1
+  return new Map([...eff].map(([id, e]) => [id, e * scale]))
+}
+
+// Why this is the heart of the steady engine: it is where demand meets capacity, once per (part, limit). `input` is
+// { spec, design, paths, costs, capacity } (the outputs of load, route and costs). Returns plain numbers, unrounded, for
+// `runSteady` and `breakingPoint` to use; nothing here knows about time.
+function analyseLoad(input, scenario) {
+  const { spec, design, paths, costs, capacity } = input
+  const sc = normalizeScenario(scenario, spec, design)
+  const rateOf = new Map(spec.endpoints.map((e) => [e.key, e.peakRps * sc.multiplier]))
+  const hotEp = sc.hotKey?.endpoint ?? null
+
+  // 1. Offered work per (part, op), summed over the endpoints (22 section 4: "demand per part = sum of endpoint rate x count").
+  //    `byEp` keeps each endpoint's share so a drop can be charged to the endpoint that suffers it.
+  // Why indexed by part: step 2 asks "what is asked of THIS part", and scanning every (part, op) per part would repeat work
+  const offeredByPart = new Map()
+  const slot = (part, op) => {
+    let ops = offeredByPart.get(part)
+    if (!ops) offeredByPart.set(part, (ops = new Map()))
+    let s = ops.get(op)
+    if (!s) ops.set(op, (s = { part, op, demand: 0, byEp: new Map(), hotRate: 0 }))
+    return s
+  }
+  for (const c of costs) {
+    const rate = rateOf.get(c.endpoint)
+    for (const row of c.rows) {
+      const s = slot(row.part, row.op)
+      const d = rate * row.count
+      s.demand += d
+      s.byEp.set(c.endpoint, (s.byEp.get(c.endpoint) ?? 0) + d)
+    }
+  }
+  // the hot key's own requests per second on each (part, op): the hot endpoint's rate x the key's share x the hot key's count
+  if (hotEp !== null) {
+    const hotCosts = computeCosts(certainHitSpec(spec), design, paths).find((c) => c.endpoint === hotEp)
+    const rate = rateOf.get(hotEp) * sc.hotKey.share
+    for (const row of hotCosts.rows) slot(row.part, row.op).hotRate += rate * row.count
+  }
+
+  const fnUnits = functionUnits(design, capacity, sc.removed)
+  const unmodelled = []
+  const partsOut = []
+  const groupOf = new Map() // (part, op) -> { group, ms }, for the endpoint step
+  const pools = new Map() // shareKey -> { demand, total }, one budget for every part that shares it
+
+  // 2. Group each part's ops by the limit they spend, and work out what the part can do on each.
+  for (const part of design.parts) {
+    if (part.route === 'source' || part.capKind === null) continue
+    const removed = sc.removed[part.id] ?? 0
+    const down = part.units - removed <= 0
+    const groups = new Map()
+    for (const s of offeredByPart.get(part.id)?.values() ?? []) {
+      const entry = opFor(part.capKind, s.op)
+      let g = entry === null ? undefined : groups.get(entry.limit)
+      if (!g) {
+        // capacity.yaml is read once per (part, limit), not once per op
+        const cap = entry === null ? null : capacityOf(capacity, part.capKind, entry.limit, part.sizes)
+        if (cap === null) {
+          unmodelled.push({ part: part.id, op: s.op })
+          continue
+        }
+        let total
+        let units = null
+        if (cap.scope === 'unit') {
+          units = part.capKind === 'function' ? fnUnits.get(part.id) : Math.max(0, cap.units - removed)
+          total = cap.perUnit * units
+        } else total = cap.total
+        g = {
+          limit: entry.limit, unit: cap.unit, scope: cap.scope, estimate: cap.estimate, perUnit: cap.perUnit, units, total,
+          shareKey: cap.shareKey, ops: [], demand: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
+        }
+        groups.set(entry.limit, g)
+      }
+      g.ops.push({ op: s.op, demand: s.demand })
+      g.demand += s.demand
+      for (const [ep, d] of s.byEp) g.byEp.set(ep, (g.byEp.get(ep) ?? 0) + d)
+      g.hotRate += s.hotRate
+      // what the hot endpoint's hot requests would have counted at the average hit ratio, to take them out of the even spread
+      if (hotEp !== null) g.hotCold += (s.byEp.get(hotEp) ?? 0) * sc.hotKey.share
+      groupOf.set(part.id + SEP + s.op, { group: g, ms: entry.ms, stage: `${part.capKind}:${s.op}` })
+    }
+    for (const g of groups.values()) {
+      // a part with no units left asks nothing of a shared budget: its requests are all lost before they reach it
+      if (g.shareKey !== null && !down) {
+        const pool = pools.get(g.shareKey) ?? { demand: 0, total: g.total }
+        pool.demand += g.demand
+        pools.set(g.shareKey, pool)
+      }
+    }
+    partsOut.push({ part, removed, down, groups })
+  }
+
+  // 3. Busy share and drops, now that every shared pool knows its total demand.
+  for (const { part, down, groups } of partsOut) {
+    for (const g of groups.values()) {
+      const pool = g.shareKey === null ? null : pools.get(g.shareKey)
+      const demand = pool && !down ? pool.demand : g.demand
+      // a part with no units left can carry nothing, whatever its shared budget holds
+      const total = down ? 0 : pool ? pool.total : g.total
+      g.pooledDemand = pool && !down ? pool.demand : null
+      g.shown = total
+      g.aggBusy = total > 0 ? demand / total : demand > 0 ? BUSY_CAP : 0
+      // a request over capacity is dropped, and the drop is spread evenly over everyone who asked
+      g.dropFraction = demand > total ? (demand - total) / demand : 0
+      g.hotUnit = null
+      g.hotDropFraction = 0
+      // one key lives on one unit (a cache node, a table partition): the rest of the traffic spreads evenly over the units,
+      // the hot key lands on its owner on top of that share, and what the owner cannot carry is dropped
+      if (hotEp !== null && g.hotRate > 0 && isKeyed(part.capKind) && g.scope === 'unit' && g.units > 0) {
+        const unitDemand = Math.max(0, g.demand - g.hotCold) / g.units + g.hotRate
+        const excess = Math.max(0, unitDemand - g.perUnit)
+        g.hotUnit = { demand: unitDemand, capacity: g.perUnit, busy: unitDemand / g.perUnit, excess }
+        const hotAsked = g.byEp.get(hotEp) ?? 0
+        g.hotDropFraction = hotAsked > 0 ? Math.min(1, excess / hotAsked) : 0
+      }
+      g.busy = Math.min(BUSY_CAP, Math.max(g.aggBusy, g.hotUnit?.busy ?? 0))
+      // the two overloads overlap (the hot unit is part of the whole), so the larger one is what is lost, not their sum
+      g.dropped = Math.max(g.demand * g.dropFraction, g.hotUnit?.excess ?? 0)
+      g.down = down
+    }
+  }
+  return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled }
+}
+
+// Why a function for the endpoint's own drop share in a group: a drop from overload falls on everyone alike, but the hot
+// partition's excess falls on the hot endpoint alone; the larger of the two is that endpoint's loss in this group.
+const dropFor = (group, endpoint, hotEp) => Math.max(group.dropFraction, endpoint === hotEp ? group.hotDropFraction : 0)
+
+// Why cached on the group: the same group answers for every op and endpoint that spends it, and Erlang C loops over c.
+// The wait of the hot unit is a queue of one (M/M/1): the hot key is served by one unit, so the copies do not help it.
+function waitMs(group, endpoint, sc) {
+  if (group.down) return DOWN_WAIT_MS
+  if (group.waitMs === undefined) {
+    const c = group.scope === 'unit' ? Math.max(1, Math.round(group.units)) : 1
+    const mu = group.scope === 'unit' ? group.perUnit : group.total
+    group.waitMs = p99WaitMs(c, mu, group.aggBusy)
+    group.hotWaitMs = group.hotUnit ? p99WaitMs(1, group.perUnit, group.hotUnit.busy) : 0
+  }
+  // the hot key's requests only set the endpoint's p99 when they are at least 1 % of its requests
+  const hotCounts = group.hotUnit !== null && endpoint === sc.hotKey?.endpoint && sc.hotKey.share >= TAIL
+  return hotCounts ? Math.max(group.waitMs, group.hotWaitMs) : group.waitMs
+}
+
+// Why this is the public steady entry point: one call gives everything a test needs (the plan's EngineReport for a steady load).
+// Pure: the same input gives a deep-equal, frozen report. Latency model: see queueing.js. An endpoint's p99 is the SUM of the
+// p99 of the parts along its slowest route (see the comment where it is summed), each row costing the hop, the part's unloaded
+// p99 (ops.js) and the queue wait at the part's busy share. Summing p99s over-states a true p99, which keeps a design from
+// passing on optimism.
+function runSteady(input, scenario) {
+  const { spec, costs } = input
+  const load = analyseLoad(input, scenario)
+  const sc = load.scenario
+  const hotEp = sc.hotKey?.endpoint ?? null
+  const costsByEp = new Map(costs.map((c) => [c.endpoint, c]))
+  const pathByEp = new Map(input.paths.map((p) => [p.endpoint, p]))
+
+  const endpoints = spec.endpoints.map((ep) => {
+    // Loss per stage. A stage is the same kind doing the same op (the three server groups behind one balancer, or the cache's
+    // gets): a request goes to ONE of the parts in it, so their losses ADD, each weighted by the share of requests it takes.
+    // Different stages are visited one after the other, so their keep shares MULTIPLY.
+    const lossOf = new Map()
+    // each part's own time on this endpoint: the sum of its rows that at least 1 % of requests reach (a branch fewer requests
+    // take cannot set the p99); every row is one call, so it costs the hop, the part's unloaded p99 (ops.js) and the queue wait
+    const own = new Map()
+    const lines = []
+    for (const row of costsByEp.get(ep.key)?.rows ?? []) {
+      const hit = load.groupOf.get(row.part + SEP + row.op)
+      if (!hit) continue
+      // errors: with count below 1 only that share of the requests visits the part, and a visit is lost with the part's drop
+      // share; a request that visits it `count` times above 1 must survive every visit
+      const f = dropFor(hit.group, ep.key, hotEp)
+      lossOf.set(hit.stage, (lossOf.get(hit.stage) ?? 0) + (row.count <= 1 ? f * row.count : 1 - (1 - f) ** row.count))
+      if (row.count >= TAIL) {
+        const ms = (HOP_MS + hit.ms + waitMs(hit.group, ep.key, sc)) * Math.max(1, Math.ceil(row.count - 1e-9))
+        own.set(row.part, (own.get(row.part) ?? 0) + ms)
+        lines.push({ part: row.part, op: row.op, count: row.count, ms: r12(ms) })
+      }
+    }
+
+    // The p99 of the endpoint is its slowest route: parts in a row add up, parts side by side (three server groups behind one
+    // balancer) do not, because a request goes to one of them. So: the longest chain of front parts to a serving part (the
+    // paths come in order, sources first), then everything that serving part calls, one after the other; the slowest serving part
+    // sets the figure. Behind a CDN this is the miss route, the one the slowest 1 % take.
+    const path = pathByEp.get(ep.key)
+    const incoming = new Map()
+    for (const e of path.edges) (incoming.get(e.to) ?? incoming.set(e.to, []).get(e.to)).push(e.from)
+    const dist = new Map()
+    for (const n of path.nodes) {
+      let before = 0
+      for (const from of incoming.get(n.part) ?? []) before = Math.max(before, dist.get(from) ?? 0)
+      dist.set(n.part, n.as === 'client' ? 0 : before + (own.get(n.part) ?? 0))
+    }
+    let p99 = 0
+    for (const sv of path.serving) {
+      const below = sv.calls.reduce((sum, c) => sum + (own.get(c.part) ?? 0), 0)
+      p99 = Math.max(p99, dist.get(sv.part) + below)
+    }
+
+    const rate = load.rateOf.get(ep.key)
+    // an endpoint no part serves has no route at all: every request fails (the shape rules report why, in phase H6)
+    let survive = 1
+    for (const loss of lossOf.values()) survive *= 1 - Math.min(1, loss)
+    const errorRate = path.serving.length === 0 ? 1 : Math.max(0, 1 - survive)
+    return {
+      key: ep.key,
+      served: path.serving.length > 0,
+      rate: r12(rate),
+      p99Ms: r12(p99),
+      targetMs: ep.p99Ms,
+      withinTarget: path.serving.length > 0 && r12(p99) <= ep.p99Ms,
+      errorRate: r12(errorRate),
+      dropped: r12(rate * errorRate),
+      path: lines,
+    }
+  })
+
+  let busiest = null
+  const parts = load.parts.map(({ part, removed, down, groups }) => {
+    let top = null
+    let dropped = 0
+    const groupsOut = [...groups.values()].map((g) => {
+      if (top === null || g.busy > top.busy) top = g
+      dropped += g.dropped
+      return {
+        limit: g.limit,
+        unit: g.unit,
+        scope: g.scope,
+        estimate: g.estimate,
+        ops: g.ops.map((o) => ({ op: o.op, demand: r12(o.demand) })),
+        demand: r12(g.demand),
+        pooledDemand: g.pooledDemand === null ? null : r12(g.pooledDemand),
+        units: g.units === null ? null : r12(g.units),
+        capacity: r12(g.shown),
+        busy: r12(g.busy),
+        hotUnit: g.hotUnit === null ? null : { demand: r12(g.hotUnit.demand), capacity: g.hotUnit.capacity, busy: r12(g.hotUnit.busy) },
+        dropped: r12(g.dropped),
+      }
+    })
+    const out = {
+      id: part.id,
+      kind: part.kind,
+      role: part.role,
+      units: part.units,
+      removed,
+      down,
+      busy: top === null ? 0 : r12(top.busy),
+      limit: top === null ? null : top.limit,
+      over: top !== null && r12(top.busy) > 1,
+      dropped: r12(dropped),
+      groups: groupsOut,
+    }
+    if (top !== null && (busiest === null || out.busy > busiest.busy)) busiest = { part: part.id, limit: top.limit, busy: out.busy, over: out.over }
+    return out
+  })
+
+  return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled })
+}
+
+module.exports = { analyseLoad, runSteady, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
