@@ -1,5 +1,5 @@
 'use strict'
-// Why this file exists: prices/<cloud>.yaml (aws, azure) is typed by hand from public pages, so a typo (a misspelt `bill`, a price in the wrong
+// Why this file exists: prices/<cloud>.yaml (aws, azure, gcp) is typed by hand from public pages, so a typo (a misspelt `bill`, a price in the wrong
 // field, a row with no source) must stop the judge at load, not show a wrong "$ / month" to a reader. It turns the parsed file
 // into a frozen PriceTable and checks the promises the plan makes (22 section 10, H9b): every row carries its source URL and the
 // date it was read, a table-level date, and every kind the judge knows has a row. A price may be null only with a note saying why.

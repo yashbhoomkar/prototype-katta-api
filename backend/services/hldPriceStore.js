@@ -6,9 +6,8 @@ const { buildCapacity, parseYaml } = require('../judge2/hld/load')
 const { buildPriceTable, requiredPriceKinds } = require('../judge2/hld/price')
 const { etagOf } = require('./contentStore')
 
-// Why a list: one table per cloud (22 section 10, H9b); AWS is first and is the default, because the judge's base cost reads it.
-// Google Cloud joins in its own PR.
-const PRICE_CLOUDS = Object.freeze(['aws', 'azure'])
+// Why a list: one table per cloud (22 section 10, H9b); AWS is first and is the default, because the judge's base cost reads it
+const PRICE_CLOUDS = Object.freeze(['aws', 'azure', 'gcp'])
 const DEFAULT_CLOUD = 'aws'
 
 // store is a ProblemStore (judge2/hld/load/nodeStore.js); a test may hand in one with other prices texts

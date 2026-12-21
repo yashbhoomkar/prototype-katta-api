@@ -1,0 +1,255 @@
+# Why this file exists: the HLD canvas shows "about $X / month" above the drawing (H9b), and the judge reports the same number
+# next to its result as information only. Both read one hand-made table per cloud so the meter and the judge agree. It is the HLD
+# judge's own copy (D14): the LLD judge and the web app's old frontend/src/problem/prices.json are never read or reused.
+# Why one file per cloud under prices/: AWS, Azure and Google Cloud each get a table of the same shape in their own PR (22 section 10,
+# H9b), so `prices/aws.yaml`, `prices/azure.yaml` and `prices/gcp.yaml` sit side by side and the code never names a cloud.
+# How it was made: by hand, by reading each service's public cloud.google.com pricing page on the date below, for the region
+# Iowa (us-central1) and in US dollars. Prices are on-demand (Google's "Default" column); no committed-use discount, sustained-use
+# discount, Spot price, free tier or free credit was taken off. No price API (the Cloud Billing Catalog API included), no bulk price
+# file, no gcloud CLI or connector was used, and nothing is refreshed on a schedule (owner, 2026-12-21: prices change little).
+# Where a page gives only an hourly figure for a monthly charge (storage, a policy), the monthly figure here is that hourly figure
+# x 730 hours; where it gives only a monthly figure for an hourly line, the hourly figure is that monthly figure / 730. The note of
+# the row says so. Google prices storage and data per GiB (2^30 bytes); the judge counts GB, and the small difference is not adjusted.
+# What "null" means: the page could not be read for that figure, or Google Cloud has no comparable service, so there is NO number
+# and the note says why. A null is never a guess; the part is then reported as "not priced" and the total says it is incomplete.
+# Fill a null by reading the live page, then change `read_on` of that row.
+# How a line is billed (`bill`, a closed list that price/ implements):
+#   unit_hour    usd x the part's units x 730 hours (the units capacity.yaml counts: copies, nodes, shards, 1 + replicas)
+#   part_hour    usd x 730 hours, once per part, whatever its size (a service that is billed per load balancer or cluster, not per node)
+#   part_month   usd x 1, once per part (a managed zone, a security policy)
+#   ops          usd per `per_ops` operations; the operations are the work the part is asked to do (hld.yaml counts x the
+#                problem's traffic), over the month; `ops` names which (read, write); left out it is all of them
+#   gb_month     usd x the GB of data in the problem (records x record size today, not the horizon); `copies: units` bills it once
+#                per unit of the part (every database instance has its own disk), `copies: once` bills it once
+#   not_counted  a real charge that the drawing and the problem do not give the amount for (bytes, run time, connections);
+#                its price is kept here, it is listed in the result and it is NOT in the total, so the total is "at least"
+cloud: gcp
+region: us-central1
+region_name: Iowa (us-central1)
+basis: on-demand, no discounts, no free tier, basic tier, one region, a month of 730 hours
+currency: USD
+label: estimate
+# Why a table-level date: the meter shows it ("prices read 2026-12-21"); each row also keeps its own.
+read_on: "2026-12-21"
+hours_per_month: 730
+# Claude's choice, owner to confirm: the problem gives only the evening peak (traffic.peak_rps), not a monthly total. A month's
+# requests are taken as the peak rate for this share of every hour. 0.25 is a round "busy evening, quiet night" guess, not a measure.
+average_share_of_peak: 0.25
+# Why `version`: raise it when the shape changes (a new `bill`), so a stale browser bundle can be told from a current one.
+version: 1
+
+kinds:
+  # Why the keys are capacity.yaml's kind ids: the loader checks that every kind the judge knows has a row, so a new kind there
+  # fails here until it is priced (or marked null with a note).
+  dns:
+    canvas_kind: dns
+    service: Cloud DNS (public managed zone, standard queries)
+    source: https://cloud.google.com/dns/pricing
+    read_on: "2026-12-21"
+    note: "First tier (0 to 25 managed zones, first billion queries a month). The page lists the zone at $0.000273973 per hour and its own examples call that $0.20 per zone per month; queries are $0.40 per million (routing-policy queries, $0.70, are not used). Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: managed_zone, bill: part_month, unit: "managed zone per month", usd: 0.20 }
+      - { id: queries, bill: ops, per_ops: 1000000, unit: "million queries", usd: 0.40 }
+
+  waf:
+    canvas_kind: waf
+    service: Google Cloud Armor Standard (pay-as-you-go security policy)
+    source: https://cloud.google.com/armor/pricing
+    read_on: "2026-12-21"
+    note: "Cloud Armor Standard. The page lists the policy at $0.006849315 per hour (x 730 = $5.00 a month) and a rule at $0.001369863 per hour (x 730 = $1.00 a month). Requests use the globally scoped policy rate, $0.75 per million, because the load balancer row is a global one (a regional policy is $0.60). The page's extra Managed Rules charge is not counted. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: policy, bill: part_month, unit: "security policy per month", usd: 5.00 }
+      - { id: rules, bill: not_counted, unit: "rule per month", usd: 1.00, why: "the drawing does not say how many rules the policy holds" }
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million requests (globally scoped policy)", usd: 0.75 }
+
+  load_balancer:
+    canvas_kind: load-balancer
+    service: Cloud Load Balancing (global external Application Load Balancer)
+    source: https://cloud.google.com/vpc/network-pricing
+    read_on: "2026-12-21"
+    note: "Iowa (us-central1) row: the first 5 forwarding rules are $0.025 an hour together (each extra rule $0.01 an hour); data processed is $0.008 per GiB in and out. One load balancer is billed once however many nodes the reader draws (Google scales it itself). Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: forwarding_rule_hours, bill: part_hour, unit: "forwarding rule-hour (first 5 rules)", usd: 0.025 }
+      - { id: data_processed, bill: not_counted, unit: "GiB of data processed (inbound or outbound)", usd: 0.008, why: "the problem does not give the size of a request or a response" }
+
+  api_gateway:
+    canvas_kind: api-gateway
+    service: API Gateway
+    source: https://cloud.google.com/api-gateway/pricing
+    read_on: "2026-12-21"
+    note: "The 2 million to 1 billion calls a month tier ($3.00 per million) is used for every call; the free first 2 million and the $1.50 rate above 1 billion are not applied. The page gives one rate for all regions. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: calls, bill: ops, per_ops: 1000000, unit: "million API calls", usd: 3.00 }
+
+  cdn:
+    canvas_kind: cdn
+    service: Cloud CDN
+    source: https://cloud.google.com/cdn/pricing
+    read_on: "2026-12-21"
+    note: "HTTP/HTTPS cache lookup requests are $0.0075 per 10,000; cache data transfer out is the North America, 0 to 10 TiB tier. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: cache_lookups, bill: ops, per_ops: 10000, unit: "10,000 HTTP/HTTPS cache lookup requests", usd: 0.0075 }
+      - { id: data_out, bill: not_counted, unit: "GiB cache data transfer out (North America, first 10 TiB)", usd: 0.08, why: "the problem does not give the size of a response" }
+
+  function:
+    canvas_kind: function
+    service: Cloud Run functions (billed as a Cloud Run service, request-based)
+    source: https://cloud.google.com/run/pricing
+    read_on: "2026-12-21"
+    note: "The page says functions run as Cloud Run services and are billed as such; its request-based (Default) rates are used. The monthly free allowance is not taken off. The source address now redirects to the Cloud Run pricing page (cloud.google.com/run/pricing), where these request-based Default rates are listed. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: requests, bill: ops, per_ops: 1000000, unit: "million requests", usd: 0.40 }
+      - { id: cpu, bill: not_counted, unit: "vCPU-second of active time", usd: 0.000024, why: "the run time and CPU size of the handler are not in the drawing" }
+      - { id: memory, bill: not_counted, unit: "GiB-second of active time", usd: 0.0000025, why: "the memory size and run time of the handler are not in the drawing" }
+
+  server:
+    canvas_kind: server
+    service: Compute Engine (n2-standard-2, Linux, on-demand)
+    source: https://cloud.google.com/products/compute/pricing/general-purpose
+    read_on: "2026-12-21"
+    note: "n2-standard-2 (2 vCPU, 8 GiB, the size of AWS m6i.large), Iowa (us-central1) listing, Default (on-demand) hourly rate, no sustained-use discount. The cheaper e2-standard-2 is $0.06701142 an hour on the same page. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.097118 }
+
+  worker:
+    canvas_kind: worker
+    service: Compute Engine (n2-standard-2, Linux, on-demand)
+    source: https://cloud.google.com/products/compute/pricing/general-purpose
+    read_on: "2026-12-21"
+    note: "The same machine and price as the server kind: n2-standard-2, Iowa (us-central1) listing, Default (on-demand) hourly rate, no sustained-use discount. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour", usd: 0.097118 }
+
+  scheduler:
+    canvas_kind: scheduler
+    service: Cloud Scheduler
+    source: https://cloud.google.com/scheduler/pricing
+    read_on: "2026-12-21"
+    note: "The page says $0.10 per job per 31 days (billed daily); executions are not billed. The 3 free jobs per billing account are not taken off. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: jobs, bill: not_counted, unit: "job per 31 days", usd: 0.10, why: "the drawing does not say how many scheduled jobs exist" }
+
+  realtime_gateway:
+    canvas_kind: realtime-gateway
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-21"
+    note: "Not priced: Google Cloud has no managed WebSocket gateway like AWS API Gateway WebSocket APIs or Azure Web PubSub. Connections would be held by the reader's own servers (Cloud Run or Compute Engine), whose size the drawing does not give."
+    lines: []
+
+  sql_database:
+    canvas_kind: sql-database
+    service: Cloud SQL for PostgreSQL (Enterprise edition, 2 vCPU and 8 GiB, SSD storage)
+    source: https://cloud.google.com/sql/pricing
+    read_on: "2026-12-21"
+    note: "Enterprise edition, Iowa (us-central1), on-demand: $0.0413 per vCPU-hour and $0.007 per GiB-hour of memory, so 2 x 0.0413 + 8 x 0.007 = $0.1386 an instance-hour (the size of AWS db.m7g.large). SSD storage is $0.000232877 per GiB-hour on the page, x 730 = $0.17 a GiB-month. High availability is not included. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: instance_hours, bill: unit_hour, unit: "instance-hour (a primary or a read replica; 2 vCPU + 8 GiB)", usd: 0.1386 }
+      - { id: storage, bill: gb_month, copies: units, unit: "GiB-month of SSD storage per instance", usd: 0.17 }
+
+  key_value_store:
+    canvas_kind: key-value-store
+    service: Firestore (Native mode, Standard edition, on-demand)
+    source: https://cloud.google.com/firestore/pricing
+    read_on: "2026-12-21"
+    note: "Iowa (us-central1) row, Default (on-demand) rates; the free daily quota is not taken off. One document read per read and one document write per write is assumed. Stored data is $0.000205479 per GiB in the table's Hourly view and $0.15 per GiB in its Monthly view (the page says storage is billed per GiB-month), so $0.000205479 is per GiB-hour (x 730 = $0.15 a GiB-month). Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: writes, bill: ops, ops: [write], per_ops: 100000, unit: "100,000 document writes", usd: 0.09 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 100000, unit: "100,000 document reads", usd: 0.03 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GiB-month of stored data", usd: 0.15 }
+
+  document_store:
+    canvas_kind: document-database
+    service: Firestore (Native mode, Standard edition, on-demand)
+    source: https://cloud.google.com/firestore/pricing
+    read_on: "2026-12-21"
+    note: "The same service and rates as the key-value store kind (Firestore is Google Cloud's managed document database). Iowa (us-central1) row, Default (on-demand) rates, free daily quota not taken off; one document read or write per operation assumed; storage $0.000205479 per GiB-hour in the table's Hourly view, $0.15 per GiB-month in its Monthly view. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: writes, bill: ops, ops: [write], per_ops: 100000, unit: "100,000 document writes", usd: 0.09 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 100000, unit: "100,000 document reads", usd: 0.03 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GiB-month of stored data", usd: 0.15 }
+
+  wide_column_store:
+    canvas_kind: wide-column-database
+    service: Bigtable (Enterprise edition, SSD storage)
+    source: https://cloud.google.com/bigtable/pricing
+    read_on: "2026-12-21"
+    note: "Iowa (us-central1), Enterprise edition, on-demand (Default) node-hour. SSD storage is $0.000232877 per GiB-hour on the page, x 730 = $0.17 a GiB-month (the page's own example also uses $0.17). Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour", usd: 0.65 }
+      - { id: storage, bill: gb_month, copies: once, unit: "GiB-month of SSD storage", usd: 0.17 }
+
+  cache:
+    canvas_kind: cache
+    service: Memorystore for Redis (Standard tier, 5 GiB instance)
+    source: https://cloud.google.com/memorystore/redis/pricing
+    read_on: "2026-12-21"
+    note: "Standard tier, capacity tier M2 (5 to 10 GiB), Iowa (us-central1): $0.054 per GiB-hour, so a 5 GiB instance (near AWS cache.m7g.large) is $0.27 an hour for its primary and built-in standby. Half of that, $0.135, is used per node, as the Azure table does; the page's Basic tier M2 rate ($0.027 per GiB-hour, one node) gives the same $0.135. The source address now redirects to cloud.google.com/memorystore/redis/pricing. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: node_hours, bill: unit_hour, unit: "node-hour (half the page's 5 GiB Standard tier instance price)", usd: 0.135 }
+
+  queue:
+    canvas_kind: queue
+    service: Pub/Sub (message delivery)
+    source: https://cloud.google.com/pubsub/pricing
+    read_on: "2026-12-21"
+    note: "Pub/Sub bills throughput at $40 per TiB (all regions; the free first 10 GiB a month is not taken off), and at least 1 KB per request. Each publish and each delivery is counted as one request of that 1 KB minimum (an assumption: items are about 1 KB, as in capacity.yaml), so a million operations are 10^9 bytes = 0.00090949 TiB x $40 = $0.03638. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: throughput, bill: ops, per_ops: 1000000, unit: "million publish or delivery requests at the 1 KB minimum ($40 per TiB)", usd: 0.03638 }
+
+  pubsub:
+    canvas_kind: pubsub
+    service: Pub/Sub (message delivery)
+    source: https://cloud.google.com/pubsub/pricing
+    read_on: "2026-12-21"
+    note: "The same service and arithmetic as the queue kind: $40 per TiB of throughput, at least 1 KB per request, each publish and each delivery counted as one 1 KB request, so $0.03638 per million (the free first 10 GiB a month is not taken off). Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: throughput, bill: ops, per_ops: 1000000, unit: "million publish or delivery requests at the 1 KB minimum ($40 per TiB)", usd: 0.03638 }
+
+  event_stream:
+    canvas_kind: event-stream
+    service: Google Cloud Managed Service for Apache Kafka (smallest cluster)
+    source: https://cloud.google.com/managed-service-for-apache-kafka/pricing
+    read_on: "2026-12-21"
+    note: "Iowa (us-central1), Default rate $0.09 per Data Compute Unit-hour, with 1 vCPU = 0.6 DCU and 1 GiB RAM = 0.1 DCU. The smallest cluster (3 vCPU and 3 GiB, from the service's create-cluster guide: at least 3 vCPU, 1 to 8 GiB per vCPU) is 2.1 DCU = $0.189 an hour, billed once per cluster, not per partition. Local storage and data transfer are not counted. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: cluster_hours, bill: part_hour, unit: "cluster-hour (3 vCPU + 3 GiB = 2.1 DCU)", usd: 0.189 }
+      - { id: local_storage, bill: not_counted, unit: "GiB-hour of local storage", usd: 0.000232877, why: "retention and message size are not in the drawing" }
+
+  object_storage:
+    canvas_kind: object-storage
+    service: Cloud Storage (Standard, regional us-central1)
+    source: https://cloud.google.com/storage/pricing
+    read_on: "2026-12-21"
+    note: "Standard storage, Iowa (us-central1) regional bucket: $0.000027397 per GiB-hour on the page, x 730 = $0.020 a GiB-month. Operations are the regional flat-namespace rates: Class A (writes) $0.005 and Class B (reads) $0.0004 per 1,000. Checked live in a browser on 2026-12-21."
+    lines:
+      - { id: storage, bill: gb_month, copies: once, unit: "GiB-month", usd: 0.020 }
+      - { id: writes, bill: ops, ops: [write], per_ops: 1000, unit: "1,000 Class A operations", usd: 0.005 }
+      - { id: reads, bill: ops, ops: [read], per_ops: 1000, unit: "1,000 Class B operations", usd: 0.0004 }
+
+  search:
+    canvas_kind: search-engine
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-21"
+    note: "Not priced: Google Cloud has no basic managed search-engine cluster like Amazon OpenSearch Service or Azure AI Search. Vertex AI Search is priced per query for AI search and is not comparable; Elastic Cloud is a marketplace service run by another company."
+    lines: []
+
+  # Why rows for these two: the judge knows them though capacity.yaml does not. A client is a caller drawn outside the system, and an
+  # external service is something other people run; neither is a bill of the reader's.
+  client:
+    canvas_kind: client
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-21"
+    free: true
+    note: "A caller drawn outside the system (a phone, a marketing tool); it is not part of the reader's bill."
+    lines: []
+
+  external_service:
+    canvas_kind: external-service
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-21"
+    note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
+    lines: []

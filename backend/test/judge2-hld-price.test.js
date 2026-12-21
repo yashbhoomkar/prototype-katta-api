@@ -383,3 +383,22 @@ test('GET /v1/hld/prices?cloud=azure serves the Azure table, the plain route sta
   assert.equal((await (await fetch(`${url}/v1/hld/prices?cloud=aws`)).json()).cloud, 'aws')
   assert.equal((await fetch(`${url}/v1/hld/prices?cloud=toString`)).status, 404)
 })
+
+// Intent: the Google Cloud table (H9b, third cloud) keeps the same promises: us-central1, every kind the judge knows, a cloud.google.com
+// source and a date on every row; a kind Google Cloud has no managed service for is "not priced" (no lines), never free
+test('the Google Cloud table loads with every kind, us-central1, and a cloud.google.com source and date on every row', async () => {
+  const hldPrices = await loadHldPrices()
+  const g = hldPrices.clouds.gcp.table
+  assert.equal(g.cloud, 'gcp')
+  assert.equal(g.region, 'us-central1')
+  assert.equal(g.label, 'estimate')
+  assert.deepEqual(Object.keys(g.kinds).sort(), Object.keys(real.kinds).sort())
+  for (const row of Object.values(g.kinds)) {
+    assert.match(row.source, /^https:\/\/cloud\.google\.com\//, `${row.id} source`)
+    assert.match(row.readOn, /^\d{4}-\d{2}-\d{2}$/, `${row.id} date`)
+    if (row.service === null) assert.equal(row.free || row.lines.length === 0, true, `${row.id} has no lines`)
+  }
+  assert.equal(g.kinds.realtime_gateway.free, false)
+  const url = await serveApp(servers, { hldPrices })
+  assert.equal((await (await fetch(`${url}/v1/hld/prices?cloud=gcp`)).json()).cloud, 'gcp')
+})
