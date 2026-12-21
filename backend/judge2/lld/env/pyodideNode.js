@@ -51,6 +51,13 @@ class PythonRuntime {
     return JSON.parse(this._entry.run_race(JSON.stringify(request)))
   }
 
+  // One test's steps in a fresh world (L8, katta/testrun.py): run_world's setup plus { steps: [{ send, captures } |
+  // { advance_ms } | { at_once: [sends] }] } -> { ok, violations, steps, bindings, stopped }. Why one call per test:
+  // captures feed later steps, so the steps run where the world is; the judging stays here in JavaScript.
+  runTest(request) {
+    return JSON.parse(this._entry.run_test(JSON.stringify(request)))
+  }
+
   // "Send a request" (D8, L6): one request through main.py into a world kept between sends. run_world's setup
   // { seed, files, parts, latency, frontdoor: { endpoints, callers, caller_names } } plus { session, reset?, send?,
   // advance_ms?, actions? } -> { ok, violations, rebuilt, main_py, clock_ms, trace, action_results, part_stats }.

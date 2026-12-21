@@ -1,0 +1,171 @@
+"""Running one test's steps in one fresh, seeded World (plan phase L8, 23-LLD-JUDGE-PLAN.md section 9, "A test run").
+
+The host (judge2/lld/tests/) turns a test row into plain steps and judges what comes back; this module only RUNS them:
+  * {"send": {method, path, body?, query?, caller?}, "captures": [{"name", "path": [keys]}]}: a request through main.py;
+    a path segment or a body value that is exactly "$name" is replaced by the value captured earlier ("$$x" is "$x"),
+    and each capture then takes the value at `path` in the response body.
+  * {"advance_ms": n}: the clock moves, the timeline runs (World.advance).
+  * {"at_once": [sends]}: the sends run at the same time under every schedule of race.py (L5, deterministic replay);
+    the steps before it are each schedule's setup and the steps after it run in each schedule's world.
+
+Why the split (host judges, Python runs): captures must be substituted between steps, so the steps run where the world
+lives, in one call per test (crossing into Pyodide per step would cost more than the step); every expectation, check
+and verdict stays in JavaScript, which is the judge's own code and is shared with the browser unchanged.
+Why a fresh World per call: 21 section 7.2 step 1, each test starts with empty stores, the clock at zero, fixed seeds.
+"""
+
+import copy
+import re
+
+from . import race as _race
+from .world import World
+
+# Why the tests' own name rule: a capture is exactly "$name" with this name (tests.schema.json, checks/values.js); any
+# other text that starts with "$" ("$5 off") is a plain value, so host and executor agree on what is a capture.
+_VAR = re.compile(r"\$([a-z_][a-z0-9_]*)")
+
+
+class _Unbound(Exception):
+    """A step names a capture no earlier step could take (its response lacked the field). Why an exception: the step
+    cannot be sent with a made-up value, so the test stops there and the host reports the earlier, failed step."""
+
+    # Why the name is kept: the stop message names the capture the test needed, "$code was never captured"
+    def __init__(self, name):
+        super().__init__(name)
+        self.name = name
+
+
+def _substitute(value, bindings):
+    """`value` with every "$name" string replaced from `bindings`; "$$..." is the escape for a literal "$..."."""
+    if isinstance(value, str):
+        if value.startswith("$$"):
+            return value[1:]
+        m = _VAR.fullmatch(value)
+        if m is None:
+            return value
+        if m.group(1) not in bindings:
+            raise _Unbound(m.group(1))
+        return copy.deepcopy(bindings[m.group(1)])
+    if isinstance(value, list):
+        return [_substitute(v, bindings) for v in value]
+    if isinstance(value, dict):
+        return {k: _substitute(v, bindings) for k, v in value.items()}
+    return value
+
+
+def _concrete(send, bindings):
+    """One send with its captures filled in. Why path segments one by one: a capture fills a whole segment
+    ("/links/$code"), never part of one, as the tests' grammar says (tests.schema.json)."""
+    out = {k: v for k, v in send.items() if k not in ("path", "body", "query")}
+    out["path"] = "/".join(_substitute(seg, bindings) if seg.startswith("$") else seg
+                           for seg in str(send.get("path", "/")).split("/"))
+    for key in ("body", "query"):
+        if key in send:
+            out[key] = _substitute(send[key], bindings)
+    return out
+
+
+def _take(body, path):
+    """(True, the value at `path` in a response body), or (False, None) when it is not there.
+
+    Why a flag and not None for "missing": a captured value may itself be null, and a null is still captured."""
+    node = body
+    for key in path:
+        if isinstance(node, dict) and key in node:
+            node = node[key]
+        elif isinstance(node, list) and isinstance(key, int) and 0 <= key < len(node):
+            node = node[key]
+        else:
+            return False, None
+    return True, node
+
+
+def _bind(step, trace, bindings):
+    """Take the step's captures from its response. Why first capture wins: a name is captured once and later steps
+    compare against it (the host computed which occurrence captures)."""
+    body = (trace.get("response") or {}).get("body")
+    for cap in step.get("captures", ()):
+        found, value = _take(body, cap["path"])
+        if found and cap["name"] not in bindings:
+            bindings[cap["name"]] = copy.deepcopy(value)
+
+
+def _run_steps(world, steps, bindings, first_index):
+    """Run plain steps (send, advance) in `world`; returns (results, stopped). Why `first_index`: a stop names the
+    step's index in the whole test, also for the steps after a race."""
+    results = []
+    for offset, step in enumerate(steps):
+        if "advance_ms" in step:
+            world.advance(step["advance_ms"])
+            results.append({"advance_ms": step["advance_ms"]})
+            continue
+        try:
+            send = _concrete(step["send"], bindings)
+        except _Unbound as err:
+            return results, {"step": first_index + offset, "message": f"${err.name} was never captured"}
+        trace = world.send(send).to_dict()
+        _bind(step, trace, bindings)
+        results.append({"request": send, "trace": trace})
+    return results, None
+
+
+def _setup_calls(results):
+    """The concrete run_world calls of steps already run. Why concrete: a race replays its setup in a fresh world per
+    schedule, and the same seed gives the same generated values there, so the substituted sends are the same ones."""
+    calls = []
+    for r in results:
+        if "advance_ms" in r:
+            calls.append({"advance_ms": r["advance_ms"]})
+        else:
+            calls.append({"send": r["request"]})
+    return calls
+
+
+def run_test(req):
+    """Run one test's steps; the JSON shape of entry.run_test.
+
+    Input  run_world's setup ("seed", "files", "parts", "latency", "frontdoor") plus "steps" (see the module text);
+           optional "max_single" / "max_double" for the race caps.
+    Output {"ok", "violations", "error", "steps": [{"request", "trace"} | {"advance_ms"} | {"at_once": race result}],
+            "bindings", "stopped": null | {"step", "message"}}. A race result is race.run_race's answer, each schedule
+            with "requests" (the concrete sends), "after" (the later steps' results in that schedule's world),
+            "after_bindings" and "after_stopped".
+    Why at most one at_once: race.py replays one group of racing requests per schedule; a second group would need
+    schedules of schedules, which no test uses (the host refuses it when the problem loads).
+    """
+    world = World(req["seed"], req.get("files", {}), parts=req.get("parts", ()), latency=req.get("latency"),
+                  frontdoor=req.get("frontdoor"))
+    violations = world.part_errors + world.sandbox.check_all()
+    out = {"ok": False, "violations": violations, "error": None, "steps": [], "bindings": {}, "stopped": None}
+    if violations:
+        return out
+    steps = req.get("steps", [])
+    race_at = next((i for i, s in enumerate(steps) if "at_once" in s), None)
+    bindings = {}
+    before = steps if race_at is None else steps[:race_at]
+    results, stopped = _run_steps(world, before, bindings, 0)
+    out.update(ok=True, steps=results, bindings=bindings, stopped=stopped)
+    if race_at is None or stopped is not None:
+        return out
+    try:
+        requests = [{"send": _concrete(s["send"], bindings), "request_id": f"at_once_{n + 1}"}
+                    for n, s in enumerate(steps[race_at]["at_once"])]
+    except _Unbound as err:
+        out["stopped"] = {"step": race_at, "message": f"${err.name} was never captured"}
+        return out
+    after_steps = steps[race_at + 1:]
+
+    # Why a fresh copy of the bindings per schedule: a step after the race may capture what that schedule's winner made
+    def after(schedule_world):
+        own = dict(bindings)
+        done, halt = _run_steps(schedule_world, after_steps, own, race_at + 1)
+        return {"after": done, "after_bindings": own, "after_stopped": halt}
+
+    race_req = {k: req[k] for k in ("seed", "files", "parts", "latency", "frontdoor", "max_single", "max_double")
+                if k in req}
+    race_req.update(setup=_setup_calls(results), requests=requests)
+    race = _race.run_race(race_req, after=after)
+    for schedule in race.get("schedules", []):
+        schedule["requests"] = [r["send"] for r in requests]
+    out["steps"].append({"at_once": race})
+    return out

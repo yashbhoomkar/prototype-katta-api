@@ -14,6 +14,7 @@ from .sandbox.core import module_name_for
 from .world import World
 from .wiring import check_wiring
 from . import race as _race
+from . import testrun as _testrun
 from .clock import Clock
 from .rand import Rand
 
@@ -194,6 +195,15 @@ def run_race(request_json):
     Submit) call it the same way.
     """
     return json.dumps(_race.run_race(json.loads(request_json)))
+
+
+def run_test(request_json):
+    """Run one test's steps in a fresh World (L8; testrun.py says how): sends with captures, clock moves, one at_once.
+
+    Input  run_world's setup plus "steps"; Output testrun.run_test's answer. Why one call per test: the captures of a
+    step feed the next one, so the steps run where the world is, and one crossing per test is the cheap way.
+    """
+    return json.dumps(_testrun.run_test(json.loads(request_json)))
 
 
 def eval_trusted(code):

@@ -216,6 +216,14 @@ class Timeline:
         """
         clock = self._clock
         end = clock.now_ms + ms
+        if self._idle():
+            # Why one step (L8): with nothing on the timeline a step only ticks the front parts, whose health checks
+            # catch up every round due by then (front.HealthChecks.catch_up), so the steps in between change nothing a
+            # single step at the end does not. A test's "advance: 1d" was 864,000 steps, seconds in Pyodide per test.
+            if end > clock.now_ms:
+                clock.advance_to(end)
+            self.step()
+            return
         while True:
             nxt = min((clock.now_ms // STEP_MS + 1) * STEP_MS, end)
             if nxt > clock.now_ms:
@@ -223,6 +231,11 @@ class Timeline:
             self.step()
             if clock.now_ms >= end:
                 return
+
+    def _idle(self):
+        """True when no part does work on the timeline: no scheduler, topic, worker, queue-fed function or waiting push.
+        Why so strict: any of them may act at a step between two grid points, and then every step must run."""
+        return not (self._fire_sources or self._push_sources or self._workers or self._mappings or self._pushes)
 
     def step(self):
         """One step at the current time, in the module text's order. Also "deliver queued messages" (no clock move)."""

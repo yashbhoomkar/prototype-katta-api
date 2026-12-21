@@ -1,0 +1,62 @@
+// The TestResult of 23-LLD-JUDGE-PLAN.md section 3: id, layer, visible or hidden, pass, fail or skip, a summary safe to
+// show for hidden tests, details for visible ones.
+// Why one builder for every kind: the hidden-test rule (21 section 7.4, "A hidden test: its title only") must hold
+// for every kind the same way, so it is written once, here; a kind never builds a result by hand.
+const { failureVerdict } = require('../verdict/verdict')
+
+// The hops of a trace as "part#copy". Why: 21 section 7.4 shows a failing visible request's path through the design,
+// and the copy number tells the reader which server copy answered (requests alternate, L-G03).
+const pathOf = (trace) => (trace && Array.isArray(trace.hops) ? trace.hops.map((h) => `${h.part}#${h.copy}`) : [])
+
+// Why every field named: the hidden-test result is built from this list only, so nothing else can leak by accident.
+function base(test) {
+  return {
+    id: test.id,
+    title: test.title,
+    layer: test.layer,
+    ...(test.generic ? { generic: test.generic } : {}),
+    ...(test.case ? { case: test.case } : {}),
+    visibility: test.visibility,
+    kind: test.kind,
+    stage: test.stage,
+    endpoints: test.endpoints,
+  }
+}
+
+// outcome: { failure: null | { step, send?, reason, request?, expected?, actual?, trace?, check?, schedule? },
+// traces: [traces of the run shown], skip?: reason }.
+function testResult(test, outcome) {
+  const out = base(test)
+  if (outcome.skip) return { ...out, status: 'skip', summary: test.visibility === 'hidden' ? test.title : `${test.title}: ${outcome.skip}` }
+  if (!outcome.failure) {
+    return { ...out, status: 'pass', summary: test.title, ...(test.visibility === 'visible' ? { traces: outcome.traces } : {}) }
+  }
+  const f = outcome.failure
+  const verdict = failureVerdict(test.stage, f.trace ? f.trace.error : f.error || null)
+  // Why nothing but the title for a hidden test: the reader's code could otherwise print hidden inputs back (21 7.4)
+  if (test.visibility === 'hidden') return { ...out, status: 'fail', verdict, summary: test.title }
+  const where = f.check ? `check ${f.check}` : `step ${f.step + 1}${f.send !== undefined ? `, request ${f.send + 1} sent at once` : ''}`
+  return {
+    ...out,
+    status: 'fail',
+    verdict,
+    summary: `${test.title}: ${where}${f.schedule ? ` (schedule ${f.schedule})` : ''}: ${f.reason}`,
+    details: {
+      step: f.step ?? null,
+      ...(f.send !== undefined ? { send: f.send } : {}),
+      ...(f.check ? { check: f.check } : {}),
+      ...(f.schedule ? { schedule: f.schedule } : {}),
+      reason: f.reason,
+      ...(test.source ? { source: test.source } : {}),
+      request: f.request || null,
+      expected: f.expected || null,
+      actual: f.actual ? { status: f.actual.status, body: f.actual.body } : null,
+      path: pathOf(f.trace),
+      // Why the record and not the whole trace: it names the reader's own file and line (21 section 7.4)
+      error: f.trace ? f.trace.error || null : f.error || null,
+    },
+    traces: outcome.traces,
+  }
+}
+
+module.exports = { testResult, pathOf }

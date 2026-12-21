@@ -314,7 +314,9 @@ function checkSend(step, keys, endpoints, bound, mayCapture, err) {
   }
 }
 
-// Checks one problem's lld/ folder. Returns { errors, lld, tests } where each error is { file, line, message }.
+// Checks one problem's lld/ folder. Returns { errors, lld, tests, visible, hidden, problem } where each error is
+// { file, line, message }. Why `visible`, `hidden` and `problem` too (L8): the runner needs the rows by file and the
+// description, and this function has already parsed them; parsing them again would repeat the work per load.
 // Why errors are collected, not thrown: an author fixes a file faster seeing every mistake in one run.
 function checkProblemFiles(slug, { root = DEFAULT_ROOT } = {}) {
   const errors = []
@@ -360,7 +362,8 @@ function checkProblemFiles(slug, { root = DEFAULT_ROOT } = {}) {
   const designs = readDesigns(lldDir, rel, errors)
   if (schemaOk) checkTests(testFiles, endpoints, designs, short, rel, errors)
 
-  return { errors, lld: lld && lld.data, tests: testFiles.flatMap((f) => f.data || []) }
+  const rowsOf = (name) => (testFiles.find((f) => f.label === rel(`lld/${name}`)) || {}).data || []
+  return { errors, lld: lld && lld.data, tests: testFiles.flatMap((f) => f.data || []), visible: rowsOf('tests.visible.yaml'), hidden: rowsOf('tests.hidden.yaml'), problem: problem && problem.data }
 }
 
 // lld.yaml rules a schema cannot say: generic ids exist, a test is not both set and skipped, the problem version.
