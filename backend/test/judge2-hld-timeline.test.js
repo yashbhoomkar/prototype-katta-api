@@ -293,3 +293,23 @@ test('600 steps with three faults run in well under a second', async () => {
   assert.strictEqual(r.steps, 600)
   assert.ok(ms < 1000, `took ${ms} ms`)
 })
+
+// ---------- cost rows that follow the hit ratio (finding 4 of issue 143) ----------
+
+// Intent: a row proportional to cache_hit_ratio (no `complement`) is 0 when the ratio is 0, so a group built only from the
+// ratio-0 costs had no place for it and its load was dropped in every timeline (H-G13 to H-G16 ran too light). By hand: the create
+// is 100 a second and writes in the store once per hit-ratio of 0.8, so 80 a second; the timeline must put the same load on the
+// store as the steady engine, which the groups of the two ratios together make possible.
+test('a cost row proportional to the hit ratio with no complement still loads its part in the timeline', () => {
+  const d = design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', 6), part('cache', 'cache', { nodes: 1 }), part('db', 'sql-database', { replicas: 1 })],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+  )
+  const spec = tinySpec((p, h) => { h.costs['POST /items'] = h.costs['POST /items'].map((r) => (r.op === 'write' ? { ...r, count: { factor: 'cache_hit_ratio' } } : r)) })
+  const input = inputOf(spec, d)
+  const steady = runSteady(input)
+  const r = run(input, [])
+  const db = steady.parts.find((p) => p.id === 'db')
+  assert.ok(db.busy > 0)
+  assert.ok(partOf(r, 'db').busy.every((b) => near(b, db.busy, 1e-9)), `timeline ${partOf(r, 'db').busy[300]} vs steady ${db.busy}`)
+})

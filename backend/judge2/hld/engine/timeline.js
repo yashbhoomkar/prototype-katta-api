@@ -134,7 +134,16 @@ function runTimeline(input, scenario, options) {
   const spec0 = cacheRatio === null ? spec : specWithCacheRatio(spec, 0)
   const spec1 = cacheRatio === null ? spec : specWithCacheRatio(spec, 1)
   const costsLo0 = computeCosts(spec0, design, paths)
-  const structure = analyseLoad({ spec: spec0, design, paths, costs: costsLo0, capacity }, { multiplier: 1 })
+  // Why the union of the ratio-0 and ratio-1 rows: a row that follows the hit ratio with no `complement` is 0 at ratio 0, so groups
+  // built from the ratio-0 rows alone had no group for it and its load was dropped in every timeline. A row that is in both keeps
+  // its ratio-0 count (the structure only needs which (part, op) exist; the loop below recomputes every count).
+  const costsHi1 = cacheRatio === null ? costsLo0 : computeCosts(spec1, design, paths)
+  const costsUnion = costsLo0.map((c) => {
+    const have = new Set(c.rows.map((r) => r.part + SEP + r.op))
+    const extra = (costsHi1.find((h) => h.endpoint === c.endpoint)?.rows ?? []).filter((r) => !have.has(r.part + SEP + r.op))
+    return extra.length === 0 ? c : { ...c, rows: [...c.rows, ...extra] }
+  })
+  const structure = analyseLoad({ spec: spec0, design, paths, costs: costsUnion, capacity }, { multiplier: 1 })
 
   const P = new Map()
   const partList = []
