@@ -1,0 +1,2 @@
+Wrong: cache entries have no time to live and hits skip the expiry check, so an opened link still opens after it expired. Must fail L-S-us-04 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db and link_cache.

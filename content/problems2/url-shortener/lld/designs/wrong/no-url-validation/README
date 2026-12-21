@@ -1,0 +1,2 @@
+Wrong: any URL is accepted (201) instead of 400 invalid_url. Must fail L-S-us-06 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

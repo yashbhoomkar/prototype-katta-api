@@ -1,0 +1,2 @@
+Correct: the code is the primary key, so the database refuses a second link for an alias; an expired alias is reclaimed by one atomic UPDATE, and a picked code never is.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

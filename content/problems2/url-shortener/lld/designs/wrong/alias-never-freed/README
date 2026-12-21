@@ -1,0 +1,2 @@
+Wrong: an alias whose link expired is still refused with 409. Must fail L-S-us-05 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

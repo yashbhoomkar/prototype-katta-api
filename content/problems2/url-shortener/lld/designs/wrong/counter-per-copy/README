@@ -1,0 +1,2 @@
+Wrong: picked codes come from a counter in each copy's memory and conflicts are ignored, so two links share one code. Must fail L-S-us-08 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.
