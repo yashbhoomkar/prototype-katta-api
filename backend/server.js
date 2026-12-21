@@ -27,7 +27,8 @@ const { createNodeStore } = require('./judge2/hld/load/nodeStore')
 const HldSubmission = require('./judge2/hld/submit/model')
 const { HldPassed } = require('./gates/hldPassed')
 const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
-const { normaliseOrigin, parseTrustProxy } = require('./config')
+const { normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE } = require('./config')
+const { ensureTestUser } = require('./services/testUser')
 
 // fail at startup naming the missing variable (never its value) so a bad deploy is obvious and no secret reaches the logs
 // FRONTEND_ORIGIN is required because without it sign-in and every /v1/me write fail closed (403 bad_origin), so a deploy missing it
@@ -48,6 +49,11 @@ try {
   console.error(err.message)
   process.exit(1)
 }
+
+// AUTH_DISABLED=renovate (set only by deploy-renovate.yml) makes signed-in-only routes run as the fixed test user; any other value, including a typo, leaves Google sign-in required
+// the value of a misspelt setting is not printed, only that it was ignored
+const authDisabled = resolveAuthDisabled(process.env)
+if (process.env.AUTH_DISABLED && !authDisabled) console.warn(`AUTH_DISABLED is ignored: the only value that turns sign-in off is "${AUTH_DISABLED_VALUE}"`)
 
 // start is async because the database connection must be up before we accept traffic
 const start = async () => {
@@ -85,6 +91,10 @@ const start = async () => {
   // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
   await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init(), HldSubmission.init(), HldPassed.init()])
+
+  // after the indexes (the unique googleSub index backs the upsert); once here, not per request, and only on the deployment that asked for it
+  const testUser = authDisabled ? await ensureTestUser() : null
+  if (testUser) console.log('Sign-in is off (AUTH_DISABLED): signed-in-only routes run as the test user')
 
   // rows saved before the canvas/answer split would 500 on every read and save, so they are converted before traffic is taken;
   // after the indexes so the collection exists, and a failure stops the start (like the indexes) rather than serving broken rows; only the count is logged
@@ -154,6 +164,8 @@ const start = async () => {
     clientOrigin: frontendOrigin,
     // sign-in is optional; articles are public during the free month
     signinRequired: process.env.SIGNIN_REQUIRED === '1',
+    // null unless AUTH_DISABLED=renovate (see above)
+    testUser,
     // Secure cookies need HTTPS, which local dev lacks, so only enforce it in production
     secureCookie: process.env.NODE_ENV === 'production',
     // set by the deploy to the release folder name so /health proves which version is serving
