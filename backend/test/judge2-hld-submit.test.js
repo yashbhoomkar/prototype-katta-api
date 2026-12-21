@@ -387,6 +387,8 @@ test('different readers are served in turn', async () => {
   const cookies = [await signIn(url, 'good-a'), await signIn(url, 'good-b'), await signIn(url, 'good-c')]
   const calls = cookies.map((c) => post(url, c, { design: design('wrong', 'single-zone') }))
   await until(() => gate.waiting.length === 1)
+  // the other two requests reach the line on their own schedule; wait for them instead of racing them (on a slow CI runner they had not arrived yet)
+  await until(() => hldSubmit.queue.waiting() === 2)
   assert.equal(hldSubmit.queue.waiting(), 2, 'the other two wait')
   // one judge call at a time: the next one starts only after the previous finished
   for (let i = 0; i < 3; i += 1) {
