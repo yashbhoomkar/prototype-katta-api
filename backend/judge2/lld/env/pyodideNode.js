@@ -37,7 +37,9 @@ class PythonRuntime {
   // latency: {kind: {ms numbers}} (from capacity.yaml, loaded by the host), calls: [{module, function, args, kwargs,
   // advance_ms, request_id, actions: [{part, action, args}]}] } -> { ok, violations, clock_ms, traces,
   // action_results, part_stats }. L6: optional `frontdoor` { endpoints, callers, caller_names } builds main.py, and a
-  // call may be { send: { method, path, query, headers, body | raw, caller, client_ip } } through it.
+  // call may be { send: { method, path, query, headers, body | raw, caller, client_ip } } through it. L6 part 2:
+  // `advance_ms` runs the timeline (katta/timeline.py) and `deliver: true` one step; the answer adds `deliveries`
+  // (a trace per worker step, fire, push or function batch) and `timeline` (its counters).
   runInWorld({ seed, files = {}, parts = [], latency = null, calls = [], frontdoor = null }) {
     return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls, frontdoor })))
   }

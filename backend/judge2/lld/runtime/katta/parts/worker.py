@@ -12,7 +12,8 @@ reader-facing client calls a real framework makes:
     raises CommitFailedError (stream.py models the group).
 So retries, visibility, dead-letter and rebalances all come from the queue and stream simulators, never re-built here.
 
-What it leaves to L6: building the handler from the reader's `<name>.py` (one module instance per copy, keyed by
+What it leaves to L6 (done: frontdoor/handlers.attach_worker builds the handler, timeline.py wires the source from the
+canvas `source` and ticks the worker every 100 ms step): building the handler from the reader's `<name>.py` (one module instance per copy, keyed by
 (index, generation) as server.py's `copy.memory`), registering it with `set_handler(fn)` where `fn(msg, copy)` gets the
 message dict exactly as `receive_message` returns it (a ConsumerRecord for a stream), and wiring the source with
 `attach_source(kind, client, source)`: `client` is what `queue(name)` / `stream(topic)` gives the reader, so every call

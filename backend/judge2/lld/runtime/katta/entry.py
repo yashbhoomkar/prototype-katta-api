@@ -53,10 +53,12 @@ def run_world(request_json):
             "calls": [{"module", "function", "args": [], "kwargs": {}, "advance_ms": 0, "request_id": opt,
                        "actions": [{"part", "action", "args": {}}]}
                       or {"send": {"method", "path", "query", "headers", "body" | "raw", "caller", "client_ip"}, ...}]}
-    Output {"ok", "violations": [...], "clock_ms", "traces": [...], "action_results": [...], "part_stats": {...}};
-    with violations nothing runs.
+    Output {"ok", "violations": [...], "clock_ms", "traces": [...], "action_results": [...], "part_stats": {...},
+            "deliveries": [...], "timeline": {...}}; with violations nothing runs.
     Why `actions` on a call: a test steps the world (advance the clock, kill a part, flush, read a snapshot) between
     requests; a call without "module" only does those steps.
+    Why `advance_ms` runs the timeline and `deliver: true` runs one step (L6 part 2, timeline.py): workers, schedules
+    and pushes work while time passes; what they did comes back as `deliveries` (one trace each, ids d1, d2, ...).
     """
     req = json.loads(request_json)
     world = _world(req)
@@ -64,10 +66,11 @@ def run_world(request_json):
     violations = world.part_errors + world.sandbox.check_all()
     if violations:
         return json.dumps({"ok": False, "violations": violations, "clock_ms": 0, "traces": [],
-                           "action_results": [], "part_stats": {}})
+                           "action_results": [], "part_stats": {}, "deliveries": [], "timeline": {}})
     traces, action_results = world.run_calls(req.get("calls", []))
     return json.dumps({"ok": True, "violations": [], "clock_ms": world.clock.now_ms, "traces": traces,
-                       "action_results": action_results, "part_stats": world.part_stats()})
+                       "action_results": action_results, "part_stats": world.part_stats(),
+                       "deliveries": world.timeline.take_traces(), "timeline": world.timeline.stats()})
 
 
 def _world(req):
@@ -97,8 +100,9 @@ def send_request(request_json):
 
     Input  run_world's setup ("seed", "files", "parts", "latency", "frontdoor") plus "session" (any text),
            optional "reset": true (drop the kept data first), optional "send" (the request, as a run_world call's
-           "send"), optional "advance_ms" and "actions" (applied before the request, as in run_world).
-    Output {"ok", "violations", "rebuilt", "main_py", "clock_ms", "trace" (or null), "action_results", "part_stats"}.
+           "send"), optional "advance_ms", "deliver" and "actions" (applied before the request, as in run_world).
+    Output {"ok", "violations", "rebuilt", "main_py", "clock_ms", "trace" (or null), "action_results", "part_stats",
+            "deliveries" (what the timeline ran during this call)}.
     Why the setup is sent every time: the host holds no Python object; a changed file or canvas is noticed here and
     builds a fresh world ("rebuilt": true), so a stale world can never answer for a new design.
     """
@@ -118,12 +122,13 @@ def send_request(request_json):
     main_py = world.frontdoor.spec.text if world.frontdoor is not None else None
     if violations:
         return json.dumps({"ok": False, "violations": violations, "rebuilt": bool(rebuilt), "main_py": main_py,
-                           "clock_ms": 0, "trace": None, "action_results": [], "part_stats": {}})
-    call = {k: req[k] for k in ("advance_ms", "actions", "send", "request_id") if k in req}
+                           "clock_ms": 0, "trace": None, "action_results": [], "part_stats": {}, "deliveries": []})
+    call = {k: req[k] for k in ("advance_ms", "deliver", "actions", "send", "request_id") if k in req}
     traces, action_results = world.run_calls([call])
     return json.dumps({"ok": True, "violations": [], "rebuilt": bool(rebuilt), "main_py": main_py,
                        "clock_ms": world.clock.now_ms, "trace": traces[0] if traces else None,
-                       "action_results": action_results, "part_stats": world.part_stats()})
+                       "action_results": action_results, "part_stats": world.part_stats(),
+                       "deliveries": world.timeline.take_traces()})
 
 
 def main_py(request_json):
@@ -145,7 +150,8 @@ def run_race(request_json):
     """Run requests "at the same time" under every schedule of the race test (L-G10; race.py says how).
 
     Input  {"seed", "files", "parts", "latency" (as run_world), "setup": [run_world calls, run first in each schedule],
-            "requests": [{"module", "function", "args", "kwargs", "request_id"}],
+            "requests": [{"module", "function", "args", "kwargs", "request_id"} or {"send": {...}, "request_id"}],
+            optional "frontdoor" (as run_world; needed for sends, each racing send runs on its own server copy),
             optional "schedules": [[[request index, live calls or null], ...], ...] instead of the enumerated ones,
             optional "max_single" / "max_double" (lower caps only)}
     Output {"ok", "violations", "error", "counts": {"serial", "single", "double", "capped"},

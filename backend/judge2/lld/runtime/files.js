@@ -13,6 +13,8 @@ const RUNTIME_FILES = [
   'katta/trace.py',
   'katta/errors.py',
   'katta/world.py',
+  // L6 part 2: the World's timeline (100 ms steps; workers, schedules, pushes, queue-triggered functions)
+  'katta/timeline.py',
   'katta/parts/__init__.py',
   'katta/parts/base.py',
   'katta/parts/registry.py',

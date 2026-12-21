@@ -60,6 +60,11 @@ class CodeLoader:
         self.file = file
         self.module = module
 
+    # Why public: a worker's handler opens its own hop in the world's current trace (attach_worker)
+    @property
+    def world(self):
+        return self._world
+
     def instance(self, holder):
         """The module instance of a copy (`holder` has `memory`, `generation`, `index`), imported on first use."""
         got = holder.memory.get(INSTANCE_KEY)
@@ -361,11 +366,19 @@ def attach_worker(part, loader, holders):
     for holder in holders:
         loader.instance(holder)
 
-    # Why: worker.py's contract, fn(msg, copy)
+    # Why: worker.py's contract, fn(msg, copy). Why a hop of its own (L6 part 2): the worker's loop calls the reader
+    # directly, so without it a delivery's trace would show the receive and the delete but not which copy ran the
+    # message; the hop's outcome is the reader's error kind when the handler raised.
     def on_message(msg, copy):
         inst = loader.instance(copy)
         fn = _entry(inst, loader, WORKER_ENTRY, "on_message(msg)")
-        return loader.run(inst, copy, lambda: fn(msg))
+        with loader.world.open_hop(part.name, copy.index, WORKER_ENTRY) as hop:
+            try:
+                return loader.run(inst, copy, lambda: fn(msg))
+            except ReaderError as err:
+                if hop is not None:
+                    hop.outcome = err.record.get("kind") or "error"
+                raise
 
     part.set_handler(on_message)
 

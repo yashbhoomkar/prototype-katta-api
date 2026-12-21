@@ -35,6 +35,8 @@ from .clock import Clock
 from .parts.base import (CallContext, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
                          Request, Stateful, WorkSource)
 from .parts.registry import part_class
+from .parts.scheduler import FireSource
+from .timeline import Timeline
 from .rand import Rand
 from .sandbox.core import Sandbox
 from .sandbox.limits import Limits
@@ -52,6 +54,10 @@ _ACTIONS = {
 }
 # Why (L4d): a test scripts an outside service's failures ("fail the next 2 calls with 503") as a world action.
 _ACTIONS["script"] = (Scriptable, "script")
+# Why (L6 part 2): a test may look at a scheduler's produced fires, or take and settle them by hand (the timeline does
+# both at every step otherwise).
+_ACTIONS.update({"pending_fires": (FireSource, "pending_fires"), "take_fires": (FireSource, "take_fires"),
+                 "report_result": (FireSource, "report_result")})
 
 
 # Why a table by kind (L6): which entry points a part's `<name>.py` provides is the kind's contract (a server's routes,
@@ -120,12 +126,15 @@ class WorldNetwork(Network):
             # Why 200 for a live part without a probe of its own: a load balancer or gateway in front answers its
             # health path by forwarding; Decided by Claude, owner to confirm (the checker then sees it as up).
             return None if getattr(p, "down", False) else 200
-        saved = self._world._trace
-        self._world._trace = None
+        # Why the race hook too (L6 part 2): a check that runs the reader's /health while a racing request is being
+        # replayed belongs to no request, so its part calls must be neither recorded nor switch points.
+        world = self._world
+        saved, hook = world._trace, world.race_hook
+        world._trace, world.race_hook = None, None
         try:
             return probe(copy, path, timeout_ms)
         finally:
-            self._world._trace = saved
+            world._trace, world.race_hook = saved, hook
 
     # Why the real count: a server runs at least 2 copies whatever the canvas says (front.Network.copies)
     def copies(self, part):
@@ -160,6 +169,19 @@ class World:
         # points, since a call made inside a part (a server running another handler) belongs to that part's step.
         self.race_hook = None
         self._call_depth = 0
+        # Why a reader depth (L6 part 2): when a request enters through main.py, the reader's code runs inside a server
+        # part, two or three calls deep; its own part calls are then the switch points. The depth of the OUTERMOST
+        # reader code of the request is kept here (None: none running), and a call at that depth goes to the hook.
+        self._reader_depth = None
+        # Why a pin (L6 part 2): a racing request that enters through main.py runs on its own server copy (race.py), as
+        # two concurrent requests do at work; None outside a race.
+        self.copy_pin = None
+        # Why every copy's module table is kept (L6 part 2): the race runner snapshots the memory of each copy, not
+        # only of the sandbox's own table.
+        self._reader_tables = []
+        # Why a set (L6 part 2): the timeline runs only parts whose handler file was loaded; a function without its
+        # file has nothing to run, so its pushes and messages wait.
+        self._coded = set()
         # Why (L6): who is calling right now ("link_server:2", or the caller id at main.py); a DNS zone keeps one
         # resolver cache per client, and a server copy is one client.
         self._caller = "main.py"
@@ -182,9 +204,11 @@ class World:
         self.sandbox.bind_public("cql", make_cql_client(self))
         self.sandbox.bind_public("blob", make_blob_client(self))
         self.sandbox.bind_public("search", make_search_client(self))
-        self.sandbox.bind_public("queue", make_queue_client(self))
-        self.sandbox.bind_public("topic", make_topic_client(self))
-        self.sandbox.bind_public("stream", make_stream_client(self))
+        # Why kept (L6 part 2): the timeline makes the same reader-facing calls a framework makes, through these clients.
+        clients = {"queue": make_queue_client(self), "topic": make_topic_client(self),
+                   "stream": make_stream_client(self)}
+        for cname, client in clients.items():
+            self.sandbox.bind_public(cname, client)
         for helper, value in (("Key", Key), ("Attr", Attr), ("TopicPartition", TopicPartition),
                               ("OffsetAndMetadata", OffsetAndMetadata), *docs_helpers.items()):
             self.sandbox.bind_public(helper, value)
@@ -199,6 +223,9 @@ class World:
             self._load_code(parts)
         if frontdoor is not None:
             self._build_frontdoor(frontdoor)
+        # Why last: the timeline wires sources and targets between parts that all exist, with their handlers loaded.
+        self.timeline = Timeline(self, clients)
+        self.part_errors.extend(self.timeline.wire(parts))
 
     # Why: every line the reader prints passes here, so the cap that keeps a runaway print from flooding the response
     #   lives in one place
@@ -266,6 +293,7 @@ class World:
                 continue
             try:
                 attach(self, part, CodeLoader(self, name, file, module))
+                self._coded.add(name)
             except ReaderError as err:
                 rec = err.record
                 self.part_errors.append({"file": rec.get("file") or file, "line": rec.get("line") or 1, "column": 0,
@@ -278,12 +306,29 @@ class World:
         """A fresh import of the reader's `module` for one copy: (its module table, the module). ReaderError on a
         failure. Why on the world: the import's import-time part calls must go through this world's parts."""
         table = {}
+        self._reader_tables.append(table)
         return table, self.sandbox.load_into(table, module)
+
+    def reader_table_modules(self):
+        """Every module of every copy's own table (servers, workers, function environments), for the race runner's
+        memory snapshot. Why a list of modules: the snapshot walks them as roots, like the sandbox's own modules."""
+        return [m for table in self._reader_tables for m in table.values()]
+
+    # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
+    def part(self, name):
+        return self._parts.get(name)
+
+    # Why public: the timeline delivers only to parts whose handler file was loaded
+    def has_code(self, name):
+        return name in self._coded
 
     def run_reader(self, table, thunk, caller, passthrough=()):
         """Run `thunk` (trusted code calling the reader's) as `caller`, with `table` as its modules, under the
         request's limits; a reader error is recorded as the request's error (the first one) and raised again."""
         previous, self._caller = self._caller, caller
+        outer = self._reader_depth is None
+        if outer:
+            self._reader_depth = self._call_depth
         try:
             return self.sandbox.run_in(table, self._trace, thunk, passthrough)
         except ReaderError as err:
@@ -292,6 +337,8 @@ class World:
             raise
         finally:
             self._caller = previous
+            if outer:
+                self._reader_depth = None
 
     # Why a property: the handlers check a response's size with the same limits as a direct call
     @property
@@ -308,7 +355,7 @@ class World:
 
         Why before every request and every fault: the parts have no event loop; a check due before a kill must see
         the target alive, and one due after must see it dead (front.HealthChecks). Worker and scheduler ticks belong
-        to the delivery steps (L6 part 2).
+        to the timeline's steps (timeline.py), which call this first.
         """
         now = self.clock.now_ms
         for part in self._ticking:
@@ -428,9 +475,38 @@ class World:
     def current_trace(self):
         return self._trace
 
+    # ---- deliveries (L6 part 2): traces outside a request ----------------------------------------------------------
+    def begin_delivery(self, trace):
+        """Make `trace` the one hops go to while the timeline runs one delivery; returns what to put back.
+        Why the logs too: what the reader prints in a worker or function belongs to that delivery's trace."""
+        saved = (self._trace, list(self._log))
+        self._trace = trace
+        self._log.clear()
+        return saved
+
+    def end_delivery(self, trace, saved):
+        """Close a delivery's trace and put the previous trace and logs back."""
+        trace.logs = list(self._log)
+        trace.finish()
+        self._trace = saved[0]
+        self._log[:] = saved[1]
+
+    def open_hop(self, part, copy, operation):
+        """A hop in the current trace (a worker copy running on_message), or a no-op outside any trace.
+        Why: the worker's loop calls the reader directly, not through a call to a part, so the hop is opened here."""
+        if self._trace is None:
+            return contextlib.nullcontext(None)
+        return self._trace.hop(part, copy, operation)
+
+    def advance(self, ms):
+        """Run the timeline for `ms` (timeline.py): 100 ms steps, consumers working at each. Why on the world: tests,
+        run_world's `advance_ms` and send_request all move time the same way."""
+        self.timeline.advance(ms)
+
     def call_part(self, name, op, args=(), kwargs=None):
         """The one path from a reader's client to a part: open a hop, run the part, advance the clock, close the hop."""
-        if self.race_hook is not None and self._call_depth == 0:
+        depth = 0 if self._reader_depth is None else self._reader_depth
+        if self.race_hook is not None and self._call_depth == depth:
             if self.sandbox.loading:
                 # Why (code review of PR 155): a call made by a module's import-time code (`WARM = db.execute(...)`)
                 # is set-up, not the request's: it is neither recorded nor a switch point, it goes straight to the
@@ -446,6 +522,11 @@ class World:
         Why `traced`: an import-time call under the race runner belongs to no request's trace (see call_part).
         """
         part = self._parts[name]
+        if self.copy_pin is not None and op == "HTTP" and isinstance(part, HttpPart) \
+                and isinstance(getattr(part, "copies", None), list):
+            # Why here, not in the load balancer: whatever front part forwards, a racing request stays on its own copy
+            # in every attempt, so its replay meets the same process memory (race.py, L6 note).
+            kwargs = {**(kwargs or {}), "copy": self.copy_pin % len(part.copies) + 1}
         ctx = CallContext(self.clock, self.rand)
         if traced and self._trace is not None:
             scope = self._trace.hop(name, part.copy, op)
@@ -478,7 +559,11 @@ class World:
         traces, action_results = [], []
         for call in calls:
             if call.get("advance_ms"):
-                self.clock.advance(call["advance_ms"])
+                # Why the timeline (L6 part 2), not only the clock: workers, schedules and pushes run while time passes.
+                self.advance(call["advance_ms"])
+            if call.get("deliver"):
+                # Why (plan section 9, "deliver messages"): one step at the current time, without moving the clock.
+                self.timeline.step()
             if call.get("actions"):
                 self.tick_parts()
             for act in call.get("actions", []):
@@ -504,12 +589,16 @@ class World:
         trace = Trace(self.clock, rid)
         self._trace = trace
         self._log.clear()
+        # Why the reader depth is set: the module function is the request's own code, so a server it reaches over http
+        # runs nested code whose calls are that server's step, not switch points of the race (see call_part).
+        self._reader_depth = self._call_depth
         try:
             with trace.hop(module, 1, function) as hop:
                 ok, _ = self.sandbox.call(trace, module, function, args, kwargs)
                 hop.outcome = "ok" if ok else trace.error["kind"]
         finally:
             self._trace = None
+            self._reader_depth = None
         trace.logs = list(self._log)
         trace.finish()
         return trace

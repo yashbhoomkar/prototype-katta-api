@@ -4,7 +4,7 @@
 A publish copies the message to every subscription whose filter matches. A queue subscription is a send into that
 queue part (the raw body, never an SNS envelope: Decision 6), visible there after the publish-to-delivery time from
 capacity.yaml. A function subscription is a push: it is recorded as a pending delivery that the world's consumer
-runtime (L4c part 2) takes and runs; this part never runs reader code.
+runtime (timeline.py, L6 part 2) takes and runs; this part never runs reader code.
 
 The file is `<name>.yaml` (24 section 9.5):
     topics:
