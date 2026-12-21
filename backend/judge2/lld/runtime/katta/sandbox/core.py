@@ -21,7 +21,7 @@ import ast
 from . import owned
 from .astcheck import check_source
 from .rewrite import rewrite_attribute_stores
-from .errors import SandboxLimitError, SandboxViolation
+from .errors import RaceSignal, SandboxLimitError, SandboxViolation
 from .guard import RequestGuard, checked_response
 from .limits import Limits
 from .rules import PUBLIC_NAMES
@@ -60,6 +60,12 @@ class Sandbox:
         # Why the counted file is traced too: see counted.py.
         self._traced_files = set(self._sources) | {_counted.__file__}
         self._loaded = {}
+        # Why a loading depth (L5, code review of PR 155): part calls made by a module's import-time code are set-up, not
+        # part of the request that happened to import it; the world reads this to send them past the race hook.
+        self.loading = 0
+        # Why a hook: the race runner's memory snapshot must save a module imported in the middle of an attempt as it
+        # is right after the import (race_memory.MemorySnapshot.add_loaded). Called after the outermost import ends.
+        self.on_loaded = None
         self._log_sink = log_sink or (lambda text: None)
         self._builtins = make_builtins(self._import, lambda text: self._log_sink(text))
         self.allowed_modules = frozenset(self._facades)
@@ -136,6 +142,7 @@ class Sandbox:
         module.__dict__["__builtins__"] = self._builtins
         # Why register before running: a circular import then sees the half-built module, as in Python.
         self._loaded[name] = module
+        self.loading += 1
         try:
             # Why parse again instead of reusing the check's tree: the rewrite changes the tree, and loading
             # happens once per module per world.
@@ -144,6 +151,10 @@ class Sandbox:
         except BaseException:
             del self._loaded[name]
             raise
+        finally:
+            self.loading -= 1
+        if self.loading == 0 and self.on_loaded is not None:
+            self.on_loaded()
         return module
 
     def load(self, name):
@@ -154,6 +165,37 @@ class Sandbox:
             return self._loaded[name]
         with RequestGuard(self._traced_files, _LoadTrace(), self._limits.MAX_STATEMENTS_PER_LOAD, self._limits):
             return self._load_local(name)
+
+    # --- the race runner's view of process memory (race_memory.py) -----------------------------------------
+    def loaded_modules(self):
+        """The reader's modules loaded so far, by name (a copy of the table).
+
+        Why: the race runner snapshots the memory a request can change, and that memory starts at these modules.
+        """
+        return dict(self._loaded)
+
+    def reader_files(self):
+        """The reader's .py paths. Why: a function is the reader's own exactly when its code comes from one of them."""
+        return frozenset(self._sources)
+
+    def unload_except(self, keep):
+        """Forget every loaded module whose name is not in `keep`.
+
+        Why: a module first imported by a request that the race runner then pauses must be imported again by the
+        replay, as if the paused attempt never happened.
+        """
+        for name in [n for n in self._loaded if n not in keep]:
+            del self._loaded[name]
+
+    def run_guarded(self, fn):
+        """Run trusted code that may call back into the reader's methods (`__hash__`, `__eq__`) under one request's
+        limits, and return its result; a limit raises as in a request.
+
+        Why: the race runner saves and restores the reader's memory outside any request, and putting back a dict
+        whose keys are reader objects runs their `__hash__`; without the guard a loop there would never end.
+        """
+        with RequestGuard(self._traced_files, _LoadTrace(), None, self._limits):
+            return fn()
 
     # --- calling -------------------------------------------------------------------------------------------
     def call(self, trace, module_name, function_name, args=(), kwargs=None):
@@ -180,6 +222,10 @@ class Sandbox:
             # SystemExit) cannot come from reader code (those names are refused), so it is a harness bug and is
             # re-raised.
             if isinstance(err, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+                raise
+            # Why the race runner's signals pass through: a paused or diverged request is not a reader error; the
+            # race runner (race.py) catches them and decides what the request does next.
+            if isinstance(err, RaceSignal):
                 raise
             trace.error = self._describe(err)
             return False, None
