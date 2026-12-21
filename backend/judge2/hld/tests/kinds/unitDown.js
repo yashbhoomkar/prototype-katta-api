@@ -19,13 +19,22 @@ module.exports = {
   run(ctx, p) {
     const known = { under_busy: { max_busy: p.max_busy }, within_target: { p99: p.p99_within_target, max_error_rate: p.max_error_rate } }
     const weak = []
+    const skipped = []
+    const tested = []
     for (const part of ctx.loadedParts()) {
+      // Why skipped, and named: a regional one-unit managed service (queue, topic, gateway...) is one service per Region, so its
+      // "one unit" is all of it and no design could pass; the provider keeps it available. The note tells the reader it was not tried.
+      if (ctx.isManagedOne(part)) {
+        skipped.push({ part: part.id, note: `${part.id} is one managed service per Region, spread over every zone by the provider, so it has no unit to lose; not tried.` })
+        continue
+      }
+      tested.push(part.id)
       // Why 1 even for a one-unit part: removing its only unit takes the whole part away, which is exactly "or the whole part if it has one"
       const report = ctx.steady({ multiplier: 1, removed: { [part.id]: 1 } })
       const bad = runChecks(report, p.checks.map((id) => ({ id, params: known[id] })))
       if (bad !== null) weak.push({ part: part.id, wholePart: part.units === 1, safe: bad.safe, text: bad.text })
     }
-    const data = { tested: ctx.loadedParts().map((x) => x.id), weak }
+    const data = { tested, skipped, weak }
     if (weak.length === 0) return pass(data)
     return fail(
       `Weak parts: ${weak.map((w) => w.part).join(', ')}`,

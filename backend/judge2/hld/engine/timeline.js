@@ -208,7 +208,9 @@ function runTimeline(input, scenario, options) {
     stepMs: cfg.stepMs,
     zones: Object.freeze(zones),
     // what a fault may read of the drawing: plain facts, never the live state
-    parts: Object.freeze(partList.map((ps) => Object.freeze({ id: ps.id, kind: ps.part.kind, role: ps.part.role, zone: ps.part.zone, units: ps.U, hasPrimary: ps.hasPrimary }))),
+    // Why `managedOne`: a regional part whose kind is one managed service per Region (units_from one: queue, topic, gateway, DNS...)
+    // has no nodes of the reader's to lose, and the provider spreads it over every zone; a fault reads this flag to leave it alone
+    parts: Object.freeze(partList.map((ps) => Object.freeze({ id: ps.id, kind: ps.part.kind, role: ps.part.role, zone: ps.part.zone, units: ps.U, hasPrimary: ps.hasPrimary, managedOne: ps.part.zone === null && ps.part.capKind !== null && capacity.kinds[ps.part.capKind].unitsFrom === 'one' }))),
     // Why here: every fault names its target the same way (a part id, or a role such as "cache"), so the lookup and its messages live once
     select(target) {
       const { part, role } = target ?? {}

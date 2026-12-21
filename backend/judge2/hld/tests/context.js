@@ -55,6 +55,11 @@ function makeContext({ spec, design, capacity }) {
       const ids = new Set(costs.flatMap((c) => c.rows.map((r) => r.part)))
       return design.parts.filter((p) => ids.has(p.id))
     },
+    // Why here: the same rule as the zone_down fault (engine `managedOne`): a regional one-unit managed part has no unit of the
+    // reader's to lose, so "one unit down" would mean "the whole service", which no design could survive
+    isManagedOne(part) {
+      return part.zone === null && part.capKind !== null && capacity.kinds[part.capKind].unitsFrom === 'one'
+    },
   }
 }
 

@@ -389,3 +389,23 @@ test('rule kinds: a failing rule row names the endpoint, and an unserved endpoin
   for (const part of unserved.parts) if (part.serves) part.serves = ['GET /items/{id}']
   assert.strictEqual(byId(judgeDesign(p, unserved), 'H-S-t-02').status, 'skip')
 })
+
+// ---------- one-unit managed kinds under unit_down / zone_down (finding 1 of issue 143) ----------
+
+// Intent: a queue is one managed service per Region (units_from one), so "lose one unit" would be "lose the whole queue" and no
+// design with a queue could ever pass H-G12 or H-G13. The queue is skipped with a note, and the rest is still tried.
+test('unit_down and zone_down: a regional one-unit queue is skipped with a note, not failed', async () => {
+  const r = judgeDesign(await prep({ mutate: queueProblem(30) }), withQueue())
+  const one = byId(r, 'H-G12')
+  assert.strictEqual(one.status, 'pass', JSON.stringify(one))
+  assert.deepStrictEqual(one.details.data.tested.includes('q'), false)
+  assert.deepStrictEqual(one.details.data.skipped.map((s) => s.part), ['q'])
+  assert.match(one.details.data.skipped[0].note, /one managed service/)
+  assert.strictEqual(byId(r, 'H-G13').status, 'pass', JSON.stringify(byId(r, 'H-G13')))
+  // the skip is only for the managed regional one: a lone database is still named as a weak part
+  const weak = withQueue()
+  weak.parts = weak.parts.map((x) => (x.id === 'db' ? part('db', 'sql-database', { replicas: 0 }) : x))
+  const w = byId(judgeDesign(await prep({ mutate: queueProblem(30) }), weak), 'H-G12')
+  assert.strictEqual(w.status, 'fail')
+  assert.deepStrictEqual(w.details.data.weak.map((x) => x.part), ['db'])
+})
