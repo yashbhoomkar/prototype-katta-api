@@ -175,12 +175,26 @@ function frontLatency(data) {
   }
 }
 
+// L4c part 2: the worker. Why its own function: parallel phases (function, scheduler) add their kinds beside it, so each
+// adds a block and a line instead of editing a shared one. Why only these two numbers: the handler's own calls are
+// priced by the parts they reach; queue_calls_ms and replace_copy_s are the engine's (L10), not the simulator's.
+function workerLatency(data) {
+  return {
+    worker: {
+      per_message_ms: leaf(data, 'worker', 'throughput', 'per_message_cpu_overhead_ms'),
+      batch_max: leaf(data, 'worker', 'concurrency', 'messages_in_flight_per_copy'),
+    },
+  }
+}
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
   if (!cached) {
     const data = YAML.parse(fs.readFileSync(CAPACITY_FILE, 'utf8'))
     cached = { ...latencyTableFrom(data), ...frontLatency(data) }
+    // Why its own line: see workerLatency
+    Object.assign(cached, workerLatency(data))
   }
   return cached
 }
@@ -191,4 +205,5 @@ module.exports = {
   REFUSED_MS, MESSAGE_MAX_BYTES, STREAM_RECORD_MAX_BYTES, KAFKA_MAX_BLOCK_MS, KAFKA_REQUEST_TIMEOUT_MS,
 }
 module.exports.frontLatency = frontLatency
+module.exports.workerLatency = workerLatency
 module.exports.DNS_PROBE_TIMEOUT_MS = DNS_PROBE_TIMEOUT_MS
