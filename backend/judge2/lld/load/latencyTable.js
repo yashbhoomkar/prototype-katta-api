@@ -175,12 +175,35 @@ function frontLatency(data) {
   }
 }
 
+// L4c part 2: the function kind (24-FORMATS.md section 12). Every number but the idle gap is read from capacity.yaml.
+// Why 10 minutes (Decided by Claude, owner to confirm): capacity.yaml has no idle-reclaim figure because AWS publishes
+// none; an idle Lambda environment is commonly observed to be reclaimed after 5 to 15 minutes (unverified), and the
+// middle of that range lets a test make a function cold with one "advance 15 min" step while back-to-back calls stay warm.
+const FUNCTION_IDLE_GAP_MS = 600000
+
+// Adds the function kind. Why its own function: like frontLatency, a block of our own keeps parallel merges trivial.
+function functionLatency(data) {
+  return {
+    function: {
+      invoke_ms: leaf(data, 'function', 'latency', 'invoke_overhead_ms'),
+      cold_start_ms: leaf(data, 'function', 'latency', 'cold_start_ms'),
+      idle_gap_ms: FUNCTION_IDLE_GAP_MS,
+      // Why the limits too: the simulator refuses a timeout or a concurrency cap the platform itself would refuse.
+      timeout_max_s: leaf(data, 'function', 'limits', 'timeout_max_s'),
+      concurrency_max: leaf(data, 'function', 'concurrency', 'account_concurrency_default'),
+      refused_ms: REFUSED_MS,
+    },
+  }
+}
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
   if (!cached) {
     const data = YAML.parse(fs.readFileSync(CAPACITY_FILE, 'utf8'))
     cached = { ...latencyTableFrom(data), ...frontLatency(data) }
+    // Why a line of its own: parallel phases each add their kinds on a separate line, so merges stay clean.
+    Object.assign(cached, functionLatency(data))
   }
   return cached
 }
@@ -192,3 +215,5 @@ module.exports = {
 }
 module.exports.frontLatency = frontLatency
 module.exports.DNS_PROBE_TIMEOUT_MS = DNS_PROBE_TIMEOUT_MS
+module.exports.functionLatency = functionLatency
+module.exports.FUNCTION_IDLE_GAP_MS = FUNCTION_IDLE_GAP_MS

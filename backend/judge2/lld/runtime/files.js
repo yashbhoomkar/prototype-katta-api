@@ -74,6 +74,9 @@ const RUNTIME_FILES = [
   'katta/parts/dns.py',
   'katta/parts/outside.py',
   'katta/clients/http.py',
+  // L4c part 2: the function part and its event shapes
+  'katta/parts/function_events.py',
+  'katta/parts/function.py',
   'katta/sandbox/__init__.py',
   'katta/sandbox/limits.py',
   'katta/sandbox/errors.py',
