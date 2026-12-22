@@ -2,7 +2,7 @@
 // notices, only the balancer's own errors; after that, every answer right.
 'use strict'
 
-const { isSend, sourceSteps, faultStep, waitStep, tolerate, withSteps } = require('./common')
+const { isSend, sourceSteps, faultStep, waitStep, tolerate, absorbWaits, withSteps } = require('./common')
 
 module.exports = {
   id: 'server_dies',
@@ -17,11 +17,11 @@ module.exports = {
     const at = sends.length > 1 ? sends[1] : sends[0]
     const recover = (problem.targets && problem.targets.recover_within_s) || settings.recover_s
     const die = faultStep('kill', { kinds: ['server'], copy: settings.copy })
-    const before = source.slice(0, at)
-    const after = source.slice(at)
-    return [
-      withSteps(test, [...before, die, ...after.map((s) => (isSend(s) ? tolerate(s, settings.fault_statuses, true) : s))]),
-      withSteps(test, [...before, die, waitStep(recover * 1000), ...after]),
-    ]
+    const now = withSteps(test, [...source.slice(0, at), die, ...source.slice(at).map((s) => (isSend(s) ? tolerate(s, settings.fault_statuses) : s))])
+    // Why right after the first request: still before the second, and any clock move between the two can hold the wait
+    const early = sends.length > 1 ? sends[0] + 1 : sends[0]
+    const later = absorbWaits([...source.slice(0, early), die, waitStep(recover * 1000), ...source.slice(early)])
+    // Why the second run may be left out: there is no clock move to take the recovery time from
+    return later ? [now, withSteps(test, later)] : [now]
   },
 }

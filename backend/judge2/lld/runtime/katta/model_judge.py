@@ -27,7 +27,7 @@ def _model_class(source):
 def _observe(model, event):
     """None when the model allows the answer (and records it), else its reason. Why epoch times: the model's contract."""
     return model.observe(event["method"], event["path"], event["body"], EPOCH_MS + event["sent_ms"],
-                         EPOCH_MS + event["done_ms"], (event["status"], event["response"]))
+                         EPOCH_MS + event["done_ms"], (event["status"], event["response"]), event.get("query"))
 
 
 def _first_reason(model, events):
@@ -61,7 +61,7 @@ def judge(req):
     for group in req.get("groups", []):
         # Why times are left out of the key: the same seed gives each schedule the same times to within a few
         # milliseconds, and the model allows a whole second around an expiry
-        key = json.dumps([[[e["method"], e["path"], e["body"], e["status"], e["response"]] for e in group[part]]
+        key = json.dumps([[[e["method"], e["path"], e.get("query"), e["body"], e["status"], e["response"]] for e in group[part]]
                           for part in ("race", "after")], sort_keys=True)
         if key not in memo:
             memo[key] = _group_reason(state, group)

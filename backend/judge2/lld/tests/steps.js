@@ -6,18 +6,16 @@
 // Why once: a problem's rows are judged for every design and every Run; parsing "POST /links" or "1d" per run repeats
 // work, and a mistake in a row must surface at load (CI), not in a reader's result.
 const { findEndpoint } = require('../load/problemFiles')
+const { durationMs } = require('../load/duration')
 const { VAR_RE, resolve, sameValue, canonical } = require('../checks/values')
 const { normalCheck } = require('../checks')
 const { eventOf } = require('../checks/matches_model')
 
-// Why integer milliseconds: the simulated clock counts them (tests.schema.json, advance), so a unit is a factor.
-const UNIT_MS = Object.freeze({ ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 })
-
 // "1d" -> 86400000. Why strict: the schema already allows only these forms; anything else is a bug in a generated row.
 function advanceMs(text) {
-  const m = /^([1-9][0-9]*)(ms|s|m|h|d)$/.exec(text)
-  if (!m) throw new Error(`advance ${JSON.stringify(text)} is not a whole number and a unit (ms, s, m, h, d)`)
-  return Number(m[1]) * UNIT_MS[m[2]]
+  const ms = durationMs(text)
+  if (ms === null) throw new Error(`advance ${JSON.stringify(text)} is not a whole number and a unit (ms, s, m, h, d)`)
+  return ms
 }
 
 // Every "$name" in an expected body, with its path, in document order. Why paths: the executor takes a captured
@@ -170,10 +168,10 @@ function sameProblem(first, again, fields) {
   return pickOf(first) === pickOf(again) ? null : `sent again, it answered ${again.status} ${JSON.stringify(again.body)} after ${first.status} ${JSON.stringify(first.body)}; a retry must give the same answer`
 }
 
-// A write answered with a status after which its effect is unknown (L-G08, L-G12). Why: nothing later can be judged
+// A step answered with a status after which the run cannot be judged (L-G08, L-G12; transformers/common.js tolerate)
 const endsAt = (step, result) => !!(step.endsRunOn && result && result.trace && step.endsRunOn.includes(responseOf(result.trace).status))
-// Why exported: the test's check is not run over a run that ended early (tests/run.js)
-const endedEarly = (test, results) => test.steps.some((s, i) => endsAt(s, results[i]))
+// Was any step answered with a fault status it tolerates? Why exported: the test's check is not run then (tests/run.js)
+const toleratedAnswer = (test, results) => test.steps.some((s, i) => !!(s.tolerated && results[i] && results[i].trace && s.tolerated.includes(responseOf(results[i].trace).status)))
 
 // The first failing step of one run (a test's whole run, or one schedule of a race), or null.
 // Why only the first: later steps usually fail because of it (a create that failed leaves nothing to open), and the
@@ -242,4 +240,4 @@ function checkInput(test, results, bindings, schedule) {
   }
 }
 
-module.exports = { normalizeRow, advanceMs, expectProblem, firstFailure, endedEarly, checkInput, eventOf, pythonSteps, responseOf, varPaths }
+module.exports = { normalizeRow, advanceMs, expectProblem, firstFailure, toleratedAnswer, checkInput, eventOf, pythonSteps, responseOf, varPaths }

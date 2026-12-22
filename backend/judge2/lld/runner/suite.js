@@ -49,7 +49,7 @@ function prepareSuite({ problem, lld, visible = [], hidden = [], model = null })
   // Why lld.yaml's seed: the same seed gives the same codes and race switches everywhere (lld.yaml says so)
   const seed = lld && lld.seed !== undefined ? lld.seed : 0
   // Why after the written rows: generic tests are made from the visible ones, and the cheaper tests fail first
-  tests.push(...genericTests({ problem, lld, endpoints: index, seed, hasModel: model !== null, visible: tests.filter((t) => t.layer === 'L-S' && t.visibility === 'visible' && !t.skip) }))
+  tests.push(...genericTests({ problem, lld, endpoints: index, seed, errors, hasModel: model !== null, visible: tests.filter((t) => t.layer === 'L-S' && t.visibility === 'visible' && !t.skip) }))
   return {
     testsVersion: lld ? lld.tests_version : null,
     problemVersion: lld ? lld.problem_version : null,

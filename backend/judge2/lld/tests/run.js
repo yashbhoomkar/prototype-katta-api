@@ -1,6 +1,6 @@
 // Running one normalized test through the executor and finding its first failure (23 section 9, "A test run", steps
 // 3 to 6). Shared by every test kind: a kind adds rules about its rows, never another way to run them.
-const { firstFailure, checkInput, endedEarly, eventOf } = require('./steps')
+const { firstFailure, checkInput, toleratedAnswer, eventOf } = require('./steps')
 const { getCheck } = require('../checks')
 const { resolveFaults } = require('../faults')
 const { LIMIT_VERDICTS } = require('../verdict/verdict')
@@ -26,8 +26,9 @@ function limitFailure(traces) {
 // The first failure of one run: its steps, then its check, then the limits.
 function judgeRun(ctx, test, results, bindings, stopped, schedule) {
   const failure = firstFailure(test, results, bindings, stopped, schedule)
-    // Why no check after an unknown write: the values it needs may never have been made
-    || (endedEarly(test, results) ? null : checkFailure(ctx, test, results, bindings, schedule))
+    // Why no check after a tolerated fault answer: the check would judge an error response as if it were the real one,
+    // and after a write or a capture answered that way the values it needs may never have been made
+    || (toleratedAnswer(test, results) ? null : checkFailure(ctx, test, results, bindings, schedule))
   return failure || limitFailure([...results.map((r) => r && r.trace), ...(schedule ? schedule.traces : [])])
 }
 

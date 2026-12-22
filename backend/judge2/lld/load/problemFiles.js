@@ -362,16 +362,32 @@ function checkProblemFiles(slug, { root = DEFAULT_ROOT } = {}) {
 
   const designs = readDesigns(lldDir, rel, errors)
   // Why also lld.yaml's: a generic test has no row of its own, so its witnesses are named there (23 section 8, rule 1)
-  const genericCatches = (lld && lld.data && lld.data.generic && lld.data.generic.catches) || {}
-  if (schemaOk) checkTests(testFiles, endpoints, designs, short, rel, errors, Object.values(genericCatches).flat())
-  for (const [id, names] of Object.entries(genericCatches)) {
-    for (const c of Array.isArray(names) ? names : []) {
-      if (!designs.wrong.includes(c.slice('wrong/'.length))) errors.push({ file: lld.label, line: lineOf(lld, ['generic', 'catches', id]), message: `generic.catches.${id}: ${c} is not a folder of designs/wrong/` })
-    }
-  }
+  const witnesses = lld && lld.data ? genericWitnesses(lld, designs, errors) : []
+  if (schemaOk) checkTests(testFiles, endpoints, designs, short, rel, errors, witnesses)
 
   const rowsOf = (name) => (testFiles.find((f) => f.label === rel(`lld/${name}`)) || {}).data || []
   return { errors, lld: lld && lld.data, tests: testFiles.flatMap((f) => f.data || []), visible: rowsOf('tests.visible.yaml'), hidden: rowsOf('tests.hidden.yaml'), problem: problem && problem.data }
+}
+
+// The wrong designs lld.yaml's generic.catches names for tests that run, and errors for the other entries.
+// Why refused before counting: a design named under a test that never runs is caught by nothing
+function genericWitnesses(lld, designs, errors) {
+  const generic = lld.data.generic || {}
+  const skipped = new Set((Array.isArray(generic.skips) ? generic.skips : []).map((s) => s && s.test))
+  const out = []
+  for (const [id, names] of Object.entries(generic.catches || {})) {
+    const bad = (message) => errors.push({ file: lld.label, line: lineOf(lld, ['generic', 'catches', id]), message: `generic.catches.${id}: ${message}` })
+    // Why GENERIC and not GENERIC_IDS: L-G14 and L-G15 have no test yet, so they catch nothing
+    if (!GENERIC.some((g) => g.id === id)) bad(`${id} is not a generic test (generic.yaml)`)
+    else if (skipped.has(id)) bad(`${id} is skipped for this problem, so it catches nothing`)
+    else {
+      for (const c of Array.isArray(names) ? names : []) {
+        if (!designs.wrong.includes(String(c).slice('wrong/'.length))) bad(`${c} is not a folder of designs/wrong/`)
+        else out.push(c)
+      }
+    }
+  }
+  return out
 }
 
 // lld.yaml rules a schema cannot say: generic ids exist, a test is not both set and skipped, the problem version.

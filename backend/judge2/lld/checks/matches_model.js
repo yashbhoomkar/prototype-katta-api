@@ -13,7 +13,7 @@ const outline = (traces) => canonical(traces.map((t) => [t && t.response && t.re
 // Why here: this check defines the shape; tests/steps.js builds a run's events with it
 function eventOf(request, trace) {
   const r = trace.response || {}
-  return { method: request.method, path: request.path, body: request.body ?? null, sent_ms: trace.start_ms, done_ms: trace.end_ms, status: r.status_code ?? null, response: r.body ?? null }
+  return { method: request.method, path: request.path, query: request.query ?? null, body: request.body ?? null, sent_ms: trace.start_ms, done_ms: trace.end_ms, status: r.status_code ?? null, response: r.body ?? null }
 }
 
 // Why one place to build the call: sequences and races ask the same runtime entry

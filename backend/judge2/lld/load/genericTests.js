@@ -7,14 +7,29 @@
 const fs = require('fs')
 const path = require('path')
 const YAML = require('yaml')
+const { durationMs } = require('./duration')
 
 // Why read at load, once: the file is part of the judge's code, not of a problem; a broken entry must fail at start-up
 const GENERIC = Object.freeze(YAML.parse(fs.readFileSync(path.join(__dirname, '..', 'tests', 'generic.yaml'), 'utf8')).map(Object.freeze))
 // Why by id: every reader of the list asks for one entry
 const BY_ID = Object.freeze(Object.fromEntries(GENERIC.map((g) => [g.id, g])))
 
+// Why named: these numbers are lists of clock moves, so each element must read as one ("61s", "1d")
+const DURATION_KEYS = new Set(['advances'])
 // Why the same type as the default: a setting of another type ("20" for 20) would silently change what is run
 const sameType = (a, b) => (Array.isArray(a) ? Array.isArray(b) : typeof a === typeof b)
+
+// What is wrong with one number of a setting: [{ at, message }], `at` the keys under it; empty when it can be used.
+// Why elements too: ["61 s"] or [503, "x"] would otherwise be an exception when the tests are made, with no file and line
+function valueProblems(key, value, like) {
+  if (!sameType(like, value)) return [{ at: [], message: `${key} must be like the default ${JSON.stringify(like)}` }]
+  if (!Array.isArray(value)) return []
+  return value.flatMap((v, i) => {
+    if (typeof v !== typeof like[0]) return [{ at: [i], message: `${key}: ${JSON.stringify(v)} must be a ${typeof like[0]}, as in ${JSON.stringify(like)}` }]
+    if (DURATION_KEYS.has(key) && durationMs(v) === null) return [{ at: [i], message: `${key}: ${JSON.stringify(v)} is not a whole number and a unit (ms, s, m, h, d)` }]
+    return []
+  })
+}
 
 // The problems of one lld.yaml's generic block that a schema cannot say: [{ keys, message }] (keys under `generic`).
 // Why here: only this file knows which numbers a generic test takes.
@@ -30,7 +45,7 @@ function genericProblems(generic) {
     for (const [key, value] of Object.entries(setting)) {
       if (key === 'reason') continue
       if (!(key in entry.defaults)) out.push({ keys: ['settings', id, key], message: `${id} has no number ${key} (it has ${Object.keys(entry.defaults).join(', ') || 'none'})` })
-      else if (!sameType(entry.defaults[key], value)) out.push({ keys: ['settings', id, key], message: `${key} must be like the default ${JSON.stringify(entry.defaults[key])}` })
+      else for (const bad of valueProblems(key, value, entry.defaults[key])) out.push({ keys: ['settings', id, key, ...bad.at], message: bad.message })
     }
   }
   ;(generic.skips || []).forEach((s, i) => {
@@ -44,8 +59,10 @@ function genericProblems(generic) {
 // Why `reason` dropped: it explains the setting to the author and is not a number
 function settingsFor(lld, id) {
   const own = lld && lld.generic && lld.generic.settings && lld.generic.settings[id]
-  const { reason, ...numbers } = own || {}
-  return { ...BY_ID[id].defaults, ...numbers }
+  const { defaults } = BY_ID[id]
+  // Why only usable numbers: a bad one is reported (genericProblems) and must not throw before the report is read
+  const numbers = Object.entries(own || {}).filter(([key, value]) => key in defaults && !valueProblems(key, value, defaults[key]).length)
+  return { ...defaults, ...Object.fromEntries(numbers) }
 }
 
 // The skip text of one generic test for a problem, or undefined. Why the reason is in it: the result shows why

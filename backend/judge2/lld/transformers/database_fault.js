@@ -15,7 +15,7 @@ module.exports = {
     return source.flatMap((s, i) => (!isSend(s) ? [] : [withSteps(test, [
       ...source.slice(0, i),
       faultStep('fail_next'),
-      tolerate(s, settings.fault_statuses, true),
+      tolerate(s, settings.fault_statuses),
       // Why disarmed: a request that called no store must not leave the fault for the next one
       faultStep('fail_next', { on: false }),
       ...source.slice(i + 1),

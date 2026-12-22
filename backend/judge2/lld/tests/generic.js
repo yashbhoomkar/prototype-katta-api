@@ -15,15 +15,18 @@ function groupsOf(entry, ctx, settings) {
     const t = TRANSFORMERS[entry.transformer]
     // Why visible tests without at_once: the plan makes L-G04 to L-G09 and L-G12 from the visible tests; a race has no
     // one order to put a fault into
-    const runs = ctx.visible
+    const made = ctx.visible
       .filter((test) => test.atOnceIndex === null && t.appliesTo(test, ctx.problem))
       .flatMap((test) => t.transform(test, { problem: ctx.problem, settings }))
-    return [{ visibility: entry.shown, runs, needs: t.needs, none: 'no visible test has a request this test applies to' }]
+    // Why the first reason when nothing was made: it says why, better than "nothing applies"
+    const reason = (made.find((m) => m.skip) || {}).skip
+    return [{ visibility: entry.shown, runs: made.filter((m) => !m.skip), needs: t.needs, none: reason || 'no visible test has a request this test applies to' }]
   }
   return getKind(entry.kind).generate({ ...ctx, settings })
 }
 
-// ctx: { problem, lld, visible: the normalized visible problem tests, endpoints (endpointIndex), seed, hasModel }.
+// ctx: { problem, lld, visible: the normalized visible problem tests, endpoints (endpointIndex), seed, hasModel,
+// errors (a generating kind adds what stops this problem from loading) }.
 function genericTests(ctx) {
   const out = []
   for (const entry of GENERIC) {

@@ -39,19 +39,61 @@ function fits(shape, value) {
     return typeof value === 'string' && value.length >= (shape.min_length || 0) && value.length <= (shape.max_length ?? Infinity)
       && (!shape.pattern || new RegExp(shape.pattern).test(value)) && (!shape.enum || shape.enum.includes(value))
   }
-  if (shape.type === 'integer' || shape.type === 'number') return typeof value === 'number' && value >= (shape.min ?? -Infinity) && value <= (shape.max ?? Infinity)
-  return shape.type === 'boolean' ? typeof value === 'boolean' : false
+  if (shape.type === 'integer' || shape.type === 'number') {
+    return typeof value === 'number' && (shape.type === 'number' || Number.isInteger(value)) && value >= (shape.min ?? -Infinity) && value <= (shape.max ?? Infinity)
+  }
+  if (shape.type === 'list') {
+    return Array.isArray(value) && value.length >= (shape.min_items || 0) && value.length <= (shape.max_items ?? Infinity)
+      && value.every((v) => fits(shape.items || {}, v))
+  }
+  if (shape.type === 'object') {
+    return !!value && typeof value === 'object' && !Array.isArray(value)
+      && Object.entries(shape.fields || {}).every(([name, sub]) => (value[name] === undefined ? !!sub.optional : fits(sub, value[name])))
+  }
+  if (shape.type === 'null') return value === null
+  return shape.type === 'boolean' && typeof value === 'boolean'
 }
 
-// The valid values of one body field: the description's examples, the smallest value, spare names.
-// Why the smallest number: it is the one a clock move can pass (an expiry of one day)
+// The first POOL_SIZE different candidates that fit. Why by their JSON: two equal lists or objects are one value
+function poolOf(shape, candidates) {
+  const out = new Map()
+  for (const v of candidates) if (out.size < POOL_SIZE && v !== undefined && fits(shape, v)) out.set(JSON.stringify(v), v)
+  return [...out.values()]
+}
+
+// Lists made from the item shape: the smallest allowed, one longer, and the empty one. Why from a pool of items: a
+// name written into a list should be one a later read asks for
+function builtLists(shape, examples) {
+  const items = validPool(shape.items || {}, examples.filter(Array.isArray).flat())
+  if (!items.length) return [[]]
+  const of = (n, from) => Array.from({ length: n }, (_, i) => items[(from + i) % items.length])
+  const least = Math.max(shape.min_items || 0, 1)
+  return [of(least, 0), of(least + 1, 1), []]
+}
+
+// Objects made field by field: the required fields only, and every field. Why none without a value for a required one:
+// there is then no valid object at all
+function builtObjects(shape, examples) {
+  const fields = Object.entries(shape.fields || {}).map(([name, sub]) => [name, sub, validPool(sub, examples.map((x) => x && x[name]))])
+  if (fields.some(([, sub, pool]) => !sub.optional && !pool.length)) return []
+  const build = (k, all) => Object.fromEntries(fields.filter(([, sub, pool]) => pool.length && (all || !sub.optional)).map(([name, , pool]) => [name, pool[k % pool.length]]))
+  return [build(0, false), build(1, true)]
+}
+
+// The valid values of one field: the description's examples, then values made from its shape.
+// Why the smallest number first: it is the one a clock move can pass (an expiry of one day)
 function validPool(shape, examples) {
-  const spare = shape.type === 'string' ? shape.enum || SPARE : shape.type === 'boolean' ? [true, false] : [shape.min ?? 1, (shape.min ?? 1) + 1]
-  const out = []
-  for (const v of [...(shape.type === 'string' ? [] : spare.slice(0, 1)), ...examples, ...spare]) {
-    if (out.length < POOL_SIZE && fits(shape, v) && !out.includes(v)) out.push(v)
+  if (shape.type === 'list') return poolOf(shape, [...examples, ...builtLists(shape, examples)])
+  if (shape.type === 'object') return poolOf(shape, [...examples, ...builtObjects(shape, examples)])
+  if (shape.type === 'string') {
+    // Why the padded ones: a field with a long minimum needs a value even without an example
+    const long = shape.min_length > 0 ? ['a', '1'].map((c) => c.repeat(shape.min_length)) : []
+    return poolOf(shape, [...examples, ...(shape.enum || [...SPARE, ...long])])
   }
-  return out
+  if (shape.type === 'boolean') return poolOf(shape, [...examples, true, false])
+  if (shape.type === 'null') return [null]
+  const low = shape.min ?? Math.min(1, shape.max ?? 1)
+  return poolOf(shape, [low, ...examples, low + 1, shape.max])
 }
 
 // Values that break one limit each. Why both ends: a design may check only one of them
@@ -60,6 +102,9 @@ function brokenPool(shape, base) {
   if (shape.type === 'string') {
     if (shape.min_length > 1) out.push('a'.repeat(shape.min_length - 1))
     if (shape.max_length < 10_000) out.push('a'.repeat(shape.max_length + 1))
+  } else if (shape.type === 'list') {
+    if (shape.min_items > 0) out.push((base || []).slice(0, shape.min_items - 1))
+    if (shape.max_items < 1_000 && base && base.length) out.push(Array.from({ length: shape.max_items + 1 }, () => base[0]))
   } else {
     if (typeof shape.min === 'number') out.push(shape.min - 1)
     if (typeof shape.max === 'number') out.push(shape.max + 1)
@@ -67,44 +112,60 @@ function brokenPool(shape, base) {
   return [...new Set(out)].filter((v) => v !== null && v !== undefined && !fits(shape, v))
 }
 
-// The endpoints with their value pools, made once per problem. Why once: every sequence draws from the same pools
-function model(endpoints) {
+// The endpoints with their value pools, made once per problem. Why once: every sequence draws from the same pools.
+// Why `errors`: a required field with no valid value makes every request malformed, so the problem must not load
+function model(endpoints, errors) {
   const eps = endpoints.map((e) => e.raw)
-  const fields = (ep) => Object.entries((ep.request && ep.request.body && ep.request.body.fields) || {}).map(([name, shape]) => {
-    const valid = validPool(shape, (ep.examples || []).map((x) => x.request && x.request.body && x.request.body[name]))
+  // Why one reader for body and query: both are named fields with a shape and examples
+  const fields = (ep, part, shapes) => Object.entries(shapes || {}).map(([name, shape]) => {
+    const valid = validPool(shape, (ep.examples || []).map((x) => x.request && x.request[part] && x.request[part][name]).filter((v) => v !== undefined))
+    if (!valid.length && !shape.optional) errors.push(`L-G11: ${ep.method} ${ep.path}: no valid value can be made for the required ${part} field ${name}; give an example of it in problem.yaml`)
     return { name, shape, valid, broken: brokenPool(shape, valid[0]) }
   })
-  const writes = eps.filter((e) => e.method !== 'GET').map((ep) => ({ ep, fields: fields(ep) }))
+  const all = eps.map((ep) => ({ ep, body: fields(ep, 'body', ep.request && ep.request.body && ep.request.body.fields), query: fields(ep, 'query', ep.request && ep.request.query) }))
+  const writes = all.filter((e) => e.ep.method !== 'GET')
   // Why the written strings as path values too: a name the caller chose (an alias) names the thing that was made
-  const names = [...new Set(writes.flatMap((w) => w.fields.flatMap((f) => f.valid)).filter((v) => typeof v === 'string'))]
-  const reads = eps.filter((e) => e.method === 'GET').map((ep) => ({ ep, fields: [] }))
+  const names = [...new Set(writes.flatMap((w) => [...w.body, ...w.query].flatMap((f) => f.valid)).filter((v) => typeof v === 'string'))]
+  const reads = all.filter((e) => e.ep.method === 'GET')
   const params = new Set(eps.flatMap((e) => Object.keys((e.request && e.request.path_params) || {})))
   return { writes, reads, names, params }
 }
 
 // The values a path may take: made by a write of this sequence, chosen by a caller, never made, or malformed.
-// Why malformed values are URL-safe only: a path segment must stay one segment
+// Why encoded: a path segment must stay one segment, and "$" would read as a capture.
+// Why malformed values are URL-safe only: they are sent as they are
 function pathValue(rnd, ep, param, shape, made, names) {
   const roll = rnd()
   const named = names.filter((v) => fits(shape, v))
   if (roll < 0.5 && made[param] && made[param].length) return `$${pick(rnd, made[param])}`
-  if (roll < 0.75 && named.length) return pick(rnd, named)
+  if (roll < 0.75 && named.length) return encodeURIComponent(pick(rnd, named))
   const examples = (ep.examples || []).map((x) => x.request && x.request.path && x.request.path[param]).filter((v) => v !== undefined)
   if (roll < 0.9 && examples.length) return encodeURIComponent(String(pick(rnd, examples)))
   const broken = brokenPool(shape, examples[0]).filter((v) => /^[A-Za-z0-9_.~-]+$/.test(String(v)) && String(v).length < 100)
   return broken.length ? pick(rnd, broken) : encodeURIComponent(String(examples[0] ?? 'none'))
 }
 
-// One request of a sequence. `made` collects the captures of path values that writes return.
-function sendStep(rnd, problem, { ep, fields }, made, n, allValid) {
-  const path = ep.path.replace(/\{([^}]+)\}/g, (_, p) => pathValue(rnd, ep, p, ep.request.path_params[p], made, problem.names))
-  const body = {}
-  const bad = !allValid && rnd() < BAD_FIELD_SHARE ? pick(rnd, fields.filter((f) => f.broken.length)) : undefined
-  for (const f of fields) {
-    if (f === bad) body[f.name] = pick(rnd, f.broken)
+// The values of one request's named fields, with `bad` given a broken one.
+function valuesOf(rnd, list, bad) {
+  const out = {}
+  for (const f of list) {
+    if (f === bad) out[f.name] = pick(rnd, f.broken)
     // Why half: an optional field changes what the endpoint does (a name, an expiry)
-    else if ((!f.shape.optional || rnd() < 0.5) && f.valid.length) body[f.name] = pick(rnd, f.valid)
+    else if ((!f.shape.optional || rnd() < 0.5) && f.valid.length) out[f.name] = pick(rnd, f.valid)
   }
+  return out
+}
+
+// One request of a sequence. `made` collects the captures of path values that writes return.
+function sendStep(rnd, problem, { ep, body, query }, made, n, allValid) {
+  const path = ep.path.replace(/\{([^}]+)\}/g, (_, p) => pathValue(rnd, ep, p, ep.request.path_params[p], made, problem.names))
+  const bad = !allValid && rnd() < BAD_FIELD_SHARE ? pick(rnd, [...body, ...query].filter((f) => f.broken.length)) : undefined
+  const sent = valuesOf(rnd, body, bad)
+  const asked = valuesOf(rnd, query, bad)
+  // Why text for a broken query value, as contract/shapes.js sends it: a query string carries text
+  if (bad && query.includes(bad)) asked[bad.name] = String(asked[bad.name])
+  // Why: a query field that names a made thing (?code=) should often name one this sequence made
+  for (const f of query) if (f !== bad && f.name in asked && made[f.name] && made[f.name].length && rnd() < 0.5) asked[f.name] = `$${pick(rnd, made[f.name])}`
   const captures = []
   const returned = (ep.response && ep.response.body && ep.response.body.fields) || {}
   for (const p of problem.params) {
@@ -114,7 +175,8 @@ function sendStep(rnd, problem, { ep, fields }, made, n, allValid) {
     ;(made[p] = made[p] || []).push(name)
   }
   return {
-    type: 'send', method: ep.method, path, ...(fields.length ? { body } : {}), expect: null, expectAny: null, captures,
+    type: 'send', method: ep.method, path, ...(body.length ? { body: sent } : {}), ...(Object.keys(asked).length ? { query: asked } : {}),
+    expect: null, expectAny: null, captures,
     // Why skippable: a refused write captures nothing, and a later request for its value is then simply not sent
     skipUnbound: true, endpoint: `${ep.method} ${ep.path}`,
   }
@@ -124,10 +186,10 @@ module.exports = {
   id: 'model_sequences',
   // Why open: the rows of this kind are generated here, never written in a test file (tests.schema.json allows three kinds)
   paramsSchema: { type: 'object' },
-  generate({ endpoints, settings, seed, hasModel }) {
+  generate({ endpoints, settings, seed, hasModel, errors }) {
     // Why skipped without the model: it is server-only (23 section 2), so the browser cannot judge these
     if (!hasModel) return [{ visibility: 'hidden', runs: [], skip: 'checked on Submit' }]
-    const problem = model(endpoints)
+    const problem = model(endpoints, errors)
     const advances = settings.advances.map(advanceMs)
     const runs = []
     for (let s = 0; s < settings.sequences && problem.writes.length; s++) {

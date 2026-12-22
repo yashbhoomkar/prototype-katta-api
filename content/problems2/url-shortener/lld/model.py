@@ -210,7 +210,8 @@ class Model:
             return None, f"POST /links gave expires_at {given!r}; it must be {days} days after the request, in UTC ISO 8601"
         return at, None
 
-    def observe(self, method, path, body, sent_ms, done_ms, response):
+    # Why `query` although no endpoint here has one: every problem's model gets the same arguments (L-G10, L-G11)
+    def observe(self, method, path, body, sent_ms, done_ms, response, query=None):
         """None if `response` is allowed after the history so far (and record it), else the reason it is not."""
         if method == "GET" and path.startswith("/links/") and path.count("/") == 2:
             return self._open(path[len("/links/"):], sent_ms, done_ms, response)

@@ -74,6 +74,8 @@ test('transformers are pure and keep the source', () => {
     for (const source of visible.filter((s) => t.appliesTo(s, FILES.problem))) {
       const before = JSON.stringify(source)
       const made = [].concat(t.transform(source, { problem: FILES.problem, settings: settingsFor(null, GENERIC.find((g) => g.transformer === t.id).id) }))
+      // Why: a transformer may say it cannot be made from this test ({ skip })
+        .filter((m) => !m.skip)
       assert.strictEqual(JSON.stringify(source), before, t.id)
       for (const m of made) {
         assert.strictEqual(m.source, source.id, t.id)
