@@ -11,7 +11,8 @@
 // unitsFor). Demand on a part = the endpoint's rate x `work`, summed over endpoints (22 section 4). `work` equals `count` wherever
 // no item size applies. It is worked out here, once per drawing, so no engine step repeats it.
 const { deepFreeze } = require('../load/freeze')
-const { hiddenValue, costRowsFor, HIT_RATIO_RE, r12 } = require('../load/problemSpec')
+const { hiddenValue, costRowsFor, hasLaterWork, HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
+const { splitAtQueues, arrowsFrom, READER_ROLES } = require('../shape/graph')
 const { unitsFor } = require('../engine/ops')
 
 // Why optional: a cache or a CDN is an improvement, not a need. A drawing without one is still a complete answer, so a row
@@ -20,13 +21,35 @@ const OPTIONAL_ROLES = new Set(['cache', 'cdn'])
 
 // Why a function: the value of a row depends on the drawing. A fixed number is itself. A scaled row is times x the hidden
 // number, or times x (1 - the number) when `complement`. If the number is a role's hit ratio and the drawing has no part of
-// that role where it matters, the thing that would have absorbed requests is absent, so its ratio is 0.
-function rowValue(count, spec, roleIsPresent) {
+// that role where it matters, the thing that would have absorbed requests is absent, so its ratio is 0. `fit` is the share of the
+// hot set the cache parts can hold (1 when the problem names no hot set): the cache's hit ratio shrinks by it, here and only here,
+// so both engines, the price and the report see the same ratio.
+function rowValue(count, spec, roleIsPresent, fit = 1) {
   if (count.factor === null) return count.value
   const m = HIT_RATIO_RE.exec(count.factor)
   const raw = hiddenValue(spec, count.factor)
-  const factor = m && !roleIsPresent(m[1]) ? 0 : raw
+  const factor = m && !roleIsPresent(m[1]) ? 0 : m?.[1] === 'cache' ? raw * fit : raw
   return count.value * (count.complement ? 1 - factor : factor)
+}
+
+// Why the drawing's own memory (load/designGraph.js) and not the units in rotation: the timeline loses a dead node's keys as
+// warmth, so counting the lost memory here too would count it twice. A cache with no memory figure is not judged on size.
+const memoryOf = (ids, byId) => ids.reduce((sum, id) => sum + (byId.get(id).role === 'cache' ? (byId.get(id).memoryGb ?? Infinity) : 0), 0)
+
+// Why exported: the result must say WHY the hit ratio is low. The smallest cache any serving part calls, when it cannot hold the
+// hot set; null when the problem names no hot set, the drawing has no cache (nothing to explain) or every cache is big enough.
+function cacheShortfall(spec, design, paths) {
+  const hotSetGb = hiddenValue(spec, HOT_SET)
+  if (hotSetGb === null) return null
+  const byId = new Map(design.parts.map((p) => [p.id, p]))
+  let heldGb = Infinity
+  for (const path of paths) {
+    for (const s of path.serving) {
+      const ids = s.calls.map((c) => c.part)
+      if (ids.some((id) => byId.get(id).role === 'cache')) heldGb = Math.min(heldGb, memoryOf(ids, byId))
+    }
+  }
+  return heldGb < hotSetGb ? { heldGb: r12(heldGb), hotSetGb } : null
 }
 
 // Why one function per endpoint: costs are independent between endpoints, and the engine sums them later.
@@ -65,34 +88,54 @@ function costsForEndpoint(spec, ep, path, idx) {
   //    role is the parts a serving part calls whose component has that role.
   const servingNodes = path.serving
   const cdnParts = path.nodes.filter((n) => byId.get(n.part).role === 'cdn').map((n) => n.part)
-  const calleesOf = new Map(
-    servingNodes.map((s) => [s.part, s.calls.map((c) => c.part)]),
+  // Why two views per serving part: `now` is what the request reaches, `later` what happens behind a queue's reader. Only a
+  // problem with later work makes the split (hasLaterWork), so every other problem counts as before.
+  const reach = new Map(
+    servingNodes.map((s) => {
+      const calls = s.calls.map((c) => c.part)
+      if (!idx.out) return [s.part, { now: calls, readers: [], behind: [], read: [] }]
+      const split = splitAtQueues(idx.design, byId, idx.out, s.part, calls, onPath)
+      return [s.part, { now: split.direct, ...split }]
+    }),
   )
-  const rolePresentFor = (servingId) => (role) => {
+  // the parts a row of `role` may land on: readers do the reading, everything else later is what the readers call
+  const poolFor = (servingId, role, later) => {
+    const r = reach.get(servingId)
+    if (!later) return r.now
+    if (READER_ROLES.has(role)) return r.readers
+    // Why the read queues only as a fallback: a row for "a queue" means the next queue the readers write to, if there is one
+    return r.behind.some((id) => byId.get(id).role === role) ? r.behind : r.read
+  }
+  const rolePresentFor = (servingId, later) => (role) => {
     if (role === 'cdn') return cdnParts.length > 0
     if (role === 'server') return true
-    return (calleesOf.get(servingId) ?? []).some((id) => byId.get(id).role === role)
+    return poolFor(servingId, role, later).some((id) => byId.get(id).role === role)
   }
+  // Why from the same pool: the cache that matters to a row is the one its own side of the queue calls
+  const hotSetGb = hiddenValue(spec, HOT_SET)
+  const fitFor = (servingId, later) => (hotSetGb === null ? 1 : Math.min(1, memoryOf(poolFor(servingId, 'cache', later), byId) / hotSetGb))
   // for a row about the path as a whole (a CDN row), "present" means anywhere on it
   const anywhere = (role) => (role === 'cdn' ? cdnParts.length > 0 : servingNodes.some((s) => rolePresentFor(s.part)(role)))
 
   // 3. Turn each row into counts on parts. Contributions are added per (part, op), in the order first seen.
   const total = new Map()
   // Why the size is applied per contribution and not to the sum: two rows of one (part, op) may move items of different sizes
-  const bump = (part, op, source, value, note, bytes) => {
+  // Why `later` is part of the key: one database may be written by the server now and by a worker later, and only the first
+  // is in the request's time and errors
+  const bump = (part, op, source, value, note, bytes, later = false) => {
     if (value === 0) return
     const { role, capKind } = byId.get(part)
     const work = value * unitsFor(capKind, op, bytes)
-    const key = `${part}\u0000${op}`
+    const key = `${part}\u0000${op}${later ? '\u0000later' : ''}`
     const prev = total.get(key)
     if (prev) {
       prev.count += value
       prev.work += work
-    } else total.set(key, { part, role, op, source, count: value, work, note })
+    } else total.set(key, { part, role, op, source, count: value, work, note, later })
   }
 
   for (const row of rows) {
-    const { role, op, count, note, bytes } = row
+    const { role, op, count, note, bytes, later = false } = row
     if (role === 'cdn') {
       if (cdnParts.length === 0) {
         skipped.push({ role, op, reason: 'no_part_of_role' })
@@ -111,18 +154,17 @@ function costsForEndpoint(spec, ep, path, idx) {
       // the row's own role first, then the other kinds the problem says can do this work (`or`), in the order it lists them
       const choices = [role, ...row.or]
       for (const s of servingNodes) {
-        const callees = calleesOf.get(s.part) ?? []
         // Why per serving part: each server uses what IT reaches, so one with a database and one with only an object store both count
-        const wanted = choices.find((r) => callees.some((id) => byId.get(id).role === r))
+        const wanted = choices.find((r) => poolFor(s.part, r, later).some((id) => byId.get(id).role === r))
         if (wanted === undefined) continue
-        const targets = callees.filter((id) => byId.get(id).role === wanted)
+        const targets = poolFor(s.part, wanted, later).filter((id) => byId.get(id).role === wanted)
         found = true
         // the serving part's requests that reach the store are shared over the parts of that role by their units
-        const share = (arrive.get(s.part) ?? 0) * rowValue(count, spec, rolePresentFor(s.part))
+        const share = (arrive.get(s.part) ?? 0) * rowValue(count, spec, rolePresentFor(s.part, later), fitFor(s.part, later))
         const units = targets.reduce((sum, id) => sum + byId.get(id).units, 0)
-        for (const id of targets) bump(id, op, 'declared', (share * byId.get(id).units) / units, note, bytes)
+        for (const id of targets) bump(id, op, 'declared', (share * byId.get(id).units) / units, note, bytes, later)
       }
-      if (!found) (OPTIONAL_ROLES.has(role) ? skipped : missing).push({ role, op, reason: servingNodes.length === 0 ? 'no_serving_part' : 'no_part_of_role' })
+      if (!found) (OPTIONAL_ROLES.has(role) ? skipped : missing).push({ role, op, reason: servingNodes.length === 0 ? 'no_serving_part' : 'no_part_of_role', ...(later && { later: true }) })
     }
   }
 
@@ -134,7 +176,7 @@ function costsForEndpoint(spec, ep, path, idx) {
     bump(node.part, 'forward', 'path', arrive.get(node.part) ?? 0, null, null)
   }
 
-  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null }))
+  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }) }))
   // the share of the endpoint's requests that reach a server at all (1 without a CDN; the CDN's miss share with one)
   const originShare = r12(servingNodes.reduce((sum, s) => sum + (arrive.get(s.part) ?? 0), 0))
   return { endpoint: ep.key, rows: out, originShare, missing, skipped }
@@ -143,7 +185,8 @@ function costsForEndpoint(spec, ep, path, idx) {
 // Why: DeclaredCosts for every endpoint, in the problem's order. `paths` is the output of route/computePaths for the same spec
 // and design. Pure: the same inputs always give a deep-equal result.
 function computeCosts(spec, design, paths) {
-  const idx = { byId: new Map(design.parts.map((p) => [p.id, p])) }
+  // Why `out` only for a problem with later work: it is what turns the split at the queues on
+  const idx = { byId: new Map(design.parts.map((p) => [p.id, p])), design, out: hasLaterWork(spec) ? arrowsFrom(design) : null }
   const pathByKey = new Map(paths.map((p) => [p.endpoint, p]))
   return deepFreeze(spec.endpoints.map((ep) => costsForEndpoint(spec, ep, pathByKey.get(ep.key), idx)))
 }
@@ -153,4 +196,4 @@ function costsFor(costs, endpointKey) {
   return costs.find((c) => c.endpoint === endpointKey) ?? null
 }
 
-module.exports = { computeCosts, costsFor, OPTIONAL_ROLES }
+module.exports = { computeCosts, costsFor, cacheShortfall, OPTIONAL_ROLES }

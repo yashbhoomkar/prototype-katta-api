@@ -1,0 +1,75 @@
+# Correct design C: servers in three zones, a cache for the dashboard and a key-value table.
+# Zone convention: a part with a zone sits in that zone only; `zone: null` is a managed regional service whose
+# units the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  As design A with a small cache for the dashboard read (it may be a minute old) and a table of 40 partitions, the
+  fewest that keeps a match start under 100 % busy. At the peak the table is 30 % busy (11,940 of 40,000 writes) and
+  the servers 28 %.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of the check.
+  - id: partner
+    kind: client
+    name: 'Partner calling the API'
+    caller: api_caller
+  # The caller of the usage read.
+  - id: dash
+    kind: client
+    name: 'Partner dashboard'
+    caller: dashboard
+  # The one entry: 12,000 x 1 / (6 nodes x 10,000) = 20 % at the peak, 66 % in a match start; a lost zone still leaves enough.
+  - id: lb
+    kind: load-balancer
+    name: 'Load balancer'
+    zone: null
+    sizes: { nodes: 6 }
+  # 72 copies a zone: 12,000 x 1 / (216 x 200) = 28 % at the peak, 92 % in a match start (39,600); two zones alone hold 28,800.
+  - id: api_a
+    kind: server
+    name: 'API servers (a)'
+    zone: zone-a
+    sizes: { copies: 72 }
+    serves: ["POST /users/{user_id}/check", "GET /users/{user_id}/usage"]
+  # 72 copies a zone: 12,000 x 1 / (216 x 200) = 28 % at the peak, 92 % in a match start (39,600); two zones alone hold 28,800.
+  - id: api_b
+    kind: server
+    name: 'API servers (b)'
+    zone: zone-b
+    sizes: { copies: 72 }
+    serves: ["POST /users/{user_id}/check", "GET /users/{user_id}/usage"]
+  # 72 copies a zone: 12,000 x 1 / (216 x 200) = 28 % at the peak, 92 % in a match start (39,600); two zones alone hold 28,800.
+  - id: api_c
+    kind: server
+    name: 'API servers (c)'
+    zone: zone-c
+    sizes: { copies: 72 }
+    serves: ["POST /users/{user_id}/check", "GET /users/{user_id}/usage"]
+  # For the dashboard only: 60 gets + 30 sets a second / (2 x 80,000) is under 1 %; 2 nodes so that one lost node leaves one.
+  - id: cache
+    kind: cache
+    name: 'Usage cache'
+    zone: null
+    sizes: { nodes: 2 }
+  # Writes: 12,000 x 0.995 x 1 / (40 x 1,000) = 30 % at the peak, 99 % in a match start (39,402). Reads: 60 x 0.5 miss / (40 x 3,000) is under 1 %. A user with 5 % of checks puts 597 + 284 = 881 on one partition.
+  - id: store
+    kind: key-value-store
+    name: 'Counters table'
+    zone: null
+    sizes: { shards: 40 }
+# Why these arrows: each request goes from its caller through the entry to a server, which calls what it needs.
+arrows:
+  - { from: partner, to: lb }
+  - { from: dash, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

@@ -9,8 +9,8 @@
 // time; `runSteady` adds 4 and the endpoint figures. It knows no test, no verdict and no kind by name: kinds are rows of ops.js.
 const { deepFreeze } = require('../load/freeze')
 const { capacityOf } = require('../load/capacity')
-const { HIT_RATIO_RE, r12 } = require('../load/problemSpec')
-const { computeCosts } = require('../costs')
+const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
+const { computeCosts, cacheShortfall } = require('../costs')
 const { opFor, isKeyed } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 
@@ -57,7 +57,9 @@ function normalizeScenario(scenario, spec, design) {
 // (cache get 1, database read 0, and 0 at the origin behind a CDN) without a second copy of the cost rules. Where the drawing
 // has no cache the costs step already counts the ratio as 0, so the hot key goes to the store: exactly the viral-link failure.
 function certainHitSpec(spec) {
-  return { ...spec, hld: { ...spec.hld, hidden: spec.hld.hidden.map((h) => (HIT_RATIO_RE.test(h.name) ? { ...h, value: 1 } : h)) } }
+  // Why the hot set is dropped too: ONE key fits in any cache, however small
+  const hidden = spec.hld.hidden.filter((h) => h.name !== HOT_SET).map((h) => (HIT_RATIO_RE.test(h.name) ? { ...h, value: 1 } : h))
+  return { ...spec, hld: { ...spec.hld, hidden } }
 }
 
 // Why one function for "how many units are left": removing units (a copy lost, a zone's share lost) is the one thing the
@@ -273,7 +275,8 @@ function runSteady(input, scenario) {
     const lines = []
     for (const row of costsByEp.get(ep.key)?.rows ?? []) {
       const hit = load.groupOf.get(row.part + SEP + row.op)
-      if (!hit) continue
+      // Why `later` rows are left out: the answer has gone by then, so they add no time and no errors (they still load the part)
+      if (!hit || row.later) continue
       // errors: with count below 1 only that share of the requests visits the part, and a visit is lost with the part's drop
       // share; a request that visits it `count` times above 1 must survive every visit
       const f = dropFor(hit.group, ep.key, hotEp)
@@ -346,7 +349,9 @@ function runSteady(input, scenario) {
     return out
   })
 
-  return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled })
+  // Why only when short: the checks explain a busy store with it, and a report without it is unchanged
+  const cacheShort = cacheShortfall(spec, input.design, input.paths)
+  return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled, ...(cacheShort && { cacheShort }) })
 }
 
 module.exports = { analyseLoad, runSteady, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }

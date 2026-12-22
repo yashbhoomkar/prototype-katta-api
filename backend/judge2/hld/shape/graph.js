@@ -38,4 +38,49 @@ function hasReader(design, queue) {
   })
 }
 
-module.exports = { servingWithCalls, endpointsFor, hasReader, QUEUE_ROLES, READER_ROLES }
+// Why one answer for costs, H-G03 and the unused-part warning: for a problem with later work, what a serving part calls splits in
+// two. `direct` is what the request itself reaches: its calls without ever stepping from a queue to its reader. `readers` are the
+// workers and functions that read those queues (either arrow direction, as hasReader); `behind` is everything the readers reach;
+// `read` are the queues they read (receiving and deleting are calls on them too). `calls` is the path's list for this serving
+// part, `out` is id -> arrow targets and `pathParts` the request path itself, which nothing behind a queue calls again.
+function splitAtQueues(design, byId, out, serving, calls, pathParts) {
+  const roleOf = (id) => byId.get(id).role
+  const callable = (id) => !pathParts.has(id) && byId.get(id).route !== 'source'
+  // Why a walk and not a filter of `calls`: a part is direct when ANY route reaches it without crossing a queue's reader
+  const walk = (starts, skipEdge, seen) => {
+    const stack = [...starts]
+    while (stack.length > 0) {
+      const u = stack.pop()
+      for (const v of out.get(u)) {
+        if (seen.has(v) || !callable(v) || skipEdge(u, v)) continue
+        seen.add(v)
+        stack.push(v)
+      }
+    }
+    return seen
+  }
+  const reached = walk([serving], (u, v) => QUEUE_ROLES.has(roleOf(u)) && READER_ROLES.has(roleOf(v)), new Set())
+  const direct = calls.filter((id) => reached.has(id))
+  const read = new Set()
+  const readers = new Set()
+  for (const a of design.arrows) {
+    if (reached.has(a.from) && QUEUE_ROLES.has(roleOf(a.from)) && READER_ROLES.has(roleOf(a.to))) {
+      read.add(a.from)
+      readers.add(a.to)
+    } else if (reached.has(a.to) && QUEUE_ROLES.has(roleOf(a.to)) && roleOf(a.from) === 'worker') {
+      read.add(a.to)
+      readers.add(a.from)
+    }
+  }
+  const behind = walk(readers, (u, v) => readers.has(v) || read.has(v), new Set())
+  return { direct, readers: [...readers], behind: [...behind], read: [...read] }
+}
+
+// Why here: splitAtQueues needs the arrows by their source, built once per drawing by whoever asks for several serving parts
+function arrowsFrom(design) {
+  const out = new Map(design.parts.map((p) => [p.id, []]))
+  for (const a of design.arrows) out.get(a.from).push(a.to)
+  return out
+}
+
+module.exports = { servingWithCalls, endpointsFor, hasReader, splitAtQueues, arrowsFrom, QUEUE_ROLES, READER_ROLES }

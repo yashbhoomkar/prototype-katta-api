@@ -1,0 +1,18 @@
+# The rate limiter's problem-specific tests that stay on the server (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why hidden: a traffic shape the reader is not told about, so a design is judged on surviving it and not on being tuned to it.
+# Hidden tests are never sent to the browser; on Submit the reader sees only that the test failed and the busiest part.
+
+# Why a traffic shape: when a big match starts, orders jump and every partner system calls the API at once.
+- id: H-S-rl-02
+  title: A match starts
+  why: Checks jump to 3.3 x the peak for a minute. Every one is a write, so the database needs the partitions for them; replicas and caches cannot take any of it.
+  kind: burst
+  # Why these numbers: 3.3 x 11,940 checks is 39,402 a second, a little above rush hour (3 x) and just under the 40,000
+  # writes a second one table takes by default (capacity.yaml); 60 seconds is far longer than any queue of waiting
+  # requests can cover (the judge lets one wait 2 seconds). Claude's choice, owner to confirm.
+  load: { endpoint: "POST /users/{user_id}/check", multiplier: 3.3, duration_s: 60 }
+  # Why 1 %: the same error limit as problem.yaml.
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  # Why two witnesses: one table with far too few partitions, and one sized for rush hour with nothing to spare.
+  catches: [wrong/too-few-partitions, wrong/partitions-only-for-rush]

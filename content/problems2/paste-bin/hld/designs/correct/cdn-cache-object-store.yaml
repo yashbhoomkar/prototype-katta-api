@@ -8,7 +8,7 @@ expect: correct
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
   Opens go through a CDN that answers the hot pastes at the edge; creates go to the load balancer directly. 36
-  servers in three zones (12 each) carry the share the CDN misses; a two-node cache; an object store as the only
+  servers in three zones (12 each) carry the share the CDN misses; a three-node cache; an object store as the only
   durable store, each paste one object written once with a create-only write (If-None-Match). Shows that a paste
   needs no database: the store does 5,000 reads and 1,000 writes a second against about 270 reads (misses of both
   CDN and cache) and 135 creates at rush hour, and about 890 reads if the cache is emptied at the peak.
@@ -62,7 +62,7 @@ parts:
     kind: cache
     name: Paste cache
     zone: null
-    sizes: { nodes: 2 }
+    sizes: { nodes: 3 }
   # The durable store of pastes, regional so copies are in every zone; a create-only write keeps every id to one paste.
   - id: store
     kind: object-storage

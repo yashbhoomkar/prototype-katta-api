@@ -6,6 +6,8 @@
 
 // Why a tolerance: busy is rounded to 12 decimals, so exactly at the limit must not read as over it by rounding noise
 const EPS = 1e-9
+// Why these: the parts a cache's misses fall on
+const STORE_ROLES = new Set(['db', 'object_store', 'search'])
 
 module.exports = {
   id: 'under_busy',
@@ -20,11 +22,14 @@ module.exports = {
     const worst = over[0]
     // Why "over 100 %" only for a limit of exactly 1: any other limit is a number the reader was not told, so it is not printed
     const bound = max === 1 ? 'over 100 %' : 'over its limit'
+    // Why said here: a store over its limit behind a cache too small for the hot set looks like a store problem only; the
+    // hidden sizes go in `reason` (a visible test), never in `safe`
+    const short = report.cacheShort && over.some((o) => STORE_ROLES.has(report.parts.find((p) => p.id === o.part).role)) ? report.cacheShort : null
     return {
       pass: false,
       parts: over,
-      reason: `${over.map((o) => `${o.part} is ${Math.round(o.busy * 100)} % busy (${o.limit})`).join('; ')}; the limit is ${Math.round(max * 100)} %.`,
-      safe: `Busiest part: ${worst.part}, ${bound}`,
+      reason: `${over.map((o) => `${o.part} is ${Math.round(o.busy * 100)} % busy (${o.limit})`).join('; ')}; the limit is ${Math.round(max * 100)} %.${short ? ` The cache holds ${short.heldGb} of the ${short.hotSetGb} GB that are asked for most, so more lookups reach the store.` : ''}`,
+      safe: `Busiest part: ${worst.part}, ${bound}${short ? '; the cache is too small for the data asked for most' : ''}`,
     }
   },
 }

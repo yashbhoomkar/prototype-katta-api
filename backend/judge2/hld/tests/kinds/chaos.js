@@ -7,7 +7,7 @@
 // 21 section 13 row 39).
 const { FAULTS } = require('../../faults')
 const { ROLES } = require('../../load/capacity')
-const { pass, fail, skip, runChecks, limitsOf } = require('../outcome')
+const { pass, fail, skip, runChecks, limitsOf, drainAfter } = require('../outcome')
 
 const BUSIEST = /^busiest_([a-z_]+)$/
 
@@ -51,8 +51,13 @@ module.exports = {
     if (f.target !== undefined) {
       const m = BUSIEST.exec(f.target)
       if (m && ROLES.includes(m[1])) {
-        const id = ctx.busiest(m[1])
+        // Why: a drawing that keeps its data only in an object store still has a "busiest store" to hurt
+        const loaded = ctx.loadedParts()
+        const standIn = m[1] === 'db' && !loaded.some((x) => x.role === 'db') && loaded.some((x) => x.role === 'object_store')
+        const id = ctx.busiest(standIn ? 'object_store' : m[1])
         if (id === null) return skip(`The drawing has no ${m[1]} part to try this on.`)
+        // Why: losing the one unit of a regional managed service is losing the service, which no design survives (21 section 13, row 47)
+        if (standIn && f.type === 'kill' && ctx.isManagedOne(known.find((x) => x.id === id))) return skip('The only store is one managed service per Region, so it has no unit to lose.')
         target = { part: id }
       } else if (ROLES.includes(f.target)) {
         if (!known.some((x) => x.role === f.target)) return skip(`The drawing has no ${f.target} part to try this on.`)
@@ -67,8 +72,10 @@ module.exports = {
       params.factor = f.factor
       if (f.duration_s !== undefined) params.forS = f.duration_s
     }
-    const report = ctx.timeline({ multiplier: p.multiplier, faults: [{ fault: f.type, at: f.at_s, params }] })
-    const bad = runChecks(report, [{ id: 'recovers_within', params: { max_error_rate: maxErrorRate, within_s: recoverWithinS, from_s: f.at_s } }])
+    // Why from the end of a slow-down: until then the readers are held back on purpose; a dead unit never returns
+    const drain = drainAfter(ctx.spec, f.at_s + (f.type === 'slow' ? (f.duration_s ?? 0) : 0))
+    const report = ctx.timeline({ multiplier: p.multiplier, faults: [{ fault: f.type, at: f.at_s, params }] }, drain.options)
+    const bad = runChecks(report, [{ id: 'recovers_within', params: { max_error_rate: maxErrorRate, within_s: recoverWithinS, from_s: f.at_s } }, ...drain.checks])
     const data = { fault: f.type, target: params.part ?? params.role ?? null, atS: f.at_s }
     return bad === null ? pass(data) : fail(bad.safe, bad.text, { ...data, failed: bad.failed })
   },

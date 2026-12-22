@@ -5,7 +5,7 @@
 # Claude's choice, owner to confirm: every count and hidden number below.
 
 # Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
-tests_version: 3
+tests_version: 4
 # Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
 problem_version: 2
 
@@ -43,7 +43,13 @@ hidden:
   cache_hit_ratio:
     value: 0.9
     unit: share of opens
-    why: 2 % of the pastes (10 lakh) take 90 % of the opens (key_skew in problem.yaml), so a cache that holds that hot set answers about 90 % of opens. The hot set is about 10 GB at 10 KB a paste; the judge does not yet weigh a cache's memory against it (see the report's "Needs from the judge").
+    why: 2 % of the pastes (10 lakh) take 90 % of the opens (key_skew in problem.yaml), so a cache that holds that hot set answers about 90 % of opens. That hot set is about 10 GB at 10 KB a paste (cache_hot_set_gb below); a smaller cache answers a smaller share.
+  # Why: the ratio above holds only for a cache that can keep the hot set; a node keeps 4.5 GB of its 6, so 3 nodes hold it.
+  # Claude's choice, owner to confirm.
+  cache_hot_set_gb:
+    value: 10
+    unit: GB
+    why: 10 lakh hot pastes of 10 KB each (data and key_skew in problem.yaml).
   cdn_hit_ratio:
     value: 0.8
     unit: share of opens
