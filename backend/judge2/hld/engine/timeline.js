@@ -542,7 +542,8 @@ function runTimeline(input, scenario, options) {
       out.served += served
       out.qn += qn
       out.ok += arrivals * (1 - drop)
-      out.shards.push({ cap, qn, live: share * shardReach(g, s), servers: g.unitScoped ? Math.max(1, g.ps.perShard - s.dead) : 1 })
+      // `free`: what this shard alone has left for work passed on by readers
+      out.shards.push({ cap, qn, free: Math.max(0, cap * dt * (1 - g.ps.cutShare) - served), live: share * shardReach(g, s), servers: g.unitScoped ? Math.max(1, g.ps.perShard - s.dead) : 1 })
       lost += gone
       arrived += arrivals
     })
@@ -557,11 +558,14 @@ function runTimeline(input, scenario, options) {
   const offered = new Array(G.length).fill(0)
   const done = new Array(G.length).fill(0)
   const waiting = new Array(G.length).fill(0)
+  // later work done by each shard of a sharded group, per second: a shard that takes none must not look as busy as the others
+  const doneByShard = G.map((g) => (g.ps.shard ? new Array(g.ps.shard.length).fill(0) : null))
   // Why before the queues: a downstream queue on a shared account budget needs to know what the readers will ask of it
   const planReaders = (i) => {
     offered.fill(0)
     done.fill(0)
     waiting.fill(0)
+    for (const byShard of doneByShard) byShard?.fill(0)
     const want = new Array(G.length).fill(0)
     const plans = eps.map((e) => {
       const rows = e.rows.filter((r) => r.later && r.gi >= 0).map((r) => ({ gi: r.gi, reads: r.reads, w: r.w0 + (r.w1 - r.w0) * e.h }))
@@ -596,18 +600,64 @@ function runTimeline(input, scenario, options) {
     return { plans, share, passOn }
   }
 
+  // Why a split by shard: a message belongs to one shard's keys, so what that shard cannot take waits for that shard and no other
+  // does it. An endpoint's messages are split over the first sharded database its later work goes to (`e.held`, kept between steps).
+  const splitByShard = (plans) => {
+    // units bound for each shard of each group, over all endpoints: they share what the shard has left
+    const wanted = new Map()
+    const splits = plans.map(({ e, rows, pending }) => {
+      const first = rows.find((r) => !r.reads && r.w > 0 && G[r.gi].ps.shard)
+      if (!first) return null
+      const ps = G[first.gi].ps
+      const n = ps.shard.length
+      e.held ??= new Array(n).fill(0)
+      // what waits for each shard: what it held back and its even share of what just arrived
+      const arrived = (pending - e.backlog) / n
+      const bound = e.held.map((m) => m + arrived)
+      const own = rows.filter((r) => !r.reads && r.w > 0 && G[r.gi].ps === ps)
+      for (const r of own) {
+        const units = wanted.get(r.gi) ?? new Array(n).fill(0)
+        bound.forEach((m, k) => { units[k] += m * r.w })
+        wanted.set(r.gi, units)
+      }
+      return { ps, bound, own }
+    })
+    return { wanted, splits }
+  }
+
   // Why after the queues: only now is it known what each downstream group has left once the requests are served
   const runReaders = ({ plans, share, passOn }, stepOfGroup) => {
     const free = passOn.map((units, gi) => {
       if (units <= 0 || G[gi].ps.isCache) return 1
-      const { cap, served } = stepOfGroup[gi]
+      const { cap, served, shards } = stepOfGroup[gi]
+      // a sharded database the messages are not split over holds them at the pace of its worst shard
+      if (shards) return Math.min(1, ...shards.map((s) => s.free / (units / shards.length)))
       return Math.min(1, Math.max(0, cap * dt * (1 - G[gi].ps.cutShare) - served) / units)
     })
-    for (const { e, rows, c, pending, can } of plans) {
+    const { wanted, splits } = splitByShard(plans)
+    // the share of the messages bound for shard k that the shard has room for
+    const room = (r, k) => {
+      const units = wanted.get(r.gi)[k]
+      return units > 0 ? Math.min(1, stepOfGroup[r.gi].shards[k].free / units) : 1
+    }
+    plans.forEach(({ e, rows, c, pending, can }, x) => {
+      const split = splits[x]
       // the slowest part the readers pass work to holds this endpoint's messages back
       let theta = 1
-      for (const r of rows) if (!r.reads && r.w > 0) theta = Math.min(theta, free[r.gi])
-      const messages = can * theta
+      for (const r of rows) if (!r.reads && r.w > 0 && G[r.gi].ps !== split?.ps) theta = Math.min(theta, free[r.gi])
+      let messages = can * theta
+      // the messages each shard takes this step
+      let taken = null
+      if (split) {
+        // Why the readers are shared over what can be done, not over what waits: a stuck shard must not starve the others
+        const doable = split.bound.map((m, k) => m * Math.min(1, ...split.own.map((r) => room(r, k))))
+        const total = doable.reduce((s, m) => s + m, 0)
+        const part = total > 0 ? Math.min(1, messages / total) : 0
+        taken = doable.map((m) => m * part)
+        messages = total * part
+        e.held = split.bound.map((m, k) => Math.max(0, m - taken[k]))
+        if (can > 0) theta = messages / can
+      }
       e.backlog = c > 0 ? Math.max(0, pending - messages) : pending
       for (const r of rows) {
         if (r.reads) {
@@ -616,9 +666,11 @@ function runTimeline(input, scenario, options) {
         } else {
           done[r.gi] += (messages * r.w) / dt
           offered[r.gi] += (messages * r.w) / dt
+          const byShard = doneByShard[r.gi]
+          if (byShard) byShard.forEach((_, k) => { byShard[k] += ((G[r.gi].ps === split?.ps ? taken[k] : messages / byShard.length) * r.w) / dt })
         }
       }
-    }
+    })
   }
 
   // ---------- the loop ----------
@@ -758,7 +810,8 @@ function runTimeline(input, scenario, options) {
       const load = Dlive[g.index] + done[g.index]
       const busyOf = (asked, can) => (can > 0 ? Math.min(BUSY_CAP, asked / can) : asked > 0 ? BUSY_CAP : 0)
       // later work handed to a sharded database spreads over its shards like the requests do
-      const busy = shards ? Math.max(...shards.map((s) => busyOf(s.live + done[g.index] / shards.length, s.cap))) : busyOf(load, cap)
+      const shardBusy = (s, k) => busyOf(s.live + doneByShard[g.index][k], s.cap)
+      const busy = shards ? Math.max(...shards.map(shardBusy)) : busyOf(load, cap)
       const c = g.unitScoped ? Math.max(1, Math.round(g.units * aliveFrac)) : 1
       // Why 0 when units are only dead, not yet out of rotation: those requests fail (they are errors, not slow answers); and a
       // client gives up on a dead cache at once. Only a part with NOTHING left in rotation makes a request wait out the timeout.
@@ -767,7 +820,7 @@ function runTimeline(input, scenario, options) {
       const waitFor = (servers, can, full, queued) => Math.max(p99WaitMs(servers, can / servers, full) * unitsPerCall, (queued / can) * 1000)
       const nothing = ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
       // with shards the slowest shard that can still answer sets the wait
-      waitOf[g.index] = cap <= 0 ? nothing : shards ? Math.max(...shards.filter((s) => s.cap > 0).map((s) => waitFor(s.servers, s.cap, busyOf(s.live + done[g.index] / shards.length, s.cap), s.qn))) : waitFor(c, cap, busy, qn)
+      waitOf[g.index] = cap <= 0 ? nothing : shards ? Math.max(...shards.map((s, k) => (s.cap > 0 ? waitFor(s.servers, s.cap, shardBusy(s, k), s.qn) : 0))) : waitFor(c, cap, busy, qn)
       g.demand.push(r12(D[g.index] + offered[g.index]))
       g.capacity.push(r12(cap))
       g.busy.push(r12(busy))

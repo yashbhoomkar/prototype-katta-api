@@ -89,6 +89,29 @@ test('timeline: one unit down stops one fifth of the writes until that shard pro
   assert.ok(near(endpoint(bare, POST).errorRate[599], 0.2) && near(endpoint(bare, GET).errorRate[599], 0.2))
 })
 
+// Intent: work queued for a shard that is failing over waits for that shard. The other four have room to spare, but the message
+// is not theirs to write. By hand: 100 creates a second, 20 for each shard; killed at 5 s, promoted at 35 s: 20 x 30 = 600 waiting.
+test('timeline: a queue in front of 5 shards holds back the one shard\'s writes during its failover', () => {
+  const spec = tinySpec((p, h) => {
+    h.costs['POST /items'] = [{ role: 'server', op: 'handle', count: 1 }, { role: 'queue', op: 'send', count: 1 }, { role: 'worker', op: 'handle', count: 1, later: true }, { role: 'db', op: 'write', count: 1, later: true }]
+  })
+  const waiting = (replicas) => {
+    const d = design(
+      [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 16 }), server('srv', 600), sql(5, replicas), part('q', 'queue'), part('w', 'worker', { copies: 8 })],
+      arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'db'], ['srv', 'q'], ['q', 'w'], ['w', 'db']),
+    )
+    const r = runTimeline(inputOf(spec, d), { faults: [{ fault: 'kill', at: 5, params: { part: 'db' } }] }, { faults: FAULTS, retry: { max: 0 } })
+    assert.ok(endpoint(r, POST).errorRate.every((e) => e === 0), 'the caller only waits for the queue')
+    return r.parts.find((p) => p.id === 'w').queue
+  }
+  const failover = waiting(1)
+  assert.ok(near(failover[49], 0) && near(failover[199], 300) && near(failover[349], 600), `${failover[199]} ${failover[349]}`)
+  assert.ok(near(failover[599], 0), 'the promoted primary takes what waited')
+  // with no replica that shard never comes back, so its work only piles up while the other four carry on
+  const bare = waiting(0)
+  assert.ok(near(bare[349], 600) && near(bare[599], 1100), `${bare[349]} ${bare[599]}`)
+})
+
 // Intent: a popular key lives on one shard, so shards do not spread it (its replicas do, for reads)
 test('steady: a hot key lands on one shard, and a database in one piece is judged as before', () => {
   const scenario = { multiplier: 20, hotKey: { endpoint: GET, share: 0.5 } }
