@@ -7,6 +7,7 @@ const { signedOutAfterWrite } = require('../../../services/accountDeletion')
 const gates = require('../../../gates/hldPassed')
 const { checkGate } = require('../gate/hldGate')
 const { checkCanvas, checkFiles } = require('./input')
+const { canvasFromDrawing } = require('./drawing')
 const repo = require('./repo')
 const limits = require('./limits')
 
@@ -14,12 +15,15 @@ const limits = require('./limits')
 const submissionView = (row) => ({
   id: String(row._id), status: row.status, verdict: row.verdict ?? null, passed: row.passed === true,
   testsVersion: row.testsVersion, createdAt: row.createdAt, finishedAt: row.finishedAt ?? null,
+  // which drawing this Submit was for, in the gate's own hash (gates/hldPassed.js)
+  drawingHash: row.drawingHash,
 })
 const view = (row) => ({ submission: submissionView(row), result: row.status === 'done' ? JSON.parse(row.result) : null })
 
-// problems: submit/problems.js; queue: submit/queue.js; records: the HldRecordStore of the gate; now: the clock
-function createLldSubmitController({ problems, queue, now, records = gates, limit = {} }) {
+// problems: submit/problems.js; queue: submit/queue.js; records: the HldRecordStore of the gate; now: the clock; blockOf: component id -> generic block
+function createLldSubmitController({ problems, queue, now, blockOf, records = gates, limit = {} }) {
   if (typeof now !== 'function') throw new TypeError('createLldSubmitController needs a clock: now')
+  if (typeof blockOf !== 'function') throw new TypeError('createLldSubmitController needs blockOf')
   // Why counted only for a Submit that was queued: a refused or invalid request never uses up the reader's quota
   const perMinute = createQuota({ limit: limit.perMinute ?? limits.PER_MINUTE, windowMs: limits.MINUTE_MS, now })
   const perDay = createQuota({ limit: limit.perDay ?? limits.PER_DAY, windowMs: limits.DAY_MS, now })
@@ -38,7 +42,16 @@ function createLldSubmitController({ problems, queue, now, records = gates, limi
     return res.status(429).json({ error: 'submission_pending' })
   }
 
-  // Refusals in order of cost: a second press, the limits, a drawing that is not one, the gate, the files, a full line
+  // { open: true } or why not, for the page's "Go for LLD". Why its own route and always a 200: asking is not a Submit, so it queues and counts nothing, and
+  // "not yet" is a normal answer that must not show as a failed request
+  const postGate = async (req, res) => {
+    const drawing = checkCanvas(req.body && req.body.drawing)
+    if (drawing.error) return res.status(400).json({ error: drawing.error })
+    const gate = await checkGate({ mode: 'submit', userId: req.user._id, problem: req.params.slug, canvas: drawing.canvas, records })
+    res.status(200).json(gate.open ? { open: true } : { open: false, reason: gate.reason, message: gate.message })
+  }
+
+  // Refusals in order of cost: a second press, the limits, a drawing that is not one, the gate, the names, the files, a full line
   const postSubmission = async (req, res) => {
     const { slug } = req.params
     const userId = req.user._id
@@ -47,11 +60,14 @@ function createLldSubmitController({ problems, queue, now, records = gates, limi
     const wait = Math.max(perMinute.check(key), perDay.check(key))
     if (wait) return tooMany(res, wait)
 
-    const drawing = checkCanvas(req.body && req.body.canvas)
+    const drawing = checkCanvas(req.body && req.body.drawing)
     if (drawing.error) return res.status(400).json({ error: drawing.error })
-    // Why the checked drawing is what is hashed: the gate then answers for exactly the drawing that will be judged
+    // Why the checked drawing is what is hashed: the judged canvas below is built from it and from nothing else the reader sends about parts
     const gate = await checkGate({ mode: 'submit', userId, problem: slug, canvas: drawing.canvas, records })
     if (!gate.open) return res.status(409).json({ error: 'hld_required', reason: gate.reason, message: gate.message })
+
+    const built = canvasFromDrawing({ drawing: drawing.canvas, names: req.body.names, blockOf })
+    if (built.error) return res.status(400).json({ error: built.error })
 
     const upload = checkFiles(req.body.files)
     if (upload.error) return res.status(400).json({ error: upload.error })
@@ -65,7 +81,7 @@ function createLldSubmitController({ problems, queue, now, records = gates, limi
       row = await repo.insert({
         userId, problem: slug, testsVersion: req.lldProblem.testsVersion, problemVersion: req.lldProblem.problemVersion,
         hldTestsVersion: gate.record.testsVersion, drawingHash: gate.drawingHash,
-        input: JSON.stringify({ canvas: drawing.canvas, files: upload.files }), createdAt: new Date(now()),
+        input: JSON.stringify({ canvas: built.canvas, files: upload.files }), createdAt: new Date(now()),
       })
     } catch (err) {
       // the unique index refused: two presses arrived at once
@@ -97,7 +113,7 @@ function createLldSubmitController({ problems, queue, now, records = gates, limi
     res.status(200).json(view(row))
   }
 
-  return { requireProblem, postSubmission, getLatest, getOne }
+  return { requireProblem, postGate, postSubmission, getLatest, getOne }
 }
 
 module.exports = { createLldSubmitController }

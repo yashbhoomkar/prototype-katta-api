@@ -30,6 +30,19 @@ const recordFinal = async (row, verdict, log = console.error) => {
   }
 }
 
+// A finished Submit of the HLD or LLD judge lights the reader's heat-map day and counts in their streak and rate, like one of the old judge's. A pass counts
+// as accepted. Called once per Submit by the write that ended it. The per-problem acceptance column stays the old judge's.
+// row needs userId and createdAt. WHY never thrown, as above: the verdict must not depend on a counter
+const recordSubmitDay = async (row, { passed, unjudged = false }, log = console.error) => {
+  try {
+    await UserActivity.updateOne({ userId: row.userId, slot: slotOf(row.createdAt) }, { $inc: { submissions: 1, accepted: passed ? 1 : 0, unjudged: unjudged ? 1 : 0 } }, { upsert: true })
+  } catch (err) {
+    log(`Recording submission stats failed: ${err && err.name}`)
+  }
+}
+// WHY here: a Submit that finishes while its account is being deleted must take the counter it just wrote with it
+const forgetSubmitDays = (userIds) => UserActivity.deleteMany({ userId: { $in: userIds } })
+
 // WHY one batched read for the whole list: a list request must not cost a query per problem; the collection holds one tiny row per problem
 // returns a Map slug -> { submissions, accepted }; a problem nobody has submitted to is simply absent
 const readProblemStats = async () => {
@@ -44,4 +57,4 @@ const readProblemStat = (slug) => ProblemStat.findOne({ slug }, { _id: 0, submis
 // 0-100 with one decimal, as the list shows it
 const acceptanceOf = (stat) => (stat && stat.submissions >= 1 ? Math.round((stat.accepted / stat.submissions) * 1000) / 10 : null)
 
-module.exports = { recordFinal, readProblemStats, readProblemStat, acceptanceOf, NOT_THE_READERS }
+module.exports = { recordFinal, recordSubmitDay, forgetSubmitDays, readProblemStats, readProblemStat, acceptanceOf, NOT_THE_READERS }

@@ -8,6 +8,7 @@ const { outcomeOf, judgeError } = require('./outcome')
 const limits = require('./limits')
 const { callRunner } = require('../../../services/runnerClient')
 const { signedOutAfterWrite } = require('../../../services/accountDeletion')
+const { recordSubmitDay, forgetSubmitDays } = require('../../../services/finalStats')
 
 // unguessable, so a late answer of an old attempt cannot match a new one
 const randomId = () => crypto.randomBytes(12).toString('hex')
@@ -39,11 +40,13 @@ function createLldQueue({
       await repo.recordPassed({ userId: row.userId, problem: row.problem, testsVersion: row.testsVersion, passedAt: finishedAt })
     }
     const finished = await repo.finish(row, { ...outcome, finishedAt }, expiredBefore)
+    // Why only on the write that ended the row: a retry or a late answer never counts one Submit twice
+    if (finished) await recordSubmitDay(row, { passed: outcome.passed, unjudged: outcome.verdict === 'Judge Error' }, log)
     // Why a pass goes on although nothing was finished: the Solved mark above may be written already, and an account
     // deleted in between (which also removed the row) must not leave it behind
     if (!finished && !outcome.passed) return false
     // the account may have been deleted while this was written; the same post-write guard as the rest of the app
-    if (await signedOutAfterWrite(row.userId, () => repo.deleteForUsers([row.userId]))) return true
+    if (await signedOutAfterWrite(row.userId, () => Promise.all([repo.deleteForUsers([row.userId]), forgetSubmitDays([row.userId])]))) return true
     if (!finished) return false
     try {
       await repo.trim(row.userId, row.problem)

@@ -2,6 +2,7 @@
 const Submission = require('../models/Submission')
 const Progress = require('../models/Progress')
 const UserActivity = require('../models/UserActivity')
+const lldSubmissions = require('../judge2/lld/submit/repo')
 const { parseTimeZone, dateInZone, windowFor, queryRange, streaks } = require('../services/activity')
 
 // how many recent accepted submissions the page lists (LeetCode's "Recent AC")
@@ -63,19 +64,21 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
   }
 
   // GET /me/profile-stats: the user card, solved against totals by difficulty, the acceptance rate and the last accepted submissions
-  // four reads, started together (the user row is already loaded by the sign-in guard): the reader's problem ticks, ONE grouped count of their kept submissions by verdict and problem
-  // (covered by the (userId, verdict, problem, finishedAt) index, so no row is read), the newest accepted rows, and the acceptance totals from the counters
+  // five reads, started together (the user row is already loaded by the sign-in guard): the reader's problem ticks, ONE grouped count of their kept submissions by verdict and problem
+  // (covered by the (userId, verdict, problem, finishedAt) index, so no row is read), the newest accepted rows, the acceptance totals from the counters, and the LLD judge's Solved
+  // marks (one row per solved problem)
   // WHY the rate comes from the counters and not the rows: the rows are trimmed to 50 per problem, so a heavy reader's rate was computed from a sample; the counters hold every finished submission.
   // The solved and attempting sets still come from the kept rows plus the ticks, which is exact: an Accepted ticks the problem solved, and a trimmed row never removes the tick
   const getProfileStats = async (req, res) => {
     const userId = req.user._id
-    const [ticks, groups, recentRows, totalsRows] = await Promise.all([
+    const [ticks, groups, recentRows, totalsRows, lldPassed] = await Promise.all([
       Progress.find({ userId, kind: 'problem' }, { _id: 0, slug: 1, status: 1 }).lean(),
       // `assisted` is in the group key so an Accepted solved with the solution is told apart from a clean one without reading any row
       Submission.aggregate([{ $match: { userId } }, { $group: { _id: { verdict: '$verdict', problem: '$problem', assisted: { $eq: ['$solvedWithSolution', true] } }, n: { $sum: 1 } } }]),
       // newest first by the (userId, createdAt, verdict) index, stopping after ten, so a reader with thousands of submissions still reads ten rows
       Submission.find({ userId, verdict: 'Accepted', solvedWithSolution: { $ne: true } }, { problem: 1, createdAt: 1, finishedAt: 1 }).sort({ createdAt: -1 }).limit(RECENT_LIMIT).lean(),
       UserActivity.aggregate([{ $match: { userId } }, { $group: { _id: null, submissions: { $sum: '$submissions' }, accepted: { $sum: '$accepted' }, unjudged: { $sum: '$unjudged' } } }]),
+      lldSubmissions.passedProblems(userId),
     ])
     // WHY the judge's own failures are taken out of the rate: they are not the reader's wrong answers (see models/UserActivity.js)
     const t = totalsRows[0] || { submissions: 0, accepted: 0, unjudged: 0 }
@@ -92,6 +95,8 @@ const createProfileController = ({ problemStore, now = Date.now }) => {
       if (known(problem)) touched.add(problem)
       if (verdict === 'Accepted' && !assisted && known(problem)) solved.add(problem)
     }
+    // a problem Solved on the LLD judge counts like an Accepted one
+    for (const slug of lldPassed.keys()) if (known(slug)) solved.add(slug)
     for (const { slug, status } of ticks) {
       if (!known(slug)) continue
       if (status === 'solved') solved.add(slug)
