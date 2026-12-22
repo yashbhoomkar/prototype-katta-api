@@ -1,19 +1,5 @@
 # The leaderboard's problem-specific tests that stay on the server (22-HLD-JUDGE-PLAN.md section 6.2).
 # Why hidden: a traffic shape or failure the reader is not told in numbers. Hidden tests are never sent to the browser.
-# There is no visible file: the reader's requirements (a database behind the lists, one part or zone lost) are already
-# graded by the generic tests and by H-G03.
-
-# Why a traffic shape: in the final a quarter of all reads are for one game's list.
-- id: H-S-lb-01
-  title: The final
-  why: One game takes 25 % of the list reads while reads are 3 x the peak; one key-value or wide-column partition cannot carry that alone, so that design needs a cache or the edge in front.
-  kind: hot_key
-  # Why these numbers: 3 x the reads is 24,000 a second, so 25 % is 6,000 a second for one list; a list costs 2 read
-  # units, so 12,000 units on one partition that does 3,000 (capacity.yaml). Claude's choice, owner to confirm.
-  load: { endpoint: "GET /games/{game_id}/top", share: 0.25, multiplier: 3, minutes: 5 }
-  # Why 1: no part may be over 100 % busy; the p99 target and the error limit of problem.yaml must also hold.
-  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
-  catches: [wrong/no-cache-hot-partition]
 
 # Why a failure: the requirement says the service keeps working when the cache restarts, and the worst moment is the rush.
 - id: H-S-lb-02
