@@ -1,0 +1,1 @@
+Wrong: the writer looks for the row and then inserts or updates it. Must fail L-G10: two first updates at once both insert, and one crashes.

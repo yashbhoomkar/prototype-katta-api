@@ -1,0 +1,1 @@
+Wrong: the load balancer checks its servers once a minute. Must fail L-G12: a dead copy keeps getting requests.

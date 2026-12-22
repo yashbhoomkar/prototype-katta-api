@@ -1,0 +1,101 @@
+# The live score's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule the reader can read in problem.yaml, so Run shows the request, the expected and the
+# actual response, and the path through the design. Requests alternate between server copies (L-G03 is always on).
+
+# Why first: the main promise of the service, and the simplest test that data in one copy's memory is lost.
+- id: L-S-ls-01
+  title: A score that was set is read back
+  why: problem.yaml says the scorer sets the score and fans read it; a set on one server must be read on another.
+  kind: example
+  catches: [wrong/in-memory-scores]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 187/4 (19.2)" }
+      # Why $at: the service sets the time, so the test captures it and expects the same one on the read.
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 187/4 (19.2)", updated_at: "$at" } }
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 187/4 (19.2)", updated_at: "$at" } }
+
+# Why the read before the set: it is the one that can fill a cache with "not found".
+- id: L-S-ls-02
+  title: A first score shows at once
+  why: problem.yaml gives 404 not_found before the first score, and says it shows as soon as it exists.
+  kind: example
+  catches: [wrong/not-found-kept]
+  steps:
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 404, body: { error: not_found } }
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 0/0 (0.0)" }
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 0/0 (0.0)" } }
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 0/0 (0.0)" } }
+
+# Why 6 seconds: one past the limit of 5.
+- id: L-S-ls-03
+  title: A new score shows within 5 seconds
+  why: problem.yaml says the new score replaces the old one and a score may be at most 5 seconds old.
+  kind: example
+  catches: [wrong/cache-kept-too-long]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 187/4 (19.2)" }
+      expect: { status: 200, body: { score: "IND 187/4 (19.2)" } }
+    # Why this read: it fills any copy on the way, which must then not be shown for too long.
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { score: "IND 187/4 (19.2)" } }
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 193/4 (19.3)" }
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 193/4 (19.3)" } }
+    - advance: 6s
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 193/4 (19.3)" } }
+
+# Why twice: a scorer on a weak network sends again; the endpoint is safe to retry.
+- id: L-S-ls-04
+  title: The same score sent twice is fine
+  why: problem.yaml says the update is safe to retry and names no error for it, so a second identical update is a 200.
+  kind: example
+  catches: [wrong/same-score-refused]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 193/4 (19.3)" }
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 193/4 (19.3)" } }
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 193/4 (19.3)" }
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 193/4 (19.3)" } }
+    - advance: 6s
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 193/4 (19.3)" } }
+
+# Why two matches: one key for everything passes every test with one match.
+- id: L-S-ls-05
+  title: Each match has its own score
+  why: problem.yaml gets and sets the score of one match, named in the path.
+  kind: example
+  catches: [wrong/one-key-for-all]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 187/4 (19.2)" }
+      expect: { status: 200, body: { match_id: ind-vs-pak } }
+    - send: PUT /matches/aus-vs-eng/score
+      body: { score: "AUS 12/0 (2.0)" }
+      expect: { status: 200, body: { match_id: aus-vs-eng } }
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 187/4 (19.2)" } }
+    - send: GET /matches/aus-vs-eng/score
+      expect: { status: 200, body: { match_id: aus-vs-eng, score: "AUS 12/0 (2.0)" } }
+
+# Why 7 seconds: past every copy, so the read is made long after the set.
+- id: L-S-ls-06
+  title: updated_at is when it was set
+  why: problem.yaml says updated_at is when the score was set, not when it was read.
+  kind: example
+  catches: [wrong/time-of-the-read]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 187/4 (19.2)" }
+      expect: { status: 200, body: { updated_at: "$at" } }
+    - advance: 7s
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { score: "IND 187/4 (19.2)", updated_at: "$at" } }

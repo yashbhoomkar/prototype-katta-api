@@ -1,0 +1,7 @@
+# cdn.yaml -- what the CDN keeps. Sizes are set on the canvas.
+cdn:
+  origin: lb
+  behaviors:
+    # Wrong on purpose: the CDN keeps nothing, so every read reaches the servers and the cache.
+    - path: "/matches/*/score"
+      cache: false

@@ -1,0 +1,118 @@
+# The live score's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what hidden
+# tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why a CDN in front of the reads and two server groups: the same drawing must pass the HLD judge, where 40 copies of
+  # one server part (the problem's cap) cannot take rush hour. Whether the CDN keeps anything is each design's cdn.yaml.
+  parts:
+    - { id: fan, kind: client, caller: fan_app }
+    - { id: scorer, kind: client, caller: scorer_app }
+    - { id: cdn, kind: cdn, sizes: { copies: 2 } }
+    - { id: lb, kind: load-balancer }
+    - { id: score_server_a, kind: server, sizes: { copies: 2 } }
+    - { id: score_server_b, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [fan, cdn]
+    - [cdn, lb]
+    - [scorer, lb]
+    - [lb, score_server_a]
+    - [lb, score_server_b]
+  files:
+    # Why it keeps nothing by default: a design that caches at the edge says so in its own cdn.yaml.
+    cdn.yaml: |
+      cdn:
+        origin: lb
+        behaviors: []
+    # Why the default: round robin over both server groups with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: [score_server_a, score_server_b]
+        target_groups:
+          score_server_a: {}
+          score_server_b: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: scores_db.sql, part: { id: scores_db, kind: sql-database }, from: [score_server_a, score_server_b, score_worker] }
+    - { file: scores_table.yaml, part: { id: scores_table, kind: key-value-store }, from: [score_server_a, score_server_b] }
+    - { file: score_cache.yaml, part: { id: score_cache, kind: cache }, from: [score_server_a, score_server_b, score_worker] }
+    - { file: score_jobs.yaml, part: { id: score_jobs, kind: queue }, from: [score_server_a, score_server_b] }
+    - { file: score_worker.py, part: { id: score_worker, kind: worker, settings: { source: score_jobs } }, from: [score_jobs] }
+    - { file: push_service.yaml, part: { id: push_service, kind: external-service }, from: [score_server_a, score_server_b] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/cache-kept-too-long:
+    verdict: Wrong Answer
+    fails: [L-S-ls-03, L-S-ls-07, L-G04, L-G06, L-G08]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/cdn-keeps-nothing:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/check-then-insert:
+    verdict: Runtime Error
+    fails: [L-G10]
+  wrong/history-without-index:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/in-memory-scores:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-ls-01, L-S-ls-02, L-S-ls-03, L-S-ls-04, L-S-ls-05, L-S-ls-06, L-S-ls-07, L-S-ls-08, L-S-ls-09, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+  wrong/last-push-wins:
+    verdict: Wrong Answer
+    fails: [L-S-ls-08]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/lifetimes-add-up:
+    verdict: Wrong Answer
+    fails: [L-S-ls-07]
+  wrong/missing-is-empty:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-ls-02, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/not-found-kept:
+    verdict: Wrong Answer
+    fails: [L-S-ls-02, L-G04, L-G05, L-G06, L-G08, L-G09]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/one-key-for-all:
+    verdict: Wrong Answer
+    fails: [L-S-ls-05, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/read-waits-for-news:
+    verdict: Time Limit Exceeded
+    fails: [L-G01, L-S-ls-01, L-S-ls-02, L-S-ls-03, L-S-ls-04, L-S-ls-05, L-S-ls-06, L-S-ls-07, L-S-ls-08, L-S-ls-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14]
+  wrong/same-score-refused:
+    verdict: Wrong Answer
+    fails: [L-S-ls-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11]
+  wrong/scores-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-S-ls-09, L-G05, L-G09, L-G14]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/time-of-the-read:
+    verdict: Wrong Answer
+    fails: [L-S-ls-06, L-S-ls-08, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12]
+  wrong/update-waits-for-push:
+    verdict: "Doesn't Scale"
+    fails: [L-G15b, L-G15c]
+  wrong/view-counted-by-queue:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
+  wrong/worker-empties-on-redelivery:
+    verdict: Wrong Answer
+    fails: [L-S-ls-03, L-S-ls-04, L-S-ls-07, L-S-ls-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]

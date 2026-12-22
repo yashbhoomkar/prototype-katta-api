@@ -1,0 +1,5 @@
+# score_jobs.yaml -- the queue of matches whose score changed.
+queues:
+  score_jobs:
+    # Why 30 s: a copy takes milliseconds, so a message is only seen again if its worker died.
+    visibility_timeout_seconds: 30

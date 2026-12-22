@@ -1,0 +1,5 @@
+# scores_table.yaml -- key-value table. Sizes are set on the canvas.
+tables:
+  scores:
+    # Why the match as partition key: one item a match, and every read and write names the match.
+    partition_key: {name: match_id, type: S}

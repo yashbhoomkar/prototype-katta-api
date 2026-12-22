@@ -1,0 +1,10 @@
+# lb.yaml -- load balancer. The server copies it sends to are set on the canvas.
+load_balancer:
+  rules:
+    - forward_to: [score_server_a, score_server_b]
+  target_groups:
+    score_server_a:
+      # Wrong on purpose: a dead copy is noticed after minutes.
+      health_check: { interval_seconds: 60 }
+    score_server_b:
+      health_check: { interval_seconds: 60 }

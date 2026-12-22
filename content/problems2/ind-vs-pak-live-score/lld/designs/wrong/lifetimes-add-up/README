@@ -1,0 +1,1 @@
+Wrong: the cache keeps 5 seconds and the CDN 3, each within the limit but not together. Must fail L-S-ls-07.
