@@ -37,16 +37,27 @@ const LIFE = {
   even: (rate, w) => w,
 }
 
+// Why an error: a ratio that is not a number would make every demand behind the cache one too, and pass every limit
+function checked(ratio) {
+  if (!Number.isFinite(ratio)) throw new Error(`the hit ratio came out as ${ratio}`)
+  return ratio
+}
+
 // { keys, topFraction, topShare, readsPerSecond, entryBytes, capacityBytes (Infinity: no limit), policy, ttlSeconds
 // (null: never expires) } -> the hit ratio, 0 to 1.
 function hitRatio({ keys, topFraction, topShare, readsPerSecond, entryBytes, capacityBytes, policy, ttlSeconds }) {
+  // Why checked first: a NaN here turns into a plausible ratio (a NaN memory limit reads as no limit)
+  const inputs = { keys, topFraction, topShare, readsPerSecond, entryBytes }
+  const bad = Object.keys(inputs).find((name) => !Number.isFinite(inputs[name]))
+  if (bad || Number.isNaN(Number(capacityBytes)) || Number.isNaN(Number(ttlSeconds))) throw new Error(`the hit ratio got a ${bad || 'memory limit or time to live'} that is not a number`)
   if (!(keys > 0) || !(readsPerSecond > 0)) return 0
   const hot = Math.min(keys, Math.max(1, Math.round(keys * topFraction)))
   // Why two classes: problem.yaml states the skew as a top fraction and its share; with no rest, all reads are the top's
   const classes = [
     { n: hot, reads: hot === keys ? readsPerSecond : readsPerSecond * topShare },
     { n: keys - hot, reads: readsPerSecond * (1 - topShare) },
-  ].filter((c) => c.n > 0).map((c) => ({ ...c, rate: c.reads / c.n }))
+  // Why the unread ones left out: with a rate of 0 the LRU formula is 0 / 0, and they neither hit nor take memory
+  ].filter((c) => c.n > 0 && c.reads > 0).map((c) => ({ ...c, rate: c.reads / c.n }))
   const ttl = ttlSeconds === null || ttlSeconds === undefined ? Infinity : ttlSeconds
   const slots = capacityBytes / Math.max(1, entryBytes)
 
@@ -60,7 +71,7 @@ function hitRatio({ keys, topFraction, topShare, readsPerSecond, entryBytes, cap
       free -= held * c.n * p
       hits += c.reads * held * p
     }
-    return hits / readsPerSecond
+    return checked(hits / readsPerSecond)
   }
 
   const life = policy.includes('lru') ? LIFE.lru : LIFE.even
@@ -77,7 +88,7 @@ function hitRatio({ keys, topFraction, topShare, readsPerSecond, entryBytes, cap
     }
     w = lo
   }
-  return classes.reduce((sum, c) => sum + c.reads * share(c.rate, life(c.rate, w), ttl), 0) / readsPerSecond
+  return checked(classes.reduce((sum, c) => sum + c.reads * share(c.rate, life(c.rate, w), ttl), 0) / readsPerSecond)
 }
 
 module.exports = { hitRatio }
