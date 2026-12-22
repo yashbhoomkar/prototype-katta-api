@@ -3,7 +3,7 @@
 // makes each part do, the queries' plans, and the caches' hit ratios. The engine (L-G15) reads nothing else of a design.
 'use strict'
 
-const { summarize, perRequest, callsIn, mix, consumerCalls } = require('./costs')
+const { summarize, perRequest, callsIn, operationOf, mix, consumerCalls } = require('./costs')
 const { SETTLE_MS } = require('./workload')
 const { hitRatio } = require('./hitRatio')
 const { queries, tableRows } = require('./queryPlans')
@@ -68,7 +68,8 @@ function collect(steps, results) {
     if (result.trace) {
       traces.push(result.trace)
       if (!step.mark) return
-      const sample = { trace: result.trace, after: [] }
+      // Why the request as sent: the same request again asks for the same key (metOf)
+      const sample = { trace: result.trace, after: [], key: JSON.stringify(step.send) }
       if (!samples.has(step.mark.endpoint)) samples.set(step.mark.endpoint, [])
       samples.get(step.mark.endpoint).push(sample)
       byRequest.set(result.trace.request_id, sample)
@@ -84,6 +85,23 @@ function collect(steps, results) {
     }
   })
   return { samples, traces, background, deliveries, counts, seconds: elapsed / 1000 }
+}
+
+// Which calls went together: each distinct set of [part, operation] that one request made, before and after its answer,
+// with the numbers of the distinct requests that made it. The engine reads from it whether a request meets one of two
+// stores or both, and how many keys went to each. Why a batch's shared hops left out: they are several requests' work,
+// and say nothing about one.
+function metOf(samples) {
+  const keys = new Map()
+  const sets = new Map()
+  for (const sample of samples) {
+    if (!keys.has(sample.key)) keys.set(sample.key, keys.size)
+    const calls = [...new Set(callsIn([sample.trace, ...sample.after]).filter((h) => h.weight === undefined).map((h) => JSON.stringify([h.part, operationOf(h)])))].sort()
+    const id = `[${calls.join(',')}]`
+    if (!sets.has(id)) sets.set(id, new Set())
+    sets.get(id).add(keys.get(sample.key))
+  }
+  return [...sets.keys()].sort().map((id) => ({ calls: JSON.parse(id), keys: [...sets.get(id)] }))
 }
 
 // What one request's cache reads of `part` did: true all hit, false some missed, null it did not read it.
@@ -118,12 +136,21 @@ function cachesOf(samples) {
   return [...new Set(reads.sort((a, b) => b.length - a.length).flat())]
 }
 
-// The caches in front of `part` for one endpoint: a request they answered never read it (a CDN before a cache).
+// The caches a request read, in the order it read them, as { part, hit }
+const readsOf = (sample) => sample.trace.hops.map((h) => cacheRead(h) && { part: h.part, hit: cacheRead(h).hit }).filter(Boolean)
+
+// The caches in front of `part` for one endpoint (a CDN before a cache): a request that missed one went on to read
+// `part`, and one it answered never did. Why both: two caches that split the keys are never read by the same request,
+// so neither is in front of the other.
 function inFrontOf(endpoint, part) {
-  return endpoint.caches.filter((other) => {
-    const hits = endpoint.samples.filter((s) => hitOf(s, other) === true)
-    return other !== part && hits.length > 0 && hits.every((s) => hitOf(s, part) === null)
-  })
+  const wentOn = (s, other) => {
+    const reads = readsOf(s)
+    const missed = reads.findIndex((r) => r.part === other && !r.hit)
+    return missed >= 0 && reads.slice(missed + 1).some((r) => r.part === part)
+  }
+  return endpoint.caches.filter((other) => other !== part &&
+    endpoint.samples.some((s) => wentOn(s, other)) &&
+    !endpoint.samples.some((s) => hitOf(s, other) === true && hitOf(s, part) !== null))
 }
 
 // One cache's numbers from the traces and the design: what it was told, what an entry weighs, how often it is read.
@@ -141,10 +168,20 @@ function cacheFacts(part, spec, endpoints, workload, nodeBytes, ratios) {
   // Why times the shards: each holds its own part of the keys, up to maxmemory and never more than the node has
   const memoryBytes = settings.node_bound ? Math.min(settings.max_bytes || Infinity, nodeBytes) * (sizes.shards || sizes.nodes || 1) : null
   const readsPerSecond = misses.reduce((sum, e) => {
-    const reads = callsIn(e.missed.map((s) => s.trace)).filter((h) => h.part === part && cacheRead(h)).length
-    // Why: only what the caches in front of it missed reaches this one
-    const reach = inFrontOf(e, part).reduce((share, other) => share * (1 - (ratios[other] || 0)), 1)
-    return sum + workload.peakRps * e.share * reach * (e.missed.length ? reads / e.missed.length : 1)
+    const front = inFrontOf(e, part)
+    // Why the requests no front cache answered: among them, the share that reads this one is the share of the traffic
+    // that gets to it (half, when two caches split the keys)
+    const cold = e.samples.filter((s) => front.every((other) => hitOf(s, other) !== true))
+    const from = cold.length ? cold : e.samples
+    const reads = from.reduce((total, s) => {
+      const read = readsOf(s)
+      const own = read.filter((r) => r.part === part).length
+      if (!own) return total
+      // Why: only what the caches in front of it, on this request's own way, missed reaches this one
+      const before = new Set(read.slice(0, read.findIndex((r) => r.part === part)).map((r) => r.part))
+      return total + own * front.filter((other) => before.has(other)).reduce((reach, other) => reach * (1 - (ratios[other] || 0)), 1)
+    }, 0)
+    return sum + (workload.peakRps * e.share * reads) / from.length
   }, 0)
   const ratio = fills.length
     ? hitRatio({
@@ -181,28 +218,38 @@ function allCacheFacts(endpoints, specs, workload, nodeBytes) {
 // What requests cost: the calls, and when a cache was read its ratio and both sides apart, each side the same again for
 // the next cache. `order`: the endpoint's caches not yet split on.
 function sideOf(samples, order, caches, kinds) {
-  const part = order.find((p) => samples.some((s) => hitOf(s, p) !== null))
+  // Why a cache that some request reads first: split on a further one, the requests the front one answered would count
+  // as never having needed it
+  const firsts = new Set(samples.map((s) => readsOf(s).find((r) => order.includes(r.part))?.part))
+  const part = order.find((p) => firsts.has(p))
   if (!part) return summarize(samples, kinds)
   const cache = caches.find((c) => c.part === part)
   const rest = order.filter((p) => p !== part)
-  const hits = samples.filter((s) => hitOf(s, part) === true)
-  const misses = samples.filter((s) => hitOf(s, part) !== true)
+  // Why apart from the misses: a request that never read this cache (its key lives in another) did not miss it
+  const readers = samples.filter((s) => hitOf(s, part) !== null)
+  const others = samples.filter((s) => hitOf(s, part) === null)
+  const hits = readers.filter((s) => hitOf(s, part) === true)
+  const misses = readers.filter((s) => hitOf(s, part) === false)
   // Why each falls back on the other: with no hit (the cache held nothing) or no miss seen (a value the warm-up left
   // there) there is no other cost to give, and no cost at all would be a free pass
   const miss = sideOf(misses.length ? misses : hits, rest, caches, kinds)
   const hit = hits.length ? sideOf(hits, rest, caches, kinds) : miss
   const ratio = hits.length ? cache.hitRatio : 0
+  const cached = { calls: mix(hit.calls, miss.calls, ratio), after: mix(hit.after, miss.after, ratio) }
+  if (!others.length) return { ...cached, cache: { part, hitRatio: ratio, hit, miss } }
+  const other = sideOf(others, rest, caches, kinds)
+  const share = others.length / samples.length
   return {
-    calls: mix(hit.calls, miss.calls, ratio),
-    after: mix(hit.after, miss.after, ratio),
-    cache: { part, hitRatio: ratio, hit, miss },
+    calls: mix(other.calls, cached.calls, share),
+    after: mix(other.after, cached.after, share),
+    cache: { part, hitRatio: ratio, hit, miss, bypass: { share, side: other } },
   }
 }
 
 // One endpoint's costs: with caches, the hits and the misses apart and mixed by each cache's hit ratio.
 function endpointCosts(e, caches, kinds) {
   const base = { endpoint: e.name, share: e.share, samples: e.samples.length, failed: e.samples.filter((s) => responseOf(s.trace).status >= 500).length }
-  return { ...base, cache: null, ...sideOf(e.samples, e.caches, caches, kinds) }
+  return { ...base, cache: null, ...sideOf(e.samples, e.caches, caches, kinds), met: metOf(e.samples) }
 }
 
 // What went wrong with one trace, as the judge reads it: the reader's error, or what the delivery answered

@@ -36,10 +36,24 @@
                   "part": { "type": "string" },
                   "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 },
                   "hit": { "$ref": "#/$defs/side" },
-                  "miss": { "$ref": "#/$defs/side" }
+                  "miss": { "$ref": "#/$defs/side" },
+                  "bypass": { "$ref": "#/$defs/bypass" }
                 }
               }
             ]
+          },
+          "met": {
+            "description": "Which calls went together: each distinct set of [part, operation] one request made, with the numbers of the distinct requests that made it (splits by key, latency).",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["calls", "keys"],
+              "properties": {
+                "calls": { "type": "array", "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 } },
+                "keys": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+              }
+            }
           }
         }
       }
@@ -137,7 +151,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["part", "hitRatio", "hit", "miss"],
-      "properties": { "part": { "type": "string" }, "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 }, "hit": { "$ref": "#/$defs/side" }, "miss": { "$ref": "#/$defs/side" } }
+      "properties": { "part": { "type": "string" }, "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 }, "hit": { "$ref": "#/$defs/side" }, "miss": { "$ref": "#/$defs/side" }, "bypass": { "$ref": "#/$defs/bypass" } }
+    },
+    "bypass": {
+      "description": "The requests that never read this cache (their keys are in another): their share of this side and what they do.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["share", "side"],
+      "properties": { "share": { "type": "number", "minimum": 0, "maximum": 1 }, "side": { "$ref": "#/$defs/side" } }
     }
   }
 }

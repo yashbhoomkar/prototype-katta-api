@@ -17,12 +17,15 @@ const callsIn = (traces) => traces.flatMap((t) => t.hops.filter((h) => h.part !=
 // Why the key holds both: one part is called for different work (SELECT, INSERT) that costs differently
 const keyOf = (row) => `${row.part} ${row.operation}`
 
+// Why: an HTTP call is its method only, so the same call to different paths is one row
+const operationOf = (hop) => hop.operation.replace(HTTP_OPERATION, '$1')
+
 // The hops of many requests -> [{ part, kind, operation, count (per request), bytes (per call) }], in a fixed order.
 // `requests` divides the counts; `kinds` maps a part to its kind.
 function perRequest(hops, requests, kinds) {
   const rows = new Map()
   for (const hop of hops) {
-    const operation = hop.operation.replace(HTTP_OPERATION, '$1')
+    const operation = operationOf(hop)
     const key = keyOf({ part: hop.part, operation })
     if (!rows.has(key)) rows.set(key, { part: hop.part, kind: kinds[hop.part], operation, calls: 0, size: 0 })
     const row = rows.get(key)
@@ -84,4 +87,4 @@ function mix(hit, miss, ratio) {
     .map(({ size, ...row }) => ({ ...row, bytes: Math.round(size / row.count) }))
 }
 
-module.exports = { summarize, perRequest, callsIn, mix, consumerCalls }
+module.exports = { summarize, perRequest, callsIn, operationOf, mix, consumerCalls }

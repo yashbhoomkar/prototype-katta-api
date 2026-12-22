@@ -157,4 +157,4 @@ function buildWorkload(problem, lld) {
   }
 }
 
-module.exports = { buildWorkload, dataSize, SETTLE_MS }
+module.exports = { buildWorkload, dataSize, SETTLE_MS, GROUPS }
