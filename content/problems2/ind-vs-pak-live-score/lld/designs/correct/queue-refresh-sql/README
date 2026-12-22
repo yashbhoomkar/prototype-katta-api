@@ -1,0 +1,3 @@
+Correct: the update is saved in SQL, then a queue worker copies the newest score into the cache. Entries live 2 seconds and the CDN keeps 3.
+Drawing: fan -> CDN -> lb -> score_server_a/b -> scores_db, score_cache and score_jobs; score_worker reads the queue; scorer -> lb.
+Sizes: drawing.yaml.

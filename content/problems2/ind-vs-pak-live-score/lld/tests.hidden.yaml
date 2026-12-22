@@ -1,0 +1,67 @@
+# The live score's problem-specific LLD tests that stay on the server (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of the rules the reader can read in problem.yaml, so a design cannot be shaped to one request.
+
+# Why 3.5 s and then 2 s more: the second read can refill an outer copy from an inner one that still holds the old score;
+# the last read is 5.5 s after the new score was set.
+- id: L-S-ls-07
+  title: Copies on the way add up
+  why: problem.yaml counts every copy on the way to the screen, so their lifetimes together must stay within 5 seconds.
+  kind: example
+  catches: [wrong/lifetimes-add-up]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 187/4 (19.2)" }
+      expect: { status: 200, body: { score: "IND 187/4 (19.2)" } }
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { score: "IND 187/4 (19.2)" } }
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 193/4 (19.3)" }
+      expect: { status: 200, body: { score: "IND 193/4 (19.3)" } }
+    - advance: 3500ms
+    # Why either: the old score is still inside its 5 seconds here.
+    - send: GET /matches/ind-vs-pak/score
+      expect_any:
+        - { status: 200, body: { score: "IND 187/4 (19.2)" } }
+        - { status: 200, body: { score: "IND 193/4 (19.3)" } }
+    - advance: 2s
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { score: "IND 193/4 (19.3)" } }
+
+# Why read twice, 6 s and a minute later: whichever update wins, every later read must show that one.
+- id: L-S-ls-08
+  title: Two updates at once, one order
+  why: problem.yaml says the new score replaces the old one and no update is lost, so two at once end in one order for every read.
+  kind: invariant
+  catches: [wrong/last-push-wins]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 187/4 (19.2)" }
+      expect: { status: 200, body: { score: "IND 187/4 (19.2)" } }
+    - at_once:
+        - send: PUT /matches/ind-vs-pak/score
+          body: { score: "IND 193/4 (19.3)" }
+          expect: { status: 200, body: { match_id: ind-vs-pak } }
+        - send: PUT /matches/ind-vs-pak/score
+          body: { score: "IND 195/4 (19.4)" }
+          expect: { status: 200, body: { match_id: ind-vs-pak } }
+    - advance: 6s
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak } }
+    - advance: 1m
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak } }
+  check: matches_model
+
+# Why a whole day: every copy with a lifetime is gone by then; only the database still has the score.
+- id: L-S-ls-09
+  title: The score is still there next day
+  why: problem.yaml says no score update is ever lost and scores are kept in a database, not only in a cache.
+  kind: example
+  catches: [wrong/scores-only-in-cache]
+  steps:
+    - send: PUT /matches/ind-vs-pak/score
+      body: { score: "IND 201/5 (20.0)" }
+      expect: { status: 200, body: { score: "IND 201/5 (20.0)" } }
+    - advance: 1d
+    - send: GET /matches/ind-vs-pak/score
+      expect: { status: 200, body: { match_id: ind-vs-pak, score: "IND 201/5 (20.0)" } }

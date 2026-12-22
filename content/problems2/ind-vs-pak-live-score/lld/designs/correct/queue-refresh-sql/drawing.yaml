@@ -1,0 +1,10 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why 40 copies twice (the problem's cap), 20 CDN copies and 4 balancer nodes: the HLD judge's own calibrated sizes, so one
+# drawing passes both judges. Why a cache replica and 2 database replicas: losing one node or a zone leaves the service up.
+cdn: { copies: 20 }
+lb: { nodes: 4 }
+score_server_a: { copies: 40 }
+score_server_b: { copies: 40 }
+score_cache: { nodes: 3, replicas: 1 }
+scores_db: { replicas: 2 }
+score_worker: { copies: 2 }

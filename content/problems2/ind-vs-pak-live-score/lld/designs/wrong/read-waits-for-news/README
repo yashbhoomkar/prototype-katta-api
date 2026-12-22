@@ -1,0 +1,1 @@
+Wrong: a read holds the request and looks again until the score changes. Must fail L-G13: it runs until it is stopped.

@@ -1,0 +1,1 @@
+Wrong: the writer also sets the cache, for a minute; of two updates at once the older one can be set last. Must fail L-S-ls-08: the cache and the database then disagree.

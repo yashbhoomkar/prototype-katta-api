@@ -1,0 +1,3 @@
+Correct: the writer numbers each update in a key-value table and pushes it into the cache; the cache keeps the highest number, so a late older push loses. Entries live 2 seconds and the CDN keeps 3.
+Drawing: fan -> CDN -> lb -> score_server_a/b -> scores_table and score_cache; scorer -> lb.
+Sizes: drawing.yaml.

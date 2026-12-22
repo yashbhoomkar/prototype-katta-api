@@ -1,0 +1,10 @@
+# cdn.yaml -- what the CDN keeps. Sizes are set on the canvas.
+cdn:
+  origin: lb
+  behaviors:
+    # Why 3 seconds: with the 2 seconds behind it a score is at most 5 seconds old (problem.yaml).
+    # Why error_ttl_seconds 0: a score that was not found yet must show as soon as it exists.
+    - path: "/matches/*/score"
+      cache: true
+      ttl: { min_seconds: 0, default_seconds: 3, max_seconds: 3 }
+      error_ttl_seconds: 0
