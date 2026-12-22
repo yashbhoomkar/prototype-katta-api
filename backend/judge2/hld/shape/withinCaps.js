@@ -15,7 +15,7 @@ module.exports = {
       for (const size of SIZES) {
         const cap = spec.caps[size]
         if (p.sizes[size] !== undefined && p.sizes[size] > cap) {
-          findings.push({ code: 'over_cap', part: p.id, size, message: `${p.name} (${p.id}) has ${p.sizes[size]} ${size}; the most one part may have is ${cap}.` })
+          findings.push({ code: 'over_cap', part: p.id, size, message: `${p.name} has ${p.sizes[size]} ${size}; the most one part may have is ${cap}.` })
         }
       }
     }

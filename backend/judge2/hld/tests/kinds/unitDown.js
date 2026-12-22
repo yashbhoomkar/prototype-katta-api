@@ -32,13 +32,16 @@ module.exports = {
       // Why 1 even for a one-unit part: removing its only unit takes the whole part away, which is exactly "or the whole part if it has one"
       const report = ctx.steady({ multiplier: 1, removed: { [part.id]: 1 } })
       const bad = runChecks(report, p.checks.map((id) => ({ id, params: known[id] })))
-      if (bad !== null) weak.push({ part: part.id, wholePart: part.units === 1, safe: bad.safe, text: bad.text })
+      if (bad === null) continue
+      const wholePart = part.units === 1
+      // `line` is this part's own sentence, so a screen can list the weak parts one per line
+      weak.push({ part: part.id, wholePart, safe: bad.safe, text: bad.text, line: `Losing ${wholePart ? 'all of' : 'one unit of'} ${part.id}: ${bad.text}` })
     }
     const data = { tested, skipped, weak }
     if (weak.length === 0) return pass(data)
     return fail(
       `Weak parts: ${weak.map((w) => w.part).join(', ')}`,
-      weak.map((w) => `Losing ${w.wholePart ? 'all of' : 'one unit of'} ${w.part}: ${w.text}`).join(' '),
+      weak.map((w) => w.line).join(' '),
       data,
     )
   },

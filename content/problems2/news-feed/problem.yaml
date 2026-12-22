@@ -7,7 +7,7 @@
 # Why 1: the first version of this problem here; a judge records which description it judged against.
 version: 1
 slug: news-feed
-title: Design a news feed (read path)
+title: Design a news feed
 # Why medium: the old statement's level.
 difficulty: medium
 

@@ -8,11 +8,12 @@
 // It is split in two so the timeline engine (phase H5) can reuse the per-part maths: `analyseLoad` does 1 to 3 and nothing about
 // time; `runSteady` adds 4 and the endpoint figures. It knows no test, no verdict and no kind by name: kinds are rows of ops.js.
 const { deepFreeze } = require('../load/freeze')
-const { capacityOf } = require('../load/capacity')
+const { capacityOf, shardsOf } = require('../load/capacity')
 const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
 const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
 const { opFor, isKeyed } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
+const { aliveByShard, shardCapacity } = require('./shards')
 
 // Why 1 ms: every call between two parts crosses a network inside one Region; low single-digit ms is the usual cost and a
 // round number is easy for a reader to check. Added once per row of DeclaredCosts, because each row is one call.
@@ -134,6 +135,9 @@ function analyseLoad(input, scenario) {
     if (part.route === 'source' || part.capKind === null) continue
     const removed = sc.removed[part.id] ?? 0
     const down = part.units - removed <= 0
+    // null for a part in one piece, so a database with 1 shard takes the very same path as before shards counted
+    const shards = shardsOf(capacity, part.capKind, part.sizes)
+    const alive = shards > 1 ? aliveByShard(shards, part.units / shards, removed) : null
     const groups = new Map()
     for (const s of offeredByPart.get(part.id)?.values() ?? []) {
       const entry = opFor(part.capKind, s.op)
@@ -174,11 +178,11 @@ function analyseLoad(input, scenario) {
         pools.set(g.shareKey, pool)
       }
     }
-    partsOut.push({ part, removed, down, groups })
+    partsOut.push({ part, removed, down, groups, alive })
   }
 
   // 3. Busy share and drops, now that every shared pool knows its total demand.
-  for (const { part, down, groups } of partsOut) {
+  for (const { part, down, groups, alive } of partsOut) {
     for (const g of groups.values()) {
       const pool = g.shareKey === null ? null : pools.get(g.shareKey)
       const demand = pool && !down ? pool.demand : g.demand
@@ -191,12 +195,17 @@ function analyseLoad(input, scenario) {
       g.dropFraction = demand > total ? (demand - total) / demand : 0
       g.hotUnit = null
       g.hotDropFraction = 0
-      // one key lives on one unit (a cache node, a table partition): the rest of the traffic spreads evenly over the units,
-      // the hot key lands on its owner on top of that share, and what the owner cannot carry is dropped
-      if (hotEp !== null && g.hotRate > 0 && isKeyed(part.capKind) && g.scope === 'unit' && g.units > 0) {
-        const unitDemand = Math.max(0, g.demand - g.hotCold) / g.units + g.hotRate
-        const excess = Math.max(0, unitDemand - g.perUnit)
-        g.hotUnit = { demand: unitDemand, capacity: g.perUnit, busy: unitDemand / g.perUnit, excess }
+      // where the hot key would land: { capacity of its owner, servers in that owner's queue, ways the other traffic splits }
+      let owner = null
+      if (alive !== null && !down) owner = shardGroup(g, alive, demand)
+      // one key lives on one unit (a cache node, a table partition)
+      else if (isKeyed(part.capKind) && g.scope === 'unit' && g.units > 0) owner = { capacity: g.perUnit, servers: 1, split: g.units }
+      // the rest of the traffic spreads evenly, the hot key lands on its owner on top of that share, and what the owner cannot
+      // carry is dropped
+      if (hotEp !== null && g.hotRate > 0 && owner !== null) {
+        const unitDemand = Math.max(0, g.demand - g.hotCold) / owner.split + g.hotRate
+        const excess = Math.max(0, unitDemand - owner.capacity)
+        g.hotUnit = { demand: unitDemand, capacity: owner.capacity, servers: owner.servers, busy: unitDemand / owner.capacity, excess }
         const hotAsked = g.byEp.get(hotEp) ?? 0
         g.hotDropFraction = hotAsked > 0 ? Math.min(1, excess / hotAsked) : 0
       }
@@ -210,6 +219,35 @@ function analyseLoad(input, scenario) {
   return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
 }
 
+// Why its own function: a part split into shards is judged shard by shard. Each takes an equal share of the demand (rows are
+// split by key) and can only be served by its own nodes, so the busiest shard sets `busy` and every shard's excess is dropped.
+// Changes `g` and returns where a hot key would land: the weakest shard that is still there (the worst case).
+function shardGroup(g, alive, demand) {
+  const share = demand / alive.length
+  let total = 0
+  let dropped = 0
+  let worst = 0
+  // the queue of the busiest shard still there: a lost shard fails its requests, it does not make them wait in a queue
+  let queue = { busy: 0, servers: 1 }
+  let owner = null
+  for (const nodes of alive) {
+    const capacity = shardCapacity(g.scope, g.perUnit, nodes)
+    const servers = g.scope === 'unit' ? nodes : 1
+    const busy = capacity > 0 ? share / capacity : share > 0 ? BUSY_CAP : 0
+    total += capacity
+    dropped += Math.max(0, share - capacity)
+    worst = Math.max(worst, busy)
+    if (capacity > 0 && busy >= queue.busy) queue = { busy, servers }
+    if (capacity > 0 && (owner === null || capacity < owner.capacity)) owner = { capacity, servers, split: alive.length }
+  }
+  g.shown = total
+  g.aggBusy = worst
+  g.dropFraction = demand > 0 ? dropped / demand : 0
+  g.queue = queue
+  g.lost = alive.some((nodes) => nodes === 0)
+  return owner
+}
+
 // Why a function for the endpoint's own drop share in a group: a drop from overload falls on everyone alike, but the hot
 // partition's excess falls on the hot endpoint alone; the larger of the two is that endpoint's loss in this group.
 const dropFor = (group, endpoint, hotEp) => Math.max(group.dropFraction, endpoint === hotEp ? group.hotDropFraction : 0)
@@ -219,13 +257,15 @@ const dropFor = (group, endpoint, hotEp) => Math.max(group.dropFraction, endpoin
 function waitMs(group, endpoint, sc) {
   if (group.down) return DOWN_WAIT_MS
   if (group.waitMs === undefined) {
-    const c = group.scope === 'unit' ? Math.max(1, Math.round(group.units)) : 1
-    const mu = group.scope === 'unit' ? group.perUnit : group.total
+    // a sharded part's queue is its busiest shard's (`group.queue`, shardGroup)
+    const c = group.queue ? group.queue.servers : group.scope === 'unit' ? Math.max(1, Math.round(group.units)) : 1
+    const mu = group.queue || group.scope === 'unit' ? group.perUnit : group.total
+    const rho = group.queue ? group.queue.busy : group.aggBusy
     // Why times the units a call spends: `mu` is in request units, but it is calls that queue, and one that spends 10 units keeps the
     // copy busy 10 times as long. The wait grows in step with that service time (queueing.js), so the average is a plain factor.
     const unitsPerCall = group.calls > 0 ? group.demand / group.calls : 1
-    group.waitMs = p99WaitMs(c, mu, group.aggBusy) * unitsPerCall
-    group.hotWaitMs = group.hotUnit ? p99WaitMs(1, group.perUnit, group.hotUnit.busy) * unitsPerCall : 0
+    group.waitMs = p99WaitMs(c, mu, rho) * unitsPerCall
+    group.hotWaitMs = group.hotUnit ? p99WaitMs(group.hotUnit.servers, group.perUnit, group.hotUnit.busy) * unitsPerCall : 0
   }
   // the hot key's requests only set the endpoint's p99 when they are at least 1 % of its requests
   const hotCounts = group.hotUnit !== null && endpoint === sc.hotKey?.endpoint && sc.hotKey.share >= TAIL
@@ -316,7 +356,7 @@ function runSteady(input, scenario) {
   })
 
   let busiest = null
-  const parts = load.parts.map(({ part, removed, down, groups }) => {
+  const parts = load.parts.map(({ part, removed, down, groups, alive }) => {
     let top = null
     let dropped = 0
     const groupsOut = [...groups.values()].map((g) => {
@@ -350,6 +390,9 @@ function runSteady(input, scenario) {
       dropped: r12(dropped),
       groups: groupsOut,
     }
+    // only when a whole shard is gone while others live: the reason texts must say so instead of printing a huge percentage
+    const shardsLost = down || alive === null ? 0 : alive.filter((nodes) => nodes === 0).length
+    if (shardsLost > 0) Object.assign(out, { shards: alive.length, shardsLost })
     if (top !== null && (busiest === null || out.busy > busiest.busy)) busiest = { part: part.id, limit: top.limit, busy: out.busy, over: out.over }
     return out
   })

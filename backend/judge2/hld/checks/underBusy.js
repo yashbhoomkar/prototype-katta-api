@@ -9,13 +9,26 @@ const EPS = 1e-9
 // Why these: the parts a cache's misses fall on
 const STORE_ROLES = new Set(['db', 'object_store', 'search'])
 
+// Why words: the limit's name is the capacity table's key ("reads_per_second"), which is not something a reader should have to decode
+const limitWords = (limit) => String(limit).replace(/_per_second$/, ' a second').replace(/_/g, ' ')
+
+// Why no percentage for what is gone: a part (or a shard of a split database) with no unit left can do nothing, and the busy
+// figure the engine gives it is only its cap ("100,000 %"), which tells the reader nothing
+function lostText(p) {
+  if (p.down) return `Nothing is left to do the work of ${p.id}`
+  if (p.shardsLost) return `Nothing is left to do the work of ${p.shardsLost} of the ${p.shards} shards of ${p.id}`
+  return null
+}
+
 module.exports = {
+  // Why exported: headroom names the limit that breaks first, in the same words
+  limitWords,
   id: 'under_busy',
   check(report, params = {}) {
     const max = params.max_busy ?? 1
     const over = report.parts
       .filter((p) => p.busy > max + EPS)
-      .map((p) => ({ part: p.id, limit: p.limit, busy: p.busy }))
+      .map((p) => ({ part: p.id, limit: p.limit, busy: p.busy, lost: lostText(p) }))
       // the worst first, so the message names the part that matters most; ties keep drawing order (a stable sort)
       .sort((a, b) => b.busy - a.busy)
     if (over.length === 0) return { pass: true }
@@ -25,11 +38,13 @@ module.exports = {
     // Why said here: a store over its limit behind a cache too small for the hot set looks like a store problem only; the
     // hidden sizes go in `reason` (a visible test), never in `safe`
     const short = report.cacheShort && over.some((o) => STORE_ROLES.has(report.parts.find((p) => p.id === o.part).role)) ? report.cacheShort : null
+    const said = over.map((o) => o.lost ?? `${o.part} is ${Math.round(o.busy * 100)} % busy (${limitWords(o.limit)})`).join('; ')
     return {
       pass: false,
-      parts: over,
-      reason: `${over.map((o) => `${o.part} is ${Math.round(o.busy * 100)} % busy (${o.limit})`).join('; ')}; the limit is ${Math.round(max * 100)} %.${short ? ` The cache holds ${short.heldGb} of the ${short.hotSetGb} GB that are asked for most, so more lookups reach the store.` : ''}`,
-      safe: `Busiest part: ${worst.part}, ${bound}${short ? '; the cache is too small for the data asked for most' : ''}`,
+      parts: over.map(({ part, limit, busy }) => ({ part, limit, busy })),
+      // the limit is only said when a percentage is
+      reason: `${said}${over.some((o) => !o.lost) ? `; the limit is ${Math.round(max * 100)} %` : ''}.${short ? ` The cache holds ${short.heldGb} of the ${short.hotSetGb} GB that are asked for most, so more lookups reach the store.` : ''}`,
+      safe: `${worst.lost ?? `Busiest part: ${worst.part}, ${bound}`}${short ? '; the cache is too small for the data asked for most' : ''}`,
     }
   },
 }

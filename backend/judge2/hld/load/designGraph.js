@@ -43,7 +43,7 @@ const SIZES_READ = Object.freeze({
   copies: ['copies'],
   nodes: ['nodes'],
   shards: ['shards'],
-  one_plus_replicas: ['replicas'],
+  shards_with_replicas: ['replicas', 'shards'],
   search_units: ['replicas', 'shards'],
 })
 

@@ -209,6 +209,17 @@ test('passing the same design again refreshes the one record', async () => {
   assert.equal(await HldSubmission.countDocuments(), 2)
 })
 
+// Intent: the lists mark a pass from the progress read, per reader: the passed problem and its date, and nothing for anyone else
+test('a pass appears in the reader\'s own progress as hldPassed', async () => {
+  const { url, clock } = await makeApp()
+  const cookie = await signIn(url, 'good-a')
+  await post(url, cookie, { design: design('correct', 'cdn-sql-cache') })
+  const mine = await (await fetch(`${url}/v1/me/progress`, { headers: { Cookie: cookie } })).json()
+  assert.deepEqual(mine.hldPassed, { [SLUG]: new Date(clock.t).toISOString() })
+  const other = await signIn(url, 'good-b')
+  assert.deepEqual((await (await fetch(`${url}/v1/me/progress`, { headers: { Cookie: other } })).json()).hldPassed, {})
+})
+
 // Intent: the history per reader and problem is bounded with no job (limits.MAX_PER_PROBLEM), and the record table is bounded per reader and problem too
 test('histories are bounded', async () => {
   const { url, clock } = await makeApp({ limit: { perMinute: 1000, perDay: 1000 } })

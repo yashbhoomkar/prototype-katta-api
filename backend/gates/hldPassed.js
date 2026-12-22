@@ -16,6 +16,7 @@
 //
 // What the LLD side calls:
 //   hashDrawing(drawing)                         the hash of the drawing the LLD canvas stands for (same judged format as the HLD judge reads)
+//   passedProblems(userId) { problem -> latest passedAt }, for the marks on the reader's lists
 //   findPassed({ userId, problem, drawingHash }) the record for exactly this design, or null  -> the gate: null means "Finish the HLD first"
 //   hasPassedProblem(userId, problem)            true when the reader has passed HLD for the problem with any design (the "HLD done" mark)
 const crypto = require('node:crypto')
@@ -110,7 +111,14 @@ const findPassed = ({ userId, problem, drawingHash }) => HldPassed.findOne({ use
 // Why exists(): "HLD done" needs no fields, so no document is read
 const hasPassedProblem = async (userId, problem) => Boolean(await HldPassed.exists({ userId, problem }))
 
+// Why one grouped read: the lists show a mark on every problem the reader passed, so this answers for all of them at once and no page
+// asks once per problem. The latest pass of each (a repeat pass refreshes its record); the (userId, problem, passedAt) index covers it.
+const passedProblems = async (userId) => {
+  const rows = await HldPassed.aggregate([{ $match: { userId } }, { $group: { _id: '$problem', at: { $max: '$passedAt' } } }])
+  return new Map(rows.map((r) => [r._id, r.at]))
+}
+
 // Why here: the record is personal data, so account deletion (services/accountDeletion.js) removes it with the rest; one query for many ids, like the other deleters
 const deleteForUsers = (userIds) => HldPassed.deleteMany({ userId: { $in: userIds } })
 
-module.exports = { HldPassed, hashDrawing, canonicalDrawing, recordPassed, findPassed, hasPassedProblem, deleteForUsers, HASH_FORMAT, MAX_RECORDS_PER_PROBLEM, SIZE_KEYS }
+module.exports = { HldPassed, hashDrawing, canonicalDrawing, recordPassed, findPassed, hasPassedProblem, passedProblems, deleteForUsers, HASH_FORMAT, MAX_RECORDS_PER_PROBLEM, SIZE_KEYS }
