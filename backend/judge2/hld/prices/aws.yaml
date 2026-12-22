@@ -9,14 +9,14 @@
 # reached the reader), so there is NO number and the note says why. A null is never a guess; the part is then reported as
 # "not priced" and the total says it is incomplete. Fill a null by reading the live page, then change `read_on` of that row.
 # How a line is billed (`bill`, a closed list that price/ implements):
-#   unit_hour    usd x the part's units x 730 hours (the units capacity.yaml counts: copies, nodes, shards, 1 + replicas)
+#   unit_hour    usd x the part's units x 730 hours (the units capacity.yaml counts: copies, nodes, shards, shards x (1 + replicas))
 #   part_hour    usd x 730 hours, once per part, whatever its size (a service that is billed per load balancer, not per node)
 #   part_month   usd x 1, once per part (a hosted zone, a web ACL)
 #   ops          usd per `per_ops` operations; the operations are the work the part is asked to do (hld.yaml counts x the
 #                problem's traffic), over the month; `ops` names which (read, write); left out it is all of them;
 #                `request_units: true` counts a big item as several operations (engine/ops.js unitBytes), as the cloud bills it
 #   gb_month     usd x the GB of data in the problem (records x record size today, not the horizon); `copies: units` bills it once
-#                per unit of the part (every database instance has its own disk), `copies: once` bills it once
+#                per copy of the data (every database instance has its own disk, and shards split the data), `copies: once` bills it once
 #   not_counted  a real charge that the drawing and the problem do not give the amount for (bytes, run time, connections);
 #                its price is kept here, it is listed in the result and it is NOT in the total, so the total is "at least"
 cloud: aws

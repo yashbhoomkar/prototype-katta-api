@@ -8,7 +8,7 @@
 //
 // What the quantities are:
 //   * hours: a month is `hours_per_month` (730), the same as AWS's own calculator
-//   * units: from the drawing, as the judge counts them (copies, nodes, shards, 1 + replicas), so a bigger drawing costs more
+//   * units: from the drawing, as the judge counts them (copies, nodes, shards, shards x (1 + replicas)), so a bigger drawing costs more
 //   * operations: the problem's peak rate for each endpoint x the hld.yaml count for the part, for the month, at
 //     `average_share_of_peak` of the peak (the problem gives the evening peak only; see the table's note)
 //   * data: records x record size today (initial_records), in GB of 2^30 bytes
@@ -80,7 +80,8 @@ function priceLine(line, part, ctx) {
       break
     }
     case 'gb_month':
-      quantity = ctx.gb * (line.copies === 'units' ? part.units : 1)
+      // shards split the data and replicas copy it, so a disk per node holds the data once per copy, not once per node
+      quantity = ctx.gb * (line.copies === 'units' ? part.units / (part.sizes?.shards ?? 1) : 1)
       break
     default:
       throw new RangeError(`unknown bill "${line.bill}"`)

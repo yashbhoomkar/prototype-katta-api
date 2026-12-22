@@ -24,6 +24,8 @@
 //    wait at the busy share and the queue's own wait).
 //  * SQL / document stores have a primary: writes need it. If it dies, writes fail until a replica is promoted: detection (10 s)
 //    plus 20 s of promotion = 30 s after the failure, if a replica is alive; reads are served by the other units meanwhile.
+//  * A database split into shards is that many small databases: each takes an equal share of the calls, has its own queue and
+//    its own primary. Lost units are spread over the shards, and each shard that loses its primary fails over by itself.
 //  * A cache holds a share `warmth` of its hot set. A flush sets it to 0, a lost node takes its share of keys. A lookup that
 //    cannot be answered (flushed, node dead, cut off, over capacity) is a MISS that goes to the store, never an error. A miss on a
 //    hot key stores it, so warmth refills at the rate hot lookups arrive over the hot set's size: time constant = hot keys / hot
@@ -44,6 +46,8 @@ const { analyseLoad, normalizeScenario, slowestRouteMs, HOP_MS, BUSY_CAP, DOWN_W
 const { opFor } = require('./ops')
 const { READER_ROLES } = require('../shape/graph')
 const { TAIL, p99WaitMs } = require('./queueing')
+const { aliveByShard, shardCapacity } = require('./shards')
+const { shardsOf } = require('../load/capacity')
 
 // Why one frozen table: every tunable of the model in one place, so the owner changes a number here (or passes it in `options`)
 // and the report echoes what was used. Each value is an estimate, written with its reason.
@@ -158,14 +162,24 @@ function runTimeline(input, scenario, options) {
   for (const { part, groups } of structure.parts) {
     const kindRow = capacity.kinds[part.capKind]
     const ps = {
-      id: part.id, part, U: part.units, dead: 0, detected: 0, hasPrimary: kindRow.unitsFrom === 'one_plus_replicas', primaryDown: false,
+      id: part.id, part, U: part.units, dead: 0, detected: 0, hasPrimary: kindRow.unitsFrom === 'shards_with_replicas', primaryDown: false,
       isCache: part.role === 'cache', warm: 1, warmCap: 1, slowActive: new Map(), slow: 1, cuts: new Map(), cutShare: 0,
       groups: [], lagDrop: 0, soft: 0, lookups: 0,
       alive: [], routed: [], warmth: [],
+      // null for a part in one piece, so a database with 1 shard runs exactly as before shards counted
+      shard: null, perShard: part.units,
+    }
+    const shards = shardsOf(capacity, part.capKind, part.sizes)
+    if (shards > 1) {
+      ps.perShard = part.units / shards
+      ps.shard = Array.from({ length: shards }, () => ({ dead: 0, detected: 0, primaryDown: false }))
     }
     for (const g of groups.values()) {
       const gs = {
         index: G.length, ps, limit: g.limit, unit: g.unit, unitScoped: g.scope === 'unit', units: g.units, total: g.total, shareKey: g.shareKey,
+        scope: g.scope, perUnit: g.perUnit,
+        // one queue per shard; `q` stays their sum
+        shardQ: ps.shard === null ? null : new Array(ps.shard.length).fill(0),
         q: 0, demand: [], capacity: [], busy: [], queue: [], dropped: [],
       }
       for (const o of g.ops) groupOfRow.set(part.id + SEP + o.op, { gi: gs.index, ms: opFor(part.capKind, o.op).ms, stage: `${part.capKind}:${o.op}` })
@@ -177,7 +191,10 @@ function runTimeline(input, scenario, options) {
   }
   for (const [id, n] of Object.entries(sc.removed)) {
     const ps = P.get(id)
-    if (ps) ps.dead = ps.detected = Math.min(n, ps.U)
+    if (!ps) continue
+    ps.dead = ps.detected = Math.min(n, ps.U)
+    // the same spread as the steady engine, for units that were already gone when the run starts
+    if (ps.shard) aliveByShard(ps.shard.length, ps.perShard, ps.dead).forEach((nodes, i) => (ps.shard[i].dead = ps.shard[i].detected = ps.perShard - nodes))
   }
   // Why on every death and not every step: the memory left only changes when units die
   const capCaches = () => {
@@ -230,6 +247,45 @@ function runTimeline(input, scenario, options) {
 
   // Why only zones that hold a part: a zone nobody uses cannot be lost (22 section 6.1, H-G13: "zones holding no part are not counted")
   const zones = [...new Set(partList.map((ps) => ps.part.zone).filter((z) => z !== null))].sort()
+  // Why one node at a time from the shard that has lost the fewest: the same spread as `aliveByShard`, while keeping which
+  // shard lost its primary, since each shard is detected and fails over on its own
+  const loseFromShards = (ps, i, count, which) => {
+    const hit = []
+    const primaries = []
+    for (let k = 0; k < count; k++) {
+      let pick = null
+      for (const s of ps.shard) {
+        // "replica" never takes a primary that is still up
+        const takeable = ps.perShard - s.dead - (which === 'replica' && !s.primaryDown ? 1 : 0)
+        if (takeable > 0 && (pick === null || s.dead < pick.dead)) pick = s
+      }
+      if (pick === null) break
+      if (which === 'primary' && !pick.primaryDown) {
+        pick.primaryDown = true
+        primaries.push(pick)
+      }
+      pick.dead += 1
+      hit.push(pick)
+    }
+    if (hit.length === 0) return
+    ps.dead += hit.length
+    note(i, 'units_lost', ps.id, { units: hit.length, primary: primaries.length > 0 })
+    schedule(i + detectSteps, (j) => {
+      for (const s of hit) s.detected += 1
+      ps.detected += hit.length
+      routingDirty = true
+      note(j, 'units_removed', ps.id, { units: hit.length })
+    })
+    if (primaries.length > 0) {
+      schedule(i + detectSteps + promoteSteps, (j) => {
+        // a replica is promoted only in a shard that still has one
+        const promoted = primaries.filter((s) => ps.perShard - s.dead >= 1)
+        for (const s of promoted) s.primaryDown = false
+        if (promoted.length > 0) note(j, 'failover', ps.id, {})
+      })
+    }
+  }
+
   const engine = {
     durationS: cfg.durationS,
     stepMs: cfg.stepMs,
@@ -256,6 +312,7 @@ function runTimeline(input, scenario, options) {
       const which = opts?.which ?? 'primary'
       if (which !== 'primary' && which !== 'replica') throw new RangeError(`which must be "primary" or "replica", got ${JSON.stringify(which)}`)
       schedule(stepOf(time(atS, 'fault time')), (i) => {
+        if (ps.shard) return loseFromShards(ps, i, count, which)
         const alive = ps.U - ps.dead
         if (alive <= 0) return
         // a primary is one unit; "replica" never takes it
@@ -436,15 +493,62 @@ function runTimeline(input, scenario, options) {
   // Why a function: which requests land on a dead unit depends on the limit. A write goes to the primary only, so a dead REPLICA
   // costs it nothing, and a dead primary is already a capacity of 0 for writes (the gate below); everything else is spread over the
   // units, so it loses the dead units' share.
-  const reachOf = (g) => (g.ps.hasPrimary && !g.unitScoped ? 1 - g.ps.cutShare : g.ps.reach)
+  const reachOf = (g) => {
+    if (g.ps.shard === null) return g.ps.hasPrimary && !g.unitScoped ? 1 - g.ps.cutShare : g.ps.reach
+    return g.ps.shard.reduce((sum, s) => sum + shardReach(g, s), 0) / g.ps.shard.length
+  }
+
+  // the same rule for one shard: a read sent to a dead node not yet out of rotation fails, and so does every read of a shard
+  // with no node left
+  const shardReach = (g, s) => {
+    if (!g.unitScoped) return 1 - g.ps.cutShare
+    const routed = g.ps.perShard - s.detected
+    return (routed > 0 ? 1 - (s.dead - s.detected) / routed : 0) * (1 - g.ps.cutShare)
+  }
+  // what one shard can do a second right now: reads by its live nodes, writes only while its primary is up
+  const shardNow = (g, s) => (g.unitScoped || !s.primaryDown ? shardCapacity(g.scope, g.perUnit, g.ps.perShard - s.dead) : 0) / g.ps.slow
 
   // Why a function: capacity is asked for twice in a step when there is later work (what a reader can take, then the queues)
   const capacityNow = (g) => {
     const ps = g.ps
+    if (ps.shard) return ps.shard.reduce((sum, s) => sum + shardNow(g, s), 0)
     const aliveN = ps.U - ps.dead
     const aliveFrac = ps.U > 0 ? aliveN / ps.U : 0
     if (g.unitScoped) return (g.total * aliveFrac) / ps.slow
     return (g.total * (ps.hasPrimary ? (ps.primaryDown ? 0 : 1) : aliveN > 0 ? 1 : 0)) / ps.slow
+  }
+
+  // Why a queue per shard: a shard that is slow, failing over or gone cannot pass its calls to another, so what it cannot take
+  // waits or is lost there while the other shards carry on
+  const stepShards = (g, demand) => {
+    const share = demand / g.ps.shard.length
+    const out = { cap: 0, served: 0, qn: 0, ok: 0, shards: [] }
+    let lost = 0
+    let arrived = 0
+    g.ps.shard.forEach((s, k) => {
+      const arrivals = share * shardReach(g, s) * dt
+      const cap = shardNow(g, s)
+      const avail = g.shardQ[k] + arrivals
+      const served = Math.min(avail, cap * dt)
+      let qn = avail - served
+      let gone = 0
+      if (qn > cap * cfg.queueWaitS) {
+        gone = qn - cap * cfg.queueWaitS
+        qn = cap * cfg.queueWaitS
+      }
+      const drop = arrivals > 0 ? Math.min(1, gone / arrivals) : gone > 0 ? 1 : 0
+      g.shardQ[k] = qn
+      out.cap += cap
+      out.served += served
+      out.qn += qn
+      out.ok += arrivals * (1 - drop)
+      // `free`: what this shard alone has left for work passed on by readers
+      out.shards.push({ cap, qn, free: Math.max(0, cap * dt * (1 - g.ps.cutShare) - served), live: share * shardReach(g, s), servers: g.unitScoped ? Math.max(1, g.ps.perShard - s.dead) : 1 })
+      lost += gone
+      arrived += arrivals
+    })
+    out.dropFrac = arrived > 0 ? Math.min(1, lost / arrived) : lost > 0 ? 1 : 0
+    return out
   }
 
   // ---------- later work ----------
@@ -454,11 +558,14 @@ function runTimeline(input, scenario, options) {
   const offered = new Array(G.length).fill(0)
   const done = new Array(G.length).fill(0)
   const waiting = new Array(G.length).fill(0)
+  // later work done by each shard of a sharded group, per second: a shard that takes none must not look as busy as the others
+  const doneByShard = G.map((g) => (g.ps.shard ? new Array(g.ps.shard.length).fill(0) : null))
   // Why before the queues: a downstream queue on a shared account budget needs to know what the readers will ask of it
   const planReaders = (i) => {
     offered.fill(0)
     done.fill(0)
     waiting.fill(0)
+    for (const byShard of doneByShard) byShard?.fill(0)
     const want = new Array(G.length).fill(0)
     const plans = eps.map((e) => {
       const rows = e.rows.filter((r) => r.later && r.gi >= 0).map((r) => ({ gi: r.gi, reads: r.reads, w: r.w0 + (r.w1 - r.w0) * e.h }))
@@ -493,18 +600,64 @@ function runTimeline(input, scenario, options) {
     return { plans, share, passOn }
   }
 
+  // Why a split by shard: a message belongs to one shard's keys, so what that shard cannot take waits for that shard and no other
+  // does it. An endpoint's messages are split over the first sharded database its later work goes to (`e.held`, kept between steps).
+  const splitByShard = (plans) => {
+    // units bound for each shard of each group, over all endpoints: they share what the shard has left
+    const wanted = new Map()
+    const splits = plans.map(({ e, rows, pending }) => {
+      const first = rows.find((r) => !r.reads && r.w > 0 && G[r.gi].ps.shard)
+      if (!first) return null
+      const ps = G[first.gi].ps
+      const n = ps.shard.length
+      e.held ??= new Array(n).fill(0)
+      // what waits for each shard: what it held back and its even share of what just arrived
+      const arrived = (pending - e.backlog) / n
+      const bound = e.held.map((m) => m + arrived)
+      const own = rows.filter((r) => !r.reads && r.w > 0 && G[r.gi].ps === ps)
+      for (const r of own) {
+        const units = wanted.get(r.gi) ?? new Array(n).fill(0)
+        bound.forEach((m, k) => { units[k] += m * r.w })
+        wanted.set(r.gi, units)
+      }
+      return { ps, bound, own }
+    })
+    return { wanted, splits }
+  }
+
   // Why after the queues: only now is it known what each downstream group has left once the requests are served
   const runReaders = ({ plans, share, passOn }, stepOfGroup) => {
     const free = passOn.map((units, gi) => {
       if (units <= 0 || G[gi].ps.isCache) return 1
-      const { cap, served } = stepOfGroup[gi]
+      const { cap, served, shards } = stepOfGroup[gi]
+      // a sharded database the messages are not split over holds them at the pace of its worst shard
+      if (shards) return Math.min(1, ...shards.map((s) => s.free / (units / shards.length)))
       return Math.min(1, Math.max(0, cap * dt * (1 - G[gi].ps.cutShare) - served) / units)
     })
-    for (const { e, rows, c, pending, can } of plans) {
+    const { wanted, splits } = splitByShard(plans)
+    // the share of the messages bound for shard k that the shard has room for
+    const room = (r, k) => {
+      const units = wanted.get(r.gi)[k]
+      return units > 0 ? Math.min(1, stepOfGroup[r.gi].shards[k].free / units) : 1
+    }
+    plans.forEach(({ e, rows, c, pending, can }, x) => {
+      const split = splits[x]
       // the slowest part the readers pass work to holds this endpoint's messages back
       let theta = 1
-      for (const r of rows) if (!r.reads && r.w > 0) theta = Math.min(theta, free[r.gi])
-      const messages = can * theta
+      for (const r of rows) if (!r.reads && r.w > 0 && G[r.gi].ps !== split?.ps) theta = Math.min(theta, free[r.gi])
+      let messages = can * theta
+      // the messages each shard takes this step
+      let taken = null
+      if (split) {
+        // Why the readers are shared over what can be done, not over what waits: a stuck shard must not starve the others
+        const doable = split.bound.map((m, k) => m * Math.min(1, ...split.own.map((r) => room(r, k))))
+        const total = doable.reduce((s, m) => s + m, 0)
+        const part = total > 0 ? Math.min(1, messages / total) : 0
+        taken = doable.map((m) => m * part)
+        messages = total * part
+        e.held = split.bound.map((m, k) => Math.max(0, m - taken[k]))
+        if (can > 0) theta = messages / can
+      }
       e.backlog = c > 0 ? Math.max(0, pending - messages) : pending
       for (const r of rows) {
         if (r.reads) {
@@ -513,9 +666,11 @@ function runTimeline(input, scenario, options) {
         } else {
           done[r.gi] += (messages * r.w) / dt
           offered[r.gi] += (messages * r.w) / dt
+          const byShard = doneByShard[r.gi]
+          if (byShard) byShard.forEach((_, k) => { byShard[k] += ((G[r.gi].ps === split?.ps ? taken[k] : messages / byShard.length) * r.w) / dt })
         }
       }
-    }
+    })
   }
 
   // ---------- the loop ----------
@@ -618,6 +773,13 @@ function runTimeline(input, scenario, options) {
     for (const ps of partList) ps.nextLag = 0
     const stepOfGroup = G.map((g) => {
       const ps = g.ps
+      // a sharded database has no shared account budget, so it needs no share of one
+      if (ps.shard) {
+        const out = stepShards(g, D[g.index])
+        g.q = out.qn
+        ps.nextLag = Math.max(ps.nextLag, out.dropFrac)
+        return out
+      }
       let cap = capacityNow(g)
       if (g.shareKey !== null) cap = sharedCap(g, cap)
       const arrivals = Dlive[g.index] * dt
@@ -638,25 +800,33 @@ function runTimeline(input, scenario, options) {
     if (later) runReaders(later, stepOfGroup)
     for (const g of G) {
       const ps = g.ps
-      const { cap, qn, dropFrac } = stepOfGroup[g.index]
+      const { cap, qn, dropFrac, ok, shards } = stepOfGroup[g.index]
       const aliveFrac = ps.U > 0 ? (ps.U - ps.dead) / ps.U : 0
       // a cache never raises an error: what it cannot answer is a miss (the soft share), so its stage loses nothing
-      fOf[g.index] = ps.isCache ? 0 : 1 - g.reach * (1 - dropFrac)
+      // the share of this step's requests that fail here; with shards it is summed shard by shard
+      const failed = shards && D[g.index] > 0 ? 1 - ok / (D[g.index] * dt) : 1 - g.reach * (1 - dropFrac)
+      fOf[g.index] = ps.isCache ? 0 : failed
       // Why `done` and not what arrived: a reader working off a backlog is busy with it, and one that is held back is not
       const load = Dlive[g.index] + done[g.index]
-      const busy = cap > 0 ? Math.min(BUSY_CAP, load / cap) : load > 0 ? BUSY_CAP : 0
+      const busyOf = (asked, can) => (can > 0 ? Math.min(BUSY_CAP, asked / can) : asked > 0 ? BUSY_CAP : 0)
+      // later work handed to a sharded database spreads over its shards like the requests do
+      const shardBusy = (s, k) => busyOf(s.live + doneByShard[g.index][k], s.cap)
+      const busy = shards ? Math.max(...shards.map(shardBusy)) : busyOf(load, cap)
       const c = g.unitScoped ? Math.max(1, Math.round(g.units * aliveFrac)) : 1
       // Why 0 when units are only dead, not yet out of rotation: those requests fail (they are errors, not slow answers); and a
       // client gives up on a dead cache at once. Only a part with NOTHING left in rotation makes a request wait out the timeout.
       // Why times the units a call spends: the same reason as steady.js waitMs, and the same figure
       const unitsPerCall = calls[g.index] > 0 ? D[g.index] / calls[g.index] : 1
-      waitOf[g.index] = cap > 0 ? Math.max(p99WaitMs(c, cap / c, busy) * unitsPerCall, (qn / cap) * 1000) : ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
+      const waitFor = (servers, can, full, queued) => Math.max(p99WaitMs(servers, can / servers, full) * unitsPerCall, (queued / can) * 1000)
+      const nothing = ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
+      // with shards the slowest shard that can still answer sets the wait
+      waitOf[g.index] = cap <= 0 ? nothing : shards ? Math.max(...shards.map((s, k) => (s.cap > 0 ? waitFor(s.servers, s.cap, shardBusy(s, k), s.qn) : 0))) : waitFor(c, cap, busy, qn)
       g.demand.push(r12(D[g.index] + offered[g.index]))
       g.capacity.push(r12(cap))
       g.busy.push(r12(busy))
       // Why the backlog shows here: the queue series of a reader is what `drains_within` reads
       g.queue.push(r12(qn + waiting[g.index]))
-      g.dropped.push(r12(D[g.index] * (ps.isCache ? 0 : 1 - g.reach * (1 - dropFrac))))
+      g.dropped.push(r12(D[g.index] * fOf[g.index]))
     }
 
     // 3. caches refill: a hot lookup that missed stores its key

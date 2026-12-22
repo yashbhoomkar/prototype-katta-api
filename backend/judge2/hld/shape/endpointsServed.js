@@ -10,6 +10,9 @@ module.exports = {
   check(design, spec, derived) {
     const findings = []
     const nameOf = new Map(spec.callers.map((c) => [c.id, c.name]))
+    // parts are named by their label in messages; `parts` keeps the ids, for the screen to link to
+    const labelOf = new Map(design.parts.map((p) => [p.id, p.name]))
+    const labels = (ids) => ids.map((id) => labelOf.get(id) ?? id).join(', ')
     for (const path of derived.paths) {
       for (const p of path.problems) {
         if (p.code === 'no_part_serves') {
@@ -22,11 +25,11 @@ module.exports = {
           const why = !p.hasArrow
             ? `${who} has no arrow out.`
             : p.reachesNonServing.length > 0
-              ? `${who} reaches ${p.reachesNonServing.join(', ')}, which does not list ${path.endpoint} in its Serves list.`
+              ? `${who} reaches ${labels(p.reachesNonServing)}, which does not list ${path.endpoint} in its Serves list.`
               : `no arrow path leads on to a server.`
           findings.push({ code: p.code, endpoint: path.endpoint, caller: p.caller, parts: p.reachesNonServing, message: `${who} cannot reach a server for ${path.endpoint}: ${why}` })
         } else if (p.code === 'cycle') {
-          findings.push({ code: p.code, endpoint: path.endpoint, parts: p.parts, message: `${path.endpoint}: ${p.parts.join(', ')} send requests round in a circle.` })
+          findings.push({ code: p.code, endpoint: path.endpoint, parts: p.parts, message: `${path.endpoint}: ${labels(p.parts)} send requests round in a circle.` })
         }
       }
     }

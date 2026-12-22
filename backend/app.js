@@ -78,7 +78,7 @@ const createApp = ({ store, problemStore, siteStore, componentStore, judgeStore,
   // /me acts on the signed-in user's own account; same cookie options as sign-in so deleting clears the real cookie
   // it also needs the content stores (to refuse unknown slugs) and clientOrigin (its writes must come from our frontend)
   v1.use('/me', createMeRoutes({
-    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, now,
+    cookieOptions: sessionCookieOptions(secureCookie), sessionSecret, clientOrigin, writeLimit: meWriteLimit, articleStore: store, problemStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, hldSubmit, now,
   }, requireAuth))
   // Submit for HLD is the HLD judge's own route (21 section 8: its own Submit route and storage); it sits under /me like the old Submit and shares only the
   // app's guards. Mounted after the /me router above, whose routes carry their guards one by one, so a path it does not own falls through to here and then to the 404

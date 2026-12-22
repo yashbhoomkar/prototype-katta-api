@@ -13,14 +13,14 @@ const { noStore, createRequireOrigin, createWriteLimiter } = require('../middlew
 // judgeStore and submissionQueue come together: with both, Submit and the Accepted marks exist; without them (older tests and previews build apps without a judge)
 // those routes are simply not there and the progress reads are what they were
 // submitLimits ({ perMinute, perDay }) and now are options so a test needs no 11 submissions and no waiting
-const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, now }, requireAuth) => {
+const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, hldSubmit, now }, requireAuth) => {
   // all three stores are required: without them the first progress or workspace request would die with a TypeError (a 500 on a user's
   // request), so a wiring mistake is made to fail when the app is built, at startup or in a test
   if (!articleStore || !problemStore || !componentStore) throw new Error('createMeRoutes needs articleStore, problemStore and componentStore')
   const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
   const { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, putFiles, deleteWorkspace } = createWorkspaceController(problemStore, componentStore.lookup)
   const judged = !!(judgeStore && submissionQueue)
-  const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore, withAccepted: judged })
+  const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore, withAccepted: judged, withHldPassed: !!hldSubmit })
   const router = express.Router()
 
   // order matters: no-store first so even refusals are uncacheable; origin before auth because it is a free header

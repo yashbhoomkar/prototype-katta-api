@@ -13,6 +13,7 @@ const round9 = (x) => Math.round(x * 1e9) / 1e9
 // tolerance, and the largest busy share at 1 x names the part that breaks first. (The timeline engine is not linear; this helper
 // is for the steady one only.)
 // `scenario` may carry a hot key and removed units, which stay as they are; its own multiplier is ignored, since it is the unknown.
+// A lost shard of a split database (`lost`) counts as a part with nothing left, for the share of the keys it held.
 // Returns { multiplier, part, limit, hotUnit }: the load multiple at which `part` first passes 100 % busy on `limit` (hotUnit:
 // true when it is the hot key's own unit that breaks). multiplier 0: a part with no units left is asked for something.
 // multiplier null: nothing is asked of any part, so nothing ever breaks.
@@ -22,7 +23,7 @@ function breakingPoint(input, scenario) {
   for (const { part, groups } of load.parts) {
     for (const g of groups.values()) {
       // a shared pool, a function cap and a down part all show up as the group's busy share, so one comparison covers them
-      if (worst === null || g.busy > worst.busy) worst = { busy: g.busy, part: part.id, limit: g.limit, hotUnit: (g.hotUnit?.busy ?? 0) > g.aggBusy, down: g.down && g.demand > 0 }
+      if (worst === null || g.busy > worst.busy) worst = { busy: g.busy, part: part.id, limit: g.limit, hotUnit: (g.hotUnit?.busy ?? 0) > g.aggBusy, down: (g.down || g.lost === true) && g.demand > 0 }
     }
   }
   if (worst === null || worst.busy <= 0) return { multiplier: null, part: null, limit: null, hotUnit: false }

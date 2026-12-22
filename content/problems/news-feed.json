@@ -13,7 +13,7 @@
   "format": 1,
   "slug": "news-feed",
   "number": 6,
-  "title": "Design a news feed (read path)",
+  "title": "Design a news feed",
   "difficulty": "medium",
   "topics": [
     "caching",

@@ -32,10 +32,10 @@ module.exports = {
       for (const { part, all } of servingSplit(design, spec, derived.paths, ep.key, keeps)) {
         const stores = all.filter((c) => DURABLE_ROLES.has(c.role))
         if (stores.length === 0) {
-          findings.push({ code: 'no_durable_store', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.id} reaches no durable store, so a write is lost when a part dies.` })
+          findings.push({ code: 'no_durable_store', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.name} reaches no durable store, so a write is lost when a part dies.` })
         } else if (!survivesZoneLoss(stores)) {
           const where = [...new Set(stores.map((s) => s.zone))].join(', ')
-          findings.push({ code: 'single_zone_store', endpoint: ep.key, part: part.id, parts: stores.map((s) => s.id), message: `${ep.key}: ${part.id} keeps its writes only in ${where}, so losing that zone loses them. Use a regional store or add a copy in another zone.` })
+          findings.push({ code: 'single_zone_store', endpoint: ep.key, part: part.id, parts: stores.map((s) => s.id), message: `${ep.key}: ${part.name} keeps its writes only in ${where}, so losing that zone loses them. Use a regional store or add a copy in another zone.` })
         }
       }
     }

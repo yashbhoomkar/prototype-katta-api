@@ -7,7 +7,9 @@
 # Region, shared by all parts of that kind; `namespace` is one limit per namespace, shared by the parts in it. A drawing is one
 # account, one Region and one namespace (decision of api #125, H3), so `account` and `namespace` limits cap the total across all
 # parts that share them. `part` (a fixed ceiling per part that does not grow with units: payload sizes, timeouts, max counts)
-# and `pop` (per point of presence) are fixed ceilings, never multiplied.
+# and `pop` (per point of presence) are fixed ceilings, never multiplied. `shard` is a ceiling of one primary (writes,
+# connections, storage, replicas): a database split into shards has one primary each, so the part's total is value x shards,
+# and with 1 shard it is the same as `part`.
 # What `shared_pool` means (optional): the quota is one budget shared across kinds. Limits with the same pool id and the same
 # `pool_budget` (optional, default `rate`) draw from one budget whose value is the lowest among them. A pool may hold more than
 # one budget when its members are measured differently: AWS's throttle is a rate (requests/s) and a burst bucket (requests),
@@ -18,9 +20,11 @@
 # `shards` (a partition holds a slice of the data), `units` is the same as leaving it out. Search is the case that needs it: an
 # Azure search unit is one replica x one partition, replicas add queries/s and partitions add storage.
 # What `units_from` means (every kind has one, load/ reads it): how a part's sizes become the number of units it has. `one` is
-# 1 whatever the reader sets; `copies`, `nodes` and `shards` are that size (1 when left out); `one_plus_replicas` is 1 + replicas
-# (a primary and its read replicas, each node a unit); `search_units` is (1 + replicas) x shards. `canvas_kind` is the canvas
-# component the row describes, `role` its name in hld.yaml's work rows (null: none), `route` is front, code or callee (see route/).
+# 1 whatever the reader sets; `copies`, `nodes` and `shards` are that size (1 when left out); `shards_with_replicas` is shards x
+# (1 + replicas) (every shard is a primary and its read replicas, each node a unit: reads use every node, writes only the shards'
+# primaries, a lost node costs one shard its primary or a replica, and a hot key lands on one shard); `search_units` is
+# (1 + replicas) x shards. `canvas_kind` is the canvas component the row describes, `role` its name in hld.yaml's work rows
+# (null: none), `route` is front, code or callee (see route/).
 # Limits that count things (max_units, max_schedules) are checked against the SUM of the same count over all parts sharing the
 # budget, not against one part (the caps check, phase H6).
 # What "estimate: true" means: the cloud docs give a range, a soft (adjustable) quota, a figure that is not
@@ -852,11 +856,11 @@ kinds:
     # queries/s, so the judge derives query rates from the CPU the shape has and checks them against the documented
     # connection, storage and replica ceilings.
     unit: "one PostgreSQL primary or one read replica of 2 vCPU and 8 GiB (AWS RDS db.m7g.large, Azure General Purpose D2ds_v5, Cloud SQL Enterprise 2 vCPU / 8 GB), single-AZ, general-purpose SSD storage"
-    # Why: reads spread over the primary and every read replica; `replicas` counts the extra nodes, so units = 1 + replicas.
+    # Why: reads spread over the primary and every read replica; `replicas` counts the extra nodes, and every shard has its own, so units = shards x (1 + replicas).
     canvas_kind: sql-database
     role: db
     route: callee
-    units_from: one_plus_replicas
+    units_from: shards_with_replicas
     services:
       aws:   { name: "Amazon RDS for PostgreSQL (Aurora PostgreSQL has the same shape; RDS figures are used)", docs: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_PostgreSQL.html" }
       azure: { name: "Azure Database for PostgreSQL flexible server", docs: "https://learn.microsoft.com/en-us/azure/postgresql/overview" }
@@ -867,7 +871,7 @@ kinds:
         # functions can exhaust connections long before the CPU is busy; the design then needs a pooler.
         value: 830
         unit: "concurrent connections per primary"
-        scope: part
+        scope: shard
         estimate: true
         basis: "Azure documents 859 maximum connections (844 for users) for the 8 GiB General Purpose size. AWS sets max_connections to LEAST(DBInstanceClassMemory/9531392, 5000); 8 GiB gives 901, but DBInstanceClassMemory excludes memory reserved for the OS and RDS, and the page's own MySQL example loses about 8 % (683 to about 630), so the same loss gives about 830 for PostgreSQL. Cloud SQL sets the value automatically from memory and states no number. The AWS figure is the lowest, derived from a formula whose reserve is not published, hence an estimate."
         sources:
@@ -878,7 +882,7 @@ kinds:
         # Why: a design that stores more than this on one primary must shard or move data to another kind (object storage, warehouse).
         value: 32
         unit: "TiB of data storage per instance"
-        scope: part
+        scope: shard
         estimate: false
         basis: "Azure Premium SSD allows 32,767 GiB (about 32 TiB) per server; Premium SSD v2 allows 64 TiB but only 32 TiB per region per subscription by default. AWS RDS for PostgreSQL allows 64 TiB and Cloud SQL dedicated-core instances 64 TB. Azure Premium SSD is the lowest firm figure."
         sources:
@@ -890,7 +894,7 @@ kinds:
         # a cache or another store (replicas add no write capacity).
         value: 5
         unit: "direct read replicas per primary"
-        scope: part
+        scope: shard
         estimate: false
         basis: "Azure allows up to 5 read replicas per primary (up to 30 with a second cascading level). AWS RDS allows 15 per primary (adjustable) and Google Cloud recommends at most 10 direct replicas (more through cascading). Azure is the lowest."
         sources:
@@ -921,11 +925,11 @@ kinds:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-limits", read_on: "2026-12-20", says: "D2ds_v5: 2 vCores, 8 GiB (the shape the derivation starts from)." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html", read_on: "2026-12-20", says: "Some DB instance classes have 8 GiB of memory, such as db.m7g.large (the shape the derivation starts from)." }
       - name: writes_per_second
-        # Why: all writes go to the single primary and replicas add none, so this is a fixed ceiling per part (scope part, not unit);
+        # Why: all writes go to the single primary and replicas add none, so this is a fixed ceiling per shard (scope shard, not unit: only more shards raise it);
         # write-heavy designs hit it first.
         value: 1000
         unit: "single-row insert or update transactions/s on the primary"
-        scope: part
+        scope: shard
         estimate: true
         basis: "Derived, not documented. An insert or update costs about 2 ms of CPU (parse, index maintenance, WAL record, commit); 2,000 / 2 = 1,000 writes/s at 100 % busy. Commits are grouped, so the log flush needs far fewer than one IOPS per write and the 1,100 IOPS budget of storage_iops is not the limit at this rate. Read replicas add no write capacity."
         sources:
@@ -1025,11 +1029,11 @@ kinds:
     # The Azure row is Azure DocumentDB (the MongoDB-compatible service formerly named Azure Cosmos DB for MongoDB
     # vCore); the request-unit Cosmos DB for MongoDB is the key_value_store model and is not used here.
     unit: "one node of a MongoDB-compatible cluster, a primary or a read replica, of the 2 vCPU class (Amazon DocumentDB db.r6g.large with 16 GiB, Azure DocumentDB entry production tier); Firestore is serverless and has no nodes, so it is treated as one node"
-    # Why: as in sql_database, a unit is one node (primary or replica), so units = 1 + replicas (api #125, point 5).
+    # Why: as in sql_database, a unit is one node (primary or replica) of one shard, so units = shards x (1 + replicas) (api #125, point 5).
     canvas_kind: document-database
     role: db
     route: callee
-    units_from: one_plus_replicas
+    units_from: shards_with_replicas
     services:
       aws:   { name: "Amazon DocumentDB (with MongoDB compatibility), instance-based cluster", docs: "https://docs.aws.amazon.com/documentdb/latest/developerguide/what-is.html" }
       azure: { name: "Azure DocumentDB (MongoDB-compatible)", docs: "https://learn.microsoft.com/en-us/azure/documentdb/limitations" }
@@ -1052,7 +1056,7 @@ kinds:
         # node's connection quota while its CPU is idle (the usual reason to add a connection pool).
         value: 3400
         unit: "connections per primary node (1,100 of them active at one time)"
-        scope: part
+        scope: shard
         estimate: true
         basis: "Only Amazon DocumentDB states it: db.r6g.large (16 GiB) allows 3,400 connections, of which 1,100 can be active, with the same figures for engine versions 4.0 to 8.0. Azure DocumentDB lists no connection figure on its limits page and Firestore has no connection model (clients use stateless requests), so one cloud gives the value and it is an estimate."
         sources:
@@ -1069,11 +1073,11 @@ kinds:
           - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "db.r6g.large: 16 GiB; the instance class (2 vCPU class) the derivation starts from." }
           - { cloud: gcp, url: "https://docs.cloud.google.com/firestore/quotas", read_on: "2026-12-20", says: "The page lists document, field, index and transaction limits but no per-database read or write rate." }
       - name: writes_per_second
-        # Why: all writes go to the one primary and replicas add none, so this is a fixed ceiling per part (scope part, not unit);
+        # Why: all writes go to the one primary and replicas add none, so this is a fixed ceiling per shard (scope shard, not unit: only more shards raise it);
         # every index entry is updated with the document, so write-heavy designs with many indexes reach it first.
         value: 800
         unit: "document inserts or updates/s per primary node (one to three indexes)"
-        scope: part
+        scope: shard
         estimate: true
         basis: "Derived, not documented. An insert or update costs about 2.5 ms of CPU (BSON parse, one to three index entries, journal write, replication to the storage layer); 2,000 / 2.5 = 800 writes/s at 100 % busy. A document with many indexes costs more and divides this in proportion."
         sources:
@@ -1093,7 +1097,7 @@ kinds:
         # Why: a single unsharded collection that outgrows this must be sharded or split by key.
         value: 32
         unit: "TiB per unsharded collection (data without indexes)"
-        scope: part
+        scope: shard
         estimate: false
         basis: "Amazon DocumentDB and Azure DocumentDB both state 32 TiB for one unsharded collection. The Firestore quotas page read states no database or collection size limit."
         sources:
@@ -1103,7 +1107,7 @@ kinds:
         # Why: replicas are how a document design scales reads on the node-based services; this caps that route.
         value: 15
         unit: "read replicas per cluster"
-        scope: part
+        scope: shard
         estimate: true
         basis: "Only Amazon DocumentDB states a count (15 replicas per cluster, a quota that can be raised through Service Quotas where adjustable). Azure DocumentDB states one secondary region and Firestore has no replicas to count, so the value is an estimate."
         sources:
