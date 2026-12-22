@@ -17,10 +17,33 @@ const TRIGGERS = Object.freeze({ queue: 'queue', pubsub: 'pubsub', scheduler: 's
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
+// Why by code unit: the gate's hash sorts parts and arrows, so the order they were sent in was never passed; the judged canvas and every
+// "first feed" below must follow an order that the drawing alone fixes, or one HLD pass opens the gate for several judged designs
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+const byId = (a, b) => byText(a.id, b.id)
+const byEnds = (a, b) => byText(a.from, b.from) || byText(a.to, b.to)
+
+// Why refused and not the first one taken: main.py lets a caller enter at one part, so with two the judge would silently pick one of them.
+// The web shows the same words before Submit (model.js callerProblem)
+const callerProblem = ({ parts, arrows }) => {
+  const enters = new Map()
+  for (const c of parts) {
+    if (c.kind !== CLIENT_KIND || !c.caller) continue
+    const at = JSON.stringify(arrows.filter((a) => a.from === c.id).map((a) => a.to).sort(byText))
+    // Why skipped: a copy with no arrow sends nothing, so it chooses no entry
+    if (at === '[]') continue
+    if (enters.has(c.caller) && enters.get(c.caller) !== at) return `Two clients of the caller "${c.caller}" have arrows to different parts. A caller enters your design at one part, so point both at the same part`
+    enters.set(c.caller, at)
+  }
+  return null
+}
+
 const settingsOf = (block, feeds) => {
   if (block !== 'worker' && block !== 'function') return null
-  const source = feeds.find((f) => SOURCES.has(f.block))
-  const by = block === 'function' ? feeds.find((f) => Object.hasOwn(TRIGGERS, f.block)) : null
+  // Why a queue first for a function: it is the one feed that is both its trigger and its source, so the two name the same part
+  const queue = block === 'function' ? feeds.find((f) => f.block === 'queue') : null
+  const source = queue || feeds.find((f) => SOURCES.has(f.block))
+  const by = block === 'function' ? queue || feeds.find((f) => Object.hasOwn(TRIGGERS, f.block)) : null
   if (!source && !by) return null
   return { ...(by && { trigger: TRIGGERS[by.block] }), ...(source && { source: source.id }) }
 }
@@ -33,7 +56,7 @@ function canvasFromDrawing({ drawing, names, blockOf }) {
   // drawing id -> { id, block } in the judged canvas
   const judged = new Map()
   const parts = []
-  for (const p of drawing.parts) {
+  for (const p of [...drawing.parts].sort(byId)) {
     if (judged.has(p.id)) return { error: 'two parts of the drawing have the same id' }
     const block = blockOf(p.kind) || p.kind
     if (block === CLIENT_KIND) {
@@ -46,8 +69,9 @@ function canvasFromDrawing({ drawing, names, blockOf }) {
     // Why not 'main': main.py is the front door, which the judge writes itself
     if (typeof name !== 'string' || !NAME.test(name) || name === 'main') return { error: 'every part needs a file name of lower case letters, digits and _' }
     judged.set(p.id, { id: name, block })
-    const sizes = p.sizes && Object.fromEntries(SIZE_KEYS.filter((k) => p.sizes[k] !== undefined).map((k) => [k, p.sizes[k]]))
-    parts.push({ id: name, kind: block, file: `${name}${fileExtension(block)}`, ...(sizes && { sizes }), ...(p.zone && { zone: p.zone }) })
+    const sizes = Object.fromEntries(SIZE_KEYS.filter((k) => p.sizes?.[k] !== undefined).map((k) => [k, p.sizes[k]]))
+    // Why left out when empty: the hash reads no sizes and {} as one drawing, so both must give one canvas
+    parts.push({ id: name, kind: block, file: `${name}${fileExtension(block)}`, ...(Object.keys(sizes).length && { sizes }), ...(p.zone && { zone: p.zone }) })
   }
   // Why refused: a name for a part the drawing does not have would be a part the reader added
   if (Object.keys(names).some((id) => !judged.has(id) || judged.get(id).block === CLIENT_KIND)) return { error: 'names has a part that the drawing does not have' }
@@ -55,7 +79,12 @@ function canvasFromDrawing({ drawing, names, blockOf }) {
   if (new Set(parts.map((p) => p.id)).size !== parts.length) return { error: 'two parts have the same file name' }
   const arrows = []
   const feeds = new Map()
-  for (const a of drawing.arrows) {
+  // Why once each: the hash counts an arrow drawn twice once
+  const seen = new Set()
+  for (const a of [...drawing.arrows].sort(byEnds)) {
+    const ends = JSON.stringify([a.from, a.to])
+    if (seen.has(ends)) continue
+    seen.add(ends)
     const from = judged.get(a.from)
     const to = judged.get(a.to)
     if (!from || !to) continue
@@ -68,7 +97,8 @@ function canvasFromDrawing({ drawing, names, blockOf }) {
     const settings = settingsOf(part.kind, feeds.get(part.id) || [])
     if (settings) part.settings = settings
   }
-  return { canvas: { parts, arrows } }
+  const refusal = callerProblem({ parts, arrows })
+  return refusal ? { error: refusal } : { canvas: { parts, arrows } }
 }
 
 module.exports = { canvasFromDrawing, SIMULATED }

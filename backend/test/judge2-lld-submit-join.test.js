@@ -179,3 +179,32 @@ test('sources and triggers come from the drawing, and parts with no simulator ar
   assert.deepEqual(canvas.parts.map((p) => [p.id, p.settings]), [['jobs', undefined], ['worker', { source: 'jobs' }], ['news', undefined], ['fn', { trigger: 'pubsub' }]])
   assert.deepEqual(canvas.arrows, [{ from: 'jobs', to: 'worker' }, { from: 'news', to: 'fn' }])
 })
+
+// Why shuffled: the gate's hash sorts parts and arrows, so one HLD pass covers every order, and each order must be judged as the same design.
+// Why two sources: the queue-fed function must take its trigger and source from that one queue, whichever arrow was drawn first
+test('the order a drawing is sent in does not change the judged canvas', () => {
+  const drawing = {
+    parts: [['n1', 'client'], ['n2', 'pubsub'], ['n3', 'event-stream'], ['n4', 'queue'], ['n5', 'queue'], ['n6', 'function'], ['n7', 'worker']].map(([id, kind]) => ({ id, kind, ...(kind === 'client' && { caller: 'phone' }) })),
+    arrows: [['n1', 'n6'], ['n2', 'n6'], ['n3', 'n6'], ['n4', 'n6'], ['n5', 'n6'], ['n5', 'n7'], ['n3', 'n7']].map(([from, to]) => ({ from, to })),
+  }
+  const names = { n2: 'news', n3: 'log', n4: 'jobs', n5: 'mail', n6: 'fn', n7: 'worker' }
+  const build = (d) => JSON.stringify(canvasFromDrawing({ drawing: d, names, blockOf: () => undefined }))
+  const first = build(drawing)
+  // Why an arrow twice and empty sizes: the hash reads both as the same drawing
+  const shuffled = { parts: [...drawing.parts].reverse().map((p) => ({ ...p, sizes: {} })), arrows: [...drawing.arrows, drawing.arrows[2]].reverse() }
+  assert.equal(build(shuffled), first)
+  const settings = Object.fromEntries(JSON.parse(first).canvas.parts.map((p) => [p.id, p.settings]))
+  assert.deepEqual(settings.fn, { trigger: 'queue', source: 'jobs' })
+  assert.deepEqual(settings.worker, { source: 'log' })
+})
+
+// Why: main.py lets a caller enter at one part, so two clients of it at different parts would be judged at whichever came first
+test('two clients of one caller at different parts are refused, and at the same part judged', () => {
+  const drawing = (second) => ({
+    parts: [{ id: 'n1', kind: 'client', caller: 'phone' }, { id: 'n2', kind: 'client', caller: 'phone' }, { id: 'n3', kind: 'server' }, { id: 'n4', kind: 'server' }],
+    arrows: [{ from: 'n1', to: 'n3' }, { from: 'n2', to: second }],
+  })
+  const build = (d) => canvasFromDrawing({ drawing: d, names: { n3: 'api', n4: 'other' }, blockOf: () => undefined })
+  assert.match(build(drawing('n4')).error, /^Two clients of the caller "phone" have arrows to different parts/)
+  assert.equal(build(drawing('n3')).error, undefined)
+})
