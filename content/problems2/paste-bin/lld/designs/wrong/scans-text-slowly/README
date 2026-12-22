@@ -1,0 +1,1 @@
+Wrong: the create compares every non-English letter with a list of hidden characters one by one, so a long paste in another language passes the statement limit. Must fail L-G13 (seen as L-S-pb-06).

@@ -1,0 +1,5 @@
+# paste_cache.yaml  -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 4gb a node: the hot set is 2 % of the pastes at 10 KB each (problem.yaml), about 10 GB today, over 3 shards.
+maxmemory: 4gb
+# Why allkeys-lru: every entry is a copy of the database, so the least recently opened can always go.
+maxmemory-policy: allkeys-lru

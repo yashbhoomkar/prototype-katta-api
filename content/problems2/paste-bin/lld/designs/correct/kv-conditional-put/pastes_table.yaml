@@ -1,0 +1,5 @@
+# pastes_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  pastes:
+    # Why the id alone: the only lookup there is, and random ids spread the pastes over the partitions.
+    partition_key: {name: id, type: S}

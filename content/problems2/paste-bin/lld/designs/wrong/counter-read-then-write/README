@@ -1,0 +1,1 @@
+Wrong: the next id is the highest number so far plus one, read and then written. Must fail L-S-pb-07 and L-G10: two creates at once get one id.

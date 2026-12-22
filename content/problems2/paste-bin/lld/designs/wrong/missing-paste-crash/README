@@ -1,0 +1,1 @@
+Wrong: an id with no row crashes the handler. Must fail L-S-pb-02 (500 instead of 404).
