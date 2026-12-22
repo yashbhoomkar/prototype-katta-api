@@ -28,9 +28,10 @@
 //    cannot be answered (flushed, node dead, cut off, over capacity) is a MISS that goes to the store, never an error. A miss on a
 //    hot key stores it, so warmth refills at the rate hot lookups arrive over the hot set's size: time constant = hot keys / hot
 //    lookups per second (the URL shortener: 1 M keys / 3,564 a second = 281 s, so a flush at the peak is mostly NOT refilled in 60 s).
+//    Where a hot set is named, warmth refills only up to what the memory still alive can hold (costs warmthCaps).
 //  * Later work (cost rows with `later`): the request ends when the message is accepted. What the readers (worker or function)
-//    cannot do now waits, one backlog per endpoint shared by its readers, never dropped by the 2 s rule. Parts they pass work to
-//    serve requests first; what is left limits how fast the readers go (a slow or dead store holds them back). Work passed on
+//    cannot do now waits, one backlog per endpoint shared by its readers, never dropped by the 2 s rule. Only accepted requests
+//    enter it. Parts they pass work to (and a shared account limit) serve requests first; what is left limits how fast the readers go (a slow or dead store holds them back). Work passed on
 //    follows what the readers DO in a step. A dead reader loses nothing (redelivery). A cache never holds a reader back.
 //  * Not modelled (the notes of the report say so): requests lost at an early stage still load the parts after it (demand is not
 //    thinned, which is the cautious side); a slow store does not hold server threads; clients behind a partitioned zone do not
@@ -38,7 +39,7 @@
 const { deepFreeze } = require('../load/freeze')
 const { HIT_RATIO_RE, hiddenValue, hasLaterWork, r12 } = require('../load/problemSpec')
 const { computePaths } = require('../route')
-const { computeCosts } = require('../costs')
+const { computeCosts, warmthCaps } = require('../costs')
 const { analyseLoad, normalizeScenario, slowestRouteMs, HOP_MS, BUSY_CAP, DOWN_WAIT_MS } = require('./steady')
 const { opFor } = require('./ops')
 const { READER_ROLES } = require('../shape/graph')
@@ -158,7 +159,7 @@ function runTimeline(input, scenario, options) {
     const kindRow = capacity.kinds[part.capKind]
     const ps = {
       id: part.id, part, U: part.units, dead: 0, detected: 0, hasPrimary: kindRow.unitsFrom === 'one_plus_replicas', primaryDown: false,
-      isCache: part.role === 'cache', warm: 1, slowActive: new Map(), slow: 1, cuts: new Map(), cutShare: 0,
+      isCache: part.role === 'cache', warm: 1, warmCap: 1, slowActive: new Map(), slow: 1, cuts: new Map(), cutShare: 0,
       groups: [], lagDrop: 0, soft: 0, lookups: 0,
       alive: [], routed: [], warmth: [],
     }
@@ -178,6 +179,18 @@ function runTimeline(input, scenario, options) {
     const ps = P.get(id)
     if (ps) ps.dead = ps.detected = Math.min(n, ps.U)
   }
+  // Why on every death and not every step: the memory left only changes when units die
+  const capCaches = () => {
+    const caps = warmthCaps(spec, design, paths, (id) => P.get(id)?.dead ?? 0)
+    for (const ps of partList) if (ps.isCache) ps.warmCap = caps.get(ps.id) ?? 1
+  }
+  // Why min and not a product: the lost keys are already out of warmth, so multiplying by the cap would count the loss twice
+  const clipWarmth = () => {
+    for (const ps of partList) if (ps.isCache) ps.warm = Math.min(ps.warm, ps.warmCap)
+  }
+  // Why at the start too: units removed by the scenario were never there to hold keys (the steady engine judges them the same way)
+  capCaches()
+  clipWarmth()
 
   // ---------- events: how a fault reaches the engine ----------
   // Why a map from step to actions: a fault is turned into dated actions before the run, and an action may date later ones (a death
@@ -251,12 +264,17 @@ function runTimeline(input, scenario, options) {
         if (n <= 0) return
         const takesPrimary = ps.hasPrimary && which === 'primary' && primaryAlive
         ps.dead += n
-        if (ps.isCache) ps.warm *= (alive - n) / alive
+        if (ps.isCache) {
+          ps.warm *= (alive - n) / alive
+          capCaches()
+        }
         note(i, 'units_lost', ps.id, { units: n, primary: takesPrimary })
         // the health check removes them from rotation after its delay
         schedule(i + detectSteps, (j) => {
           ps.detected += n
           routingDirty = true
+          // Why here: now the other caches of the pool take the dead one's keys, and they cannot hold more than their memory
+          if (ps.isCache) clipWarmth()
           note(j, 'units_removed', ps.id, { units: n })
         })
         if (takesPrimary) {
@@ -446,11 +464,15 @@ function runTimeline(input, scenario, options) {
       const rows = e.rows.filter((r) => r.later && r.gi >= 0).map((r) => ({ gi: r.gi, reads: r.reads, w: r.w0 + (r.w1 - r.w0) * e.h }))
       // the reading one message costs, over all its readers
       const c = rows.reduce((s, r) => s + (r.reads ? r.w : 0), 0)
-      const pending = e.backlog + e.attempts * dt
+      // Why only accepted requests: a failed attempt queued nothing, and its retry would otherwise be counted as a second
+      // message. Why the previous step's error rate: the readers are planned before the queues (shared limits need their
+      // demand), so this step's rate is not known yet; one 100 ms step of lag only shows at the instant the rate changes.
+      const accepted = e.attempts * (1 - (i > 0 ? e.err[i - 1] : 0))
+      const pending = e.backlog + accepted * dt
       for (const r of rows) {
         if (!r.reads) continue
         want[r.gi] += pending * r.w
-        offered[r.gi] += e.attempts * r.w
+        offered[r.gi] += accepted * r.w
       }
       return { e, rows, c, pending, can: 0 }
     })
@@ -559,26 +581,45 @@ function runTimeline(input, scenario, options) {
       }
     }
 
-    // 2. each group: capacity, queue, drops, wait. Shared budgets (account caps) are split by demand.
+    // 2. each group: capacity, queue, drops, wait. Shared budgets (account caps) are split by demand, requests before later work.
     const pool = new Map()
     for (const g of G) {
       g.reach = reachOf(g)
       Dlive[g.index] = D[g.index] * g.reach
-      if (g.shareKey !== null) pool.set(g.shareKey, (pool.get(g.shareKey) ?? 0) + Dlive[g.index])
+      if (g.shareKey === null) continue
+      const p = pool.get(g.shareKey) ?? { rate: 0, queued: 0, passed: 0 }
+      p.rate += Dlive[g.index]
+      // Why the live queue is kept apart: it is served before later work, like the requests arriving now
+      p.queued += g.q / dt
+      pool.set(g.shareKey, p)
     }
     const later = laterWork ? planReaders(i) : null
     // Why added to the pool: the readers' calls spend the same shared budget as the requests do
     if (later) {
       for (const g of G) {
-        if (g.shareKey !== null) pool.set(g.shareKey, pool.get(g.shareKey) + later.passOn[g.index] / dt)
+        if (g.shareKey !== null) pool.get(g.shareKey).passed += later.passOn[g.index] / dt
       }
+    }
+    // Why live first: a draining backlog can wait, a request cannot, so later work only ever gets what requests leave
+    const sharedCap = (g, total) => {
+      const p = pool.get(g.shareKey)
+      // no later work on this budget: split by the requests alone
+      if (p.passed === 0) return total * (p.rate > 0 ? Dlive[g.index] / p.rate : 1)
+      const live = Dlive[g.index] + g.q / dt
+      const allLive = p.rate + p.queued
+      const passed = later.passOn[g.index] / dt
+      // everything fits: split by demand, so every group of the account shows the same busy share
+      if (allLive + p.passed <= total) return (total * (live + passed)) / (allLive + p.passed)
+      // the requests alone fill the budget: later work gets nothing
+      if (allLive >= total) return (total * live) / allLive
+      // requests take what they ask; later work shares the rest
+      return live + ((total - allLive) * passed) / p.passed
     }
     for (const ps of partList) ps.nextLag = 0
     const stepOfGroup = G.map((g) => {
       const ps = g.ps
       let cap = capacityNow(g)
-      const asked = Dlive[g.index] + (later ? later.passOn[g.index] / dt : 0)
-      if (g.shareKey !== null) cap *= pool.get(g.shareKey) > 0 ? asked / pool.get(g.shareKey) : 1
+      if (g.shareKey !== null) cap = sharedCap(g, cap)
       const arrivals = Dlive[g.index] * dt
       const avail = g.q + arrivals
       const served = Math.min(avail, cap * dt)
@@ -621,9 +662,9 @@ function runTimeline(input, scenario, options) {
     // 3. caches refill: a hot lookup that missed stores its key
     for (const ps of partList) {
       ps.lagDrop = ps.nextLag
-      if (ps.isCache && ps.warm < 1) {
+      if (ps.isCache && ps.warm < ps.warmCap) {
         const hot = ps.lookups * (cacheRatio ?? 0) * (1 - ps.soft)
-        ps.warm += (1 - ps.warm) * (hotKeys > 0 ? Math.min(1, (hot * dt) / hotKeys) : 1)
+        ps.warm += (ps.warmCap - ps.warm) * (hotKeys > 0 ? Math.min(1, (hot * dt) / hotKeys) : 1)
       }
       ps.alive.push(ps.U - ps.dead)
       ps.routed.push(ps.U - ps.detected)

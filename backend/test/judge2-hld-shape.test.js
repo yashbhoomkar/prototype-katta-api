@@ -253,3 +253,21 @@ test('a requirement rule reports nothing for an endpoint that no server serves',
   const d = design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8, [GET])], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's']))
   assert.deepStrictEqual(check('durable_write', d, { params: { endpoint: POST } }), [])
 })
+
+// Intent: the canvas does not say which way a reader's arrow goes, so no rule may answer differently for `q -> w` and `w -> q`; a
+// worker's write cannot decide who won a request; and a store behind a topic is not safe, because the topic can lose the message
+test('requirement rules see a reader drawn either way, only after a queue that keeps the message, and not for atomic writes', () => {
+  const spec = tinySpec((p, h) => { h.costs['POST /items'].push({ role: 'worker', op: 'handle', count: 1, later: true }) })
+  const mk = (kind, reversed, extra) => design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', kind), part('w', 'worker'), extra],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'q'], reversed ? ['w', 'q'] : ['q', 'w'], ['w', extra.id]),
+  )
+  const rule = (id, d) => codes(check(id, d, { spec, params: { endpoint: POST } }))
+  for (const reversed of [false, true]) {
+    const stored = mk('queue', reversed, part('db', 'sql-database'))
+    assert.deepStrictEqual(rule('durable_write', stored), [])
+    assert.deepStrictEqual(rule('atomic_write', stored), ['no_atomic_store'])
+    assert.deepStrictEqual(rule('fanout_within', mk('queue', reversed, part('g', 'realtime-gateway'))), [])
+    assert.deepStrictEqual(rule('durable_write', mk('pubsub', reversed, part('db', 'sql-database'))), ['no_durable_store'])
+  }
+})

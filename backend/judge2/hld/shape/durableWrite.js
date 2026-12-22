@@ -4,7 +4,7 @@
 // failure would only rediscover it more slowly and less clearly.
 // A durable store is a database or an object store. It survives the loss of a zone when it is regional (zone null: the provider
 // keeps copies in every zone, 21 section 13 row 24) or when the drawing holds copies of it in at least two zones.
-const { servingWithCalls, endpointsFor } = require('./graph')
+const { servingSplit, endpointsFor, REDELIVERING_KINDS } = require('./graph')
 
 const DURABLE_ROLES = new Set(['db', 'object_store'])
 
@@ -25,9 +25,12 @@ module.exports = {
   severity: 'error',
   check(design, spec, derived, params) {
     const findings = []
+    // Why: a store behind a reader only counts if the message cannot be lost before the reader has stored it
+    const kindOf = new Map(design.parts.map((p) => [p.id, p.capKind]))
+    const keeps = (id) => REDELIVERING_KINDS.has(kindOf.get(id))
     for (const ep of endpointsFor(spec, params)) {
-      for (const { part, calls } of servingWithCalls(design, derived.paths, ep.key)) {
-        const stores = calls.filter((c) => DURABLE_ROLES.has(c.role))
+      for (const { part, all } of servingSplit(design, spec, derived.paths, ep.key, keeps)) {
+        const stores = all.filter((c) => DURABLE_ROLES.has(c.role))
         if (stores.length === 0) {
           findings.push({ code: 'no_durable_store', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.id} reaches no durable store, so a write is lost when a part dies.` })
         } else if (!survivesZoneLoss(stores)) {

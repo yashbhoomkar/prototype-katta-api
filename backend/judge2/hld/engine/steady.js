@@ -10,7 +10,7 @@
 const { deepFreeze } = require('../load/freeze')
 const { capacityOf } = require('../load/capacity')
 const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
-const { computeCosts, cacheShortfall } = require('../costs')
+const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
 const { opFor, isKeyed } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 
@@ -86,8 +86,11 @@ function functionUnits(design, capacity, removed) {
 // { spec, design, paths, costs, capacity } (the outputs of load, route and costs). Returns plain numbers, unrounded, for
 // `runSteady` and `breakingPoint` to use; nothing here knows about time.
 function analyseLoad(input, scenario) {
-  const { spec, design, paths, costs, capacity } = input
+  const { spec, design, paths, capacity } = input
   const sc = normalizeScenario(scenario, spec, design)
+  // Why only then: a lost cache node takes memory with it, which moves the hit ratio; every other scenario keeps the costs given
+  const shrunk = withoutLostMemory(spec, design, sc.removed)
+  const costs = shrunk ? computeCosts(spec, shrunk, paths) : input.costs
   const rateOf = new Map(spec.endpoints.map((e) => [e.key, e.peakRps * sc.multiplier]))
   const hotEp = sc.hotKey?.endpoint ?? null
 
@@ -203,7 +206,8 @@ function analyseLoad(input, scenario) {
       g.down = down
     }
   }
-  return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled }
+  // Why costs and cacheDesign go back: the endpoint figures and the shortfall note must use the same memory as the demand did
+  return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
 }
 
 // Why a function for the endpoint's own drop share in a group: a drop from overload falls on everyone alike, but the hot
@@ -257,8 +261,9 @@ function slowestRouteMs(path, own) {
 // p99 (ops.js) and the queue wait at the part's busy share. Summing p99s over-states a true p99, which keeps a design from
 // passing on optimism.
 function runSteady(input, scenario) {
-  const { spec, costs } = input
+  const { spec } = input
   const load = analyseLoad(input, scenario)
+  const { costs } = load
   const sc = load.scenario
   const hotEp = sc.hotKey?.endpoint ?? null
   const costsByEp = new Map(costs.map((c) => [c.endpoint, c]))
@@ -350,7 +355,7 @@ function runSteady(input, scenario) {
   })
 
   // Why only when short: the checks explain a busy store with it, and a report without it is unchanged
-  const cacheShort = cacheShortfall(spec, input.design, input.paths)
+  const cacheShort = cacheShortfall(spec, load.cacheDesign, input.paths)
   return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled, ...(cacheShort && { cacheShort }) })
 }
 

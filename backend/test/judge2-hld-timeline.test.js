@@ -353,3 +353,55 @@ test('item size: the queue wait is that of the calls, in both engines', () => {
   const steadyP99 = runSteady(input, { multiplier: 0.8 }).endpoints.find((e) => e.key === 'POST /items').p99Ms
   assert.ok(near(run(input, [], { multiplier: 0.8 }).endpoints.find((e) => e.key === 'POST /items').p99Ms[300], steadyP99, 1e-6))
 })
+
+// ---------- later work and lost cache memory ----------
+
+// Why one helper: the next three tests need the tiny problem with a worker behind a queue; `laterRows` are what the worker's
+// side does after the answer to a create
+const laterSpec = (laterRows, mutate) => tinySpec((p, h) => {
+  h.costs['POST /items'] = [{ role: 'server', op: 'handle', count: 1 }, { role: 'queue', op: 'send', count: 1 }, { role: 'worker', op: 'handle', count: 1, later: true }, ...laterRows]
+  mutate?.(p, h)
+})
+const queued = (servers, extra = [], wires = []) => design(
+  [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', servers), part('db', 'sql-database', { replicas: 2 }), part('q', 'queue'), part('w', 'worker', { copies: 8 }), ...extra],
+  arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'db'], ['srv', 'q'], ['q', 'w'], ...wires),
+)
+
+// Intent: later work on an account-wide limit must only take what requests leave. By hand: the queue's account does 300 messages a
+// second; creates send 100 (live) and the worker publishes 5 per message (500 wanted). A split by demand would give the creates
+// 300 x 100 / 600 = 50 and drop half of them; live first gives them 100 and the publishes 200.
+test('a shared account limit serves requests first and gives later work only the rest', () => {
+  const spec = laterSpec([{ role: 'topic', op: 'publish', count: 5, later: true }])
+  const r = run(inputOf(spec, queued(8, [part('t', 'pubsub')], [['w', 't']])), [])
+  assert.ok(epOf(r, 'POST /items').errorRate.every((x) => x === 0))
+  assert.ok(partOf(r, 'q').dropped.every((x) => x === 0))
+  const topic = partOf(r, 't').groups[0]
+  assert.ok(near(topic.capacity[300], 200) && topic.busy[300] <= 1 + 1e-9, `${topic.capacity[300]} ${topic.busy[300]}`)
+})
+
+// Intent: a failed create queued nothing, and its retry must not put a second message behind the first. By hand: 2 servers do 400 a
+// second against 1,000 asked, so creates fail; what reaches the worker in a step is the accepted share of the attempts.
+test('the later backlog receives only accepted requests', () => {
+  const r = run(inputOf(laterSpec([]), queued(2)), [])
+  const post = epOf(r, 'POST /items')
+  assert.ok(post.errorRate[300] > 0.3)
+  const asked = partOf(r, 'w').groups[0].demand
+  assert.ok(near(asked[300], post.rate[300] * (1 - post.errorRate[299]), 1e-6), `${asked[300]} of ${post.rate[300]}`)
+})
+
+// Intent: a cache that lost a node cannot refill keys it has no room for. By hand: 3 nodes keep 13.5 GB, exactly the hot set, so
+// with one dead the ratio is 0.8 x 2/3 and the database reads 900 x (1 - 0.5333) = 420 a second, as in the steady engine.
+test('a cache that lost a node refills only up to the memory left', () => {
+  const spec = tinySpec((p, h) => { h.hidden.cache_hot_set_gb = { value: 13.5, unit: 'GB', why: 'a test number' } })
+  const d = design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', 8), part('cache', 'cache', { nodes: 3 }), part('db', 'sql-database', { replicas: 1 })],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+  )
+  const input = inputOf(spec, d)
+  const r = run(input, [{ fault: 'kill', at: 5, params: { part: 'cache', units: 1 } }])
+  const cache = partOf(r, 'cache')
+  assert.ok(near(cache.warmth[599], 2 / 3), `warmth ${cache.warmth[599]}`)
+  const steady = partOf(runSteady(input, { removed: { cache: 1 } }), 'db').groups.find((g) => g.limit === 'reads_per_second')
+  const timeline = partOf(r, 'db').groups.find((g) => g.limit === 'reads_per_second')
+  assert.ok(near(steady.demand, 420) && near(timeline.demand[599], 420), `${steady.demand} ${timeline.demand[599]}`)
+})

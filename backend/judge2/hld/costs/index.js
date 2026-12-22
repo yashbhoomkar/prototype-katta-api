@@ -32,9 +32,55 @@ function rowValue(count, spec, roleIsPresent, fit = 1) {
   return count.value * (count.complement ? 1 - factor : factor)
 }
 
-// Why the drawing's own memory (load/designGraph.js) and not the units in rotation: the timeline loses a dead node's keys as
-// warmth, so counting the lost memory here too would count it twice. A cache with no memory figure is not judged on size.
+// Why the memory of the drawing handed in and not the units in rotation: the timeline loses a dead node's keys as warmth, so
+// counting the lost memory here too would count it twice (it caps the refill instead, warmthCaps). A cache with no memory
+// figure is not judged on size.
 const memoryOf = (ids, byId) => ids.reduce((sum, id) => sum + (byId.get(id).role === 'cache' ? (byId.get(id).memoryGb ?? Infinity) : 0), 0)
+
+// Why one place: the steady fit and the timeline's refill cap must agree on what a part holds after `lost` of its units are gone.
+// Memory is spread evenly over the units; a part that lost none returns its own figure, so an untouched cache never rounds below 1.
+function memoryLeft(part, lost) {
+  if (lost <= 0) return part.memoryGb ?? Infinity
+  return lost >= part.units ? 0 : ((part.memoryGb ?? Infinity) * (part.units - lost)) / part.units
+}
+
+// Why a copy of the drawing: losing a cache node loses its memory, so the fit must be worked out from what is left or a
+// one-node-down test keeps the full hit ratio. Null when nothing changes, so the caller keeps the costs it already has.
+function withoutLostMemory(spec, design, removed) {
+  if (hiddenValue(spec, HOT_SET) === null) return null
+  const hit = (p) => p.role === 'cache' && p.memoryGb !== undefined && removed[p.id] > 0
+  if (!design.parts.some(hit)) return null
+  return { ...design, parts: design.parts.map((p) => (hit(p) ? { ...p, memoryGb: memoryLeft(p, removed[p.id]) } : p)) }
+}
+
+// Why per serving part: the caches one server calls share the hot set between them, so their memory is judged together
+function cachePools(byId, paths) {
+  return paths
+    .flatMap((p) => p.serving.map((s) => s.calls.map((c) => c.part).filter((id) => byId.get(id).role === 'cache')))
+    .filter((ids) => ids.length > 0)
+}
+
+// Why: after nodes die a cache can only refill what still fits, or the timeline would recover to a hit ratio the steady
+// engine says is impossible. Per cache id, the share of the full drawing's hit ratio its pool's memory left can still give
+// (1 = no limit). `lost(id)` is the number of dead units of a part.
+function warmthCaps(spec, design, paths, lost) {
+  const caps = new Map()
+  const hotSetGb = hiddenValue(spec, HOT_SET)
+  if (hotSetGb === null) return caps
+  const byId = new Map(design.parts.map((p) => [p.id, p]))
+  const pools = cachePools(byId, paths)
+  // Why alone: a cache no server's path lists (reached only against an arrow) still loses its own keys for good
+  const pooled = new Set(pools.flat())
+  for (const p of design.parts) if (p.role === 'cache' && !pooled.has(p.id)) pools.push([p.id])
+  for (const ids of pools) {
+    const full = Math.min(1, memoryOf(ids, byId) / hotSetGb)
+    // Why skipped: a cache that never held anything has a hit ratio of 0 already, and 0 / 0 is not a cap
+    if (full === 0) continue
+    const left = Math.min(1, ids.reduce((sum, id) => sum + memoryLeft(byId.get(id), lost(id)), 0) / hotSetGb)
+    for (const id of ids) caps.set(id, Math.min(caps.get(id) ?? 1, left / full))
+  }
+  return caps
+}
 
 // Why exported: the result must say WHY the hit ratio is low. The smallest cache any serving part calls, when it cannot hold the
 // hot set; null when the problem names no hot set, the drawing has no cache (nothing to explain) or every cache is big enough.
@@ -43,12 +89,7 @@ function cacheShortfall(spec, design, paths) {
   if (hotSetGb === null) return null
   const byId = new Map(design.parts.map((p) => [p.id, p]))
   let heldGb = Infinity
-  for (const path of paths) {
-    for (const s of path.serving) {
-      const ids = s.calls.map((c) => c.part)
-      if (ids.some((id) => byId.get(id).role === 'cache')) heldGb = Math.min(heldGb, memoryOf(ids, byId))
-    }
-  }
+  for (const ids of cachePools(byId, paths)) heldGb = Math.min(heldGb, memoryOf(ids, byId))
   return heldGb < hotSetGb ? { heldGb: r12(heldGb), hotSetGb } : null
 }
 
@@ -196,4 +237,4 @@ function costsFor(costs, endpointKey) {
   return costs.find((c) => c.endpoint === endpointKey) ?? null
 }
 
-module.exports = { computeCosts, costsFor, cacheShortfall, OPTIONAL_ROLES }
+module.exports = { computeCosts, costsFor, cacheShortfall, withoutLostMemory, warmthCaps, OPTIONAL_ROLES }
