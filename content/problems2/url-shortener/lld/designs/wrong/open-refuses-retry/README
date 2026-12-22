@@ -1,0 +1,2 @@
+Wrong: a second open of a link within 5 seconds answers 404, though opening is safe to retry. Must fail L-G06.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db and link_cache.

@@ -1,0 +1,2 @@
+Wrong: the right code on 6 server copies, which are two thirds full at the peak.
+Must fail: headroom (L-G15d): the servers are full at 1.5 times the peak.

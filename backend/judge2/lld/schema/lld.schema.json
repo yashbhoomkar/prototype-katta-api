@@ -28,37 +28,69 @@
       "minimum": 0
     },
     "sample_workload": {
-      "description": "The requests the meter sends to measure the cost per request (23 section 4, step 5). The mix and the key skew come from problem.yaml; only how many, how much data first and the seed are the judge's own choice.",
+      "description": "The requests the meter sends to measure the cost per request (23 section 4, step 5). The mix and the key skew come from problem.yaml; what a request looks like, how many and the seed are the judge's own choice.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["requests", "seed", "warm_records"],
+      "required": ["requests", "min_per_endpoint", "seed", "warm_records", "record", "endpoints"],
       "properties": {
         "requests": {
-          "description": "How many requests are measured. Why capped: the workload runs in the browser on Run, so it must stay small enough to finish in a few seconds.",
+          "description": "How many requests are measured, split by the traffic mix. Why capped: the workload runs in the browser on Run, so it must stay small enough to finish in a few seconds.",
           "type": "integer",
-          "minimum": 100,
+          "minimum": 20,
           "maximum": 100000
         },
-        "seed": { "description": "Seed of the workload's own random draws (which key, which endpoint).", "type": "integer", "minimum": 0 },
+        "min_per_endpoint": { "description": "The fewest requests of an endpoint, so a rare one is still measured.", "type": "integer", "minimum": 1, "maximum": 1000 },
+        "seed": { "description": "Seed of the workload's own random draws (which record).", "type": "integer", "minimum": 0 },
         "warm_records": {
           "description": "Records created before the measured requests, so reads hit real data. Why: a workload of reads on an empty store measures only misses.",
           "type": "integer",
-          "minimum": 0,
+          "minimum": 2,
           "maximum": 100000
+        },
+        "record": {
+          "description": "The request that creates one record, and the response fields later requests use (a path's {code}).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["send", "keep"],
+          "properties": {
+            "send": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /\\S*$" },
+            "body": { "type": "object" },
+            "query": { "type": "object" },
+            "keep": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" } }
+          }
+        },
+        "endpoints": {
+          "description": "Per endpoint (METHOD /path of problem.yaml), its request variants, sent in turn. In a text, {n} is a number no other request has and {pad} fills it to the record's size; a text that is only {field} is that field of a record.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "object", "additionalProperties": false, "properties": { "body": { "type": "object" }, "query": { "type": "object" } } }
+          }
         }
       }
     },
     "generic": {
-      "description": "This problem's numbers for the generic tests L-G01 to L-G15 (23 section 7.1) and the ones it skips. Why both live here: a generic test that wrongly fails a correct design of this problem gets a setting or a skip in this file, each with its reason (23 section 8, rule 2).",
+      "description": "This problem's numbers for the generic tests L-G01 to L-G15l (23 section 7.1) and the ones it skips. Why both live here: a generic test that wrongly fails a correct design of this problem gets a setting or a skip in this file, each with its reason (23 section 8, rule 2).",
       "type": "object",
       "additionalProperties": false,
       "required": ["settings", "skips"],
       "properties": {
         "settings": {
-          "description": "Per generic test id, its numbers. Why open values: each test kind checks its own parameters when the problem loads (23 section 9, step 2); the registry arrives in L9, so here only the id is checked.",
+          "description": "Per generic test id, its numbers over judge2/lld/tests/generic.yaml's defaults, each with its reason (23 section 8, rule 2). Why open keys: which numbers a test takes is generic.yaml's to say, and load/genericTests.js checks them.",
           "type": "object",
-          "propertyNames": { "title": "a generic test id (L-G01 to L-G15)", "pattern": "^L-G[0-9]{2}$" },
-          "additionalProperties": { "type": "object", "minProperties": 1 }
+          "propertyNames": { "title": "a generic test id (L-G01 to L-G15l)", "pattern": "^L-G[0-9]{2}[a-z]?$" },
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "properties": { "reason": { "type": "string", "minLength": 10 } }
+          }
+        },
+        "catches": {
+          "description": "Per generic test id, the wrong designs that must fail it. Why here: a generic test has no row of its own in the test files, and every test needs a witness (23 section 8, rule 1).",
+          "type": "object",
+          "propertyNames": { "title": "a generic test id (L-G01 to L-G15l)", "pattern": "^L-G[0-9]{2}[a-z]?$" },
+          "additionalProperties": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^wrong/[a-z0-9][a-z0-9_-]*$" } }
         },
         "skips": {
           "description": "Generic tests this problem does not run. Why a reason is required: a skip without one hides a judge bug as a 'not applicable'.",
@@ -68,7 +100,7 @@
             "additionalProperties": false,
             "required": ["test", "reason"],
             "properties": {
-              "test": { "type": "string", "pattern": "^L-G[0-9]{2}$" },
+              "test": { "type": "string", "pattern": "^L-G[0-9]{2}[a-z]?$" },
               "reason": { "type": "string", "minLength": 10 }
             }
           }

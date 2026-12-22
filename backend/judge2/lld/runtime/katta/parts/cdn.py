@@ -23,7 +23,7 @@ The file is `<name>.yaml` (24 section 17.5):
 
 import email.utils
 
-from .base import ms_to_us
+from .base import ms_to_us, Purgeable
 from .front import Cfg, HttpPart, compile_glob, forwarded
 from .http_types import ConnectionClosed, ConnectRefused, NoAnswer, Response, error_response
 from .registry import register
@@ -142,7 +142,7 @@ def parse_cdn(config, lines, check_target):
 
 
 @register("cdn")
-class CdnPart(HttpPart):
+class CdnPart(HttpPart, Purgeable):
     """Kind `cdn`. Failable: killing it refuses every connection. The cache lives at the edge, so a restart keeps it."""
 
     # Why everything is read at load: the request path is one pattern scan over a few behaviours and one dict lookup.
@@ -175,6 +175,8 @@ class CdnPart(HttpPart):
         if entry is not None and now < entry.expires_ms:
             self._stats["hits"] += 1
             ctx.detail["cache"] = "hit"
+            if ctx.meter:
+                ctx.cache = self._facts(req.path, True, None)
             return self._from_entry(entry, req, now)
         resp, failed = self._fetch(req, ctx, entry)
         if entry is not None and resp is not None and resp.status_code == 304:
@@ -193,6 +195,8 @@ class CdnPart(HttpPart):
             return self._from_entry(entry, req, now)
         self._stats["misses"] += 1
         ctx.detail["cache"] = "miss"
+        if ctx.meter:
+            ctx.cache = self._facts(req.path, False, None)
         if failed or req.method == "HEAD":
             return self._mark(resp, "MISS")
         ttl = self._ttl(b, resp.status_code, resp.headers, authorized)
@@ -205,6 +209,8 @@ class CdnPart(HttpPart):
         cc = _cache_control(resp.headers)
         stale = max(b.stale, _seconds(cc, "stale-if-error") or 0)
         self._store(key, req.path, Entry(resp, now, ttl, stale))
+        if ctx.meter:
+            ctx.cache = self._facts(req.path, False, ttl * 1000)
         return self._mark(resp, "MISS")
 
     def _fetch(self, req, ctx, entry=None):
@@ -274,6 +280,18 @@ class CdnPart(HttpPart):
                 jar[k] = v
             cookies = tuple(jar.get(c) for c in b.cookies)
         return (b.index, req.path, qs, hdrs, cookies)
+
+    # Why the same shape as the cache part's facts: the hit-ratio model treats both alike (meter/hitRatio.js). An edge
+    # has no memory setting of the reader's and evicts by time only, so it is not node bound.
+    @staticmethod
+    def _facts(path, hit, ttl_ms):
+        return {"read": True, "hit": hit, "fill": ttl_ms is not None, "keys": [path], "entry_bytes": None, "ttl_ms": ttl_ms,
+                "node_bound": False, "max_bytes": None, "policy": "lru"}
+
+    # Why only for the meter: it must see what a miss costs; the reader's code cannot reach it (Decision C7).
+    def purge(self):
+        self._cache.clear()
+        self._by_path.clear()
 
     # Why: keep the path index in step with the cache
     def _store(self, key, path, entry):

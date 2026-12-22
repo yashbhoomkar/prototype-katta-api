@@ -15,6 +15,7 @@ neither the statement budget nor the memory check can interrupt it.
 """
 
 import contextlib
+import functools
 import types
 
 from . import imports as _imports
@@ -41,6 +42,16 @@ class _LoadTrace:
 
     def record_line(self, file, line):
         pass
+
+
+# Why cached: every server copy in every test's world imports the same files, and parsing and compiling them again each
+# time made a 16-copy drawing six times slower to judge than a 2-copy one. Safe to share: a code object cannot be changed,
+# and each import still runs it in its own module. Why 64: more distinct files than one design has, so none is evicted
+# mid-run, and a long-running process keeps no unbounded history of designs.
+@functools.lru_cache(maxsize=64)
+def _compiled(path, source):
+    """The reader's file as a code object, with its attribute stores guarded (rewrite.py)."""
+    return compile(rewrite_attribute_stores(ast.parse(source, filename=path)), path, "exec")
 
 
 def module_name_for(path):
@@ -154,10 +165,7 @@ class Sandbox:
         self._loaded[name] = module
         self.loading += 1
         try:
-            # Why parse again instead of reusing the check's tree: the rewrite changes the tree, and loading
-            # happens once per module per world.
-            code = compile(rewrite_attribute_stores(ast.parse(source, filename=path)), path, "exec")
-            exec(code, module.__dict__)
+            exec(_compiled(path, source), module.__dict__)
         except BaseException:
             del self._loaded[name]
             raise

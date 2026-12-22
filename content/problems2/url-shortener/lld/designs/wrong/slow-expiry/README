@@ -1,0 +1,2 @@
+Wrong: a create counts through its expiry in small steps, so a 30 day link passes the statement limit. Must fail L-G13 (and so L-G01, whose example asks for 30 days).
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

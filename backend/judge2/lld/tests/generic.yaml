@@ -1,0 +1,249 @@
+# The generic tests of the LLD judge, the same for every problem (23-LLD-JUDGE-PLAN.md section 7.1).
+# Why data: a new generic test is one file (tests/kinds/ or transformers/) and one entry here; no runner changes (section 8).
+# Fields: id (never reused); title (shown to the reader, also for hidden tests); why; shown (visible, hidden, or all =
+# a property of every test); how it is made (transformer: a file of transformers/; kind: a file of tests/kinds/;
+# from_description: contract/shapes.js; always_on: built into the world); verdict on failure; default numbers.
+# A problem changes a number or skips a test in its lld.yaml, with a reason.
+# L-G15a to L-G15l are the design re-test (23 section 7.1, L-G15), one entry per sub-test, run on the LLD judge's own
+# engine (engine/) with the measured costs. Claude's choice, owner to confirm: every default number of them.
+
+- id: L-G01
+  title: Each endpoint answers its example
+  why: Each endpoint must answer its example with the status, fields and types of the description (21 section 3.2).
+  shown: visible
+  from_description: true
+  verdict: Wrong Response
+  defaults: {}
+
+- id: L-G02
+  title: Each listed error gives its status and code
+  why: Each error the description lists must come back with its status and its code (21 section 3.2).
+  shown: visible
+  from_description: true
+  verdict: Wrong Response
+  defaults: {}
+
+- id: L-G03
+  title: Two copies of every server
+  why: A real service runs more than one copy, so data kept in one copy's memory is lost to the next request.
+  shown: all
+  always_on: true
+  verdict: Wrong Answer
+  # Why 2: 21 section 7.2, "always at least 2 copies, called in turn" (parts/server.py holds it).
+  defaults: { copies: 2 }
+
+- id: L-G04
+  title: Servers restart between requests
+  why: A deploy or a crash restarts a server at any time; what was only in its memory is gone.
+  shown: visible
+  transformer: restart
+  verdict: Wrong Answer
+  defaults: {}
+
+- id: L-G05
+  title: Caches are emptied before each read
+  why: A cache can lose any entry at any time, so no answer may depend on an entry being there.
+  shown: visible
+  transformer: flush_caches
+  verdict: Wrong Answer
+  defaults: {}
+
+- id: L-G06
+  title: A retried request changes nothing
+  why: Callers retry, so a request the description marks safe to retry must answer the same and change nothing.
+  shown: visible
+  transformer: retry
+  verdict: Wrong Answer
+  defaults: {}
+
+- id: L-G07
+  title: Every queue message arrives twice
+  why: Queues deliver at least once, so a consumer must handle the same message again.
+  shown: visible
+  transformer: duplicate_message
+  verdict: Wrong Answer
+  # Claude's choice, owner to confirm: 1 s of simulated time after each write, so both copies are delivered before the
+  # next request (the timeline delivers only while the clock moves).
+  defaults: { delivery_wait_ms: 1000 }
+
+- id: L-G08
+  title: "A database call fails: the answer is right or 503"
+  why: A store can fail at any call; the service must never report a wrong success or lose a write it confirmed.
+  shown: hidden
+  transformer: database_fault
+  verdict: Wrong Answer
+  # Why 503 only: the plan's words, "one the description allows, or 503"; a 500 from an uncaught driver error fails.
+  # Claude's choice, owner to confirm.
+  defaults: { fault_statuses: [503] }
+
+- id: L-G09
+  title: The cache cannot be reached
+  why: A cache is a copy; when it is down the service must still answer right, from the store.
+  shown: hidden
+  transformer: cache_down
+  verdict: Wrong Answer
+  defaults: {}
+
+- id: L-G10
+  title: Two writes at the same moment
+  why: Two servers handle requests at once; the answers must be what one request after the other would give.
+  shown: hidden
+  kind: race
+  verdict: Wrong Answer
+  # Why 32 and 16: the replay's caps (23 section 5, "Spike result"). Why 1 visible pair: the plan.
+  # Claude's choice, owner to confirm: at most 8 pairs a problem, to keep Submit inside its time budget.
+  defaults: { max_pairs: 8, visible_pairs: 1, max_single: 32, max_double: 16 }
+
+- id: L-G11
+  title: Random request sequences
+  why: Orders of requests nobody wrote by hand still have one right answer each, given by the behaviour model.
+  shown: hidden
+  kind: model_sequences
+  verdict: Wrong Answer
+  # Claude's choice, owner to confirm (the URL shortener's lld.yaml gives its own).
+  defaults: { sequences: 20, steps_per_sequence: 12, advances: ["61s", "1d"] }
+
+- id: L-G12
+  title: A server copy dies
+  why: A machine can stop at any time; the load balancer's health check must take it out and the rest must go on.
+  shown: hidden
+  transformer: server_dies
+  verdict: Wrong Answer
+  # Why 502 too: until the health check notices, the load balancer answers 502 for a dead copy (21 section 13 row 61),
+  # so "only 503s" of the plan would fail every design. Why 30 s: problem.yaml's targets.recover_within_s wins; this is
+  # used when a problem has none. Claude's choice, owner to confirm.
+  defaults: { fault_statuses: [502, 503], copy: 1, recover_s: 30 }
+
+- id: L-G13
+  title: "Limits: statements, memory and response size"
+  why: A handler that loops, hoards memory or returns everything would take the service down.
+  shown: all
+  always_on: true
+  verdict: Time Limit Exceeded, Memory Limit Exceeded
+  # Claude's choice, owner to confirm: the plan and capacity.yaml give no numbers; these are the sandbox's own
+  # (runtime/katta/sandbox/limits.py, where each has its reason).
+  defaults: { statements_per_request: 200000, memory_mb: 64, response_bytes: 1048576 }
+
+- id: L-G14
+  title: Queries on big tables use an index
+  why: At the problem's data size a query that reads a whole table takes seconds and fills the database.
+  shown: visible
+  kind: query_plan
+  stage: design
+  verdict: Doesn't Scale
+  # Why 10,000: a full read of so few rows costs a few milliseconds. Claude's choice, owner to confirm.
+  defaults: { small_table_rows: 10000 }
+
+- id: L-G15a
+  title: The peak
+  why: At the peak no part may be over 100 % busy.
+  shown: visible
+  kind: load
+  stage: design
+  verdict: Doesn't Scale
+  defaults: { multiplier: 1, checks: [busy] }
+
+- id: L-G15b
+  title: Speed targets
+  why: At the peak each endpoint must answer within its target, 99 times in 100.
+  shown: visible
+  kind: load
+  stage: design
+  verdict: Doesn't Scale
+  defaults: { multiplier: 1, checks: [p99] }
+
+- id: L-G15c
+  title: Rush hour
+  why: Real traffic is not flat, so the design must also hold a busier hour.
+  shown: hidden
+  kind: load
+  stage: design
+  verdict: Doesn't Scale
+  # Why 3: the rush hour both judges use (22 section 6, H-G08); a problem may change it.
+  defaults: { multiplier: 3, checks: [busy, p99] }
+
+- id: L-G15d
+  title: Headroom
+  why: A design that is full at the peak has no room to grow.
+  shown: visible
+  kind: headroom
+  stage: design
+  verdict: Doesn't Scale
+  # Why 2: 23 section 7.1 as the HLD judge's H-G09, the breaking point is at least twice the peak.
+  defaults: { min: 2 }
+
+- id: L-G15e
+  title: One much-read key
+  why: One link can be read far more than the rest, and one node, shard or row holds it.
+  shown: visible
+  kind: hot_key
+  stage: design
+  verdict: Doesn't Scale
+  # Why a tenth of the reads: one link in an SMS to a whole city; the skew says 1 % of the links take 90 %.
+  defaults: { share: 0.1, multiplier: 1 }
+
+- id: L-G15f
+  title: Data growth
+  why: After the years the problem plans for, the data must fit and the caches still do their work.
+  shown: visible
+  kind: growth
+  stage: design
+  verdict: Doesn't Scale
+  defaults: { multiplier: 1 }
+
+- id: L-G15g
+  title: One unit down
+  why: Any copy, node or replica can die, and the service must go on.
+  shown: visible
+  kind: unit_down
+  stage: fault
+  verdict: Not Fault Tolerant
+  defaults: {}
+
+- id: L-G15h
+  title: One zone down
+  why: A whole zone can be lost, and the service must go on.
+  shown: hidden
+  kind: zone_down
+  stage: fault
+  verdict: Not Fault Tolerant
+  defaults: {}
+
+- id: L-G15i
+  title: A part dies at the peak
+  why: The change to what is left takes time, and callers must not see it for long.
+  shown: visible
+  kind: chaos
+  stage: fault
+  verdict: Not Fault Tolerant
+  # Why at 10 s: the design is first at rest, then has 50 of the 60 simulated seconds to recover.
+  defaults: { fault: kill, at_s: 10, factor: 1 }
+
+- id: L-G15j
+  title: Slow database
+  why: A database gets slow long before it stops.
+  shown: hidden
+  kind: chaos
+  stage: fault
+  verdict: Not Fault Tolerant
+  # Why 5 x: what a failing disk or a long query next door does; the HLD judge's H-G15 uses the same.
+  defaults: { fault: slow, at_s: 10, factor: 5 }
+
+- id: L-G15k
+  title: Caches emptied at the peak
+  why: A restart or a deploy empties a cache, and everything behind it gets the misses at once.
+  shown: hidden
+  kind: chaos
+  stage: fault
+  verdict: Not Fault Tolerant
+  defaults: { fault: flush, at_s: 10, factor: 1 }
+
+- id: L-G15l
+  title: Queues catch up
+  why: After a burst the waiting work must be done in good time.
+  shown: visible
+  kind: backlog
+  stage: design
+  verdict: Doesn't Scale
+  # Why 3 x for 10 s: a campaign sent all at once. The time to empty is the problem's queue_drain_within_s, else 30 s.
+  defaults: { burst: 3, burst_s: 10, at_s: 10 }

@@ -1,6 +1,6 @@
 # link_server.py -- the server's handlers. Copies are set on the canvas.
 # Calibration design (correct): the SQL design of sql-unique-catch with a cache in front of the opens (cache-aside).
-# A cached answer lives at most 60 s and never past the link's expiry, as problem.yaml's cache rule asks.
+# A found link is cached for at most 1 day and never past its expiry; refusals are not cached (problem.yaml's cache rule).
 import json
 import re
 import secrets
@@ -8,12 +8,14 @@ import string
 from datetime import UTC, datetime, timedelta
 
 from katta import APIRouter, BaseModel, HTTPException, UniqueViolation, redis, sql
+from katta import ConnectionError, OperationalError
 
 router = APIRouter()
 db = sql("links_db")
 cache = redis("link_cache")
-# Why 60 s: problem.yaml says any cache may keep an answer for at most 60 seconds.
-CACHE_SECONDS = 60
+# Why 1 day: problem.yaml lets a found link be kept until it expires; a day keeps the links of today's SMS in the cache
+# and lets old campaigns go.
+CACHE_SECONDS = 24 * 60 * 60
 
 # Why the description's own patterns: the 400s must be given exactly when problem.yaml says.
 URL_RE = re.compile(r"^https?://[^/\s]+")
@@ -42,30 +44,45 @@ def iso(moment):
     return moment.isoformat().replace("+00:00", "Z")
 
 
+def cached(code):
+    """Why its own function: a cache that cannot be reached counts as a miss, so the database still answers."""
+    try:
+        return cache.get(code)
+    except ConnectionError:
+        return None
+
+
 @router.get("/links/{code}")
 def open_link(code: str):
     """Why: customers open a code (problem.yaml, GET /links/{code}); 200, 400, 404 or 410."""
     if not CODE_RE.match(code):
         fail(400, "invalid_code")
     now = datetime.now(UTC)
-    hit = cache.get(code)
+    hit = cached(code)
     if hit is not None:
         entry = json.loads(hit)
         # Why the expiry is checked on a hit too: an entry may outlive the link by up to its own time to live.
         if entry["expires_at"] is not None and datetime.fromisoformat(entry["expires_at"]) <= now:
             fail(410, "gone")
         return {"code": code, "url": entry["url"]}
-    row = db.execute("SELECT url, expires_at FROM links WHERE code = %s", (code,)).fetchone()
+    # Why 503: a database that cannot be reached is not the caller's mistake, and nothing may be reported as done.
+    try:
+        row = db.execute("SELECT url, expires_at FROM links WHERE code = %s", (code,)).fetchone()
+    except OperationalError:
+        fail(503, "unavailable")
     # Why a missing code is not cached: a not_found answer would hide a link created in the next 60 s for no gain.
     if row is None:
         fail(404, "not_found")
     url, expires_at = row
     if expires_at is not None and expires_at <= now:
         fail(410, "gone")
-    # Why the shorter of 60 s and the time left: the cache must never give the URL of a link that has expired.
+    # Why the shorter of 1 day and the time left: the cache must never give the URL of a link that has expired.
     ttl = CACHE_SECONDS if expires_at is None else min(CACHE_SECONDS, int((expires_at - now).total_seconds()) + 1)
-    cache.set(code, json.dumps({"url": url, "expires_at": None if expires_at is None else expires_at.isoformat()}),
-              ex=ttl)
+    try:
+        cache.set(code, json.dumps({"url": url, "expires_at": None if expires_at is None else expires_at.isoformat()}),
+                  ex=ttl)
+    except ConnectionError:
+        pass  # Why: the answer is from the database; the cache only saves the next lookup
     return {"code": code, "url": url}
 
 
@@ -81,9 +98,16 @@ def create_link(body: CreateLink):
         fail(400, "invalid_expiry")
     # Why whole seconds: the stored instant and the returned expires_at are then the same.
     expires = None if days is None else (datetime.now(UTC) + timedelta(days=days)).replace(microsecond=0)
-    code = claim_alias(body.alias, body.url, expires) if body.alias else insert_picked(body.url, expires)
+    # Why 503: a database that cannot be reached is not the caller's mistake, and nothing may be reported as done.
+    try:
+        code = claim_alias(body.alias, body.url, expires) if body.alias else insert_picked(body.url, expires)
+    except OperationalError:
+        fail(503, "unavailable")
     # Why delete: an alias taken again must not be answered from an entry of its old link.
-    cache.delete(code)
+    try:
+        cache.delete(code)
+    except ConnectionError:
+        pass  # Why: the link is stored; an old link's entry ends at that link's expiry anyway
     out = {"code": code, "url": body.url}
     if expires is not None:
         out["expires_at"] = iso(expires)

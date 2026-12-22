@@ -34,7 +34,7 @@ function worldSetup(built, latency, seed) {
 // suite: runner/suite.js; built: a buildDesign result that built and wired; runtime: the PythonRuntime; latency: the
 // capacity table; include: 'visible' (Run) or 'all' (Submit). Returns the LldResult of stages 3 and 4.
 function runSuite({ suite, built, runtime, latency, include = 'visible' }) {
-  const ctx = { runtime, setup: worldSetup(built, latency, suite.seed) }
+  const ctx = { runtime, model: suite.model, setup: { ...worldSetup(built, latency, suite.seed), limits: suite.limits } }
   const picked = suite.tests.filter(INCLUDE[include])
   const results = picked.map((test) => (test.skip ? testResult(test, { skip: test.skip }) : testResult(test, getKind(test.kind).run(ctx, test))))
   return {

@@ -1,18 +1,35 @@
 // Running one normalized test through the executor and finding its first failure (23 section 9, "A test run", steps
 // 3 to 6). Shared by every test kind: a kind adds rules about its rows, never another way to run them.
-const { firstFailure, checkInput } = require('./steps')
+const { firstFailure, checkInput, toleratedAnswer, eventOf } = require('./steps')
 const { getCheck } = require('../checks')
+const { resolveFaults } = require('../faults')
+const { LIMIT_VERDICTS } = require('../verdict/verdict')
 
 // The check of a test over one run, as a failure or null. Why the check after the steps: an invariant over responses
 // that already broke their own expectations would only repeat that failure in vaguer words.
-function checkFailure(test, results, bindings, schedule) {
+function checkFailure(ctx, test, results, bindings, schedule) {
   if (!test.check) return null
-  const verdict = getCheck(test.check.name).check(checkInput(test, results, bindings, schedule), test.check.params)
+  const verdict = getCheck(test.check.name).check(checkInput(test, results, bindings, schedule), test.check.params, ctx)
   if (verdict.pass) return null
   // Why the first reader error of the run: a crash behind a broken invariant is a Runtime Error (verdict/verdict.js)
   const traces = [...results.map((r) => r && r.trace), ...(schedule ? schedule.traces : [])]
   const crashed = traces.find((t) => t && t.error)
   return { check: test.check.name, reason: verdict.reason, ...(crashed ? { error: crashed.error } : {}) }
+}
+
+// L-G13 on every test: a request that passed a limit fails, even if its test would accept the answer.
+function limitFailure(traces) {
+  const over = traces.find((t) => t && t.error && LIMIT_VERDICTS[t.error.kind])
+  return over ? { step: null, reason: over.error.message, error: over.error, trace: over } : null
+}
+
+// The first failure of one run: its steps, then its check, then the limits.
+function judgeRun(ctx, test, results, bindings, stopped, schedule) {
+  const failure = firstFailure(test, results, bindings, stopped, schedule)
+    // Why no check after a tolerated fault answer: the check would judge an error response as if it were the real one,
+    // and after a write or a capture answered that way the values it needs may never have been made
+    || (toleratedAnswer(test, results) ? null : checkFailure(ctx, test, results, bindings, schedule))
+  return failure || limitFailure([...results.map((r) => r && r.trace), ...(schedule ? schedule.traces : [])])
 }
 
 // The traces one run shows (visible tests, 21 section 7.4). Why per step in order: the screen lists the requests of the
@@ -26,10 +43,9 @@ function tracesOf(results, schedule) {
   return out
 }
 
-// ctx: { runtime, setup: run_world's setup ({ seed, files, parts, latency, frontdoor }) }.
-// Returns { failure, traces } (tests/result.js turns it into a TestResult).
-function runTest(ctx, test) {
-  const out = ctx.runtime.runTest({ ...ctx.setup, steps: test.python })
+// One concrete test, one world. Why a fresh world each: what one run stored must not be seen by the next.
+function runOnce(ctx, test) {
+  const out = ctx.runtime.runTest({ ...ctx.setup, ...(test.race || {}), steps: resolveFaults(test.python, ctx.setup.parts) })
   if (!out.ok) {
     // Why possible at all: build and wiring passed for the same files, so this is a world that cannot be built for a
     // reason only the run sees; it is reported, never thrown, so the other tests still run.
@@ -37,7 +53,7 @@ function runTest(ctx, test) {
     return { failure: { step: null, reason: `the design could not run: ${v.message || out.error}`, error: { kind: 'BuildFailed', message: v.message || out.error } }, traces: [] }
   }
   if (test.atOnceIndex === null) {
-    const failure = firstFailure(test, out.steps, out.bindings, out.stopped, null) || checkFailure(test, out.steps, out.bindings, null)
+    const failure = judgeRun(ctx, test, out.steps, out.bindings, out.stopped, null)
     return { failure, traces: tracesOf(out.steps, null) }
   }
   const pre = out.steps.slice(0, test.atOnceIndex)
@@ -48,17 +64,38 @@ function runTest(ctx, test) {
     // (race_memory.py) or the input was wrong, which the loader already refuses
     return { failure: { step: test.atOnceIndex, reason: race.error || 'the race could not run', error: { kind: 'RaceRefused', message: race.error } }, traces: tracesOf(pre, null) }
   }
-  // Why a diverged schedule is not judged: its answer is made up by the replay (race.py); the behaviour model decides
-  // it in L9 (23 section 5, "For L9"). Decided by Claude, owner to confirm.
+  const resultsOf = (schedule) => [...pre, { at_once: true }, ...(schedule.after || [])]
+  // Why a diverged schedule is judged by the behaviour model alone: its answer is made up by the replay (race.py), so
+  // the test's own expectations do not hold for it (23 section 5, "For L9"). Without the model (Run in the browser) it
+  // is not judged. Decided by Claude, owner to confirm.
   const judged = race.schedules.filter((s) => !s.diverged)
   for (const schedule of judged) {
-    const results = [...pre, { at_once: true }, ...(schedule.after || [])]
-    const bindings = schedule.after_bindings || out.bindings
-    const failure = firstFailure(test, results, bindings, schedule.after_stopped, schedule) || checkFailure(test, results, bindings, schedule)
+    const results = resultsOf(schedule)
+    // Why L-G10's model check is not repeated here: all its schedules go to the model in one call below
+    const own = test.check && test.check.name === 'matches_model' ? { ...test, check: null } : test
+    const failure = judgeRun(ctx, own, results, schedule.after_bindings || out.bindings, schedule.after_stopped, schedule)
     if (failure) return { failure: { ...failure, schedule: schedule.label }, traces: tracesOf(results, schedule) }
   }
+  const byModel = getCheck('matches_model').judgeSchedules(ctx, test, pre.filter((r) => r.trace).map((r) => eventOf(r.request, r.trace)), race.schedules)
+  if (byModel) return { failure: { ...byModel.failure, schedule: byModel.schedule.label }, traces: tracesOf(resultsOf(byModel.schedule), byModel.schedule) }
   const first = judged[0]
-  return { failure: null, traces: first ? tracesOf([...pre, { at_once: true }, ...(first.after || [])], first) : tracesOf(pre, null) }
+  return { failure: null, traces: first ? tracesOf(resultsOf(first), first) : tracesOf(pre, null) }
+}
+
+// ctx: { runtime, model (model.py's text, server only), setup: run_world's setup ({ seed, files, parts, ... }) }.
+// Returns { failure, traces } or { skip } (tests/result.js turns it into a TestResult). A row with `runs` (a generic
+// test, tests/generic.js) runs them in order and stops at the first failure.
+function runTest(ctx, test) {
+  // Why a skip and not a pass: a design without the part was not tried against this test
+  if (test.needs && !ctx.setup.parts.some((p) => test.needs.kinds.includes(p.kind))) return { skip: `your design has no ${test.needs.what}` }
+  if (!test.runs) return runOnce(ctx, test)
+  let shown = []
+  for (const run of test.runs) {
+    const out = runOnce(ctx, run)
+    if (out.failure) return { failure: { ...out.failure, ...(run.source ? { source: run.source } : {}) }, traces: out.traces }
+    if (!shown.length) shown = out.traces
+  }
+  return { failure: null, traces: shown }
 }
 
 module.exports = { runTest }

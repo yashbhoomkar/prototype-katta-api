@@ -222,7 +222,26 @@ class CachePart(Part, Failable, Stateful):
         if self.maxmemory:
             self._make_room(is_write)
         self._stats["commands"] += 1
-        return handler(*args, **request.kwargs)
+        if not ctx.meter:
+            return handler(*args, **request.kwargs)
+        hits, misses = self._stats["keyspace_hits"], self._stats["keyspace_misses"]
+        reply = handler(*args, **request.kwargs)
+        ctx.cache = self._facts(args, is_write, self._stats["keyspace_hits"] - hits, self._stats["keyspace_misses"] - misses)
+        return reply
+
+    def _facts(self, args, is_write, hits, misses):
+        """What the hit-ratio model needs from one command (meter/hitRatio.js): was it a read and a hit, did it store
+        an entry, and that entry's size and time to live. Why from the part: only it knows its memory model."""
+        entry = self._data.get(args[0]) if args and isinstance(args[0], str) else None
+        # Why the keys: the meter counts a write as a fill only for the key its request missed on (MGET sends a list)
+        keys = [] if not args else list(args[0]) if isinstance(args[0], (list, tuple)) else [args[0]]
+        # Why an entry is needed: a write that stored nothing (SET NX on a live key, a time already past) fills nothing
+        return {"read": hits + misses > 0, "hit": hits > 0 and misses == 0, "fill": is_write and entry is not None,
+                "keys": keys,
+                "entry_bytes": None if entry is None else entry.size,
+                "ttl_ms": None if entry is None or entry.expire_at is None else entry.expire_at - self._now,
+                # Why node memory applies too: maxmemory 0 means "all the node has"
+                "node_bound": True, "max_bytes": self.maxmemory or None, "policy": self.policy_name}
 
     # Why a ratio only when something was looked up: 0/0 is 'unknown', not a hit ratio of zero.
     def stats(self):

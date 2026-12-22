@@ -1,0 +1,2 @@
+Wrong: a cached link lives 1 second, and a miss reads it with two queries.
+Must fail: rush hour (L-G15c): nearly every open reaches the database.

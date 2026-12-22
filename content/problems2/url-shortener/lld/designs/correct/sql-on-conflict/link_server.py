@@ -5,6 +5,7 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from katta import APIRouter, BaseModel, HTTPException, sql
+from katta import OperationalError
 
 router = APIRouter()
 db = sql("links_db")
@@ -46,8 +47,12 @@ def open_link(code: str):
     if not CODE_RE.match(code):
         fail(400, "invalid_code")
     # Why the expiry is decided in SQL: the database's now() and the stored instant are compared in one place.
-    row = db.execute(
-        "SELECT url, expires_at IS NOT NULL AND expires_at <= now() FROM links WHERE code = %s", (code,)).fetchone()
+    # Why 503: a database that cannot be reached is not the caller's mistake, and nothing may be reported as done.
+    try:
+        row = db.execute(
+            "SELECT url, expires_at IS NOT NULL AND expires_at <= now() FROM links WHERE code = %s", (code,)).fetchone()
+    except OperationalError:
+        fail(503, "unavailable")
     if row is None:
         fail(404, "not_found")
     if row[1]:
@@ -66,7 +71,11 @@ def create_link(body: CreateLink):
     if days is not None and not 1 <= days <= 365:
         fail(400, "invalid_expiry")
     expires = None if days is None else (datetime.now(UTC) + timedelta(days=days)).replace(microsecond=0)
-    code = take_alias(body.alias, body.url, expires) if body.alias else take_next_code(body.url, expires)
+    # Why 503: a database that cannot be reached is not the caller's mistake, and nothing may be reported as done.
+    try:
+        code = take_alias(body.alias, body.url, expires) if body.alias else take_next_code(body.url, expires)
+    except OperationalError:
+        fail(503, "unavailable")
     out = {"code": code, "url": body.url}
     if expires is not None:
         out["expires_at"] = expires.isoformat().replace("+00:00", "Z")

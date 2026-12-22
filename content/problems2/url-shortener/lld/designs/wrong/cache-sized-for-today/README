@@ -1,0 +1,2 @@
+Wrong: the cache has just enough memory for today's much-read links, and a miss reads the database six times.
+Must fail: data growth (L-G15f): with 3 years of links most opens miss.

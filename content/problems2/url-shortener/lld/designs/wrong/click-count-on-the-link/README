@@ -1,0 +1,2 @@
+Wrong: every open adds one to a counter on the link's own row.
+Must fail: one much-read key (L-G15e): one row takes more changes than it can.

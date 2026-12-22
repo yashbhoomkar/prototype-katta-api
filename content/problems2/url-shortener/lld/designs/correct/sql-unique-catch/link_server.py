@@ -7,6 +7,7 @@ import string
 from datetime import UTC, datetime, timedelta
 
 from katta import APIRouter, BaseModel, HTTPException, UniqueViolation, sql
+from katta import OperationalError
 
 router = APIRouter()
 db = sql("links_db")
@@ -43,7 +44,11 @@ def open_link(code: str):
     """Why: customers open a code (problem.yaml, GET /links/{code}); 200, 400, 404 or 410."""
     if not CODE_RE.match(code):
         fail(400, "invalid_code")
-    row = db.execute("SELECT url, expires_at FROM links WHERE code = %s", (code,)).fetchone()
+    # Why 503: a database that cannot be reached is not the caller's mistake, and nothing may be reported as done.
+    try:
+        row = db.execute("SELECT url, expires_at FROM links WHERE code = %s", (code,)).fetchone()
+    except OperationalError:
+        fail(503, "unavailable")
     if row is None:
         fail(404, "not_found")
     url, expires_at = row
@@ -65,7 +70,11 @@ def create_link(body: CreateLink):
         fail(400, "invalid_expiry")
     # Why whole seconds: the stored instant and the returned expires_at are then the same.
     expires = None if days is None else (datetime.now(UTC) + timedelta(days=days)).replace(microsecond=0)
-    code = claim_alias(body.alias, body.url, expires) if body.alias else insert_picked(body.url, expires)
+    # Why 503: a database that cannot be reached is not the caller's mistake, and nothing may be reported as done.
+    try:
+        code = claim_alias(body.alias, body.url, expires) if body.alias else insert_picked(body.url, expires)
+    except OperationalError:
+        fail(503, "unavailable")
     out = {"code": code, "url": body.url}
     if expires is not None:
         out["expires_at"] = iso(expires)
