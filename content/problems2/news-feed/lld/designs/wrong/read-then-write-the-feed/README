@@ -1,0 +1,1 @@
+Wrong: a post reads the feed, adds itself and writes the feed back without looking whether it changed, so of two posts at once one is lost. Must fail L-S-nf-07 and L-G10.

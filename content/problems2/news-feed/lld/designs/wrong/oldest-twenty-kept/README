@@ -1,0 +1,1 @@
+Wrong: the query takes the first 20 posts, not the last 20. Must fail L-S-nf-04: a full feed never changes.

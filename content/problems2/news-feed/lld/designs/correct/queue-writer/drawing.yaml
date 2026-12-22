@@ -1,0 +1,10 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why 3 x 56 copies and 20 partitions: the HLD judge's own calibrated sizes, so one drawing passes both judges.
+# Why 64 writers: each takes one message at a time, about 26 ms (queue calls and one write), and rush hour is 2,400
+# posts a second.
+lb: { nodes: 4 }
+api_a: { copies: 56 }
+api_b: { copies: 56 }
+api_c: { copies: 56 }
+feeds_table: { shards: 20 }
+post_writer: { copies: 64 }

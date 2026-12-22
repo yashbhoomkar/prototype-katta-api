@@ -1,0 +1,6 @@
+# post_jobs.yaml -- the queue of posts that are not yet in their feed.
+queues:
+  post_jobs:
+    # Why 10 s: a write takes milliseconds, so a message seen again means its worker died, and 10 s plus the second try
+    # is still inside the 30 s a post may take to show.
+    visibility_timeout_seconds: 10

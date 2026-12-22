@@ -1,0 +1,1 @@
+Wrong: each feed is a list in the cache and nowhere else. Must fail L-G05 and L-G09 (an emptied or dead cache loses it) and L-G15f (the feeds outgrow its memory).

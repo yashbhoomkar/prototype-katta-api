@@ -1,0 +1,1 @@
+Wrong: an open answered from the cache leaves user_id out, so a retry answers differently. Must fail L-G06.
