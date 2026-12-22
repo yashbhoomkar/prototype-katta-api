@@ -12,7 +12,7 @@ The file is `<name>.yaml` (24 section 15.5):
       timeout_seconds: 30
       rules:
         - match: { method: GET, path: "/links/*" }
-          forward_to: link_server
+          forward_to: link_server          # or a list of servers, which take the requests in turn
       target_groups:
         link_server: { algorithm: round_robin, health_check: {...}, stickiness: {...}, slow_start_seconds: 0 }
 """
@@ -38,7 +38,7 @@ _FULL_WEIGHT = 1000
 class Rule:
     """One precompiled rule. Why precompiled: matching runs per request; the file is read once (owner rule)."""
 
-    __slots__ = ("index", "methods", "paths", "action", "arg", "line")
+    __slots__ = ("index", "methods", "paths", "action", "arg", "line", "turn")
 
     # Why the line: the trace names the rule that matched by its line in the reader's file.
     def __init__(self, index, methods, paths, action, arg, line):
@@ -48,6 +48,7 @@ class Rule:
         self.action = action     # "forward" | "fixed" | "redirect"
         self.arg = arg
         self.line = line
+        self.turn = 0            # which of a forward's groups is next
 
     # Why: both conditions must hold, as ALB ANDs a rule's conditions [S195]
     def matches(self, req):
@@ -122,6 +123,20 @@ def _paths(cfg):
     return tuple(compile_glob(p) for p in values)
 
 
+def _targets(rule, groups):
+    """The target groups of a forward, as a tuple. Why a list too: ALB forwards one rule to several target groups; with
+    no weights here they get equal shares, so servers drawn once per zone can all take the same requests."""
+    given = rule.get("forward_to")
+    names = tuple(given) if isinstance(given, list) else (rule.text("forward_to"),)
+    # Why refused: an empty list sends nowhere, and a name twice would be a hidden weight
+    if not names or not all(isinstance(n, str) and n for n in names) or len(set(names)) != len(names):
+        raise rule.error("forward_to must be a server or a list of different servers", "forward_to")
+    for name in names:
+        if name not in groups:
+            raise rule.error(f"forward_to {name!r} has no target group; add it under target_groups", "forward_to")
+    return names
+
+
 def parse_lb(config, lines, groups_check):
     """(timeout_ms, rules, groups) from the file. `groups_check(name, line_path)` refuses a group with no arrow."""
     top = Cfg(config, lines, (), "the load balancer file", {"load_balancer"})
@@ -160,10 +175,7 @@ def parse_lb(config, lines, groups_check):
             raise r.error("give exactly one action: forward_to, fixed_response or redirect")
         kind = actions[0]
         if kind == "forward_to":
-            target = r.text("forward_to")
-            if target not in groups:
-                raise r.error(f"forward_to {target!r} has no target group; add it under target_groups", "forward_to")
-            rules.append(Rule(i, methods, paths, "forward", target, r.line()))
+            rules.append(Rule(i, methods, paths, "forward", _targets(r, groups), r.line()))
         elif kind == "fixed_response":
             f = r.sub("fixed_response", f"rule {i + 1} fixed_response", {"status", "body", "content_type"})
             status = f.int("status", None, 200, 599)
@@ -239,7 +251,28 @@ class LoadBalancerPart(HttpPart):
             status, loc = rule.arg
             q = req.url.partition("?")[2]
             return Response(None, status, {"location": loc.replace("#{path}", req.path).replace("#{query}", q)})
-        return self._forward_to(self._groups[rule.arg], req, ctx)
+        return self._forward_to(self._group_of(rule, req, ctx), req, ctx)
+
+    def _group_of(self, rule, req, ctx):
+        """The next of the rule's target groups, in turn, that has a healthy copy (the one a sticky cookie names first,
+        as ALB keeps a user on one group). Why skip a group with none: the balancer sends to those that can answer."""
+        names = rule.arg
+        if len(names) == 1:
+            return self._groups[names[0]]
+        now = self._clock.now_ms
+        for name in names:
+            g = self._groups[name]
+            if g.sticky and g.checks is not None and self._sticky_copy(g, req, g.checks.targets, now) is not None:
+                return g
+        # Why the pin: a racing request's replay must meet the same server, and so its memory (race.py)
+        first = rule.turn if ctx.pin is None else ctx.pin
+        for step in range(len(names)):
+            turn = (first + step) % len(names)
+            g = self._groups[names[turn]]
+            if g.checks is not None and any(t.healthy for t in g.checks.targets.values()):
+                rule.turn = (turn + 1) % len(names)
+                return g
+        return self._groups[names[0]]   # none can answer: _forward_to says 503
 
     # Why: every status the balancer itself makes is counted and marked in the trace
     def _lb_error(self, status, code, ctx):

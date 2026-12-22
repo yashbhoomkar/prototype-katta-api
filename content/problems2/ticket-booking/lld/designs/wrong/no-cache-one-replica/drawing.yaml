@@ -1,0 +1,5 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas.
+# Why sized: its mistake is found by the design re-test (L-G15), which needs a sized drawing.
+lb: { nodes: 3 }
+booking_server: { copies: 16 }
+bookings_db: { replicas: 1 }

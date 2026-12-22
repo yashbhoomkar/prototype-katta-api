@@ -59,20 +59,61 @@ class CodeLoader:
         self.part = part
         self.file = file
         self.module = module
+        # Why: the copies that started with the first but have not imported yet, and the clock they started at (start)
+        self._waiting = set()
+        self._started_at = None
 
     # Why public: a worker's handler opens its own hop in the world's current trace (attach_worker)
     @property
     def world(self):
         return self._world
 
+    def start(self, holders):
+        """Start every copy (processes start before traffic); return the first one's instance.
+
+        Why the others wait for their first request when the first import left the clock and the random streams as they
+        were: it called no part and drew nothing, so theirs would do the same, and 64 copies importing in every test's
+        world, and every race schedule's, took most of the time of judging such a design.
+        """
+        world = self._world
+        before = (world.time_state(), world.rand.state())
+        first = self.instance(holders[0])
+        if (world.time_state(), world.rand.state()) == before:
+            self._started_at = before[0]
+            self._waiting = {(h.index, h.generation) for h in holders[1:]}
+        else:
+            for holder in holders[1:]:
+                self.instance(holder)
+        return first
+
     def instance(self, holder):
         """The module instance of a copy (`holder` has `memory`, `generation`, `index`), imported on first use."""
         got = holder.memory.get(INSTANCE_KEY)
         if got is None or got.generation != holder.generation:
-            table, module = self._world.load_reader_module(self.module, (self.part, holder.index), holder)
-            _resolve_models(table)
-            got = ModuleInstance(holder.generation, table, module)
-            holder.memory[INSTANCE_KEY] = got
+            if (holder.index, holder.generation) not in self._waiting:
+                return self._import(holder)
+            # Why the clock put back for the import: the copy started with the others, and a module-level
+            # `time.time()` must read what theirs read
+            self._waiting.discard((holder.index, holder.generation))
+            now = self._world.time_state()
+            self._world.restore_time(self._started_at)
+            # Why the race runner is not told: it would note the clock as it reads during this import, and replay the
+            # request from that time
+            sandbox = self._world.sandbox
+            told, sandbox.on_loaded = sandbox.on_loaded, None
+            try:
+                return self._import(holder)
+            finally:
+                self._world.restore_time(now)
+                sandbox.on_loaded = told
+        return got
+
+    # Why apart: a copy starting late and one starting now import the same way
+    def _import(self, holder):
+        table, module = self._world.load_reader_module(self.module, (self.part, holder.index), holder)
+        _resolve_models(table)
+        got = ModuleInstance(holder.generation, table, module)
+        holder.memory[INSTANCE_KEY] = got
         return got
 
     def run(self, instance, holder, thunk, passthrough=()):
@@ -333,10 +374,7 @@ def _binder_for(module, file, index):
 
 def attach_server(world, part, loader, holders):
     """Import the file for every copy (processes start before traffic), then register the routes of the first."""
-    first = None
-    for holder in holders:
-        inst = loader.instance(holder)
-        first = first or inst
+    first = loader.start(holders)
     router = find_router(first.module, loader.file)
     if router is None:
         return
@@ -381,9 +419,8 @@ def attach_function(part, loader):
 
 
 def attach_worker(part, loader, holders):
-    """`set_handler(fn)`: every copy imports the file at start; fn calls the reader's `on_message(msg)` in it."""
-    for holder in holders:
-        loader.instance(holder)
+    """`set_handler(fn)`: every copy starts with the file; fn calls the reader's `on_message(msg)` in it."""
+    loader.start(holders)
 
     # Why: worker.py's contract, fn(msg, copy). Why a hop of its own (L6 part 2): the worker's loop calls the reader
     # directly, so without it a delivery's trace would show the receive and the delete but not which copy ran the

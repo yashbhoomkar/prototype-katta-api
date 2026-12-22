@@ -5,7 +5,9 @@
 # The old statement had no HTTP paths, so the three paths are new. Claude's choice, owner to confirm.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+# Why 2: the page now says what the LLD tests rely on: seat order, what an id may hold, more than one seat per fan, no
+# seat list to load, and that a booking never ends.
+version: 2
 slug: ticket-booking
 title: Design a ticket booking service
 # Why medium: the old statement's level.
@@ -53,7 +55,8 @@ endpoints:
           show_id: { type: string, description: The show that was asked for }
           booked:
             type: list
-            description: "The seats that are sold, in seat order; every seat not listed is free"
+            # Why "as text": "seat order" alone could also mean A2 before A10, and a test reads the order.
+            description: "The seats that are sold, each once, sorted by seat_id as text (A10 comes before A2); every seat not listed is free"
             items: { type: string }
     # Why none: a show nobody has booked is an empty list, not an error (old statement).
     errors: []
@@ -92,7 +95,8 @@ endpoints:
       body:
         type: object
         fields:
-          booking_id: { type: string, description: The id of this booking; no two bookings ever share one }
+          # Why the characters: the id is opened at /bookings/{booking_id}, and these end or split a path segment.
+          booking_id: { type: string, description: "The id of this booking; no two bookings ever share one, and it has no /, ? or #" }
           show_id: { type: string, description: The show }
           seat_id: { type: string, description: The seat }
           fan_id: { type: string, description: The fan }
@@ -111,6 +115,12 @@ endpoints:
       - A seat is never sold twice, even when the fan's seat map is a second old.
       - A fan who asks again for the seat they already hold (their answer was lost) gets the same booking.
       - A confirmed booking is never lost, even if one machine or one whole zone is lost, or a copy kept for speed is emptied.
+      # Why: no endpoint makes shows or seats, so a design cannot wait for a seat list to be loaded.
+      - There is no list of shows or seats to load; any seat_id of any show is free until someone books it.
+      # Why: "holds" in seat_taken is not a short hold; a test books a seat, waits days and expects it still taken.
+      - A booking never ends on its own and there is no cancel.
+      # Why: nothing limits a fan, and a test books two seats for one fan.
+      - A fan may book more than one seat, each with its own booking.
     work_per_request:
       - Give the seat to this fan only if it is free, and keep the booking.
 

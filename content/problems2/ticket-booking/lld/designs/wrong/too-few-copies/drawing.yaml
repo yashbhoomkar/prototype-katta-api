@@ -1,0 +1,7 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas.
+# Why sized: its mistake is found by the design re-test (L-G15), which needs a sized drawing.
+# Why 5 copies: 5,000 requests a second, above the peak of 3,067 and far below 10 am.
+lb: { nodes: 3 }
+booking_server: { copies: 5 }
+seat_cache: { nodes: 3, replicas: 1 }
+bookings_db: { replicas: 2 }

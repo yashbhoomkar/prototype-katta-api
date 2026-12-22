@@ -1,0 +1,1 @@
+Wrong: a create whose database write failed still answers 200. Must fail L-G08: the paste is lost.

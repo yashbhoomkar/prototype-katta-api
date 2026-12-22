@@ -1,0 +1,5 @@
+# paste_jobs.yaml -- the queue of views to count.
+queues:
+  paste_jobs:
+    # Why 30 s: a move takes milliseconds, so a message is only seen again if its worker died.
+    visibility_timeout_seconds: 30

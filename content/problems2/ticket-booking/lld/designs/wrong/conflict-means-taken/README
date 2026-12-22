@@ -1,0 +1,1 @@
+Wrong: the seat is read first, and a clash on insert is taken to be another fan. Must fail L-S-tb-08: a double press gets 409 for the fan's own seat.

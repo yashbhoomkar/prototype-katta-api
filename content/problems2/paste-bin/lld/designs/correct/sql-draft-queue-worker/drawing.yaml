@@ -1,0 +1,10 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why 36 copies and 3 balancer nodes: the HLD judge's own calibrated sizes for a CDN design, so one drawing passes both
+# judges. Why a cache replica and 2 database replicas: losing one node or a zone leaves the service up. Why 4 writers: rush
+# hour is 135 creates a second and one copy does about 40 (20 ms of queue calls and one write each).
+cdn: { copies: 2 }
+lb: { nodes: 3 }
+paste_server: { copies: 36 }
+paste_cache: { nodes: 3, replicas: 1 }
+pastes_db: { replicas: 2 }
+paste_writer: { copies: 4 }

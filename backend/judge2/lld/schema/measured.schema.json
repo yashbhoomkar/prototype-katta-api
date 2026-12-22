@@ -127,7 +127,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["calls", "after"],
-      "properties": { "calls": { "$ref": "#/$defs/rows" }, "after": { "$ref": "#/$defs/rows" } }
+      "properties": {
+        "calls": { "$ref": "#/$defs/rows" },
+        "after": { "$ref": "#/$defs/rows" },
+        "cache": { "description": "Set when the requests of this side read a further cache: the same shape again.", "$ref": "#/$defs/cache" }
+      }
+    },
+    "cache": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "hitRatio", "hit", "miss"],
+      "properties": { "part": { "type": "string" }, "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 }, "hit": { "$ref": "#/$defs/side" }, "miss": { "$ref": "#/$defs/side" } }
     }
   }
 }

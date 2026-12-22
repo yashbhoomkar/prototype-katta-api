@@ -1,0 +1,1 @@
+Wrong: each server copy numbers its own pastes, so two copies give the same id and one paste overwrites the other. Must fail L-S-pb-08.

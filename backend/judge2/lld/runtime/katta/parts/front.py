@@ -365,9 +365,9 @@ class HealthChecks:
     def catch_up(self, now_ms, check):
         """Run every round due at or before `now_ms`; `check(key, at_ms)` says whether one target passed.
 
-        Why it may stop early: between two ticks nothing changes a target, so once the results have repeated for
-        longer than either threshold, the remaining rounds would repeat them again; the clock jumps to the next due
-        round instead of probing thousands of times after a long `advance`.
+        Why it may stop early: between two ticks nothing changes a target, so once the results agree with each target's
+        state, or have repeated for longer than either threshold, the remaining rounds would repeat them again; the clock
+        jumps to the next due round instead of probing thousands of times after a long `advance`.
         """
         if self.next_ms > now_ms:
             return
@@ -376,13 +376,20 @@ class HealthChecks:
         while self.next_ms <= now_ms:
             at = self.next_ms
             changed = False
+            pending = False
             for key, state in self.targets.items():
                 self.probes += 1
-                if state.record(bool(check(key, at)), at, self.healthy_after, self.unhealthy_after):
+                ok = bool(check(key, at))
+                if state.record(ok, at, self.healthy_after, self.unhealthy_after):
                     changed = True
+                # Why: a result against the target's state is a streak that may still flip it
+                pending = pending or ok != state.healthy
             self.next_ms += self.interval_ms
             rounds += 1
-            if rounds > settle and not changed and self.next_ms <= now_ms:
+            # Why one round is enough when every result agrees with its target's state: the next would only repeat it,
+            # and a stream's idle readers make a test of several days tick thousands of times, each with 3 rounds of up
+            # to 64 copies
+            if not changed and (rounds > settle or not pending) and self.next_ms <= now_ms:
                 skipped = (now_ms - self.next_ms) // self.interval_ms + 1
                 self.next_ms += skipped * self.interval_ms
                 break

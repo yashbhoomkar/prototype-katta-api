@@ -1,0 +1,73 @@
+# The LLD judge's own settings for ticket booking (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-tb-NN); the checker refuses an id with any other prefix.
+short: tb
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a map miss, a map hit, a booking,
+  # a lookup), so a few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 100 first: a map read and a lookup must find real bookings.
+  warm_records: 100
+  record:
+    send: POST /shows/{show_id}/bookings
+    # Why {n}: every sample booking takes a seat no other request has, so none of them is refused.
+    body: { seat_id: "seat-{n}", fan_id: "fan-{n}" }
+    # Why show_id too: the map and booking paths need a show, and the create's answer gives it back.
+    keep: [booking_id, show_id]
+  endpoints:
+    "GET /shows/{show_id}/seats": [{}]
+    "POST /shows/{show_id}/bookings":
+      - body: { seat_id: "seat-{n}", fan_id: "fan-{n}" }
+    "GET /bookings/{booking_id}": [{}]
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences mix bookings, maps and lookups over few seats and fans, so seats
+    # are often taken, and 20 seeds stay within the Submit time budget (23 section 12).
+    # Why these clock moves: 1 s is inside the 2 s a map may be old, 3 s is past it, and 2 d is past any short hold.
+    L-G11:
+      reason: A map may be 2 seconds old and a booking never ends, so the sequences must move the clock past both.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["1s", "3s", "2d"]
+  skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/created-201]
+    L-G02: [wrong/other-error-code]
+    L-G03: [wrong/bookings-in-memory]
+    L-G04: [wrong/bookings-in-memory]
+    L-G05: [wrong/bookings-only-in-cache]
+    L-G06: [wrong/retry-refused]
+    L-G07: [wrong/worker-adds-seat-twice]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/check-then-insert]
+    L-G11: [wrong/booking-id-per-copy]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/map-walks-every-seat]
+    L-G14: [wrong/no-index-on-show]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    L-G15a: [wrong/map-reads-seat-by-seat]
+    L-G15b: [wrong/booking-waits-for-receipt]
+    L-G15c: [wrong/too-few-copies]
+    L-G15d: [wrong/too-few-copies]
+    L-G15e: [wrong/view-count-on-the-show]
+    L-G15f: [wrong/every-map-kept]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/no-cache-one-replica]
+    L-G15k: [wrong/view-log-too-slow]
+    L-G15l: [wrong/view-log-too-slow]

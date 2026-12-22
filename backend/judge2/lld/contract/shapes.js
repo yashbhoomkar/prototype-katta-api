@@ -35,16 +35,17 @@ const literal = (v) => { const s = encodeURIComponent(String(v)); return s.start
 // Why by the success status: an example with an error response is an error case (L-G02), not the shape of success
 const successExamples = (ep) => (ep.examples || []).filter((ex) => mapOf(ex.response).status === mapOf(ep.response).status)
 
-// The endpoint whose success response names `param`, with no path parameters of its own, and a success example.
-// Why no path parameters: its own example then needs nothing stored, so one step makes the value (no chains).
+// The endpoint whose success response names `param`, and a success example of it.
+// Why one without path parameters first: its own example then needs nothing stored, so one step makes the value. Else a
+// create under another thing (POST /shows/{show_id}/bookings makes a booking_id) is sent with its example's own path
+// values; never a GET, which needs its thing stored first, and never one that needs `param` itself.
 function producerFor(ep, param, endpoints) {
-  for (const other of endpoints) {
-    if (other === ep || pathParams(other).length) continue
-    const fields = mapOf(mapOf(mapOf(other.response).body).fields)
-    const ex = successExamples(other)[0]
-    if (fields[param] && ex) return { ep: other, ex }
-  }
-  return null
+  const made = endpoints
+    .filter((other) => other !== ep && mapOf(mapOf(mapOf(other.response).body).fields)[param])
+    .map((other) => ({ ep: other, ex: successExamples(other)[0] }))
+    .filter((p) => p.ex)
+  return made.find((p) => !pathParams(p.ep).length) ||
+    made.find((p) => p.ep.method !== 'GET' && !pathParams(p.ep).includes(param) && pathParams(p.ep).every((q) => mapOf(mapOf(p.ex.request).path)[q] !== undefined)) || null
 }
 
 // The set-up steps and the send of one example's request. `values` overrides path values (a broken parameter).
@@ -62,7 +63,9 @@ function requestOf(ep, ex, endpoints, values = {}) {
       let step = byProducer.get(producer.ep)
       if (!step) {
         const preq = mapOf(producer.ex.request)
-        step = { send: key(producer.ep), expect: { status: producer.ep.response.status, body: {} } }
+        const own = mapOf(preq.path)
+        const to = pathParams(producer.ep).reduce((at, q) => at.replace(`{${q}}`, literal(own[q])), producer.ep.path)
+        step = { send: `${producer.ep.method} ${to}`, expect: { status: producer.ep.response.status, body: {} } }
         if (preq.body !== undefined) step.body = preq.body
         if (preq.query !== undefined) step.query = preq.query
         byProducer.set(producer.ep, step)

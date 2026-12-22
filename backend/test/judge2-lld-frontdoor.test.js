@@ -436,8 +436,9 @@ for _ in range(3):
 [w.part_errors, start, len(w.reader_table_modules()), codes]
 `)
   assert.deepStrictEqual(out[0], [])
-  // Why 2: the server's two copies; the function has no environment yet (its build import was thrown away)
-  assert.deepStrictEqual([out[1], out[2]], [2, 2])
+  // Why 1 then 2: the server's second copy imports on its first request (handlers.py CodeLoader.start), the first at
+  // start; the function has no environment yet (its build import was thrown away)
+  assert.deepStrictEqual([out[1], out[2]], [1, 2])
   assert.deepStrictEqual(out[3], [200, 200, 200, 200, 200, 200])
 })
 

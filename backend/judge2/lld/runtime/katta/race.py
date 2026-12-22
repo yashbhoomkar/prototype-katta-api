@@ -441,8 +441,7 @@ def _advance(world, run, target, order):
     live_time, live_rand = world.time_state(), world.rand.state()
     sandbox = world.sandbox
     memory = _memory_step(world, lambda: MemorySnapshot(sandbox, exclude=world.rand.stream_objects(),
-                                                         guard=sandbox.run_guarded,
-                                                         extra_modules=world.reader_table_modules()))
+                                                         guard=sandbox.run_guarded))
     first = not run.started
     if first:
         run.started = True
@@ -459,6 +458,16 @@ def _advance(world, run, target, order):
         memory.add_loaded()
         attempt.after_import()
     sandbox.on_loaded = loaded
+
+    # Why saved as each copy is entered and not all at the start: a request runs on one copy or two, and walking all 64
+    # before every attempt took most of a race test. The hook is put back because the save refuses part calls meanwhile.
+    def entering(table):
+        hook = world.race_hook
+        try:
+            _memory_step(world, lambda: memory.add_table(table.values()))
+        finally:
+            world.race_hook = hook
+    world.on_table = entering
     trace = None
     try:
         spec = run.spec
@@ -473,6 +482,7 @@ def _advance(world, run, target, order):
         pass  # the attempt's own flag says which signal it was; see below
     finally:
         world.race_hook = None
+        world.on_table = None
         world.copy_pin = None
         sandbox.on_loaded = None
         if not attempt.went_live:

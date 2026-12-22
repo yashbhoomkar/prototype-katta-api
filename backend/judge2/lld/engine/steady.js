@@ -4,7 +4,7 @@
 'use strict'
 
 const { stateAt } = require('./state')
-const { endpointsAt, consumersOf } = require('./demand')
+const { endpointsAt, spread, consumersOf } = require('./demand')
 const { waitP99 } = require('./latency')
 
 const poolKey = (part, pool) => `${part} ${pool}`
@@ -115,7 +115,8 @@ const busyOf = (demand, capacity) => (capacity > 0 ? demand / capacity : demand 
 // One endpoint's p99 in ms; `over` names the first part on its path that is past 100 %.
 function p99Of(design, state, pools, e) {
   let sum = 0
-  let waits = 0
+  // Why the longest per spread set: a request meets one of the servers a balancer spreads over, never each in turn
+  const waits = new Map()
   let tail = 0
   let over = null
   const queued = new Set()
@@ -135,9 +136,10 @@ function p99Of(design, state, pools, e) {
     // Why no queue for a managed kind: the provider adds capacity behind it up to its limit
     if (part.model.regional) continue
     const servers = pool.capacity / (rateOf(part, kind) / slow)
-    waits += waitP99({ demand: pool.live + pool.later, servers, perServer: rateOf(part, kind) / slow })
+    const queue = design.spreadOf.get(row.part) ?? key
+    waits.set(queue, Math.max(waits.get(queue) || 0, waitP99({ demand: pool.live + pool.later, servers, perServer: rateOf(part, kind) / slow })))
   }
-  return { typical: sum, p99: sum + waits + tail, over }
+  return { typical: sum, p99: [...waits.values()].reduce((a, b) => a + b, sum) + tail, over }
 }
 
 // { multiplier, keys?, events?, t?, replace?, hotShare? } -> { pools, endpoints, errorRate, consumers, state }
@@ -150,7 +152,7 @@ function evaluate(design, costs, goals, { multiplier = 1, keys, events = [], t =
     if (!part) continue
     caches[c.part] = { lost: s.groups.filter((g) => !g.units).length / s.groups.length, ...(s.flushedAt === null ? {} : { emptiedFor: t - s.flushedAt }) }
   }
-  const endpoints = endpointsAt(costs, goals, { multiplier, keys, caches })
+  const endpoints = spread(design, state, endpointsAt(costs, goals, { multiplier, keys, caches }))
   const consumers = consumersOf(costs, endpoints).map((c) => ({ ...c, capacity: consumerCapacity(design, state, c), ms: messageMs(design, state, c) }))
   const pools = demandAt(design, costs, endpoints)
   for (const pool of pools.values()) {

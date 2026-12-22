@@ -119,6 +119,7 @@ class WorkerPart(Part, Failable):
     def __init__(self, name, spec, env):
         self.name = name
         self._clock = env.clock
+        self._cause = env.cause
         lat = env.latency
         batch_max = lat["batch_max"]
         n = _setting(spec, name, "copies", 1, 1, 1000)
@@ -234,13 +235,14 @@ class WorkerPart(Part, Failable):
 
     # ---- the loop -----------------------------------------------------------------------------------------------
     def next_work_ms(self, now_ms):
-        """The earliest time a tick can do anything (timeline.py). Why a stream always says now: its consumer group
-        keeps members by when they last polled, so skipping polls would change what it does."""
+        """The earliest time a tick can do anything (timeline.py). Why an idle stream copy says its next keep-alive:
+        it polls then and not before, so stepping every 100 ms through days of a test changed nothing and took minutes."""
         if self._handler is None or self._kind is None:
             return float("inf")
-        if self._kind != "queue":
+        busy = self._kind == "queue" or self.has_work()
+        if self._kind != "queue" and busy:
             return now_ms
-        wake = next_message_ms(self._source, self._qname, now_ms)
+        wake = next_message_ms(self._source, self._qname, now_ms) if self._kind == "queue" else float("inf")
         for c in self.copies:
             if c.down:
                 continue
@@ -248,6 +250,9 @@ class WorkerPart(Part, Failable):
                 return now_ms
             if c.current is not None:
                 wake = min(wake, c.current.finish_us // 1000)
+            elif self._kind != "queue":
+                # Why now for a copy that never polled: it joins its group at the first step
+                wake = min(wake, now_ms if c.last_poll_ms is None else c.last_poll_ms + _KEEPALIVE_MS)
         return wake
 
     def tick(self, now_ms):
@@ -284,7 +289,8 @@ class WorkerPart(Part, Failable):
         start_us = self._clock.now_ms * 1000
         outcome = "ok"
         try:
-            self._handler(item if self._kind == "queue" else item[1], c)
+            with self._cause.of(self._causes_of(item)):
+                self._handler(item if self._kind == "queue" else item[1], c)
         except Exception:  # noqa: BLE001  (24 11.4: the runtime catches any Exception and keeps the message)
             outcome = "error"
         if c.down or c.generation != generation:
@@ -304,6 +310,11 @@ class WorkerPart(Part, Failable):
         decides whether it still counts (a stale receipt handle, a group that rebalanced).
         """
         a, c.current = c.current, None
+        with self._cause.of(self._causes_of(a.item)):
+            self._acknowledge(c, a)
+
+    # Why its own function: the delete or commit is made as the work of the message it acknowledges
+    def _acknowledge(self, c, a):
         if a.outcome == "ok":
             c.processed += 1
         elif a.outcome == "error":
@@ -353,6 +364,26 @@ class WorkerPart(Part, Failable):
         except KafkaTimeoutError:
             c.ack_errors += 1
         self._rows = None
+
+    # Why: what the message or record was queued by (parts/base.py, Cause)
+    def _causes_of(self, item):
+        if self._kind == "queue":
+            return self._source.cause_of(item["MessageId"])
+        rec = item[1]
+        return self._source.cause_of(rec.topic, rec.partition, rec.offset)
+
+    def has_work(self):
+        """Whether a copy still has something to do, now or later (timeline.pending). Why the lag for a stream: its
+        next_work_ms always says now, so only unread records tell that there is work."""
+        if self._handler is None or self._kind is None:
+            return False
+        if any(c.current is not None or c.in_hand for c in self.copies if not c.down):
+            return True
+        if self._kind == "queue":
+            return next_message_ms(self._source, self._qname, self._clock.now_ms) != float("inf")
+        rows = [r for r in self._work_rows() if r["topic"] == self._client.topic]
+        group = next((r for r in rows if r.get("group") == self.group_id), None)
+        return any(group["lag"]) if group else any(any(r["end_offsets"]) for r in rows if "group" not in r)
 
     # ---- taking work --------------------------------------------------------------------------------------------
     def _work_rows(self):

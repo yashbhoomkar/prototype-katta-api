@@ -1,0 +1,1 @@
+Wrong: the cache is the only copy of a booking. Must fail L-G05 and L-G09: an emptied or dead cache loses every sale.

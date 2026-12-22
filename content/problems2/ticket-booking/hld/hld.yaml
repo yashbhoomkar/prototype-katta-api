@@ -7,7 +7,8 @@
 # Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
 tests_version: 1
 # Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
-problem_version: 1
+# Why 2: the new words of version 2 change no count and no test.
+problem_version: 2
 
 # Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
 costs:

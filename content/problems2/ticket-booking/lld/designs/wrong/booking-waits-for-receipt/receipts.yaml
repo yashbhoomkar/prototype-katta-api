@@ -1,0 +1,7 @@
+# receipts.yaml -- the outside service, read-only.
+outside_service:
+  name: receipts
+  endpoints:
+    - route: "POST /receipts"
+      request: { fan_id: string, seat_id: string }
+      success: { status: 200, body: { sent: true } }

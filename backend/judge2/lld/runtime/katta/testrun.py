@@ -96,10 +96,17 @@ def _bind(step, trace, bindings):
             bindings[cap["name"]] = copy.deepcopy(value)
 
 
+# Why 3: a sample request stopped by a limit has already failed the measurement (meter.js sampleFailure), and a few
+# more show its queries; sending the other hundred, each running to the limit, took most of judging such a design.
+_GIVE_UP_AFTER = 3
+_LIMIT_KINDS = frozenset({"TimeLimitExceeded", "MemoryLimitExceeded"})
+
+
 def _run_steps(world, steps, bindings, first_index):
     """Run plain steps (send, advance) in `world`; returns (results, stopped). Why `first_index`: a stop names the
     step's index in the whole test, also for the steps after a race."""
     results = []
+    stopped_at_limit = {}
     for offset, step in enumerate(steps):
         if "advance_ms" in step:
             world.advance(step["advance_ms"])
@@ -107,6 +114,11 @@ def _run_steps(world, steps, bindings, first_index):
             if world.meter:
                 # Why after each advance: the meter gives the work done after an answer to the request before it
                 results[-1]["deliveries"] = world.timeline.take_traces()
+            continue
+        if "drain_ms" in step:
+            # Why shaped like an advance: the meter reads the deliveries made in it the same way
+            results.append({"advance_ms": world.timeline.drain(step["drain_ms"]),
+                            "deliveries": world.timeline.take_traces()})
             continue
         if "actions" in step:
             # Why ticked first: health checks due before a fault must see the target as it was
@@ -122,7 +134,14 @@ def _run_steps(world, steps, bindings, first_index):
                 results.append({"skipped": True})
                 continue
             return results, {"step": first_index + offset, "message": f"${err.name} was never captured"}
+        # Why only marked sends: a mark says the send is one of the meter's samples of that endpoint
+        endpoint = (step.get("mark") or {}).get("endpoint")
+        if stopped_at_limit.get(endpoint, 0) >= _GIVE_UP_AFTER:
+            results.append({"skipped": True})
+            continue
         trace = world.send(send).to_dict()
+        if endpoint and (trace.get("error") or {}).get("kind") in _LIMIT_KINDS:
+            stopped_at_limit[endpoint] = stopped_at_limit.get(endpoint, 0) + 1
         _bind(step, trace, bindings)
         results.append({"request": send, "trace": trace})
     return results, None

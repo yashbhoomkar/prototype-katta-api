@@ -1,0 +1,1 @@
+Wrong: the limit is counted in UTF-8 bytes, so a long text in another language is refused. Must fail L-S-pb-06.

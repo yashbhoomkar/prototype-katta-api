@@ -1,0 +1,3 @@
+Correct: the create saves the text as a draft under a random primary key and queues its id; a worker moves the draft into the read column only while it is still there. Opens are cache-aside.
+Drawing: teammate -> CDN (keeps nothing) -> lb -> paste_server -> pastes_db, paste_cache and paste_jobs -> paste_writer -> pastes_db.
+Sizes: drawing.yaml.
