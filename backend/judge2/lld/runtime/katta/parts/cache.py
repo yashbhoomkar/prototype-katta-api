@@ -233,7 +233,11 @@ class CachePart(Part, Failable, Stateful):
         """What the hit-ratio model needs from one command (meter/hitRatio.js): was it a read and a hit, did it store
         an entry, and that entry's size and time to live. Why from the part: only it knows its memory model."""
         entry = self._data.get(args[0]) if args and isinstance(args[0], str) else None
-        return {"read": hits + misses > 0, "hit": hits > 0 and misses == 0, "fill": is_write,
+        # Why the keys: the meter counts a write as a fill only for the key its request missed on (MGET sends a list)
+        keys = [] if not args else list(args[0]) if isinstance(args[0], (list, tuple)) else [args[0]]
+        # Why an entry is needed: a write that stored nothing (SET NX on a live key, a time already past) fills nothing
+        return {"read": hits + misses > 0, "hit": hits > 0 and misses == 0, "fill": is_write and entry is not None,
+                "keys": keys,
                 "entry_bytes": None if entry is None else entry.size,
                 "ttl_ms": None if entry is None or entry.expire_at is None else entry.expire_at - self._now,
                 # Why node memory applies too: maxmemory 0 means "all the node has"

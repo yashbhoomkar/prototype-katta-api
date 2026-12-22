@@ -48,11 +48,13 @@ test('a cache: hit and miss apart, mixed by the ratio of the reader\'s settings'
   assert.strictEqual(count(open.cache.hit.calls, 'links_db', 'SELECT'), 0)
   assert.strictEqual(count(open.cache.miss.calls, 'links_db', 'SELECT'), 1)
   assert.strictEqual(count(open.cache.miss.calls, 'link_cache', 'SET'), 1)
-  // Why small: 4 million hot links read 3,960 times a second are each read about once in 20 minutes, and an entry lives 60 s
-  assert.ok(open.cache.hitRatio > 0.02 && open.cache.hitRatio < 0.1, `${open.cache.hitRatio}`)
+  // Why near the hot share of 0.9: each of today's 1 million hot links is read about every 5 minutes and its entry lives
+  // a day, and 1 GiB holds them all
+  assert.ok(open.cache.hitRatio > 0.85 && open.cache.hitRatio < 0.92, `${open.cache.hitRatio}`)
   assert.ok(Math.abs(count(open.calls, 'links_db', 'SELECT') - (1 - open.cache.hitRatio)) < 1e-9)
   const [cache] = costs.caches
-  assert.deepStrictEqual([cache.part, cache.policy, cache.ttlSeconds, cache.memoryBytes, cache.keys], ['link_cache', 'allkeys-lru', 60, 1024 ** 3, 428500000])
+  // Why two counts: the cache is sized for today's links, the tables are judged at the size they grow to
+  assert.deepStrictEqual([cache.part, cache.policy, cache.ttlSeconds, cache.memoryBytes, cache.keys, costs.records], ['link_cache', 'allkeys-lru', 86400, 1024 ** 3, 100000000, 428500000])
   // Why: the sample's records are the problem's 500 bytes, so memory per entry is realistic
   assert.ok(cache.entryBytes > 500 && cache.entryBytes < 800, `${cache.entryBytes}`)
 })
@@ -81,7 +83,8 @@ test('a CDN in front: its hits reach no server', async () => {
   assert.strictEqual(count(open.cache.miss.calls, 'link_server', 'GET'), 1)
   // Why no memory limit: an edge cache forgets by time only, so hot links read within 60 s are the only hits
   assert.deepStrictEqual([costs.caches[0].memoryBytes, costs.caches[0].ttlSeconds], [null, 60])
-  assert.ok(open.cache.hitRatio > 0 && open.cache.hitRatio < 0.1)
+  // Why low: 1 million hot links read within a 60 s life are few
+  assert.ok(open.cache.hitRatio > 0.1 && open.cache.hitRatio < 0.2, `${open.cache.hitRatio}`)
 })
 
 test('L-G14: a query with no index on a big table names the file and line', async () => {
@@ -181,4 +184,42 @@ test('full reads: a key-value scan is one unless it has a limit', () => {
   const found = (bounded) => queries([{ request_id: 'r1', hops: [hop(bounded)] }], rows, 10000).flatMap((q) => q.fullReads)
   assert.deepStrictEqual(found(false), [{ table: 'links', rows: 1000000 }])
   assert.deepStrictEqual(found(true), [])
+})
+
+// Why: a trace's status is `status_code`, so a count read from `status` was 0 however many requests failed
+test('a request answered with 500 or above is counted as failed', async () => {
+  const d = design('correct/sql-unique-catch', (files) => ({ ...files, 'link_server.py': files['link_server.py'].replace('        fail(400, "invalid_code")\n', '        fail(400, "invalid_code")\n    fail(503, "unavailable")\n') }))
+  const open = endpoint(await measured(d), 'GET /links/{code}')
+  assert.ok(open.samples > 0)
+  assert.strictEqual(open.failed, open.samples)
+})
+
+// Why: a counter, a create's SET and a note under another key are not the entry a later open reads, so they must change
+// neither its size nor its time to live
+test('a cache entry is weighed only by what a miss wrote for the key it read', async () => {
+  const base = design('correct/sql-cache-aside')
+  const other = design('correct/sql-cache-aside', (files) => ({
+    ...files,
+    'link_server.py': files['link_server.py']
+      .replace('    hit = cached(code)\n', '    hit = cached(code)\n    cache.incr("opens:" + code)\n    cache.hset("seen:" + code, "a", "1")\n    cache.set("note:" + code, "y" * 5000, ex=5)\n')
+      .replace('    out = {"code": code, "url": body.url}\n', '    cache.set("new:" + code, "z" * 5000, ex=5)\n    out = {"code": code, "url": body.url}\n'),
+  }))
+  assert.notStrictEqual(other.files['link_server.py'], base.files['link_server.py'])
+  const [want] = (await measured(base)).caches
+  const [got] = (await measured(other)).caches
+  assert.deepStrictEqual([got.ttlSeconds, got.entryBytes], [want.ttlSeconds, want.entryBytes])
+})
+
+// Why: HSET then EXPIRE is how a hash entry gets its time to live; EXPIRE stores nothing, yet its entry is the same one
+test('a fill made of two writes has the time to live of the second', async () => {
+  const d = design('correct/sql-cache-aside', (files) => ({
+    ...files,
+    'link_server.py': files['link_server.py']
+      .replace('return cache.get(code)', 'return cache.hgetall(code).get("v")')
+      .replace(/        cache\.set\(code, (json\.dumps\(\{.*?\}\)),\n\s+ex=ttl\)\n/, '        cache.hset(code, "v", $1)\n        cache.expire(code, ttl)\n'),
+  }))
+  assert.match(d.files['link_server.py'], /cache\.expire\(code, ttl\)/)
+  const [cache] = (await measured(d)).caches
+  assert.strictEqual(cache.ttlSeconds, 86400)
+  assert.ok(cache.entryBytes > 500, `${cache.entryBytes}`)
 })

@@ -57,7 +57,7 @@ def open_link(code: str):
     url, expires_at = row
     if expires_at is not None and expires_at <= now:
         fail(410, "gone")
-    # WRONG: no ex=, so the entry stays until it is evicted, long past the link's expiry and the 60 s rule.
+    # WRONG: no ex=, so the entry stays until it is evicted, long past the link's expiry and the 60 s after it.
     cache.set(code, json.dumps({"url": url, "expires_at": None if expires_at is None else expires_at.isoformat()}))
     return {"code": code, "url": url}
 

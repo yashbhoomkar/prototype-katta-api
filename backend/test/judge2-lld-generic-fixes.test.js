@@ -177,3 +177,12 @@ test('7: a bad element of a setting is reported with its line, and nothing throw
   const [error] = checkProblemFiles('url-shortener', { root: tmp }).errors
   assert.deepStrictEqual([error.line, /"soon" is not a whole number/.test(error.message)], [text.split('\n').findIndex((l) => l.includes('"soon"')) + 1, true])
 })
+
+// Why: a capture used in a query is as unbound as one in a body or path, and a race sent without it proves nothing
+test('a race pair whose query uses a capture the set-up does not make is not built', () => {
+  const { getKind } = require('../judge2/lld/tests')
+  const send = (query) => ({ type: 'send', method: 'POST', path: '/links', body: { url: 'https://ubereats.example/a' }, query, expect: { status: 201 }, expectAny: null, captures: [], endpoint: 'POST /links' })
+  const made = (query) => getKind('race').generate({ visible: [{ id: 't', atOnceIndex: null, steps: [send(query)] }], settings: { max_pairs: 4, visible_pairs: 1, max_single: 1, max_double: 1 } }).flatMap((g) => g.runs)
+  assert.strictEqual(made({ after: 'x' }).length, 1)
+  assert.strictEqual(made({ after: '$later' }).length, 0)
+})

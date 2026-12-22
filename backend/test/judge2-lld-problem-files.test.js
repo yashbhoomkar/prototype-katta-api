@@ -58,7 +58,7 @@ test('the URL shortener lld/ folder passes the checker', () => {
   assert.deepStrictEqual(errors, [])
   assert.strictEqual(tests.length, 8)
   assert.deepStrictEqual(tests.map((t) => t.kind), ['example', 'example', 'example', 'example', 'example', 'example', 'race', 'invariant'])
-  assert.strictEqual(lld.tests_version, 3)
+  assert.strictEqual(lld.tests_version, 4)
 })
 
 // Why: the 23 section 7.2 list must be covered with the description's exact error codes, not near-synonyms.
@@ -127,7 +127,7 @@ test('lld.yaml: the sample workload covers every endpoint and keeps what paths n
 })
 
 test('lld.yaml: tests_version is required', () => {
-  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 3\n', ''))
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 4\n', ''))
   assertError(errors, 'lld/lld.yaml', '"tests_version" is required')
 })
 
@@ -155,8 +155,8 @@ test('lld.yaml: a skip needs a reason', () => {
 
 // Why: tests written for a newer description than the one on disk are a copy-paste mistake.
 test('lld.yaml: problem_version may not be newer than problem.yaml', () => {
-  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'problem_version: 1\n', 'problem_version: 2\n'))
-  assertError(errors, 'lld/lld.yaml:', 'problem_version: is 2 but problem.yaml is version 1')
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'problem_version: 2\n', 'problem_version: 3\n'))
+  assertError(errors, 'lld/lld.yaml:', 'problem_version: is 3 but problem.yaml is version 2')
 })
 
 // Why: ids are unique across both files, since a test may move from hidden to visible.
@@ -470,3 +470,39 @@ def handle():
     assert.deepStrictEqual(trace.response, [409, 'taken'])
   })
 }
+
+// Why: problem.yaml lets a cache keep a found link until it expires and a refusal for 60 s, so the model must allow an
+// old URL just after expiry and a refusal just after a create, and nothing later
+test('model: an expired link may open for 60 s, and a refusal may be given for 60 s after it was true', async () => {
+  const out = await withModel(`
+m = Model()
+def open_(model, at, response, code="diwali"):
+    return model.observe("GET", "/links/" + code, None, at, at, response) is None
+assert open_(m, T0, (404, {"error": "not_found"}))
+assert create(m, T0 + 10, {"url": URL, "alias": "diwali", "expires_in_days": 1}, (201, {"code": "diwali", "url": URL, "expires_at": iso(T0 + 10 + DAY)})) is None
+E = T0 + 10 + DAY
+old = (200, {"code": "diwali", "url": URL})
+gone = (410, {"error": "gone"})
+new = (200, {"code": "diwali", "url": URL + "2"})
+first = [open_(m.copy(), T0 + 59_000, (404, {"error": "not_found"})), open_(m.copy(), T0 + 61_000, (404, {"error": "not_found"})),
+         open_(m.copy(), E + 59_000, old), open_(m.copy(), E + 62_000, old)]
+assert open_(m, E + 5_000, gone)
+assert create(m, E + 10_000, {"url": URL + "2", "alias": "diwali"}, (201, {"code": "diwali", "url": URL + "2"})) is None
+first + [open_(m.copy(), E + 20_000, new), open_(m.copy(), E + 20_000, old), open_(m.copy(), E + 20_000, gone),
+         open_(m.copy(), E + 62_000, old), open_(m.copy(), E + 66_000, gone)]`)
+  assert.deepStrictEqual(out, [true, false, true, false, true, true, true, false, false])
+})
+
+// Why: the suite was prepared before the file errors were reported, so a missing template was a TypeError in the meter's
+// workload and never the message that names it
+test('loadSuite reports a sample with no requests for an endpoint, not a TypeError', (t) => {
+  const os = require('os')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lld-sample-'))
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+  fs.cpSync(path.join(REAL_ROOT, SLUG), path.join(tmp, SLUG), { recursive: true })
+  const at = path.join(tmp, SLUG, 'lld/lld.yaml')
+  const lld = require('yaml').parse(fs.readFileSync(at, 'utf8'))
+  delete lld.sample_workload.endpoints['POST /links']
+  fs.writeFileSync(at, require('yaml').stringify(lld))
+  assert.throws(() => require('../judge2/lld/runner/suite').loadSuite(SLUG, { root: tmp }), /cannot be judged with:[\s\S]*no requests for POST \/links/)
+})

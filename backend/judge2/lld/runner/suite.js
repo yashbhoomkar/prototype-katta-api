@@ -72,11 +72,14 @@ function loadSuite(slug, { root } = {}) {
   const at = path.resolve(root || path.join(__dirname, '..', '..', '..', '..', 'content', 'problems2'), slug)
   if (cache.has(at)) return cache.get(at)
   const files = checkProblemFiles(slug, root ? { root } : {})
+  const broken = (problems) => new Error(`the LLD files of ${slug} cannot be judged with:\n${problems.join('\n')}`)
+  // Why before preparing: the suite is built from these files, and a broken one would fail there with a TypeError
+  // instead of the message that names the file and line
+  if (files.errors.length) throw broken(files.errors.map((e) => `${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`))
   // Why read only here: the model never leaves the server; a missing one is already a checker error
   const modelFile = path.join(at, 'lld', 'model.py')
   const suite = prepareSuite({ ...files, model: fs.existsSync(modelFile) ? fs.readFileSync(modelFile, 'utf8') : null })
-  const problems = [...files.errors.map((e) => `${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`), ...suite.errors]
-  if (problems.length) throw new Error(`the LLD files of ${slug} cannot be judged with:\n${problems.join('\n')}`)
+  if (suite.errors.length) throw broken(suite.errors)
   const ready = Object.freeze({ ...suite, problem: files.problem })
   cache.set(at, ready)
   return ready

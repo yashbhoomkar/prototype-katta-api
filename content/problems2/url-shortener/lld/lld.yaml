@@ -5,10 +5,10 @@
 
 # Why: the short slug of this problem's test ids (L-S-us-NN); the checker refuses an id with any other prefix.
 short: us
-# Why 3: the query plan test joined (L10a); raise it on every change to a test, a setting or a skip.
-tests_version: 3
+# Why 4: the cache rule of problem.yaml changed; raise it on every change to a test, a setting or a skip.
+tests_version: 4
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
-problem_version: 1
+problem_version: 2
 # Why one fixed seed: the same seed gives the same codes, the same race switches and the same result everywhere.
 seed: 1
 
@@ -36,7 +36,7 @@ generic:
   settings:
     # Why 20 sequences of 12 requests: random sequences (L-G11) mix creates, opens, aliases and clock moves; 12 steps
     # reach "alias taken, expire, take again" and 20 seeds stay within the Submit time budget (23 section 12).
-    # Why these clock moves: 61 s crosses the 60 s cache rule of problem.yaml, and 1 d crosses the shortest expiry.
+    # Why these clock moves: 61 s crosses the 60 s a cache may lag (problem.yaml), and 1 d crosses the shortest expiry.
     L-G11:
       reason: An alias must be able to be taken, expire and be taken again inside one sequence.
       sequences: 20

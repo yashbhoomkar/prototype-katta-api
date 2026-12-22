@@ -10,7 +10,7 @@
     "version": { "description": "Raised when the shape changes.", "const": 1 },
     "seed": { "type": "integer" },
     "estimate": { "const": true },
-    "records": { "description": "The problem's records at its horizon: the size tables and cache keys were judged at.", "type": "number", "minimum": 0 },
+    "records": { "description": "The problem's records at its horizon: the size tables were judged at.", "type": "number", "minimum": 0 },
     "endpoints": {
       "type": "array",
       "items": {
@@ -67,7 +67,7 @@
           "memoryBytes": { "description": "What all its shards hold; null when the kind has no memory limit (a CDN).", "type": ["number", "null"] },
           "entryBytes": { "type": ["integer", "null"] },
           "ttlSeconds": { "type": ["number", "null"] },
-          "keys": { "type": "number" },
+          "keys": { "description": "The problem's records today: the peak the cache is sized for is today's.", "type": "number" },
           "readsPerSecond": { "type": "number" },
           "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 }
         }

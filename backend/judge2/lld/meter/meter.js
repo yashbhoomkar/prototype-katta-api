@@ -7,6 +7,7 @@ const { summarize, perRequest, callsIn, mix } = require('./costs')
 const { hitRatio } = require('./hitRatio')
 const { queries, tableRows } = require('./queryPlans')
 const { settingsFor } = require('../load/genericTests')
+const { responseOf } = require('../tests/steps')
 
 // Why by kind, as data: how to drop what a part has cached, so a new caching kind is one line here
 const DROP = Object.freeze({ cache: 'flush', cdn: 'purge' })
@@ -64,6 +65,26 @@ function hitOf(sample, part) {
   return reads.length ? reads.every((r) => r.hit) : null
 }
 
+// What each entry a missing request filled weighs and how long it lives: one per missed key, as the request left it.
+// Why only these: the model prices an entry that a later read of the same key can hit, so a write by another request
+// (a counter, a create's SET) or to another key says nothing about that entry.
+function fillsOf(sample, part) {
+  const hops = callsIn([sample.trace, ...sample.after]).filter((h) => h.part === part).map((h) => h.detail?.meter?.cache).filter(Boolean)
+  const missed = new Map()
+  hops.forEach((h, i) => {
+    // Why from the first miss on: a write before the read did not come from this miss
+    if (h.read && !h.hit) for (const key of h.keys) if (!missed.has(key)) missed.set(key, i)
+  })
+  return [...missed].map(([key, from]) => {
+    let fill = null
+    for (const h of hops.slice(from)) {
+      // Why later hops too: HSET then EXPIRE is one fill, and only the second says how long it lives
+      if (h.keys.includes(key) && (h.fill || (fill && h.entry_bytes !== null))) fill = h
+    }
+    return fill
+  }).filter(Boolean)
+}
+
 // Why the first cache a request reads: the model prices one level of caching. A second level behind it is counted as
 // it was on the sample's miss (all empty), which overstates the store's load. Claude's choice, owner to confirm.
 function cacheOf(samples) {
@@ -79,7 +100,8 @@ function cacheFacts(part, spec, endpoints, workload, nodeBytes) {
   const hops = callsIn(endpoints.flatMap((e) => e.samples).flatMap((s) => [s.trace, ...s.after])).filter((h) => h.part === part)
   const facts = hops.map((h) => h.detail?.meter?.cache).filter(Boolean)
   // Why only fills of a miss path: an entry nothing writes after a miss is not there to hit
-  const fills = facts.filter((f) => f.fill)
+  const misses = endpoints.filter((e) => e.cache === part).map((e) => ({ ...e, missed: e.samples.filter((s) => hitOf(s, part) === false) }))
+  const fills = misses.flatMap((e) => e.missed).flatMap((s) => fillsOf(s, part))
   const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null)
   const entryBytes = mean(fills.map((f) => f.entry_bytes).filter((v) => v !== null))
   const ttlMs = mean(fills.map((f) => f.ttl_ms).filter((v) => v !== null))
@@ -87,14 +109,14 @@ function cacheFacts(part, spec, endpoints, workload, nodeBytes) {
   const sizes = spec.sizes || {}
   // Why times the shards: each holds its own part of the keys, up to maxmemory and never more than the node has
   const memoryBytes = settings.node_bound ? Math.min(settings.max_bytes || Infinity, nodeBytes) * (sizes.shards || sizes.nodes || 1) : null
-  const readsPerSecond = endpoints.filter((e) => e.cache === part).reduce((sum, e) => {
-    const misses = e.samples.filter((s) => hitOf(s, part) === false)
-    const reads = callsIn(misses.map((s) => s.trace)).filter((h) => h.part === part && cacheRead(h)).length
-    return sum + workload.peakRps * e.share * (misses.length ? reads / misses.length : 1)
+  const readsPerSecond = misses.reduce((sum, e) => {
+    const reads = callsIn(e.missed.map((s) => s.trace)).filter((h) => h.part === part && cacheRead(h)).length
+    return sum + workload.peakRps * e.share * (e.missed.length ? reads / e.missed.length : 1)
   }, 0)
   const ratio = fills.length
     ? hitRatio({
-      keys: workload.records,
+      // Why today's records: the peak is today's traffic, so the cache is judged against the links there are today
+      keys: workload.recordsToday,
       ...workload.skew,
       readsPerSecond,
       entryBytes: entryBytes || 0,
@@ -107,13 +129,13 @@ function cacheFacts(part, spec, endpoints, workload, nodeBytes) {
     part, kind: spec.kind, policy: settings.policy, memoryBytes,
     entryBytes: entryBytes === null ? null : Math.round(entryBytes),
     ttlSeconds: ttlMs === null ? null : Math.round(ttlMs / 100) / 10,
-    keys: workload.records, readsPerSecond, hitRatio: ratio,
+    keys: workload.recordsToday, readsPerSecond, hitRatio: ratio,
   }
 }
 
 // One endpoint's costs: with a cache, the hit and the miss apart and mixed by its hit ratio.
 function endpointCosts(e, caches, kinds) {
-  const base = { endpoint: e.name, share: e.share, samples: e.samples.length, failed: e.samples.filter((s) => s.trace.response.status >= 500).length }
+  const base = { endpoint: e.name, share: e.share, samples: e.samples.length, failed: e.samples.filter((s) => responseOf(s.trace).status >= 500).length }
   const cache = caches.find((c) => c.part === e.cache)
   if (!cache) return { ...base, ...summarize(e.samples, kinds), cache: null }
   const miss = summarize(e.samples.filter((s) => hitOf(s, e.cache) !== true), kinds)

@@ -49,7 +49,7 @@ test('URL shortener: every correct design passes L-G01, L-G02 and every visible 
     assert.deepStrictEqual(failing(r).map((x) => x.summary), [], name)
     assert.deepStrictEqual(r.results.filter((x) => x.status === 'skip').map((x) => x.case), [], name)
     assert.strictEqual(r.results.length, SUITE.tests.length, name)
-    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 3], name)
+    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 4], name)
     assert.deepStrictEqual(r.endpoints, { 'GET /links/{code}': 'passed', 'POST /links': 'passed' }, name)
   }
 })

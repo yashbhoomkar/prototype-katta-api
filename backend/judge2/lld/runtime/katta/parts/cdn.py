@@ -176,7 +176,7 @@ class CdnPart(HttpPart, Purgeable):
             self._stats["hits"] += 1
             ctx.detail["cache"] = "hit"
             if ctx.meter:
-                ctx.cache = self._facts(True, None)
+                ctx.cache = self._facts(req.path, True, None)
             return self._from_entry(entry, req, now)
         resp, failed = self._fetch(req, ctx, entry)
         if entry is not None and resp is not None and resp.status_code == 304:
@@ -196,7 +196,7 @@ class CdnPart(HttpPart, Purgeable):
         self._stats["misses"] += 1
         ctx.detail["cache"] = "miss"
         if ctx.meter:
-            ctx.cache = self._facts(False, None)
+            ctx.cache = self._facts(req.path, False, None)
         if failed or req.method == "HEAD":
             return self._mark(resp, "MISS")
         ttl = self._ttl(b, resp.status_code, resp.headers, authorized)
@@ -210,7 +210,7 @@ class CdnPart(HttpPart, Purgeable):
         stale = max(b.stale, _seconds(cc, "stale-if-error") or 0)
         self._store(key, req.path, Entry(resp, now, ttl, stale))
         if ctx.meter:
-            ctx.cache = self._facts(False, ttl * 1000)
+            ctx.cache = self._facts(req.path, False, ttl * 1000)
         return self._mark(resp, "MISS")
 
     def _fetch(self, req, ctx, entry=None):
@@ -284,8 +284,8 @@ class CdnPart(HttpPart, Purgeable):
     # Why the same shape as the cache part's facts: the hit-ratio model treats both alike (meter/hitRatio.js). An edge
     # has no memory setting of the reader's and evicts by time only, so it is not node bound.
     @staticmethod
-    def _facts(hit, ttl_ms):
-        return {"read": True, "hit": hit, "fill": ttl_ms is not None, "entry_bytes": None, "ttl_ms": ttl_ms,
+    def _facts(path, hit, ttl_ms):
+        return {"read": True, "hit": hit, "fill": ttl_ms is not None, "keys": [path], "entry_bytes": None, "ttl_ms": ttl_ms,
                 "node_bound": False, "max_bytes": None, "policy": "lru"}
 
     # Why only for the meter: it must see what a miss costs; the reader's code cannot reach it (Decision C7).

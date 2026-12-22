@@ -24,16 +24,18 @@ function random(seed) {
   }
 }
 
-// The records the problem holds at its horizon, and the size of one: its biggest entity.
+// The biggest entity's records at the horizon and today, and the size of one.
 // Why the biggest: tables and cache keys are the reader's own names, so they cannot be matched to entities; the biggest
 // is the one that makes a full read and a small cache hurt. Claude's choice, owner to confirm.
 function dataSize(problem) {
   const days = (problem.data && problem.data.horizon_days) || 0
   const sizes = ((problem.data && problem.data.entities) || []).map((e) => ({
     records: (e.initial_records || 0) + (e.growth_per_day || 0) * days,
+    // Why the grown count when there is none yet: a new service would else have no keys for a cache to be judged on
+    today: e.initial_records || (e.growth_per_day || 0) * days,
     bytes: e.record_bytes || 0,
   }))
-  return sizes.reduce((a, b) => (b.records > a.records ? b : a), { records: 0, bytes: 0 })
+  return sizes.reduce((a, b) => (b.records > a.records ? b : a), { records: 0, today: 0, bytes: 0 })
 }
 
 // One value of a template made concrete. `kept` maps a kept field to its capture name; "{field}" as a whole string is
@@ -77,12 +79,13 @@ function interleave(plans) {
   return order
 }
 
-// problem (problem.yaml's data), lld (lld.yaml's) -> { seed, steps, endpoints, peakRps, records, skew }.
+// problem (problem.yaml's data), lld (lld.yaml's) -> { seed, steps, endpoints, peakRps, records, recordsToday, skew }.
+// Why two counts: query plans must hold as the data grows (`records`), a cache is sized for today's peak.
 // A step is { send, captures?, mark? } | { advance_ms } | { sizes: true } | { drop: true }; `sizes` and `drop` are
 // filled in per design (meter.js), which knows the parts.
 function buildWorkload(problem, lld) {
   const sample = lld.sample_workload
-  const { records, bytes } = dataSize(problem)
+  const { records, today, bytes } = dataSize(problem)
   const draw = random(sample.seed)
   const keys = problem.key_skew || { top_fraction: 1, top_share: 1 }
   const hot = Math.max(1, Math.round(keys.top_fraction * sample.warm_records))
@@ -133,6 +136,7 @@ function buildWorkload(problem, lld) {
     endpoints: endpoints.map(({ name, share }) => ({ name, share })),
     peakRps: (problem.traffic && problem.traffic.peak_rps) || 0,
     records,
+    recordsToday: today,
     skew: { topFraction: keys.top_fraction, topShare: keys.top_share },
   }
 }

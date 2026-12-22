@@ -196,6 +196,24 @@ def equality_values(filt, field):
 
 # ---- updates ----------------------------------------------------------------------------------------------------
 
+# Why a set: the operators an index answers by walking one stretch of its keys
+_RANGE = frozenset(_CMP)
+
+
+def range_conditions(filt, field):
+    """The range operators the filter puts on `field` (from `field: {$gt..}`, also inside a top-level $and), or an
+    empty dict. Used to read one stretch of an index instead of every document."""
+    found = {}
+    for key, cond in filt.items():
+        if key == field and is_operator_doc(cond):
+            found.update((op, arg) for op, arg in cond.items() if op in _RANGE)
+        elif key == "$and" and type(cond) is list:
+            for c in cond:
+                if type(c) is dict:
+                    found.update(range_conditions(c, field))
+    return found
+
+
 # Why: a refused update is a WriteError with the server's code, as pymongo raises it
 def _write_error(message, code):
     return WriteError(message, code=code, details={"index": 0, "code": code, "errmsg": message})

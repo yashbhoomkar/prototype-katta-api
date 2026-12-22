@@ -34,7 +34,7 @@ function pairsOf(visible, max) {
   const add = (test, at, a, b) => {
     const setup = test.steps.slice(0, at)
     const bound = new Set(setup.flatMap((s) => (s.captures || []).map((c) => c.name)))
-    if (pairs.length >= max || [a, b].some((s) => refs([s.body, s.path.split('/')]).some((name) => !bound.has(name)))) return
+    if (pairs.length >= max || [a, b].some((s) => refs([s.body, s.path.split('/'), s.query]).some((name) => !bound.has(name)))) return
     // Why de-duplicated by what is run: several tests start with the same create
     const request = (s) => JSON.stringify([s.method, s.path, s.body ?? null, s.query ?? null])
     const key = JSON.stringify([pythonSteps(setup).map((p) => p.send || p), [request(a), request(b)].sort()])

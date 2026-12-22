@@ -46,18 +46,18 @@
     - send: GET /links/diwali
       expect: { status: 200, body: { code: diwali, url: "https://ubereats.example/offers/diwali" } }
 
-# Why 1 day and 61 s: the shortest expiry is one day, and the rules let any cache keep an answer for 60 s, so the open
-# 61 s after expiry must be 410 in every honest design.
+# Why 1 day and 61 s: the shortest expiry is one day, and the rules say an expired link stops working within 60 s, so
+# the open 61 s after expiry must be 410 in every honest design.
 - id: L-S-us-04
   title: An expired link gives 410 gone
-  why: problem.yaml says an expired link answers 410 gone and never gives its URL, and a cache keeps an answer at most 60 s.
+  why: problem.yaml says an expired link answers 410 gone and never gives its URL, and it stops working within 60 seconds.
   kind: example
   catches: [wrong/in-memory-links, wrong/no-expiry-check, wrong/cache-ignores-expiry]
   steps:
     - send: POST /links
       body: { url: "https://ubereats.example/offers/weekend", expires_in_days: 1 }
       expect: { status: 201, body: { code: "$code", url: "https://ubereats.example/offers/weekend", expires_at: "$expires_at" } }
-    # Why an open before expiry: it fills any cache in front of the store, which is the case the 60 s rule is about.
+    # Why an open before expiry: it fills any cache in front of the store, which may then keep the link until it expires.
     - send: GET /links/$code
       expect: { status: 200, body: { code: "$code", url: "https://ubereats.example/offers/weekend" } }
     - advance: 1d

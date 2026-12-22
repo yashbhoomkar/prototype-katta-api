@@ -25,7 +25,8 @@ CODE_RE = re.compile(r"^[A-Za-z0-9]{4,16}$")
 URL_RE = re.compile(r"^https?://[^/\s]+")
 # Why 2048: problem.yaml's max_length for url.
 URL_MAX = 2048
-# Why 60 s: problem.yaml's rule "any cache may keep an answer, a not_found answer included, for at most 60 seconds".
+# Why 60 s: problem.yaml's cache rule: a not_found or gone answer is kept at most this long, and an expired link stops
+# working within this long. A found link may be kept until it expires (links never change).
 CACHE_GRACE_MS = 60_000
 # Why 1 s: a design may store the expiry to the millisecond and return it to the second (ISO 8601 allows both), so
 # the moment a link expires is known only to within a second of the expires_at it returned.
@@ -65,7 +66,7 @@ class Link:
 
 
 class Model:
-    """The state of the service as the description defines it, plus the answers recently given."""
+    """The state of the service as the description defines it, plus the refusals recently given."""
 
     def __init__(self):
         # Why a dict by code: the description's only key is the code; every rule is about one code.
@@ -73,8 +74,10 @@ class Model:
         # Why every code ever used: the service never picks a code any earlier link had, alias or picked. (An alias
         # may still take an expired alias's code, so the alias rule reads `Link.picked`, not this set.)
         self.used = set()
-        # Why remembered answers: a cache may keep an answer for 60 s, so an answer given in the last 60 s is still
-        # allowed for the same code even if the truth changed (created, expired, alias taken again).
+        # Why the link an alias replaced: it had expired, and a cache may still give it for 60 s after that expiry.
+        self.replaced = {}
+        # Why only refusals are remembered: a cache may keep a not_found or gone answer for 60 s after it was true (a
+        # found link needs no memory: its expiry alone says how long it may be given).
         self.recent = {}
 
     def copy(self):
@@ -131,19 +134,24 @@ class Model:
         return all(got.get(k) == v for k, v in body.items())
 
     def _open(self, code, sent_ms, done_ms, response):
-        """Why the cache window here: problem.yaml lets any cache serve an answer for up to 60 s after it was true."""
-        # Why done_ms for the truth and sent_ms for the cache window: the store is read during the request, and an
-        # answer remembered at any time up to 60 s before the request started may still be served.
+        """Why the cache rule here: problem.yaml lets a cache answer after the truth changed, within its limits."""
+        # Why done_ms for the truth and sent_ms for the cache: the store is read during the request, and what a cache
+        # may give is judged at the moment the request started.
         truth = self._open_truth(code, done_ms) + self._open_truth(code, sent_ms)
+        # Why the slack too: the link's own expiry is known only to within a second of the expires_at returned
+        kept = [(200, {"code": code, "url": link.url}) for link in (self.links.get(code), self.replaced.get(code))
+                if link is not None and link.expires_ms is not None
+                and sent_ms < link.expires_ms + CACHE_GRACE_MS + EXPIRY_SLACK_MS]
         remembered = [answer for at_ms, answer in self.recent.get(code, []) if sent_ms - at_ms < CACHE_GRACE_MS]
         if any(self._same(a, response) for a in truth):
-            self.recent.setdefault(code, []).append((done_ms, response))
-        elif not any(self._same(a, response) for a in remembered):
+            if response[0] != 200:
+                self.recent.setdefault(code, []).append((done_ms, response))
+        elif not any(self._same(a, response) for a in kept + remembered):
             return f"GET /links/{code} gave {response[0]} {response[1]}; allowed: " + "; ".join(
-                f"{s} {b}" for s, b in truth + remembered)
-        # A stale answer (matched only a remembered one) is not remembered again: serving it from a cache does not
+                f"{s} {b}" for s, b in truth + kept + remembered)
+        # A stale refusal (matched only a remembered one) is not remembered again: serving it from a cache does not
         # make the cache keep it longer, so its 60 s still count from when it was the truth.
-        # Why trimmed: only answers inside the 60 s window can matter again, so the history stays small.
+        # Why trimmed: only refusals inside the 60 s window can matter again, so the history stays small.
         self.recent[code] = [(t, a) for t, a in self.recent.get(code, []) if done_ms - t < CACHE_GRACE_MS]
         return None
 
@@ -177,6 +185,8 @@ class Model:
         expires_ms, reason = self._expiry(body.get("expires_in_days"), got, sent_ms, done_ms)
         if reason:
             return reason
+        if code in self.links:
+            self.replaced[code] = self.links[code]
         self.links[code] = Link(body["url"], expires_ms, alias is None)
         self.used.add(code)
         return None
