@@ -8,12 +8,11 @@ expect: wrong
 # Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
 why: >-
   Same as correct design A except for the one flaw: the pastes rest on a single cache node in front of a table too
-  small to stand in for it (3 partitions, 9,000 read units a second, so 3,000 reads of a 10 KB paste). Everything is
-  fine while the cache answers (rush hour is about 4,010 units of misses), but when the node is lost or the cache is
-  emptied all 4,455 opens a second, 13,365 units, hit the table. Must fail one-unit-down and the emptied-cache test.
-# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
-must_fail: [H-G12, H-G16]
-# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+  small to stand in for it (3 partitions, 9,000 read units a second, so 3,000 reads of a 10 KB paste). One node keeps
+  4.5 of the 10 GB asked for most, so the peak still fits (about 7,950 units of misses) but 3 x the peak does not, and
+  when the node is lost or the cache is emptied all 4,455 opens a second, 13,365 units, hit the table. Must fail rush
+  hour, headroom, one-unit-down and the emptied-cache test.
+must_fail: [H-G08, H-G09, H-G12, H-G16]
 parts:
   # The caller of GET /pastes/{id}.
   - id: browser

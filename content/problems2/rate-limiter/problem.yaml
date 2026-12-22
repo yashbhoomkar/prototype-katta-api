@@ -1,0 +1,174 @@
+# The rate limiter, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it: no kind of store, no number of parts
+# (decision of 2026-12-20: the reader sees what a request must do, the HLD judge keeps its own counts in hld/hld.yaml).
+# Source: the old statement content/problems/rate-limiter.json (story, requirements, endpoints and figures are kept from it).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: rate-limiter
+title: Design a rate limiter
+# Why easy: it is the same level as the problem it replaces (content/judges/rate-limiter.json and the old statement).
+difficulty: easy
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  Every call to **Uber Eats**' public API first asks one question: has this user made more than **100 calls this
+  minute**? If yes, the call is refused. (The numbers and the design here are our own estimates, not Uber's.)
+
+  Design the service behind that question:
+  - **Partners calling the API** send requests. Each one is checked first: the check counts it in the user's minute
+    and answers at once. At the busiest there are about 12,000 requests a second.
+  - The **partner dashboard** shows how many calls a user has made this minute. It is read rarely, and what it shows
+    may be a minute old.
+
+# Why these ids: the old judge used them, so canvases readers saved already carry them; the reader draws each caller
+# (HLD test H-G01) and endpoints name them by id.
+callers:
+  - id: api_caller
+    name: Partner calling the API
+    description: Sends requests to the public API; each one is checked before it goes through.
+  - id: dashboard
+    name: Partner dashboard
+    description: Shows a user's calls this minute.
+
+# Why both endpoints in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is 99.5 % of the traffic, so it decides the design.
+  - title: Check a call
+    method: POST
+    path: /users/{user_id}/check
+    called_by: [api_caller]
+    # Why 0.995: the old judge's 11,940 checks out of 12,000 requests a second.
+    traffic_share: 0.995
+    # Why 100 ms: the old statement's figure for a check, even at the peak.
+    target: { p99_ms: 100 }
+    request:
+      path_params:
+        # Why no limits: the old statement says any text is taken, because there is no list of users to look it up in.
+        user_id: { type: string, description: "The API user whose call this is. Any text is taken: there is no list of users to look it up in" }
+    response:
+      # Why 200 for a refusal too: the old statement says a refused call is a normal answer, not an error.
+      status: 200
+      body:
+        type: object
+        fields:
+          allowed: { type: boolean, description: "True for the 1st to the 100th call of the user's minute, false from the 101st" }
+          calls: { type: integer, description: "How many calls the user has made this minute, this one and refused ones included" }
+    # Why none: the old statement gives this endpoint no error code.
+    errors: []
+    examples:
+      - name: a call inside the limit
+        request: { path: { user_id: partner-42 } }
+        response: { status: 200, body: { allowed: true, calls: 7 } }
+      - name: the 101st call of the minute is refused and still counted
+        request: { path: { user_id: partner-42 } }
+        response: { status: 200, body: { allowed: false, calls: 101 } }
+    # Why false: every call is counted, so a retried check is a second call (old judge's note).
+    safe_to_retry: false
+    rules:
+      - Of the calls a user makes within one minute, the 100th is allowed and the 101st is refused.
+      - Every check counts, a refused call too, so the 101st call answers calls 101.
+      # Why in words the reader can see: the visible test on this endpoint checks exactly this.
+      - Calls made at the same moment are each counted once.
+      - A refused call is a normal answer, status 200 with allowed false, not a 429. The public API turns it into its own 429.
+    # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
+    work_per_request:
+      - Count this call in the user's calls for this minute.
+      - Answer with the new count and whether it is 100 or less.
+
+  - title: Read a user's usage
+    method: GET
+    path: /users/{user_id}/usage
+    called_by: [dashboard]
+    # Why 0.005: the old judge's 60 reads a second out of 12,000; the old statement calls the reads rare.
+    traffic_share: 0.005
+    # Why 200 ms: the old statement's figure for the dashboard's read.
+    target: { p99_ms: 200 }
+    request:
+      path_params:
+        user_id: { type: string, description: The API user to show }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          user_id: { type: string, description: The user that was asked for }
+          calls: { type: integer, description: "The calls counted for them this minute, refused ones included" }
+    # Why none: any user id is a user, so there is no not_found.
+    errors: []
+    examples:
+      - name: a user who has made calls
+        request: { path: { user_id: partner-42 } }
+        response: { status: 200, body: { user_id: partner-42, calls: 101 } }
+      - name: a user with no calls this minute
+        request: { path: { user_id: partner-77 } }
+        response: { status: 200, body: { user_id: partner-77, calls: 0 } }
+    # Why true: reading changes nothing and is not a call.
+    safe_to_retry: true
+    rules:
+      - What it shows may be up to a minute old.
+      - A user with no calls this minute shows 0.
+      - Reading is not a call and is never counted.
+    work_per_request:
+      - Find the user's calls for this minute.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom); each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Why 12,000: the old statement's peak, 11,940 checks and 60 dashboard reads a second.
+  peak_rps: 12000
+  note: About 11,940 checks and 60 dashboard reads a second.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: counter
+      # Why 100 bytes: the old statement's size of one counter.
+      record_bytes: 100
+      # Why 1 crore: the old statement's users in total (about 1 GB of counters).
+      initial_records: 10000000
+      # Why 0: a user's counter is replaced each minute, so the data does not pile up. Claude's choice, owner to confirm.
+      growth_per_day: 0
+      note: One counter for each user. An old minute's count is of no use.
+
+# Why: the hot-key tests need to know how uneven the calls are.
+key_skew:
+  # Why these numbers: the old statement gives no skew; a few busy partners make much of the traffic.
+  # Claude's choice, owner to confirm.
+  top_fraction: 0.01
+  top_share: 0.5
+  note: A few busy partners make many of the calls.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm. One server copy does about 200 requests a second (capacity.yaml) and the busiest
+# moment the judge tries is about 39,600 requests a second (198 copies), so 128 copies a part lets two or three server
+# groups carry it. One partition does 1,000 writes a second and the correct drawings use 40 to 48.
+caps:
+  copies: 128
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 16
+  # Why 64: room above the 40 to 48 partitions that the peak's bursts need, without letting a design buy without limit.
+  shards: 64
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A user's count starts again each minute. Calls made more than a minute ago do not count, so a user who made 150 calls is counted from zero in the next minute.
+  - How the minute is cut is yours to choose, whole clock minutes or the last 60 seconds counted back from each call. Calls made together are in one minute either way.
+  # Why: the old statement's rule that the counts end in a database; a cache that is emptied loses what only it held.
+  - The counts end in a database. A counter kept only in a cache is lost as soon as the cache is emptied.
+  - A cache that is slow or down must never stop a check or a dashboard read.
+  # Why "now and then": the old statement allows a lost count, so no "never lost" promise is made.
+  - A check must keep working when a machine dies. A count that is lost now and then is fine, because a counter lives only a minute.
+  # Why 2 x: the old statement's headroom figure.
+  - The design must still work at 2 x the peak (24,000 requests a second), and keep working when any one part fails.

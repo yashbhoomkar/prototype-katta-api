@@ -19,6 +19,12 @@ const HIT_RATIO_RE = /^([a-z_]+)_hit_ratio$/
 // Why these take no `or`: a cache or CDN row is an improvement that a drawing may lack, and `server` is the serving part itself,
 // so for none of them can another kind of part "do this work instead"
 const NO_ALTERNATIVE = new Set(['server', 'cache', 'cdn'])
+// Why these two may not be `later`: the serving part and the CDN in front of it are what the caller waits for
+const NEVER_LATER = new Set(['server', 'cdn'])
+// Why these two: later work is taken off a queue, topic or stream by a worker or a function; all other later work is passed on by them
+const READER_ROLES = new Set(['worker', 'function'])
+// Why one name in one place: the memory the hot set needs, a hidden number that costs/ reads to shrink the cache's hit ratio
+const HOT_SET = 'cache_hot_set_gb'
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
@@ -155,6 +161,8 @@ function readHld(doc, endpoints, problems) {
       }
       const m = HIT_RATIO_RE.exec(name)
       if (m && (h.value < 0 || h.value > 1)) problems.add(`hidden.${name}.value`, 'a hit ratio is from 0 to 1')
+      // Why above 0: the judge divides the cache's memory by it
+      if (name === HOT_SET && h.value <= 0) problems.add(`hidden.${name}.value`, 'expected a size in GB above 0')
       hiddenNames.add(name)
       out.hidden.push({ name, value: h.value, unit: typeof h.unit === 'string' ? h.unit : null, why: h.why })
     }
@@ -191,7 +199,15 @@ function readHld(doc, endpoints, problems) {
         // Why checked here too: the engine divides by a unit size, so a size of 0 or text would give a wrong demand silently
         if (r.bytes !== undefined && (!Number.isInteger(r.bytes) || r.bytes < 1)) problems.add(`${w}.bytes`, 'expected a whole number from 1 (the size of the item one op moves)')
         if (r.or !== undefined) readAlternatives(r, w, problems)
-        parsed.push({ role: r.role, op: r.op, count, note: typeof r.note === 'string' ? r.note : null, bytes: r.bytes ?? null, or: Array.isArray(r.or) ? [...r.or] : [] })
+        // Why refused loudly: a `later: "yes"` read as false would put slow work back into the request's time
+        if (r.later !== undefined && typeof r.later !== 'boolean') problems.add(`${w}.later`, 'expected true or false')
+        if (r.later === true && NEVER_LATER.has(r.role)) problems.add(`${w}.later`, `a ${r.role} row is always part of the request`)
+        parsed.push({ role: r.role, op: r.op, count, note: typeof r.note === 'string' ? r.note : null, bytes: r.bytes ?? null, or: Array.isArray(r.or) ? [...r.or] : [], ...(r.later === true && { later: true }) })
+      }
+      // Why required: the engine holds later work back by what its readers can do, so there must be a row saying what they do
+      const later = parsed.filter((r) => r.later)
+      if (later.length > 0 && !later.some((r) => [r.role, ...r.or].some((x) => READER_ROLES.has(x)))) {
+        problems.add(`costs["${key}"]`, 'has later rows but none for a worker or function (the part that reads the queue)')
       }
       out.costs.push({ endpoint: key, rows: parsed })
     }
@@ -239,4 +255,10 @@ function costRowsFor(spec, endpointKeyText) {
   return c === undefined ? [] : c.rows
 }
 
-module.exports = { buildProblemSpec, hiddenValue, costRowsFor, HIT_RATIO_RE, r12 }
+// Why asked of the whole problem: only a problem with later work treats the parts behind a queue's reader as not part of the
+// request; every other problem keeps the results it had
+function hasLaterWork(spec) {
+  return spec.hld.costs.some((c) => c.rows.some((r) => r.later))
+}
+
+module.exports = { buildProblemSpec, hiddenValue, costRowsFor, hasLaterWork, HIT_RATIO_RE, HOT_SET, r12 }

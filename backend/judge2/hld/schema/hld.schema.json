@@ -62,6 +62,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "later": {
+          "description": "This work happens after the answer, by a worker or function that reads the queue, topic or stream the serving part writes to (or by what that reader calls). Why: the request ends when the message is accepted, so this work must load its parts without adding to the endpoint's time or errors. Not for server or cdn rows; an endpoint with later rows needs one for a worker or function.",
+          "type": "boolean"
+        },
         "or": {
           "description": "Other roles whose parts can do this work when the serving part calls none of the row's own role, first listed first (21 section 13, row 74: a write-once item may live in an object store). Why not cache, cdn or server: the first two are optional and the last is the serving part itself. That it is not the row's own role, and that the row is not itself one of those three, is checked by the loader.",
           "type": "array",

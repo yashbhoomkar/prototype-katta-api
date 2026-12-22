@@ -2,6 +2,9 @@
 // H-Q5 (21 section 13, row 5). Why this rule exists, and why it only warns: a part that no request uses is almost always a
 // drawing mistake (an arrow left out), but it costs the design nothing, so it is a warning for the reader and never a failure.
 // A part is used when some endpoint's path goes through it, or when a serving part calls it (directly or through other parts).
+const { hasLaterWork } = require('../load/problemSpec')
+const { splitAtQueues, arrowsFrom } = require('./graph')
+
 module.exports = {
   id: 'H-Q5',
   title: 'Parts that nothing uses',
@@ -9,9 +12,18 @@ module.exports = {
   severity: 'warning',
   check(design, spec, derived) {
     const used = new Set()
+    // Why: a worker whose arrow points AT its queue is called by nobody, yet does the problem's later work
+    const out = hasLaterWork(spec) ? arrowsFrom(design) : null
+    const byId = new Map(design.parts.map((p) => [p.id, p]))
     for (const path of derived.paths) {
+      const onPath = new Set(path.nodes.map((n) => n.part))
       for (const n of path.nodes) used.add(n.part)
-      for (const s of path.serving) for (const c of s.calls) used.add(c.part)
+      for (const s of path.serving) {
+        for (const c of s.calls) used.add(c.part)
+        if (!out) continue
+        const split = splitAtQueues(design, byId, out, s.part, [], onPath)
+        for (const id of [...split.readers, ...split.behind]) used.add(id)
+      }
     }
     const callerIds = new Set(spec.callers.map((c) => c.id))
     const findings = []

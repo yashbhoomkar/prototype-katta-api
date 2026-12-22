@@ -5,7 +5,7 @@
 # Claude's choice, owner to confirm: every count and hidden number below.
 
 # Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
-tests_version: 2
+tests_version: 3
 # Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
 problem_version: 1
 
@@ -40,6 +40,11 @@ hidden:
     value: 0.9
     unit: share of opens
     why: 1 % of the codes take 90 % of the opens (key_skew in problem.yaml) and that hot set is about 0.5 GB, so a cache that holds it answers about 90 % of opens.
+  # Why: the ratio above holds only for a cache that can keep the hot set; one node does. Claude's choice, owner to confirm.
+  cache_hot_set_gb:
+    value: 0.5
+    unit: GB
+    why: The hot 1 % of the codes (key_skew in problem.yaml).
   cdn_hit_ratio:
     value: 0.8
     unit: share of opens

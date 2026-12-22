@@ -1,0 +1,15 @@
+# The rate limiter's problem-specific test that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: it is a requirement the reader can read in problem.yaml ("calls made at the same moment are each
+# counted once"), so Run in the browser shows it, with the failing part named.
+# Every test has an id that is never reused, a reason (why), and at least one wrong drawing that must fail it (catches).
+
+# Why a rule and not a load: "each call is counted once" is a property of the drawing's paths, not of its traffic.
+- id: H-S-rl-01
+  title: Calls made at the same moment are each counted once
+  why: The check rule in problem.yaml says calls made at the same moment are each counted once; that needs a database with atomic writes on the check's path. A cache alone loses its counts when it is emptied, so it fails.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /users/{user_id}/check" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  # Why this witness: it keeps the counts only in a cache.
+  catches: [wrong/cache-only-store]
