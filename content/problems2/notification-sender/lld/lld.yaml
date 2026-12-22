@@ -1,0 +1,75 @@
+# The LLD judge's own settings for the notification sender (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-ns-NN); the checker refuses an id with any other prefix.
+short: ns
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: every send costs the same and every check is one lookup, so a few of each give
+  # the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 100 first: status checks must find real notifications.
+  warm_records: 100
+  record:
+    send: POST /notifications
+    # Why {pad}: the text fills the record to its size (problem.yaml), so bytes per call match the data.
+    body: { user_id: "u-{n}", body: "{pad}", idempotency_key: "key-{n}" }
+    keep: [id]
+  endpoints:
+    "POST /notifications":
+      - body: { user_id: "u-{n}", body: "{pad}", idempotency_key: "key-{n}" }
+    # Why one variant: a status check has no body.
+    "GET /notifications/{id}": [{}]
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences mix sends, repeats, refused sends and checks over three keys, and
+    # 20 seeds stay within the Submit time budget (23 section 12).
+    # Why these clock moves: 1 s is before a push may have gone out and 4 m is past the 3 minutes every send has. No longer
+    # move: idle workers keep polling in simulated time, so days of it would take minutes to run.
+    L-G11:
+      reason: A send must read queued at first and sent after 3 minutes, so the sequences must move the clock past both.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["1s", "4m"]
+  # Why L-G15k is skipped: no send reads a cache and a check is 1 request in 1,000 (problem.yaml), so a design with empty
+  # caches carries the same load; no likely design can fail it for that reason.
+  skips:
+    - test: L-G15k
+      reason: A check is 1 request in 1,000 and a send reads no cache, so emptying the caches changes no load.
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/answers-200]
+    L-G02: [wrong/other-error-code]
+    L-G03: [wrong/ids-in-server-memory]
+    L-G04: [wrong/ids-in-server-memory]
+    L-G05: [wrong/results-in-cache]
+    L-G06: [wrong/random-id-per-send]
+    L-G07: [wrong/duplicate-marked-failed]
+    L-G08: [wrong/store-error-500]
+    L-G09: [wrong/results-in-cache]
+    L-G10: [wrong/check-then-insert]
+    L-G11: [wrong/random-id-per-send]
+    L-G12: [wrong/ids-in-server-memory]
+    L-G13: [wrong/scans-body-slowly]
+    L-G14: [wrong/no-index-on-id]
+    L-G15a: [wrong/too-few-workers]
+    L-G15b: [wrong/push-inside-request]
+    L-G15c: [wrong/too-few-workers]
+    L-G15d: [wrong/too-few-workers]
+    L-G15e: [wrong/too-few-workers]
+    L-G15f: [wrong/results-in-cache]
+    L-G15g: [wrong/one-load-balancer]
+    L-G15h: [wrong/one-load-balancer]
+    L-G15i: [wrong/too-few-workers]
+    L-G15j: [wrong/too-few-workers]
+    L-G15l: [wrong/queue-too-few-workers]

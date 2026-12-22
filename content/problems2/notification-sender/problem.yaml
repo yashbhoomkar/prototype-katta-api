@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+version: 2
 slug: notification-sender
 title: Design a notification sender
 # Why medium: the level of the problem it replaces.
@@ -79,7 +79,7 @@ endpoints:
 
   - title: Check a notification
     method: GET
-    path: /notifications/{notification_id}
+    path: /notifications/{id}
     called_by: [sender_app]
     # Why 0.001: the old statement's 1 status check a second.
     traffic_share: 0.001
@@ -87,7 +87,7 @@ endpoints:
     target: { p99_ms: 200 }
     request:
       path_params:
-        notification_id: { type: string, description: The id that a send gave back }
+        id: { type: string, description: The id that a send gave back }
     response:
       status: 200
       body:
@@ -99,7 +99,7 @@ endpoints:
     errors: []
     examples:
       - name: a delivered notification
-        request: { path: { notification_id: n7Qp2x } }
+        request: { path: { id: n7Qp2x } }
         response: { status: 200, body: { id: n7Qp2x, status: sent } }
     safe_to_retry: true
     rules:

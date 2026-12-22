@@ -1,0 +1,1 @@
+Wrong: the id is made from the user and the text, so two keys give one notification. Must fail L-S-ns-06.

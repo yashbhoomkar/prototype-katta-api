@@ -1,0 +1,1 @@
+Wrong: a failed table read is not caught, so a check answers 500. Must fail L-G08.
