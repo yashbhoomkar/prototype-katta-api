@@ -1,0 +1,2 @@
+Wrong: the right code with every server copy placed in one zone.
+Must fail: one zone down (L-G15h): no server is left.

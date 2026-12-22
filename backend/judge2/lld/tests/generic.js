@@ -22,7 +22,8 @@ function groupsOf(entry, ctx, settings) {
     const reason = (made.find((m) => m.skip) || {}).skip
     return [{ visibility: entry.shown, runs: made.filter((m) => !m.skip), needs: t.needs, none: reason || 'no visible test has a request this test applies to' }]
   }
-  return getKind(entry.kind).generate({ ...ctx, settings })
+  // Why `shown`: a kind that makes its own rows takes their visibility from the entry
+  return getKind(entry.kind).generate({ ...ctx, settings, shown: entry.shown })
 }
 
 // ctx: { problem, lld, visible: the normalized visible problem tests, endpoints (endpointIndex), seed, hasModel,

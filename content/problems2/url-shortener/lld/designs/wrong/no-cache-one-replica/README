@@ -1,0 +1,2 @@
+Wrong: no cache and one replica, so the database is near its limit when it is slow.
+Must fail: the slow database (L-G15j): at a fifth of its speed it cannot serve the opens.

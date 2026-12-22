@@ -1,0 +1,200 @@
+// The design at one moment (23 section 6): demand against capacity at every part, the share of requests that fail, and
+// each endpoint's 99th percentile from the queue at each part plus the measured sequence of calls.
+// Why one function for both: the steady load asks it once, the timeline asks it for every 100 ms.
+'use strict'
+
+const { stateAt } = require('./state')
+const { endpointsAt, consumersOf } = require('./demand')
+const { waitP99 } = require('./latency')
+
+const poolKey = (part, pool) => `${part} ${pool}`
+
+// Units of a part that serve `pool` now, and the share of its requests that reach nothing that can serve them.
+function serving(part, state, pool) {
+  let units = 0
+  let failed = 0
+  for (const group of state.groups) {
+    // Why the primary alone takes writes: replicas are read-only (row 79)
+    const serve = pool === 'write' && part.model.data ? (group.primary && group.units > 0 ? 1 : 0) : group.units
+    units += serve
+    const lost = !serve ? 1 : group.dead / (group.units + group.dead)
+    failed += lost / state.groups.length
+  }
+  return { units, failed }
+}
+
+// Why a unit count of one for a managed kind: its rate is the whole service's limit, not a unit's (models.js)
+const rateOf = (part, pool) => part.model.rate[pool] ?? part.model.rate.all
+const capacityOf = (part, state, pool) => (serving(part, state.parts.get(part.name), pool).units * rateOf(part, pool)) / state.parts.get(part.name).slow
+
+// Milliseconds one queue reader spends on one message: its own work plus the calls it waits for.
+function messageMs(design, state, consumer) {
+  const part = design.parts.get(consumer.part)
+  return consumer.calls.reduce((ms, row) => {
+    const target = design.parts.get(row.part)
+    const pool = target.model.pool(row.operation)
+    return ms + row.count * (target.model.typical[pool] ?? target.model.typical.all) * state.parts.get(row.part).slow
+  }, part.model.baseMs * state.parts.get(part.name).slow)
+}
+
+// Messages a second the readers of one part can work through.
+function consumerCapacity(design, state, consumer) {
+  const part = design.parts.get(consumer.part)
+  const ms = messageMs(design, state, consumer)
+  if (part.model.slotsMax) return part.concurrency * Math.min(part.model.perSlot, 1000 / ms)
+  return (serving(part, state.parts.get(part.name), 'all').units * 1000) / ms
+}
+
+// What arrives at each pool: `live` before the answer, `later` after it (queue readers and timers).
+function demandAt(design, costs, endpoints) {
+  const pools = new Map()
+  const add = (name, pool, field, amount) => {
+    const key = poolKey(name, pool)
+    if (!pools.has(key)) pools.set(key, { part: name, pool, live: 0, later: 0 })
+    pools.get(key)[field] += amount
+  }
+  const count = (row, field, perSecond) => {
+    const part = design.parts.get(row.part)
+    // Why left out: a queue reader's rate comes from its calls (consumerCapacity), not from a per-unit request rate
+    if (!part || (part.model.consumer && field === 'later')) return
+    add(row.part, part.model.pool(row.operation), field, perSecond)
+    if (part.model.bytesPerS) add(row.part, 'bytes', field, perSecond * row.bytes)
+  }
+  for (const e of endpoints) {
+    for (const row of e.calls) count(row, 'live', e.rps * row.count)
+    for (const row of e.after) count(row, 'later', e.rps * row.count)
+  }
+  for (const row of costs.background) count(row, 'later', row.perSecond)
+  return pools
+}
+
+// The extra load one much-read key puts on the unit that holds it, and on the row it changes (row 79).
+function addHotKey(design, state, pools, endpoints, share) {
+  for (const e of endpoints.filter((x) => x.read)) {
+    // Why the hit path: a much-read key is in the cache, so it loads what a hit loads
+    for (const row of e.hitCalls) {
+      const part = design.parts.get(row.part)
+      if (!part) continue
+      const kind = part.model.pool(row.operation)
+      const pool = pools.get(poolKey(row.part, kind))
+      const hot = share * e.rps * row.count
+      const partState = state.parts.get(row.part)
+      if (part.model.keyRate) {
+        pool.hot = { demand: hot, capacity: part.model.keyRate[kind] / partState.slow }
+      } else if (part.groups > 1) {
+        // Why the first group: one key lives in one shard, and which one changes nothing
+        const units = kind === 'write' ? 1 : partState.groups[0].units
+        pool.hot = { demand: (pool.live + pool.later) / part.groups + hot * (1 - 1 / part.groups), capacity: (units * rateOf(part, kind)) / partState.slow }
+      }
+      if (part.model.rowWrite && part.model.rowWrite.test(row.operation)) {
+        pools.set(poolKey(row.part, 'row'), { part: row.part, pool: 'row', live: hot, later: 0, capacity: part.model.rowWrites / partState.slow, failed: 0 })
+      }
+    }
+  }
+}
+
+const busyOf = (demand, capacity) => (capacity > 0 ? demand / capacity : demand > 0 ? Infinity : 0)
+
+// One endpoint's p99 in ms; `over` names the first part on its path that is past 100 %.
+function p99Of(design, state, pools, e) {
+  let sum = 0
+  let waits = 0
+  let tail = 0
+  let over = null
+  const queued = new Set()
+  for (const row of e.path) {
+    const part = design.parts.get(row.part)
+    if (!part) continue
+    const kind = part.model.pool(row.operation)
+    const slow = state.parts.get(row.part).slow
+    const typical = (part.model.typical[kind] ?? part.model.typical.all) * slow
+    sum += row.count * typical
+    tail = Math.max(tail, (part.model.p99[kind] ?? part.model.p99.all) * slow - typical)
+    const key = poolKey(row.part, kind)
+    if (queued.has(key)) continue
+    queued.add(key)
+    const pool = pools.get(key)
+    if (pool.busy > 1) over = over || row.part
+    // Why no queue for a managed kind: the provider adds capacity behind it up to its limit
+    if (part.model.regional) continue
+    const servers = pool.capacity / (rateOf(part, kind) / slow)
+    waits += waitP99({ demand: pool.live + pool.later, servers, perServer: rateOf(part, kind) / slow })
+  }
+  return { typical: sum, p99: sum + waits + tail, over }
+}
+
+// { multiplier, keys?, events?, t?, replace?, hotShare? } -> { pools, endpoints, errorRate, consumers, state }
+function evaluate(design, costs, goals, { multiplier = 1, keys, events = [], t = 0, replace = true, hotShare = 0 } = {}) {
+  const state = stateAt(design, events, t, { replace })
+  const caches = {}
+  for (const c of costs.caches) {
+    const part = design.parts.get(c.part)
+    const s = state.parts.get(c.part)
+    if (!part) continue
+    caches[c.part] = { lost: s.groups.filter((g) => !g.units).length / s.groups.length, ...(s.flushedAt === null ? {} : { emptiedFor: t - s.flushedAt }) }
+  }
+  const endpoints = endpointsAt(costs, goals, { multiplier, keys, caches })
+  const consumers = consumersOf(costs, endpoints).map((c) => ({ ...c, capacity: consumerCapacity(design, state, c), ms: messageMs(design, state, c) }))
+  const pools = demandAt(design, costs, endpoints)
+  for (const pool of pools.values()) {
+    const part = design.parts.get(pool.part)
+    const s = state.parts.get(pool.part)
+    if (pool.pool === 'bytes') pool.capacity = serving(part, s, 'all').units * part.model.bytesPerS
+    // Why only a function here: a worker is never called before an answer, and its pool is set from its messages below
+    else if (part.model.consumer) pool.capacity = part.concurrency * (part.model.perSlot || 0)
+    else pool.capacity = capacityOf(part, state, pool.pool)
+    // Why nothing fails for a cache that lost units: its readers go to the store, which the hit ratio already shows
+    pool.failed = part.model.optional || part.model.regional ? 0 : serving(part, s, pool.pool === 'bytes' ? 'all' : pool.pool).failed
+  }
+  for (const c of consumers) {
+    pools.set(poolKey(c.part, 'all'), { part: c.part, pool: 'all', live: 0, later: c.perSecond, capacity: c.capacity, failed: 0 })
+  }
+  if (hotShare) addHotKey(design, state, pools, endpoints, hotShare)
+  for (const pool of pools.values()) {
+    pool.demand = pool.live + pool.later
+    pool.busy = Math.max(busyOf(pool.demand, pool.capacity), pool.hot ? busyOf(pool.hot.demand, pool.hot.capacity) : 0)
+    // Why only the live requests: they are served first (row 75), so later work never makes a request fail
+    const reaching = pool.live * (1 - pool.failed)
+    pool.drop = reaching > pool.capacity ? 1 - pool.capacity / reaching : 0
+  }
+
+  // Why the slots after the rest: a server holds a request while it waits, so slow calls fill its 80 places
+  // Why without the queue waits: a full part is reported by itself, and counting its queue here too would name the
+  // servers for a database's or their own processors' overload
+  const slots = new Map()
+  const out = endpoints.map((e) => {
+    const timing = p99Of(design, state, pools, e)
+    for (const row of e.path) {
+      const part = design.parts.get(row.part)
+      if (part && part.model.slots) slots.set(row.part, (slots.get(row.part) || 0) + e.rps * row.count * (timing.typical / 1000))
+    }
+    let ok = 1
+    for (const row of e.calls) {
+      const part = design.parts.get(row.part)
+      if (!part) continue
+      const pool = pools.get(poolKey(row.part, part.model.pool(row.operation)))
+      ok *= (1 - (pool.failed + (1 - pool.failed) * pool.drop)) ** row.count
+    }
+    // Why all of them: a request that takes longer than the load balancer waits is answered with an error
+    const error = timing.typical > design.balancerTimeoutS * 1000 ? 1 : 1 - ok
+    return { name: e.name, rps: e.rps, error, p99: timing.p99, over: timing.over, hit: e.hit, cache: e.cache, calls: e.calls, after: e.after, missCalls: e.missCalls, hitCalls: e.hitCalls, read: e.read }
+  })
+  for (const [name, inFlight] of slots) {
+    const part = design.parts.get(name)
+    const capacity = serving(part, state.parts.get(name), 'all').units * part.model.slots
+    pools.set(poolKey(name, 'slots'), { part: name, pool: 'slots', live: inFlight, later: 0, demand: inFlight, capacity, busy: busyOf(inFlight, capacity), failed: 0, drop: inFlight > capacity ? 1 - capacity / inFlight : 0 })
+  }
+  const total = out.reduce((sum, e) => sum + e.rps, 0)
+  return {
+    state,
+    endpoints: out,
+    consumers,
+    errorRate: total ? out.reduce((sum, e) => sum + e.rps * e.error, 0) / total : 0,
+    pools: [...pools.values()].sort((a, b) => (poolKey(a.part, a.pool) < poolKey(b.part, b.pool) ? -1 : 1)),
+  }
+}
+
+// The fullest pool, or null. Why the first of equals: pools are sorted, so the same input names the same part.
+const busiestPool = (pools) => pools.reduce((top, p) => (!top || p.busy > top.busy ? p : top), null)
+
+module.exports = { evaluate, busiestPool }

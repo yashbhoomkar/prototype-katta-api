@@ -5,9 +5,9 @@
   "description": "Why this schema exists: the meter (meter/meter.js) writes this shape and the engine (L-G15) reads nothing else of a design, so a change to it must be made on both sides and fails a test until it is. Counts are per request of the endpoint; bytes are per call, both ways. Every number is an estimate from a sample on the simulated parts.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "seed", "estimate", "records", "endpoints", "background", "caches", "queries"],
+  "required": ["version", "seed", "estimate", "records", "endpoints", "background", "caches", "consumers", "queries"],
   "properties": {
-    "version": { "description": "Raised when the shape changes.", "const": 1 },
+    "version": { "description": "Raised when the shape changes.", "const": 2 },
     "seed": { "type": "integer" },
     "estimate": { "const": true },
     "records": { "description": "The problem's records at its horizon: the size tables were judged at.", "type": "number", "minimum": 0 },
@@ -71,6 +71,16 @@
           "readsPerSecond": { "type": "number" },
           "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 }
         }
+      }
+    },
+    "consumers": {
+      "description": "Each queue reader (worker or function) with the calls it makes for one message: what sets how fast it can work.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["part", "kind", "calls"],
+        "properties": { "part": { "type": "string" }, "kind": { "type": "string" }, "calls": { "$ref": "#/$defs/rows" } }
       }
     },
     "queries": {

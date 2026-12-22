@@ -1,2 +1,3 @@
 Correct: the SQL design of sql-unique-catch, with each new link's expiry set by a queue worker that can take the same message twice.
 Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db and link_jobs -> link_writer -> links_db.
+Sizes: drawing.yaml.

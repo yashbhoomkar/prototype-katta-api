@@ -1,0 +1,2 @@
+Wrong: each open reads its link with five queries, one for each thing it wants to know.
+Must fail: the peak (L-G15a): more reads a second than the database takes.

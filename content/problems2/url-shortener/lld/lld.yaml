@@ -5,8 +5,8 @@
 
 # Why: the short slug of this problem's test ids (L-S-us-NN); the checker refuses an id with any other prefix.
 short: us
-# Why 4: the cache rule of problem.yaml changed; raise it on every change to a test, a setting or a skip.
-tests_version: 4
+# Why 5: the design re-test (L-G15) joined; raise it on every change to a test, a setting or a skip.
+tests_version: 5
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
 problem_version: 2
 # Why one fixed seed: the same seed gives the same codes, the same race switches and the same result everywhere.
@@ -59,3 +59,16 @@ generic:
     L-G12: [wrong/slow-health-check]
     L-G13: [wrong/slow-expiry]
     L-G14: [wrong/url-lookup-no-index]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    L-G15a: [wrong/open-reads-field-by-field]
+    L-G15b: [wrong/create-waits-for-url-check]
+    L-G15c: [wrong/cache-life-too-short]
+    L-G15d: [wrong/too-few-copies]
+    L-G15e: [wrong/click-count-on-the-link]
+    L-G15f: [wrong/cache-sized-for-today]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/no-cache-one-replica]
+    L-G15k: [wrong/miss-runs-many-queries]
+    L-G15l: [wrong/writer-one-row-per-day]

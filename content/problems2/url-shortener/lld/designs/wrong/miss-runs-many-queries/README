@@ -1,0 +1,2 @@
+Wrong: an open that misses the cache runs five queries.
+Must fail: caches emptied at the peak (L-G15k): the database cannot take the misses.

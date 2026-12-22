@@ -1,0 +1,6 @@
+load_balancer:
+  rules:
+    - forward_to: link_server
+  target_groups:
+    link_server:
+      health_check: { interval_seconds: 60 }

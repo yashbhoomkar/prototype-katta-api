@@ -1,0 +1,5 @@
+# drawing.yaml -- the sizes this design is judged on (see README).
+lb: { nodes: 2 }
+link_server: { copies: 16, zone: a }
+link_cache: { replicas: 1 }
+links_db: { replicas: 1 }

@@ -66,6 +66,13 @@ kinds:
         why: "Engine capacity for INSERT/UPDATE by key with one secondary index."
         reasoning: "Each commit needs a WAL flush that concurrent commits share, plus dirty page writes; about 1.5 storage operations per commit against the volume baseline of 3,000 IOPS gives about 2,000 per second. The gp3 baseline IOPS is the official bound."
     latency:
+      failover_s:
+        value: 30
+        unit: "s"
+        source: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html
+        read: "2026-12-22"
+        estimate: false
+        why: "How long a dead instance takes to be replaced by its replica: writes fail until then (L-G15 one part dies)."
       point_read_typical_ms:
         value: 1
         unit: "ms"
@@ -126,6 +133,13 @@ kinds:
         why: "Number of queries that run in parallel before the next one waits for a core (engine queueing at the database)."
         reasoning: "A CPU-bound query holds a core, so two per vCPU keep the cores busy while one waits on I/O; the vCPU count on the instance page is the bound."
     limits:
+      storage_max_tib:
+        value: 64
+        unit: "TiB per instance"
+        source: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html
+        read: "2026-12-22"
+        estimate: false
+        why: "The most one instance holds: the data after the horizon must fit (L-G15 data growth)."
       storage_iops:
         value: 3000
         unit: "IOPS"
@@ -272,6 +286,14 @@ kinds:
           gcp: "No published command rate; standard tier node size governs"
           azure: "No published command rate per SKU on the pages read"
     latency:
+      failover_s:
+        value: 10
+        unit: "s"
+        source: https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/AutoFailover.html
+        read: "2026-12-22"
+        estimate: true
+        why: "How long a dead primary node takes to be replaced by its replica (L-G15 one part dies)."
+        reasoning: "The page says a failover usually takes a few seconds; detection adds a few more."
       server_p50_ms:
         value: 0.143
         unit: "ms"
@@ -469,6 +491,14 @@ kinds:
         why: "Engine capacity for insert, update and delete; only the primary takes writes."
         reasoning: "A journaled write goes to shared storage on 6 copies; about 1 ms of core time and a replicated commit give about 2,000 per second on 2 vCPU. No published figure."
     latency:
+      failover_s:
+        value: 30
+        unit: "s"
+        source: https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html
+        read: "2026-12-22"
+        estimate: true
+        why: "How long a dead primary takes to be replaced by a replica (L-G15 one part dies)."
+        reasoning: "DocumentDB keeps data in shared replicated storage as Aurora does, so the Aurora failover figure is used."
       read_typical_ms:
         value: 2
         unit: "ms"
@@ -523,6 +553,13 @@ kinds:
         estimate: false
         why: "Open cursor cap per instance."
     limits:
+      collection_max_tib:
+        value: 32
+        unit: "TiB per collection"
+        source: https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html
+        read: "2026-12-22"
+        estimate: false
+        why: "The most one collection holds: the data after the horizon must fit (L-G15 data growth)."
       document_max_mib:
         value: 16
         unit: "MiB"
@@ -621,6 +658,13 @@ kinds:
         estimate: false
         why: "Above this the node is overloaded; the engine reports saturation here."
     limits:
+      node_storage_tb:
+        value: 5
+        unit: "TB of SSD per node"
+        source: https://docs.cloud.google.com/bigtable/quotas
+        read: "2026-12-22"
+        estimate: false
+        why: "The most one node holds: the data after the horizon must fit (L-G15 data growth)."
       row_max_mb:
         value: 1
         unit: "MB"
@@ -825,6 +869,13 @@ kinds:
         why: "How many shard-searches run at once on the node; the rest queue."
         reasoning: "The documented rule for the search thread pool is vCPU x 3 / 2 + 1 = 4 for 2 vCPU. The page that states it (docs.opensearch.org) is blocked from this session, so the formula is from general knowledge."
     limits:
+      node_storage_tib:
+        value: 2
+        unit: "TiB per data node"
+        source: https://docs.aws.amazon.com/opensearch-service/latest/developerguide/limits.html
+        read: "2026-12-22"
+        estimate: false
+        why: "The largest volume of one r6g.large.search node: the data after the horizon must fit (L-G15 data growth)."
       shard_size_gib_search_max:
         value: 30
         unit: "GiB per shard (search-heavy)"
@@ -1506,6 +1557,14 @@ kinds:
         why: "Engine capacity by request count."
         reasoning: "500 Mbps / (2 KB x 8 bits) = about 31,000 requests per second; 30,000 is used. No cloud publishes a request rate for a balancer."
     latency:
+      failover_s:
+        value: 30
+        unit: "s"
+        source: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html
+        read: "2026-12-22"
+        estimate: true
+        why: "How long a dead balancer node takes to be replaced (L-G15 one part dies)."
+        reasoning: "No cloud publishes it; a new managed node is taken to need as long as a new server copy."
       added_typical_ms:
         value: 1
         unit: "ms"
