@@ -1,0 +1,1 @@
+Wrong: a worker appends each sold seat to a list in the cache. Must fail L-G07: a message delivered twice lists the seat twice.

@@ -1,0 +1,1 @@
+Wrong: every map read adds one to a counter row of its show, so the final writes one row thousands of times a second. Must fail L-G15e.

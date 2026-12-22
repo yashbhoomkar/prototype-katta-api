@@ -45,10 +45,30 @@ jobs:
       # wrong drawing must fail its must_fail tests, and every problem-specific test must catch its witness; this fails the build when an
       # engine number, a test or a drawing changes that
       - run: npm run judge2:hld:calibrate
-      # the LLD judge checks itself the same way (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against
-      # every test, through Pyodide in Node and through the runner's worker, which must agree. In two halves so that each step
-      # stays well under two minutes (each about a minute on 4 cores)
-      - run: npm run judge2:lld:calibrate -- --all --part 1/2
-      - run: npm run judge2:lld:calibrate -- --all --part 2/2
       # catches a syntax error in the entry file that the tests might not import
       - run: node --check server.js
+
+  # the LLD judge checks itself too (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against every
+  # test, through Pyodide in Node and through the runner's worker, which must agree.
+  # Why its own jobs: the time grows with every problem (about 1.5 minutes each), so four machines share the designs
+  lld-calibrate:
+    name: Calibrate LLD judge (${{ matrix.part }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      # all parts report, so one run shows every design that is judged wrongly
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      # the same pinned actions and Node version as the test job, for the same reasons
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run judge2:lld:calibrate -- --all --part ${{ matrix.part }}/4

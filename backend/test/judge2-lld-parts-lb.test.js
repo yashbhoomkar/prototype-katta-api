@@ -269,3 +269,35 @@ s, srv = setup(copies=1)
 `)
   assert.deepStrictEqual(out, [[1, 2, 1, 2], [2, 2]])
 })
+
+// Why: a drawing with two server groups behind one balancer must be judged with both (a `forward_to` list).
+test('a forward to several groups takes them in turn, leaves out one with no healthy copy, and refuses a repeat', async () => {
+  const both = LB.replace(/forward_to: app/g, 'forward_to: [app, app_b]') + '    app_b: { health_check: { path: /health, interval_seconds: 10 } }\n'
+  const out = await run(`
+s = Sim(1)
+def named(name):
+    srv = s.add("server", name, copies=1)
+    srv.add_route("GET", "/links/{code}", lambda req, copy: {"copy": name})
+    return srv
+a, b = named("app"), named("app_b")
+s.add("load-balancer", "lb", **FILES["lb"])
+s.wire()
+first = copies(s, 4)
+b.kill()
+s.advance(60000)
+[first, copies(s, 3)]
+`, { lb: both })
+  assert.deepStrictEqual(out[0], ['app', 'app_b', 'app', 'app_b'])
+  assert.deepStrictEqual(out[1], ['app', 'app', 'app'])
+  await assert.rejects(run('s, srv = setup()', { lb: LB.replace('forward_to: app', 'forward_to: [app, app]') }), /list of different servers/)
+})
+
+// Why: a test of several days with an idle stream reader ticks thousands of times; settled targets take one round each
+test('health checks that agree with every target\'s state are not repeated after a long wait', async () => {
+  const out = await run(`
+s, srv = setup()
+s.advance(86_400_000)
+s.parts["lb"].stats()["groups"]["app"]["probes"]
+`)
+  assert.strictEqual(out, 2)
+})

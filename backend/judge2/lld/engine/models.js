@@ -118,7 +118,7 @@ const MODELS = Object.freeze({
     layout: regional, regional: true, store: true,
     pool: readsAre(/^(get|head|list)/i),
     rate: split(num('object-storage', 'reads_per_s'), num('object-storage', 'writes_per_s')),
-    typical: same(num('object-storage', 'small_object_median_ms')), p99: same(num('object-storage', 'small_object_first_byte_ms')),
+    typical: same(num('object-storage', 'small_object_median_ms')), p99: split(num('object-storage', 'small_object_read_p99_ms'), num('object-storage', 'small_object_write_p99_ms')),
     nouns: split('reads', 'writes'),
   },
   'search-engine': {

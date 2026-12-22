@@ -1,0 +1,3 @@
+Correct: no cache at all. One SQL database, split in two shards with read replicas, answers the maps itself; show and seat are the primary key, a taken seat raises UniqueViolation, and the database numbers the bookings.
+Drawing: fans -> lb -> booking_server -> bookings_db.
+Sizes: drawing.yaml.

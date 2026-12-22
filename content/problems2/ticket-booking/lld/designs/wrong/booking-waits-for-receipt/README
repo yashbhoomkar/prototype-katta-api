@@ -1,0 +1,1 @@
+Wrong: a booking waits for an outside service to send the receipt. Must fail L-G15b: the booking is slower than 250 ms.

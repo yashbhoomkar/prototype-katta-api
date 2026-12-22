@@ -1,0 +1,3 @@
+Correct: a door in front of the database. Once a seat is sold, a cache remembers its buyer, so at 10 am the fans who come for a sold seat are turned away without reaching the database. The database's unique seat still decides every sale. Seat maps come straight from read replicas of the two-shard database.
+Drawing: fans -> lb -> booking_server -> seat_cache and bookings_db.
+Sizes: drawing.yaml.

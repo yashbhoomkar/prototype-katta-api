@@ -1,0 +1,3 @@
+Correct: each paste is one object in object storage, put only if its random key is free; opens are cache-aside and a CDN keeps them for a day.
+Drawing: teammate -> CDN -> lb -> paste_server -> paste_cache and paste_files.
+Sizes: drawing.yaml.

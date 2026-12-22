@@ -9,6 +9,12 @@ const SETTLE_MS = 500
 // Why one minute more at the end: a job that runs every minute or oftener then fires at least once and is counted.
 // Rarer jobs are not measured. Claude's choice, owner to confirm.
 const TIMER_WINDOW_MS = 60000
+// Why 900 s: the longest an SQS message can be delayed; queued and delayed work is waited for this long and no longer, so
+// it is counted for the request that queued it (and a warm record a worker writes is there before it is opened).
+const DRAIN_MS = 900000
+// Why 10: a path value no request makes (a show's id) is spread over this many, so a design split by it sends to every
+// shard, and each still has many records (10 of 100), as one that is opened and listed does.
+const GROUPS = 10
 // Why these: the placeholders a template may use: a number no other request has, and filler up to the record's size
 const PLACEHOLDER = /\{(n|pad)\}/g
 
@@ -81,8 +87,8 @@ function interleave(plans) {
 
 // problem (problem.yaml's data), lld (lld.yaml's) -> { seed, steps, endpoints, peakRps, records, recordsToday, skew }.
 // Why two counts: query plans must hold as the data grows (`records`), a cache is sized for today's peak.
-// A step is { send, captures?, mark? } | { advance_ms } | { sizes: true } | { drop: true }; `sizes` and `drop` are
-// filled in per design (meter.js), which knows the parts.
+// A step is { send, captures?, mark? } | { advance_ms } | { drain_ms } | { sizes: true } | { drop: true } |
+// { relevel: send step }; `sizes`, `drop` and `relevel` are filled in per design (meter.js), which knows the parts.
 function buildWorkload(problem, lld) {
   const sample = lld.sample_workload
   const { records, today, bytes } = dataSize(problem)
@@ -94,16 +100,23 @@ function buildWorkload(problem, lld) {
     ? Math.floor(draw() * hot)
     : hot + Math.floor(draw() * (sample.warm_records - hot)))
   const keptOf = (k) => Object.fromEntries(sample.record.keep.map((field) => [field, `${field}_${k}`]))
+  // The record's path values that nothing makes: the record's own request cannot fill them from another
+  const groups = (sample.record.send.match(/(?<=\{)\w+(?=\})/g) || [])
+  const inGroup = (send, k) => groups.reduce((text, name) => text.replace(`{${name}}`, `${name}-${k % GROUPS}`), send)
+  // Why in turn and not by the skew for such a description: the skew's few hot records would all sit in one group, and
+  // the problem's hot shows are hundreds, spread over every shard (the one much-read key is tested apart, L-G15e)
+  const turns = new Map()
+  const inTurn = (endpoint) => { const k = turns.get(endpoint) || 0; turns.set(endpoint, k + 1); return k % sample.warm_records }
   let n = 0
 
   const steps = []
   for (let k = 0; k < sample.warm_records; k++) {
     // Why sizes at the half: a table that grows between here and the end holds records or traffic (L-G14)
     if (k === Math.floor(sample.warm_records / 2)) steps.push({ advance_ms: SETTLE_MS }, { sizes: true })
-    const step = sendStep(sample.record.send, sample.record, { n: n++, padTo: bytes, kept: {} })
+    const step = sendStep(inGroup(sample.record.send, k), sample.record, { n: n++, padTo: bytes, kept: {} })
     steps.push({ ...step, captures: sample.record.keep.map((field) => ({ name: `${field}_${k}`, path: [field] })) })
   }
-  steps.push({ advance_ms: SETTLE_MS })
+  steps.push({ advance_ms: SETTLE_MS }, { drain_ms: DRAIN_MS })
 
   const endpoints = problem.endpoints.map((e) => ({
     name: `${e.method} ${e.path}`,
@@ -119,7 +132,8 @@ function buildWorkload(problem, lld) {
   for (const plan of interleave(plans)) {
     // Why in turn: every variant is then sent an equal number of times, so its share is exact
     const template = plan.templates[plan.sent++ % plan.templates.length]
-    const step = sendStep(plan.name, template, { n: n++, padTo: bytes, kept: keptOf(pick()) })
+    const k = groups.length ? inTurn(plan.name) : pick()
+    const step = sendStep(inGroup(plan.name, k), template, { n: n++, padTo: bytes, kept: keptOf(k) })
     if (!plan.read) {
       steps.push({ ...step, mark: { endpoint: plan.name } }, { advance_ms: SETTLE_MS })
       continue
@@ -127,8 +141,10 @@ function buildWorkload(problem, lld) {
     // Why dropped first: the first send is then a miss and the second, the same request again, a hit
     steps.push({ drop: true }, { ...step, mark: { endpoint: plan.name } }, { advance_ms: SETTLE_MS })
     steps.push({ ...step, mark: { endpoint: plan.name } }, { advance_ms: SETTLE_MS })
+    // Why a place only: what is sent again here depends on how many caches the design has (meter.js stepsFor)
+    steps.push({ relevel: { ...step, mark: { endpoint: plan.name } } })
   }
-  steps.push({ advance_ms: TIMER_WINDOW_MS, timers: true }, { sizes: true })
+  steps.push({ advance_ms: TIMER_WINDOW_MS }, { drain_ms: DRAIN_MS }, { sizes: true })
 
   return {
     seed: sample.seed,
@@ -141,4 +157,4 @@ function buildWorkload(problem, lld) {
   }
 }
 
-module.exports = { buildWorkload, dataSize, SETTLE_MS }
+module.exports = { buildWorkload, dataSize, SETTLE_MS, GROUPS }

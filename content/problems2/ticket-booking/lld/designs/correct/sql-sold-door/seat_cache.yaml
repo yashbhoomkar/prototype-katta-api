@@ -1,0 +1,5 @@
+# seat_cache.yaml  -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 1gb a node: a sold seat is a few dozen bytes, so far more sold seats fit than one sale day makes.
+maxmemory: 1gb
+# Why allkeys-lru: every entry is a copy of the database, so the least recently asked for can always go.
+maxmemory-policy: allkeys-lru

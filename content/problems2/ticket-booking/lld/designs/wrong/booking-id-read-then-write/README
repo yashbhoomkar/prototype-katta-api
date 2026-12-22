@@ -1,0 +1,1 @@
+Wrong: the next booking number is the highest one plus one, read and then written. Must fail L-S-tb-09: two bookings at once share an id.

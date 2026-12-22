@@ -1,0 +1,1 @@
+Wrong: the create saves a draft and a worker moves it into the read column, with no check that the draft is still there. Must fail L-G07: the second delivery empties the paste.

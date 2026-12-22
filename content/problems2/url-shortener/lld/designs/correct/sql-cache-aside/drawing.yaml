@@ -1,7 +1,8 @@
 # drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
-# Why 16 copies: rush hour is 12,000 requests a second and a copy takes 1,000. Why 2 balancer nodes, a cache replica and a database
-# replica: so that losing any one of them, or a zone, leaves the service up.
-lb: { nodes: 2 }
-link_server: { copies: 16 }
-link_cache: { replicas: 1 }
+# Why 64 copies (the problem's cap) and 3 balancer nodes: rush hour is 12,000 requests a second and the HLD judge counts
+# 200 a copy, so one drawing passes both judges. Why a cache replica and a database replica: losing one node or a zone leaves the
+# service up.
+lb: { nodes: 3 }
+link_server: { copies: 64 }
+link_cache: { nodes: 2, replicas: 1 }
 links_db: { replicas: 1 }

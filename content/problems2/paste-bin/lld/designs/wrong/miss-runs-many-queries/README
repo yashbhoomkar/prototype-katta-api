@@ -1,0 +1,1 @@
+Wrong: an open that misses the cache runs five queries. Must fail data growth (L-G15f: most opens miss after 3 years) and caches emptied at the peak (L-G15k).
