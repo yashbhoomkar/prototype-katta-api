@@ -284,6 +284,20 @@ test('hld.schema.json rejects an unknown role, a generic entry without a reason,
   assert.strictEqual(validate(noCosts), false)
 })
 
+// Intent: CI refuses the same mistakes the loader does where a schema can say them (21 section 13, rows 73 and 74)
+test('hld.schema.json accepts `bytes` and `or` on a row and refuses a bad size or alternative', () => {
+  const validate = hldValidator('hld.schema.json')
+  const withRow = (extra) => {
+    const doc = minimalHld()
+    Object.assign(doc.costs['GET /notes/{id}'][0], extra)
+    return validate(doc)
+  }
+  assert.ok(withRow({ bytes: 1, or: ['object_store', 'search'] }), JSON.stringify(validate.errors))
+  for (const bad of [{ bytes: 0 }, { bytes: 1.5 }, { bytes: '10' }, { or: [] }, { or: 'object_store' }, { or: ['cache'] }, { or: ['cdn'] }, { or: ['server'] }, { or: ['disk'] }, { or: ['search', 'search'] }]) {
+    assert.strictEqual(withRow(bad), false, JSON.stringify(bad))
+  }
+})
+
 const goodTest = () => ({
   id: 'H-S-notes-01',
   title: 'A viral note',

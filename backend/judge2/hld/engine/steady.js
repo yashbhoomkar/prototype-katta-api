@@ -1,7 +1,7 @@
 'use strict'
 // Why this file exists: the steady half of the HLD engine (22 section 5, "Steady load"). Given the drawing, the work per request
 // and a Scenario, it answers four questions for each part and endpoint without any clock or randomness:
-//   1. how much is asked of each part (demand = endpoint rate x multiplier x the DeclaredCosts count),
+//   1. how much is asked of each part (demand = endpoint rate x multiplier x the DeclaredCosts `work`: calls x request units),
 //   2. how much each part can do (capacity.yaml: value x units, or a shared account/namespace budget, or a per-partition limit),
 //   3. so how busy it is and how much it must drop above 100 %,
 //   4. how long a request takes (a M/M/c queue per part, summed along the endpoint's path plus the hops).
@@ -104,16 +104,17 @@ function analyseLoad(input, scenario) {
     const rate = rateOf.get(c.endpoint)
     for (const row of c.rows) {
       const s = slot(row.part, row.op)
-      const d = rate * row.count
+      // `work`, not `count`: a limit is spent in request units, and a big item spends several (costs/)
+      const d = rate * row.work
       s.demand += d
       s.byEp.set(c.endpoint, (s.byEp.get(c.endpoint) ?? 0) + d)
     }
   }
-  // the hot key's own requests per second on each (part, op): the hot endpoint's rate x the key's share x the hot key's count
+  // the hot key's own units per second on each (part, op): the hot endpoint's rate x the key's share x the hot key's work
   if (hotEp !== null) {
     const hotCosts = computeCosts(certainHitSpec(spec), design, paths).find((c) => c.endpoint === hotEp)
     const rate = rateOf.get(hotEp) * sc.hotKey.share
-    for (const row of hotCosts.rows) slot(row.part, row.op).hotRate += rate * row.count
+    for (const row of hotCosts.rows) slot(row.part, row.op).hotRate += rate * row.work
   }
 
   const fnUnits = functionUnits(design, capacity, sc.removed)

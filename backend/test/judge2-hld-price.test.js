@@ -194,6 +194,37 @@ test('a drawing is priced by units x 730 hours, traffic x share of peak, and the
   assert.deepEqual([r.cloud, r.region, r.readOn, r.label, r.currency], ['aws', 'us-east-1', '2026-12-21', 'estimate', 'USD'])
 })
 
+// Intent: AWS bills a key-value table in request units, so a big item costs several; Firestore (Google Cloud) bills each document
+// once whatever its size, so the same drawing there counts calls (21 section 13, row 73)
+test('a sized item is priced per request unit where the cloud bills that way, and per call where it does not', async () => {
+  const spec = tinySpec((p, h) => {
+    h.costs['GET /items/{id}'][2].bytes = 10240
+    h.costs['POST /items'][1].bytes = 10240
+  })
+  const d = design(
+    [client('u', 'user'), client('a', 'admin'), server('srv', 3), part('cache', 'cache', { nodes: 1 }), part('db', 'key-value-store', {})],
+    arrows(['u', 'srv'], ['a', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+  )
+  // the real table of one cloud, read the way the judge's store reads it; the quantity is in the line's priced unit
+  const quantities = async (cloud) => {
+    const t = buildPriceTable(parseYaml(await store.readJudgeText(`prices/${cloud}.yaml`), cloud), REQUIRED)
+    const costs = computeCosts(spec, d, computePaths(spec, d))
+    const db = priceDesign({ design: d, costs, spec }, t).parts.find((x) => x.id === 'db')
+    const perMonth = t.averageShareOfPeak * t.hoursPerMonth * 3600
+    return ['reads', 'writes'].map((id) => {
+      const line = t.kinds.key_value_store.lines.find((l) => l.id === id)
+      return Math.round((db.lines.find((l) => l.id === id).quantity * line.perOps) / perMonth)
+    })
+  }
+  // 180 read calls of 3 units and 100 write calls of 10 units a second at the peak
+  assert.deepEqual(await quantities('aws'), [540, 1000])
+  assert.deepEqual(await quantities('azure'), [540, 1000])
+  assert.deepEqual(await quantities('gcp'), [180, 100])
+  const bad = (line) => problemsOf(() => buildPriceTable(withKind('queue', { lines: [{ id: 'r', unit: 'x', usd: 1, ...line }] }), REQUIRED))
+  assert.match(bad({ bill: 'ops', per_ops: 1, request_units: 'yes' }), /request_units: expected true/)
+  assert.match(bad({ bill: 'part_month', request_units: true }), /only an ops line has request_units/)
+})
+
 // Intent: a gb_month line with copies "once" is billed once however many units, and is the one thing a bigger drawing does not multiply
 test('data on a table that is billed once does not grow with the number of units', () => {
   const spec = tinySpec((p) => {

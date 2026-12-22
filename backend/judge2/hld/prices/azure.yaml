@@ -16,7 +16,8 @@
 #   unit_hour    usd x the part's units x 730 hours (the units capacity.yaml counts: copies, nodes, shards, 1 + replicas)
 #   part_hour    usd x 730 hours, once per part, whatever its size (a service that is billed per gateway, not per node)
 #   part_month   usd x 1, once per part (a DNS zone, a WAF policy, a Front Door profile)
-#   ops          usd per `per_ops` operations; the operations are the work the part is asked to do (hld.yaml counts x the
+#   ops          usd per `per_ops` operations (with `request_units: true`, per size unit: engine/ops.js unitBytes); the
+#                operations are the work the part is asked to do (hld.yaml counts x the
 #                problem's traffic), over the month; `ops` names which (read, write); left out it is all of them
 #   gb_month     usd x the GB of data in the problem (records x record size today, not the horizon); `copies: units` bills it once
 #                per unit of the part (every database instance has its own disk), `copies: once` bills it once
@@ -154,10 +155,10 @@ kinds:
     service: Azure Cosmos DB for NoSQL (serverless)
     source: https://azure.microsoft.com/en-us/pricing/details/cosmos-db/serverless/
     read_on: "2026-12-21"
-    note: "Serverless tab, East US: $0.25 per million request units (RU) and $0.25 per GB-month of transactional storage (one region). The RU per operation is an assumption, not read on the page: a point read of a 1 KB item is taken as 1 RU and a write of a 1 KB item as 5 RU (items are about 1 KB, as in capacity.yaml), so reads are 0.25 x 1 and writes 0.25 x 5 per million operations. Read in a browser, which draws the page's price table."
+    note: "Serverless tab, East US: $0.25 per million request units (RU) and $0.25 per GB-month of transactional storage (one region). The RU per operation is an assumption, not read on the page: a point read is taken as 1 RU for each 4 KB of the item and a write as 5 RU for each 1 KB (the judge's request units; an estimate), so reads are 0.25 x 1 and writes 0.25 x 5 per million units. Read in a browser, which draws the page's price table."
     lines:
-      - { id: writes, bill: ops, ops: [write], per_ops: 1000000, unit: "million writes (5 RU each, assumed)", usd: 1.25 }
-      - { id: reads, bill: ops, ops: [read], per_ops: 1000000, unit: "million point reads (1 RU each, assumed)", usd: 0.25 }
+      - { id: writes, bill: ops, ops: [write], request_units: true, per_ops: 1000000, unit: "million writes (5 RU each, assumed)", usd: 1.25 }
+      - { id: reads, bill: ops, ops: [read], request_units: true, per_ops: 1000000, unit: "million point reads (1 RU each, assumed)", usd: 0.25 }
       - { id: storage, bill: gb_month, copies: once, unit: "GB-month of transactional storage", usd: 0.25 }
 
   document_store:
@@ -175,10 +176,10 @@ kinds:
     service: Azure Cosmos DB for Apache Cassandra (serverless)
     source: https://azure.microsoft.com/en-us/pricing/details/cosmos-db/serverless/
     read_on: "2026-12-21"
-    note: "Serverless tab, East US; the page lists Cassandra among the APIs this RU and storage pricing applies to. $0.25 per million RU and $0.25 per GB-month of transactional storage. The RU per operation is an assumption, not read on the page: 1 RU for a 1 KB point read and 5 RU for a 1 KB write. Read in a browser, which draws the page's price table."
+    note: "Serverless tab, East US; the page lists Cassandra among the APIs this RU and storage pricing applies to. $0.25 per million RU and $0.25 per GB-month of transactional storage. The RU per operation is an assumption, not read on the page: 1 RU for each 4 KB point read and 5 RU for each 1 KB written (the judge's request units). Read in a browser, which draws the page's price table."
     lines:
-      - { id: writes, bill: ops, ops: [write], per_ops: 1000000, unit: "million writes (5 RU each, assumed)", usd: 1.25 }
-      - { id: reads, bill: ops, ops: [read], per_ops: 1000000, unit: "million point reads (1 RU each, assumed)", usd: 0.25 }
+      - { id: writes, bill: ops, ops: [write], request_units: true, per_ops: 1000000, unit: "million writes (5 RU each, assumed)", usd: 1.25 }
+      - { id: reads, bill: ops, ops: [read], request_units: true, per_ops: 1000000, unit: "million point reads (1 RU each, assumed)", usd: 0.25 }
       - { id: storage, bill: gb_month, copies: once, unit: "GB-month of transactional storage", usd: 0.25 }
 
   cache:

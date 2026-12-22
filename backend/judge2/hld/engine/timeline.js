@@ -371,15 +371,15 @@ function runTimeline(input, scenario, options) {
     const perEp = new Map()
     for (const { endpoint, rows } of lo) {
       const m = new Map()
-      for (const r of rows) m.set(r.part + SEP + r.op, { part: r.part, op: r.op, c0: r.count, c1: 0 })
+      for (const r of rows) m.set(r.part + SEP + r.op, { part: r.part, op: r.op, c0: r.count, c1: 0, w0: r.work, w1: 0 })
       perEp.set(endpoint, m)
     }
     for (const { endpoint, rows } of hi) {
       const m = perEp.get(endpoint)
       for (const r of rows) {
         const k = r.part + SEP + r.op
-        if (m.has(k)) m.get(k).c1 = r.count
-        else m.set(k, { part: r.part, op: r.op, c0: 0, c1: r.count })
+        if (m.has(k)) Object.assign(m.get(k), { c1: r.count, w1: r.work })
+        else m.set(k, { part: r.part, op: r.op, c0: 0, c1: r.count, w0: 0, w1: r.work })
       }
     }
     // with no cache ratio at all there is only one run: its counts do not move
@@ -388,7 +388,7 @@ function runTimeline(input, scenario, options) {
       const rows = [...m.values()].map((r) => {
         const hit = groupOfRow.get(r.part + SEP + r.op) ?? null
         const ps = P.get(r.part)
-        return { ...r, c1: cacheRatio === null ? r.c0 : r.c1, gi: hit === null ? -1 : hit.gi, ms: hit?.ms ?? 0, stage: hit?.stage ?? null, soft: ps?.isCache ?? false }
+        return { ...r, c1: cacheRatio === null ? r.c0 : r.c1, w1: cacheRatio === null ? r.w0 : r.w1, gi: hit === null ? -1 : hit.gi, ms: hit?.ms ?? 0, stage: hit?.stage ?? null, soft: ps?.isCache ?? false }
       })
       // the lookup of a cache is its row that does not follow the hit ratio, the biggest one (the `get`; the `set` follows it)
       const byPart = new Map()
@@ -436,7 +436,8 @@ function runTimeline(input, scenario, options) {
       ps.lookups = 0
     }
 
-    // 1. demand per group: attempts (new requests + retries) x the row's count, the count following the cache's answer ratio
+    // 1. demand per group: attempts (new requests + retries) x the row's work (request units), which follows the cache's answer
+    //    ratio as the row's count of calls does
     D.fill(0)
     for (const e of eps) {
       // Why per endpoint: a traffic shape such as "sales open: 50 x the holds" raises one endpoint, not the whole service
@@ -459,7 +460,7 @@ function runTimeline(input, scenario, options) {
       e.h = cacheRatio === null ? 0 : cacheRatio * (wSum > 0 ? hSum / wSum : 1)
       for (const r of e.rows) {
         r.count = r.c0 + (r.c1 - r.c0) * e.h
-        if (r.gi >= 0) D[r.gi] += attempts * r.count
+        if (r.gi >= 0) D[r.gi] += attempts * (r.w0 + (r.w1 - r.w0) * e.h)
         if (r.lookup) P.get(r.part).lookups += attempts * r.c0
       }
     }

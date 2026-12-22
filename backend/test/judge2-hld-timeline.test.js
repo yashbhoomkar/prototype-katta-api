@@ -313,3 +313,23 @@ test('a cost row proportional to the hit ratio with no complement still loads it
   assert.ok(db.busy > 0)
   assert.ok(partOf(r, 'db').busy.every((b) => near(b, db.busy, 1e-9)), `timeline ${partOf(r, 'db').busy[300]} vs steady ${db.busy}`)
 })
+
+// Intent: the two engines must judge the same work (21 section 13, row 73): with no fault and a warm cache, every step's demand
+// on a sized key-value store equals the steady engine's, and the latency of the sized drawing is the unsized one's
+test('item size: the timeline asks the same units of a key-value store as the steady engine', () => {
+  const spec = tinySpec((p, h) => {
+    h.costs['GET /items/{id}'][2].bytes = 10240
+    h.costs['POST /items'][1].bytes = 10240
+  })
+  const d = design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', 8), part('cache', 'cache', { nodes: 2 }), part('db', 'key-value-store', { shards: 16 })],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+  )
+  const input = inputOf(spec, d)
+  const steadyGroups = partOf(runSteady(input), 'db').groups
+  const timeGroups = partOf(run(input, []), 'db').groups
+  assert.deepStrictEqual(steadyGroups.map((g) => g.limit), timeGroups.map((g) => g.limit))
+  for (const [i, g] of timeGroups.entries()) assert.ok(g.demand.every((v) => near(v, steadyGroups[i].demand)), g.limit)
+  const unsized = run(inputOf(tinySpec(), d), [])
+  assert.deepStrictEqual(run(input, []).endpoints.map((e) => e.p99Ms), unsized.endpoints.map((e) => e.p99Ms))
+})

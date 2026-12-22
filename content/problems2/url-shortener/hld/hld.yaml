@@ -5,7 +5,7 @@
 # Claude's choice, owner to confirm: every count and hidden number below.
 
 # Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
-tests_version: 1
+tests_version: 2
 # Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
 problem_version: 1
 
@@ -20,7 +20,9 @@ costs:
     # Why: the first place to look for a link, for a drawing that has a cache.
     - { role: cache, op: get, count: 1 }
     # Why x(1 - hit ratio): only a miss goes on to the store; it follows the hidden hit ratio, so the ratio is written once.
-    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, note: a lookup by code on a cache miss }
+    # Why bytes 500 on both store rows: record_bytes in problem.yaml; it is under one request unit (4 KB read, 1 KB write), so it
+    # costs 1, and says so if the record grows.
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 500, note: a lookup by code on a cache miss }
     # Why the same share: a miss fills the cache so that the next open is a hit.
     - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: fill the cache after a miss }
     # Why: a CDN in front answers some opens itself; it is counted once per open that reaches it, and only the share that it
@@ -30,7 +32,7 @@ costs:
     # Why 1: every create is handled once.
     - { role: server, op: handle, count: 1 }
     # Why 1 write: "make sure the code is free and keep the link" is one conditional insert; it must reach a durable store.
-    - { role: db, op: write, count: 1, note: "one conditional insert, so a taken alias is refused" }
+    - { role: db, op: write, count: 1, bytes: 500, note: "one conditional insert, so a taken alias is refused" }
 
 # Why hidden: the reader sees only the work in words; the ratios decide how hard the stores are hit.
 hidden:

@@ -7,9 +7,10 @@
 expect: wrong
 # Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: one cache node and one table partition (3,000 read units a second, so 1,000 reads of a 10 KB paste):
-  opens are fine while the cache answers, but when the cache node is lost or emptied all 4,455 opens a second hit
-  one partition. Must fail one-unit-down and the emptied-cache test.
+  Same as correct design A except for the one flaw: the pastes rest on a single cache node in front of a table too
+  small to stand in for it (3 partitions, 9,000 read units a second, so 3,000 reads of a 10 KB paste). Everything is
+  fine while the cache answers (rush hour is about 4,010 units of misses), but when the node is lost or the cache is
+  emptied all 4,455 opens a second, 13,365 units, hit the table. Must fail one-unit-down and the emptied-cache test.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G12, H-G16]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -57,12 +58,12 @@ parts:
     name: Paste cache
     zone: null
     sizes: { nodes: 1 }
-  # One partition, 1,000 reads of a 10 KB paste a second: enough for the 445 cache misses at the peak, not when the cache is empty.
+  # Three partitions: 3,000 reads or 300 creates of a 10 KB paste a second, enough for every miss at rush hour, not for an empty cache.
   - id: store
     kind: key-value-store
     name: Pastes table
     zone: null
-    sizes: { shards: 1 }
+    sizes: { shards: 3 }
 # The drawing of design A with its one flaw.
 arrows:
   - { from: browser, to: lb }

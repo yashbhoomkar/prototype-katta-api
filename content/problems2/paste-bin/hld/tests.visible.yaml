@@ -16,15 +16,14 @@
   catches: [wrong/no-durable-store, wrong/db-single-zone]
 
 # Why a rule: two creates at the same moment must never get the same id, which needs a store that can write only if the id
-# is free (SQL, or a key-value store with conditions); a cache cannot refuse a second write to a taken id.
+# is free (SQL, a key-value store with conditions, or an object store's create-only write); a cache cannot be trusted to.
 - id: H-S-pb-02
   title: An id is given to one paste only
-  why: The create rule says no id is ever given to two pastes, even when two servers create one at the same moment; that needs a store with atomic conditional writes on the create path. A cache alone fails.
+  why: The create rule says no id is ever given to two pastes, even when two servers create one at the same moment; that needs a store with atomic conditional writes on the create path (a database, or an object store's create-only write). A cache alone fails.
   kind: atomic_write
   rule: { name: atomic_write, endpoint: "POST /pastes" }
   expect: { rule_holds: true }
   on_fail: design_error
-  # Why one witness: it keeps pastes only in a cache, which has no conditional write. No drawing here uses an object store
-  # alone, because clouds do offer a create-only write on one (S3 If-None-Match, GCS ifGenerationMatch=0); whether the judge
-  # should accept that is an open question for the owner (it leaves object storage out of its atomic-write kinds today).
+  # Why one witness: it keeps pastes only in a cache, which has no conditional write. Every store kind a paste may live in
+  # (a database, or an object store: S3 If-None-Match, GCS ifGenerationMatch=0) passes, so a cache is the one way to fail.
   catches: [wrong/no-durable-store]
