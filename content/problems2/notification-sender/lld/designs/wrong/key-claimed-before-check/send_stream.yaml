@@ -1,0 +1,5 @@
+# send_stream.yaml -- the event stream of accepted sends. Partitions are set on the canvas.
+topics:
+  sends:
+    # Why one day: a send is handled within minutes; a day leaves room to repair a stopped worker.
+    retention_hours: 24

@@ -1,0 +1,1 @@
+Wrong: the server checks every character that is not English with a long loop. Must fail L-S-ns-11.

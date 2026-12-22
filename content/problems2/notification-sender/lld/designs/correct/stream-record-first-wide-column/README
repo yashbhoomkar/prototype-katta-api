@@ -1,0 +1,3 @@
+Correct: the server first writes the notification as queued, only if it is new, then puts it on an event stream. A repeat of a finished send answers its result and publishes nothing. Workers push and move the row from queued to sent or failed.
+Drawing: sender -> lb -> notify_server -> send_stream -> send_worker -> notes_db and push_service; notify_server -> notes_db.
+Sizes: drawing.yaml.

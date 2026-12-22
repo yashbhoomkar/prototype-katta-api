@@ -1,0 +1,5 @@
+# send_queue.yaml -- the queue of accepted sends.
+queues:
+  sends:
+    # Why 60 s: a push with its tries takes seconds, so a message is seen again only if its worker died.
+    visibility_timeout_seconds: 60
