@@ -1,0 +1,7 @@
+# url_checker.yaml -- the outside service, read-only.
+outside_service:
+  name: url_checker
+  endpoints:
+    - route: "POST /checks"
+      request: { url: string }
+      success: { status: 200, body: { verdict: "safe" } }

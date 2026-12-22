@@ -2,7 +2,7 @@
 // result's verdict: the first failing stage.
 //
 // Stage 3, response shapes (L-G01, L-G02): Wrong Response. Stage 4, behaviour (the problem's tests): Wrong Answer.
-// Stage 5, the design at the problem's size (L-G14; L-G15 comes next): Doesn't Scale.
+// Stage 5, the design re-test (L-G14, L-G15): Doesn't Scale under load, Not Fault Tolerant under a failure.
 // In both, a failure whose response came from an error that escaped the reader's handler (a 500, 21 section 13 row 61)
 // is Runtime Error, and one from a limit is Time or Memory Limit Exceeded (L-G13's verdicts, 23 section 7.1).
 // Why an exception wins over the stage: "An error that escapes a handler becomes a 500, which gives Runtime Error,
@@ -19,7 +19,7 @@ const LIMIT_VERDICTS = Object.freeze({
 
 // Why these names: the stages of 21 section 7.1 that L8 judges; build and wiring keep their own (Compile Error,
 // Wiring Error) from build/ and wiring/.
-const STAGE_VERDICTS = Object.freeze({ response: 'Wrong Response', behaviour: 'Wrong Answer', design: "Doesn't Scale" })
+const STAGE_VERDICTS = Object.freeze({ response: 'Wrong Response', behaviour: 'Wrong Answer', design: "Doesn't Scale", fault: 'Not Fault Tolerant' })
 
 // The verdict of one failing test. `error` is the failing response's trace error record, or null.
 function failureVerdict(stage, error) {
@@ -28,7 +28,7 @@ function failureVerdict(stage, error) {
   return STAGE_VERDICTS[stage]
 }
 
-// Why 'Accepted' when nothing failed: stages 1 to 4 and the query plans passed; the re-test (L-G15) joins in L10.
+// Why 'Accepted' when nothing failed: every stage passed.
 const PASSED = 'Accepted'
 
 // The result's verdict and stage: the first failing test's, in run order (stage 3, then visible, then hidden tests).

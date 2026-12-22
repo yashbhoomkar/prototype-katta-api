@@ -58,7 +58,7 @@ test('the URL shortener lld/ folder passes the checker', () => {
   assert.deepStrictEqual(errors, [])
   assert.strictEqual(tests.length, 8)
   assert.deepStrictEqual(tests.map((t) => t.kind), ['example', 'example', 'example', 'example', 'example', 'example', 'race', 'invariant'])
-  assert.strictEqual(lld.tests_version, 4)
+  assert.strictEqual(lld.tests_version, 5)
 })
 
 // Why: the 23 section 7.2 list must be covered with the description's exact error codes, not near-synonyms.
@@ -127,7 +127,7 @@ test('lld.yaml: the sample workload covers every endpoint and keeps what paths n
 })
 
 test('lld.yaml: tests_version is required', () => {
-  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 4\n', ''))
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 5\n', ''))
   assertError(errors, 'lld/lld.yaml', '"tests_version" is required')
 })
 
@@ -144,7 +144,7 @@ test('lld.yaml: generic settings and skips name real generic tests, once', () =>
 test('lld.yaml: a bad generic settings key is named', () => {
   const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), '  skips: []\n', '    L-G1x: { n: 1 }\n  skips: []\n'))
   const line = fs.readFileSync(path.join(REAL_ROOT, SLUG, 'lld', 'lld.yaml'), 'utf8').split('\n').findIndex((l) => l === '  skips: []') + 1
-  assertError(errors, `lld/lld.yaml:${line}: generic.settings.L-G1x: not a generic test id (L-G01 to L-G15)`)
+  assertError(errors, `lld/lld.yaml:${line}: generic.settings.L-G1x: not a generic test id (L-G01 to L-G15l)`)
 })
 
 // Why: a skip without a real reason hides a judge bug as "not applicable" (23 section 8, rule 2).

@@ -1,0 +1,2 @@
+Wrong: each create asks an outside service whether the URL is safe and waits for its answer.
+Must fail: the speed targets (L-G15b): a create takes longer than 200 ms.

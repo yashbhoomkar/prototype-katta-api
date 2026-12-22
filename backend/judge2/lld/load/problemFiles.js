@@ -28,8 +28,8 @@ const MIN_CORRECT_DESIGNS = 3
 // Why these file kinds: a design is a folder of the reader's files (21 section 4.1: .py app code, .sql schema, .yaml
 // configuration, .cql wide-column) plus the README that says why it is correct or wrong.
 const DESIGN_FILE_RE = /^([a-z][a-z0-9_]*\.(py|sql|yaml|cql)|README)$/
-// Why generic.yaml plus one: it lists the generic tests that exist; L-G15 of 23 section 7.1 is the rest of L10
-const GENERIC_IDS = new Set([...GENERIC.map((g) => g.id), 'L-G15'])
+// Why from generic.yaml: it lists the generic tests that exist
+const GENERIC_IDS = new Set(GENERIC.map((g) => g.id))
 // Why: a capture is a string that is exactly '$name'; '$$...' is the escape for a literal '$' (tests.schema.json).
 const VAR_RE = /^\$([a-z_][a-z0-9_]*)$/
 
@@ -377,7 +377,6 @@ function genericWitnesses(lld, designs, errors) {
   const out = []
   for (const [id, names] of Object.entries(generic.catches || {})) {
     const bad = (message) => errors.push({ file: lld.label, line: lineOf(lld, ['generic', 'catches', id]), message: `generic.catches.${id}: ${message}` })
-    // Why GENERIC and not GENERIC_IDS: L-G15 has no test yet, so it catches nothing
     if (!GENERIC.some((g) => g.id === id)) bad(`${id} is not a generic test (generic.yaml)`)
     else if (skipped.has(id)) bad(`${id} is skipped for this problem, so it catches nothing`)
     else {
@@ -396,11 +395,11 @@ function checkLld(lld, problem, errors) {
   const err = (keys, message) => errors.push({ file: lld.label, line: lineOf(lld, keys), message: `${keys.join('.')}: ${message}` })
   const { settings, skips } = lld.data.generic
   for (const id of Object.keys(settings)) {
-    if (!GENERIC_IDS.has(id)) err(['generic', 'settings', id], `${id} is not a generic test (L-G01 to L-G15)`)
+    if (!GENERIC_IDS.has(id)) err(['generic', 'settings', id], `${id} is not a generic test (L-G01 to L-G15l)`)
   }
   const skipped = new Set()
   skips.forEach((s, i) => {
-    if (!GENERIC_IDS.has(s.test)) err(['generic', 'skips', i, 'test'], `${s.test} is not a generic test (L-G01 to L-G15)`)
+    if (!GENERIC_IDS.has(s.test)) err(['generic', 'skips', i, 'test'], `${s.test} is not a generic test (L-G01 to L-G15l)`)
     if (skipped.has(s.test)) err(['generic', 'skips', i, 'test'], `${s.test} is skipped twice`)
     // Why: settings for a skipped test would never be used, which usually means the skip is a leftover.
     if (settings[s.test]) err(['generic', 'skips', i, 'test'], `${s.test} has settings and is skipped; keep one`)

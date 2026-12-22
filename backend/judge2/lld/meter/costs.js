@@ -6,6 +6,10 @@
 const NOT_A_PART = 'main.py'
 // Why: an HTTP hop is named by its method and concrete path (/links/a8Kq2); the engine needs one row per method
 const HTTP_OPERATION = /^([A-Z]+) \/.*$/
+// Why these kinds: they run the reader's code for a message that waited
+const HANDLER_KINDS = new Set(['worker', 'function'])
+// Why by name: the calls a queue reader makes to its queue around each message (SQS names, as the traces have them)
+const QUEUE_CALL = /^(ReceiveMessage|DeleteMessage|ChangeMessageVisibility)/
 
 // The hops of a list of traces that are calls to parts.
 const callsIn = (traces) => traces.flatMap((t) => t.hops.filter((h) => h.part !== NOT_A_PART))
@@ -36,6 +40,30 @@ const summarize = (samples, kinds) => ({
   after: perRequest(callsIn(samples.flatMap((s) => s.after)), samples.length, kinds),
 })
 
+// The calls each queue reader makes for one message: [{ part, kind, calls }]. Why apart from `after`: the engine needs
+// how long one message takes, which is that reader's own calls and no one else's.
+// Why in this order: a reader's calls follow its own hop, until the next reader's hop or the next queue call.
+function consumerCalls(traces, kinds) {
+  const readers = new Map()
+  for (const trace of traces) {
+    let current = null
+    for (const hop of callsIn([trace])) {
+      const kind = kinds[hop.part]
+      if (HANDLER_KINDS.has(kind)) {
+        if (!readers.has(hop.part)) readers.set(hop.part, { part: hop.part, kind, messages: 0, hops: [] })
+        current = readers.get(hop.part)
+        current.messages++
+      // Why the queue's own calls left out: receive and delete are the reader's fixed cost (capacity.yaml)
+      } else if (QUEUE_CALL.test(hop.operation)) current = null
+      else if (current) current.hops.push(hop)
+    }
+  }
+  return [...readers.keys()].sort().map((name) => {
+    const { hops, messages, ...reader } = readers.get(name)
+    return { ...reader, calls: perRequest(hops, messages, kinds) }
+  })
+}
+
 // ratio x the rows on a hit + (1 - ratio) x the rows on a miss, row by row (section 6).
 function mix(hit, miss, ratio) {
   const rows = new Map()
@@ -53,4 +81,4 @@ function mix(hit, miss, ratio) {
     .map(({ size, ...row }) => ({ ...row, bytes: Math.round(size / row.count) }))
 }
 
-module.exports = { summarize, perRequest, callsIn, mix }
+module.exports = { summarize, perRequest, callsIn, mix, consumerCalls }

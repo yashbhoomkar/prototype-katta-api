@@ -11,6 +11,14 @@ const KINDS = Object.freeze(Object.fromEntries([
   require('./kinds/race'),
   require('./kinds/model_sequences'),
   require('./kinds/query_plan'),
+  require('./kinds/load'),
+  require('./kinds/headroom'),
+  require('./kinds/hot_key'),
+  require('./kinds/growth'),
+  require('./kinds/unit_down'),
+  require('./kinds/zone_down'),
+  require('./kinds/chaos'),
+  require('./kinds/backlog'),
 ].map((k) => [k.id, k])))
 
 // Why compiled once per process and lazily: see checks/index.js.

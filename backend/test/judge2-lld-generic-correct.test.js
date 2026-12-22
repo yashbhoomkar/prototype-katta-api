@@ -11,7 +11,7 @@ const { judgeDesign } = require('../judge2/lld/runner/runner')
 const LATENCY = loadLatencyTable()
 const SUITE = loadSuite('url-shortener')
 // Why these: the only generic tests a correct design may skip, for want of the part
-const PART_TESTS = { 'L-G05': 'cache', 'L-G07': 'queue', 'L-G09': 'cache' }
+const PART_TESTS = { 'L-G05': 'cache', 'L-G07': 'queue', 'L-G09': 'cache', 'L-G15k': 'cache', 'L-G15l': 'queue' }
 
 // Why one helper: judged once for the verdict and once more for determinism
 const judge = async (name) => judgeDesign({ ...design(name), suite: SUITE, runtime: await getPythonRuntime(), latency: LATENCY, include: 'all' })

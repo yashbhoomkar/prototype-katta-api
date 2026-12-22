@@ -62,7 +62,9 @@ function readCanvas(canvas) {
     // Why refused: two parts sharing a file would each be built from the other's settings or code
     if (files.has(file)) { errors.push(canvasError(`${p.id} and ${files.get(file)} have the same file ${file}`)); return }
     files.set(file, p.id)
-    parts.push({ id: p.id, kind: p.kind, file, sizes: isObject(p.sizes) ? p.sizes : {}, settings: isObject(p.settings) ? p.settings : {} })
+    // Why the zone: the re-test loses each zone in turn (L-G15), and a part placed in one goes with it
+    const zone = typeof p.zone === 'string' && p.zone ? { zone: p.zone } : {}
+    parts.push({ id: p.id, kind: p.kind, file, sizes: isObject(p.sizes) ? p.sizes : {}, settings: isObject(p.settings) ? p.settings : {}, ...zone })
   })
   const arrows = []
   for (const a of canvas.arrows) {
@@ -87,6 +89,7 @@ function partSpecs(parts, arrows, workspace) {
     // Why copies on its own: it is the one size a simulator reads (server and worker copies). The rest (shards, nodes,
     // replicas) are for the meter and the engine, which read `sizes` (21 section 4.2)
     spec.sizes = p.sizes
+    if (p.zone) spec.zone = p.zone
     if (p.sizes.copies !== undefined) spec.copies = p.sizes.copies
     if (workspace.config[p.file]) Object.assign(spec, { config: workspace.config[p.file].data, lines: workspace.config[p.file].lines })
     if (workspace.sql[p.file]) spec.statements = workspace.sql[p.file].statements

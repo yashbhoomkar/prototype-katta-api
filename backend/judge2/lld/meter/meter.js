@@ -3,7 +3,7 @@
 // makes each part do, the queries' plans, and the caches' hit ratios. The engine (L-G15) reads nothing else of a design.
 'use strict'
 
-const { summarize, perRequest, callsIn, mix } = require('./costs')
+const { summarize, perRequest, callsIn, mix, consumerCalls } = require('./costs')
 const { hitRatio } = require('./hitRatio')
 const { queries, tableRows } = require('./queryPlans')
 const { settingsFor } = require('../load/genericTests')
@@ -32,6 +32,7 @@ function collect(steps, results, kinds) {
   const samples = new Map()
   const traces = []
   const background = []
+  const deliveries = []
   const counts = []
   let current = null
   let elapsed = 0
@@ -48,6 +49,7 @@ function collect(steps, results, kinds) {
       elapsed += result.advance_ms
       for (const d of result.deliveries) {
         traces.push(d)
+        deliveries.push(d)
         // Why all of the last window: no request is running, so whatever happens then was started by a timer
         if (step.timers || kinds[d.hops[0].part] === TIMER_KIND) background.push(d)
         else if (current) current.after.push(d)
@@ -56,7 +58,7 @@ function collect(steps, results, kinds) {
       counts.push(Object.fromEntries(step.actions.map((action, k) => [action.part, result.results[k]])))
     }
   })
-  return { samples, traces, background, counts, seconds: elapsed / 1000 }
+  return { samples, traces, background, deliveries, counts, seconds: elapsed / 1000 }
 }
 
 // What one request's cache reads of `part` did: true all hit, false some missed, null it did not read it.
@@ -172,7 +174,7 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
     .map((part) => cacheFacts(part, specs[part], endpoints, workload, nodeBytes))
   const [before = {}, after = before] = run.counts
   const costs = {
-    version: 1,
+    version: 2,
     seed: workload.seed,
     estimate: true,
     records: workload.records,
@@ -180,6 +182,8 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
     // Why per second: a timer's work does not depend on how many requests come
     background: perRequest(callsIn(run.background), run.seconds || 1, kinds).map(({ count, ...row }) => ({ ...row, perSecond: count })),
     caches,
+    // Why the deliveries only: a function that answers a request is not a queue reader
+    consumers: consumerCalls(run.deliveries, kinds),
     queries: queries(run.traces, tableRows(before, after, workload.records), smallTableRows),
   }
   return { ok: true, costs, traces: run.traces }
