@@ -1,0 +1,1 @@
+Wrong: a score below zero is stored and listed. Must fail L-S-lb-04 and L-S-lb-11.

@@ -1,0 +1,7 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas.
+# Why sized: its mistake is found by the design re-test (L-G15), which needs a sized drawing.
+cdn: { copies: 2 }
+lb: { nodes: 3 }
+score_server: { copies: 60, zone: a }
+list_cache: { nodes: 3, replicas: 1 }
+scores_db: { shards: 2, replicas: 1 }
