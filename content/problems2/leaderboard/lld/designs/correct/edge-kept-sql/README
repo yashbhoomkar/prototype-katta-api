@@ -1,0 +1,3 @@
+Correct: no server cache. The CDN keeps each list 4 seconds, and a request it does not have is one indexed query on a replica of the SQL database.
+Drawing: viewers -> CDN -> lb -> score_server -> scores_db; players -> lb.
+Sizes: drawing.yaml.

@@ -1,0 +1,1 @@
+Wrong: the sorted set holds the score as it is and is read from the top, which puts equal scores higher id first. Must fail L-S-lb-03 and L-S-lb-08.

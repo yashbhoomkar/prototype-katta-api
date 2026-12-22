@@ -1,0 +1,7 @@
+load_balancer:
+  rules:
+    - forward_to: score_server
+  target_groups:
+    score_server:
+      # Wrong on purpose: a dead copy gets traffic for two minutes.
+      health_check: { interval_seconds: 60 }

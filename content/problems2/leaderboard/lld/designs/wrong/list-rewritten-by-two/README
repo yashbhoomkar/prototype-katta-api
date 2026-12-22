@@ -1,0 +1,1 @@
+Wrong: the list is kept for good and each submit reads it, changes it and writes it back. Must fail L-S-lb-15: of two submits at once, one is lost from the list.

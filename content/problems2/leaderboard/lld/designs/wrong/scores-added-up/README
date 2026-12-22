@@ -1,0 +1,1 @@
+Wrong: a new score is added to the old one. Must fail L-G06 and L-S-lb-02: a retry doubles the score.

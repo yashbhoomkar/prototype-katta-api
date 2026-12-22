@@ -1,0 +1,73 @@
+# The LLD judge's own settings for the leaderboard (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-lb-NN); the checker refuses an id with any other prefix.
+short: lb
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a list built, a list kept, a
+  # submit), so a few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 300: spread over 10 games, a list then holds 30 players, so work done once a listed player shows.
+  warm_records: 300
+  record:
+    send: POST /games/{game_id}/scores
+    body: { player_id: "player-{n}", score: "{n}" }
+    # Why both: a later submit replaces a real player's score, and a list read asks for a game that has players.
+    keep: [player_id, game_id]
+  endpoints:
+    "GET /games/{game_id}/top": [{}]
+    "POST /games/{game_id}/scores":
+      - body: { player_id: "{player_id}", score: "{n}" }
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences mix submits and lists, and 20 seeds stay within the Submit time
+    # budget (23 section 12).
+    # Why these clock moves: 1 s is inside the 5 s a list may be old, 6 s is past it, and 1 d is past any short life.
+    L-G11:
+      reason: A list may be 5 seconds old and a score never ends, so the sequences must move the clock past both.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["1s", "6s", "1d"]
+  # Why L-G15f is skipped: there is nothing for it to find here, so no design could be its witness.
+  skips:
+    - test: L-G15f
+      reason: A new score replaces the old one and only 1,000 players a day are new, so the data stays far inside every store and there are still about 1,000 lists.
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/created-201]
+    L-G02: [wrong/other-error-code]
+    L-G03: [wrong/in-memory-scores]
+    L-G04: [wrong/in-memory-scores]
+    L-G05: [wrong/sorted-set-is-the-only-copy]
+    L-G06: [wrong/scores-added-up]
+    L-G07: [wrong/builder-adds-the-change]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/read-then-insert]
+    L-G11: [wrong/keeps-best-score]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/walks-every-score]
+    L-G14: [wrong/no-index-on-game]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    L-G15a: [wrong/scores-read-one-by-one]
+    L-G15b: [wrong/submit-waits-for-cheat-check]
+    L-G15c: [wrong/too-few-copies]
+    L-G15d: [wrong/too-few-copies]
+    L-G15e: [wrong/view-count-on-the-game]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/no-cache-one-replica]
+    L-G15k: [wrong/miss-runs-many-queries]
+    L-G15l: [wrong/builder-too-slow]

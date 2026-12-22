@@ -1,0 +1,1 @@
+Wrong: the scores live in each server copy's memory. Must fail L-G03, L-G04 and L-S-lb-01: another copy, or a restarted one, does not have them.

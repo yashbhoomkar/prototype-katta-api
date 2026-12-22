@@ -1,0 +1,1 @@
+Wrong: a lower score in the same game is ignored. Must fail L-S-lb-02 and L-G11: the new score must replace the old.
