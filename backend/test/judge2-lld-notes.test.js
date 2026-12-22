@@ -95,16 +95,18 @@ const PROBLEM = { endpoints: [{ method: 'GET', path: '/x/{id}', called_by: ['c']
 const SERVER_B = 'from katta import APIRouter\nrouter = APIRouter()\n\n@router.get("/x/{id}")\ndef x(id: str):\n    return {"ok": True}\n'
 
 // Sends GET /x/1 to the front of a built design and returns the trace, then what the worker or function printed
-async function design({ parts, arrows, files }, { actions = [], advance = 0 } = {}) {
+async function design({ parts, arrows, files }, { actions = [], advance = 0, wait = 0 } = {}) {
   const runtime = await K.getPythonRuntime()
   const latency = K.loadLatencyTable()
   const canvas = { parts: [{ id: 'client_1', kind: 'client', caller: 'c' }, ...parts], arrows: [{ from: 'client_1', to: 'a' }, ...arrows] }
   const built = await buildDesign({ canvas, files, problem: PROBLEM, runtime, latency, seed: 1 })
   assert.equal(built.ok, true, JSON.stringify(built.errors))
   const python = Object.fromEntries(Object.entries(built.workspace.python).map(([p, m]) => [p, m.source]))
-  const steps = [{ actions }, { send: { method: 'GET', path: '/x/1', caller: 'c' } }, ...(advance ? [{ advance_ms: advance }] : [])]
+  // `wait`: simulated time between the actions and the request
+  const steps = [{ actions }, ...(wait ? [{ advance_ms: wait }] : []), { send: { method: 'GET', path: '/x/1', caller: 'c' } }, ...(advance ? [{ advance_ms: advance }] : [])]
   const out = runtime.runTest({ seed: 1, files: python, parts: built.parts, latency, frontdoor: built.frontdoor, meter: true, steps })
-  return { trace: out.steps[1].trace, deliveries: advance ? out.steps[2].deliveries : [] }
+  const at = wait ? 2 : 1
+  return { trace: out.steps[at].trace, deliveries: advance ? out.steps[at + 1].deliveries : [] }
 }
 const A = { id: 'a', kind: 'server', file: 'a.py' }
 const router = (head, body) => `from katta import APIRouter\n${head}\nrouter = APIRouter()\n\n@router.get("/x/{id}")\ndef x(id: str):\n${indent(body)}\n`
@@ -155,6 +157,63 @@ for (const [kind, d] of Object.entries(HTTP_TARGETS)) {
     assert.equal(note.some((l) => l.includes('502')), kind !== 'waf')
   })
 }
+
+// Why after a minute too: the first answer is not the lasting one, and the front parts pass a balancer's answer through (seen in review: the note said
+// only 502). Each front alone and in front of a balancer
+const LB_FILE = (to) => `load_balancer:\n  rules:\n    - forward_to: ${to}\n  target_groups:\n    ${to}: {}\n`
+const CHAINS = {
+  'load-balancer': ['load-balancer', 'server'],
+  'api-gateway': ['api-gateway', 'server'],
+  cdn: ['cdn', 'server'],
+  'api-gateway before a balancer': ['api-gateway', 'load-balancer', 'server'],
+  'cdn before a balancer': ['cdn', 'load-balancer', 'server'],
+  'waf before a balancer': ['waf', 'load-balancer', 'server'],
+}
+for (const [name, kinds] of Object.entries(CHAINS)) {
+  test(`${name}, all behind it down: the note says the first answer and the lasting one`, async () => {
+    const front = HTTP_TARGETS[kinds[0]]
+    const balanced = kinds.length === 3
+    const extra = [front.extra[0], ...(balanced ? [{ id: 'l', kind: 'load-balancer', file: 'l.yaml' }] : []), { id: 'b', kind: 'server', file: 'b.py' }]
+    // the front's own file, sent on to the balancer when there is one
+    const first = balanced ? front.files['t.yaml'].replace(/\bb\b(?=\n|: \{\})/g, 'l') : front.files['t.yaml']
+    const files = { ...front.files, 't.yaml': first, ...(balanced ? { 'l.yaml': LB_FILE('b') } : {}), 'a.py': router('from katta import http\nt = http("t")', ['return {"status": t.get("/x/1").status_code}']) }
+    const arrows = balanced ? [{ from: 't', to: 'l' }, { from: 'l', to: 'b' }] : [{ from: 't', to: 'b' }]
+    const parts = [{ stem: 'a', block: 'server', name: 'a', serves: [] }, ...extra.map((p) => ({ stem: p.id, block: p.kind, name: p.id, serves: [] }))]
+    const note = drawingNotes({ parts, arrows: [{ from: 'a', to: 't' }, ...arrows], endpoints: PROBLEM.endpoints }).of('a').parts.t.join('\n')
+    const run = (advance) => design({ parts: [A, ...extra], arrows: [{ from: 'a', to: 't' }, ...arrows], files }, { actions: [{ part: 'b', action: 'kill' }], wait: advance })
+    const lasting = balanced || kinds[0] === 'load-balancer' ? 503 : 502
+    assert.deepEqual((await run(0)).trace.response.body, { status: 502 })
+    assert.deepEqual((await run(60000)).trace.response.body, { status: lasting })
+    assert.match(note, /status_code is 502/)
+    assert.equal(/then 503/.test(note), lasting === 503)
+  })
+}
+
+// Why against the judge's own canvas: the note must name the feed the judge connects, whatever the parts are called (seen in review: always the queue)
+test('a part with two feeds is told about the one the judge reads', () => {
+  const { canvasFromDrawing } = require('../judge2/lld/submit/drawing')
+  const told = (kind, feeds) => {
+    const drawing = {
+      parts: [{ id: 'n1', kind }, ...feeds.map(([id, k]) => ({ id, kind: k }))],
+      arrows: feeds.map(([id]) => ({ from: id, to: 'n1' })),
+    }
+    // the names are in the other order than the ids, so an order by name would show
+    const names = Object.fromEntries([['n1', 'w'], ...feeds.map(([id], i) => [id, `feed_${'ba'[i]}`])])
+    const settings = canvasFromDrawing({ drawing, names, blockOf: (c) => c }).canvas.parts.find((p) => p.id === 'w').settings
+    const parts = drawing.parts.map((p) => ({ id: p.id, stem: names[p.id], block: p.kind, name: names[p.id] }))
+    const note = drawingNotes({ parts, arrows: drawing.arrows.map((a) => ({ from: names[a.from], to: names[a.to] })), endpoints: [] }).of('w').lines[0]
+    return { read: settings.source ?? names[feeds.find(([, k]) => k === settings.trigger)?.[0]], note }
+  }
+  for (const [kind, feeds] of [
+    ['worker', [['n2', 'event-stream'], ['n3', 'queue']]],
+    ['worker', [['n2', 'queue'], ['n3', 'event-stream']]],
+    ['worker', [['n2', 'queue'], ['n3', 'queue']]],
+    ['function', [['n2', 'pubsub'], ['n3', 'queue']]],
+  ]) {
+    const { read, note } = told(kind, feeds)
+    assert.ok(note.includes(read), `${kind} ${JSON.stringify(feeds)}: the judge reads ${read}; the note says: ${note}`)
+  }
+})
 
 // Why the expressions of the note itself: each is printed by the handler the judge calls, so a changed event shape fails here
 const expressions = (lines) => lines.filter((l) => /^ {2}(msg|event)/.test(l)).flatMap((l) => l.trim().split('   #')[0].split(', ').map((s) => s.trim()))

@@ -138,6 +138,24 @@ const answers = (stem, byStem, out, seen = new Set()) => {
 }
 
 const codeLine = ([line, note]) => `  ${line}   # ${note}`
+// What the caller gets through a front part when everything behind it is down. A balancer, here or further on (the front parts pass its answer through),
+// says 502 only until its health checks notice, then 503; a gateway or CDN with none behind it keeps saying 502, and a WAF lets the refused connection through
+const balancerBehind = (stem, byStem, out, seen = new Set()) => {
+  if (seen.has(stem)) return false
+  seen.add(stem)
+  const { block } = byStem.get(stem)
+  return block === 'load-balancer' || (FRONT.has(block) && (out.get(stem) || []).some((next) => balancerBehind(next, byStem, out, seen)))
+}
+const allDown = (to, byStem, out) => {
+  if (!FRONT.has(to.block)) return []
+  const balanced = balancerBehind(to.stem, byStem, out)
+  if (!balanced && !BAD_GATEWAY.has(to.block)) return []
+  return [
+    `  If everything behind it is down, r.status_code is 502${balanced ? ', then 503 once the balancer\'s health checks notice' : ''}.`,
+    // Why said: the one case where a call still works with nothing behind it
+    ...(to.block === 'cdn' ? ['  An answer the CDN still holds is given as before.'] : []),
+  ]
+}
 const raises = (down, slow) => `  Down: raises ${down.join(', ')}. Too slow: raises ${slow.join(' or ')}.`
 
 // The note of one part a code file has an arrow to, or null when there is nothing to call
@@ -169,18 +187,21 @@ const partBlock = (to, { byStem, out, endpoints }) => {
     '  from katta import http, httpx',
     `  ${to.stem} = http("${to.name}")`,
     ...rows.map(codeLine),
-    ...(BAD_GATEWAY.has(to.block) ? ['  If everything behind it is down, r.status_code is 502.'] : []),
+    ...allDown(to, byStem, out),
     raises(['httpx.ConnectError'], ['httpx.ReadTimeout']),
   ]
 }
 
-// What calls a function or a worker, and what it is handed. `from`: the parts with an arrow to it, in the order the judge picks them (model.js settingsOf)
+// What calls a function or a worker, and what it is handed. `from`: the parts with an arrow to it, in the order the judge picks them (submit/drawing.js
+// settingsOf takes the first feed by the drawing's part ids)
 const callerBlock = (self, from) => {
   const queue = from.find((p) => p.block === 'queue')
   if (self.block === 'worker') {
-    const stream = from.find((p) => p.block === 'event-stream')
-    if (queue) {
-      return [`on_message runs once for each message of ${queue.stem}.`,
+    // Why one search for both: a worker reads one feed, the first of the two kinds, not the queue whenever there is one
+    const feed = from.find((p) => p.block === 'queue' || p.block === 'event-stream')
+    const stream = feed?.block === 'event-stream' ? feed : null
+    if (feed?.block === 'queue') {
+      return [`on_message runs once for each message of ${feed.stem}.`,
         '  msg["Body"]   # the str that was sent',
         '  msg["Attributes"]["ApproximateReceiveCount"]   # how often it was handed out, a str',
         '  Return: the message is deleted. Raise: it comes back after the visibility timeout.']
@@ -193,6 +214,7 @@ const callerBlock = (self, from) => {
     }
     return ['Nothing sends to this worker yet: draw an arrow to it from a queue or an event stream.']
   }
+  // Why the queue first only here: for a function the judge does the same
   const by = queue || from.find((p) => p.block === 'pubsub' || p.block === 'scheduler')
   if (by?.block === 'queue') return [`handler runs for the messages of ${by.stem}.`, '  event["Records"][0]["body"]   # the str that was sent', '  Return: deleted. Raise: the message comes back.']
   if (by?.block === 'pubsub') return [`handler runs for each message published to ${by.stem}.`, '  event["Records"][0]["Sns"]["Message"]   # the str that was published']
@@ -311,7 +333,10 @@ const usedBy = (self, from) => from.map((p) => {
   return `${p.stem}.${EXT[p.block] || 'yaml'}`
 })
 
-// parts: [{ stem, block, name (what a call names), serves }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
+// The judge's order of a part's feeds: by drawing part id, compared by code unit (submit/drawing.js byText)
+const byDrawingId = (a, b) => ((a.id ?? a.stem) < (b.id ?? b.stem) ? -1 : 1)
+
+// parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
 // endpoints: problem.yaml's. Why one pass for the whole drawing: each file's note needs its neighbours, and the lookups are built once.
 // Returns { of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } } }, the lines without comment marks.
 function drawingNotes({ parts, arrows, endpoints }) {
@@ -335,7 +360,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
       const to = near(out, stem)
       if (EXT[self.block] === 'py') {
         const blocks = Object.fromEntries(to.map((p) => [p.stem, partBlock(p, ctx)]).filter(([, lines]) => lines))
-        const sections = [self.block === 'server' ? null : callerBlock(self, from), ...Object.values(blocks)].filter(Boolean)
+        const sections = [self.block === 'server' ? null : callerBlock(self, [...from].sort(byDrawingId)), ...Object.values(blocks)].filter(Boolean)
         if (!sections.length) sections.push(['Draw an arrow from this part to a database, a cache or a queue, and how to use it appears here.'])
         return { lines: sections.flatMap((s, i) => (i ? ['', ...s] : s)), parts: blocks }
       }
