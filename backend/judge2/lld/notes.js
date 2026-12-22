@@ -1,0 +1,385 @@
+// notes: the comments at the top of every file the code screen makes: how to use the parts the file is connected to (code files), or what the file may say and
+// who uses it (.yaml, .sql, .cql). Owner, 2026-12-22.
+// Why here, beside the runtime: test/judge2-lld-notes.test.js runs every call, setting and error named below against the real simulators, so a change of the
+// runtime that makes a note wrong fails CI. Why pure and without requires: the frontend bundles this file as it is (dev/judge-bundle.mjs).
+
+// What each kind of part is called in a note. Why in words: the reader knows the box, not the catalog id
+const KIND = Object.freeze({
+  server: 'server', function: 'function', worker: 'worker', scheduler: 'scheduler', 'sql-database': 'SQL database', 'wide-column-database': 'wide-column database',
+  'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
+  cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
+  cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
+})
+
+// The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
+// example names). `down` and `slow` are the errors a call raises then. Why a closed table: a kind with no entry has no client in katta.
+const CLIENTS = Object.freeze({
+  'sql-database': {
+    call: 'sql',
+    rows: (v) => [
+      [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING", ("a1", "Asha")).rowcount`, '1 if stored, 0 if the id is taken'],
+      [`row = ${v}.execute("SELECT id, name FROM items WHERE id = %s", ("a1",)).fetchone()`, 'a tuple: row[0], row[1]; None if no row'],
+      [`rows = ${v}.execute("SELECT id, name FROM items").fetchall()`, 'a list of tuples'],
+    ],
+    tip: (name) => `sql("${name}", row_factory="dict") gives row["name"] instead. One value is still a tuple: ("a1",)`,
+    down: ['OperationalError'], slow: ['QueryCanceled'],
+  },
+  'wide-column-database': {
+    call: 'cql',
+    rows: (v) => [
+      [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s)", ("a1", "Asha"))`, 'writes the row, over an older one'],
+      [`row = ${v}.execute("SELECT id, name FROM items WHERE id = %s", ("a1",)).one()`, 'row.name or row[1]; None if no row'],
+      [`${v}.execute("INSERT INTO items (id, name) VALUES (%s, %s) IF NOT EXISTS", ("a1", "B")).was_applied`, 'False if the row is there'],
+    ],
+    down: ['NoHostAvailable'], slow: ['ReadTimeout', 'WriteTimeout'],
+  },
+  cache: {
+    call: 'redis',
+    rows: (v) => [
+      [`${v}.set("key", "value", ex=60)`, 'True; ex is the seconds it lives'],
+      [`${v}.set("key", "other", nx=True)`, 'None: the key is already there'],
+      [`${v}.get("key")`, 'the str, or None'],
+      [`${v}.incr("visits")`, 'the new number'],
+      [`${v}.delete("key")`, 'how many keys were deleted'],
+    ],
+    down: ['ConnectionError'], slow: ['TimeoutError'],
+  },
+  'key-value-store': {
+    call: 'kv',
+    rows: (v) => [
+      [`${v}.put_item(Item={"id": "a1", "n": 1}, ConditionExpression="attribute_not_exists(id)")`, 'writes only a new item'],
+      [`item = ${v}.get_item(Key={"id": "a1"}).get("Item")`, 'a dict, or None; numbers are Decimal'],
+      [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1})`, 'adds in one step'],
+    ],
+    tip: () => 'A false condition raises ClientError ConditionalCheckFailedException. Also query and delete_item; keyword arguments only.',
+    down: ['ClientError'], slow: ['ReadTimeoutError'],
+  },
+  'document-database': {
+    call: 'docs',
+    // Why the second name: docs("x") is the database when a part is called x; its collection x is what has the calls
+    pick: (name) => `["${name}"]`,
+    rows: (v) => [
+      [`${v}.insert_one({"_id": "a1", "name": "Asha"})`, 'the same _id again raises DuplicateKeyError'],
+      [`doc = ${v}.find_one({"_id": "a1"})`, 'a dict: doc["name"], or None'],
+      [`${v}.update_one({"_id": "a1"}, {"$set": {"name": "B"}}).modified_count`, '1 if it changed'],
+      [`list(${v}.find({"name": "B"}))`, 'a list of dicts'],
+    ],
+    down: ['ServerSelectionTimeoutError'], slow: ['NetworkTimeout'],
+  },
+  'object-storage': {
+    call: 'blob',
+    rows: (v) => [
+      [`${v}.put_object(Key="a1.txt", Body=b"hello")`, 'keyword arguments only'],
+      [`data = ${v}.get_object(Key="a1.txt")["Body"].read()`, 'bytes; a missing key raises NoSuchKey'],
+      [`${v}.delete_object(Key="a1.txt")`, 'no error if it is not there'],
+    ],
+    down: ['ClientError'], slow: ['ReadTimeoutError'],
+  },
+  'search-engine': {
+    call: 'search',
+    rows: (v, name) => [
+      [`${v}.index(index="${name}", id="a1", body={"name": "Asha"})`, 'stores one document'],
+      [`${v}.indices.refresh(index="${name}")`, 'new documents are found after a refresh (about 1 s)'],
+      [`found = ${v}.search(index="${name}", body={"query": {"match": {"name": "asha"}}})`, 'found["hits"]["hits"][0]["_source"]'],
+    ],
+    down: ['OpenSearchConnectionError'], slow: ['OpenSearchConnectionTimeout'],
+  },
+  queue: {
+    call: 'queue',
+    rows: (v) => [
+      [`${v}.send_message(MessageBody="hello")`, 'the body is a str; a worker gets it'],
+      [`got = ${v}.receive_message(MaxNumberOfMessages=1).get("Messages", [])`, 'only to read it yourself'],
+    ],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  pubsub: {
+    call: 'topic',
+    rows: (v) => [[`${v}.publish(Message="hello")`, 'every subscriber gets a copy']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  'event-stream': {
+    call: 'stream',
+    rows: (v) => [[`${v}.send(key="a1", value="hello").get()`, 'one key stays in one partition, in order; get() waits until stored']],
+    down: ['KafkaTimeoutError'], slow: ['KafkaTimeoutError'],
+  },
+})
+
+// What code calls over HTTP (templates.js CALLABLE), the parts that pass a request on, and those of them that answer 502 when everything behind is down
+// (a firewall does not: the refused connection reaches the caller)
+const HTTP = new Set(['server', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'external-service'])
+const FRONT = new Set(['load-balancer', 'api-gateway', 'cdn', 'waf'])
+const BAD_GATEWAY = new Set(['load-balancer', 'api-gateway', 'cdn'])
+// Why a cap: a server with many endpoints must not push the reader's own code off the screen
+const MAX_EXAMPLES = 3
+// The column types the schema files take (parts/sql_schema.py, parts/widecol_cql.py); the test builds a table with each
+const SQL_TYPES = Object.freeze(['TEXT', 'VARCHAR(80)', 'INTEGER', 'BIGINT', 'SERIAL', 'BOOLEAN', 'DOUBLE PRECISION', 'TIMESTAMPTZ', 'DATE', 'UUID', 'JSONB', 'BYTEA'])
+const CQL_TYPES = Object.freeze(['text', 'int', 'bigint', 'boolean', 'double', 'timestamp', 'uuid', 'timeuuid', 'blob'])
+// Why listed: the policy is the one setting of a cache file whose values a reader cannot guess
+const POLICIES = Object.freeze(['noeviction', 'allkeys-lru', 'volatile-lru', 'allkeys-lfu', 'volatile-ttl', 'allkeys-random'])
+
+// A sample value of a body field, and the example call of one endpoint with every {name} of its path filled in
+const sample = (shape) => ({ integer: '1', number: '1.5', boolean: 'True', list: '[]', object: '{}' })[shape?.type] || '"text"'
+const httpRow = (v, e) => {
+  const path = e.path.replace(/\{[^}]+\}/g, 'abc')
+  const method = e.method.toLowerCase()
+  const fields = Object.entries(e.request?.body?.fields || {}).filter(([, s]) => !s.optional)
+  const body = e.request?.body && !['get', 'delete'].includes(method) ? `, json={${fields.map(([k, s]) => `"${k}": ${sample(s)}`).join(', ')}}` : ''
+  return [`r = ${v}.${method}("${path}"${body})`, 'r.status_code, r.json()']
+}
+
+// The endpoints a call to `stem` can reach: what a server serves, or what the servers behind a front part serve. Why `seen`: arrows may form a loop
+const answers = (stem, byStem, out, seen = new Set()) => {
+  if (seen.has(stem)) return []
+  seen.add(stem)
+  const part = byStem.get(stem)
+  if (!part) return []
+  if (part.block === 'server' || part.block === 'function') return part.serves || []
+  return [...new Set((out.get(stem) || []).flatMap((to) => answers(to, byStem, out, seen)))]
+}
+
+const codeLine = ([line, note]) => `  ${line}   # ${note}`
+// What the caller gets through a front part when everything behind it is down. A balancer, here or further on (the front parts pass its answer through),
+// says 502 only until its health checks notice, then 503; a gateway or CDN with none behind it keeps saying 502, and a WAF lets the refused connection through
+const balancerBehind = (stem, byStem, out, seen = new Set()) => {
+  if (seen.has(stem)) return false
+  seen.add(stem)
+  const { block } = byStem.get(stem)
+  return block === 'load-balancer' || (FRONT.has(block) && (out.get(stem) || []).some((next) => balancerBehind(next, byStem, out, seen)))
+}
+const allDown = (to, byStem, out) => {
+  if (!FRONT.has(to.block)) return []
+  const balanced = balancerBehind(to.stem, byStem, out)
+  if (!balanced && !BAD_GATEWAY.has(to.block)) return []
+  return [
+    `  If everything behind it is down, r.status_code is 502${balanced ? ', then 503 once the balancer\'s health checks notice' : ''}.`,
+    // Why said: the one case where a call still works with nothing behind it
+    ...(to.block === 'cdn' ? ['  An answer the CDN still holds is given as before.'] : []),
+  ]
+}
+const raises = (down, slow) => `  Down: raises ${down.join(', ')}. Too slow: raises ${slow.join(' or ')}.`
+
+// The note of one part a code file has an arrow to, or null when there is nothing to call
+const partBlock = (to, { byStem, out, endpoints }) => {
+  const head = `${to.stem}: ${KIND[to.block]}`
+  const client = CLIENTS[to.block]
+  if (client) {
+    const errors = [...new Set([...client.down, ...client.slow])]
+    return [
+      head,
+      `  from katta import ${[client.call, ...errors].join(', ')}`,
+      `  ${to.stem} = ${client.call}("${to.name}")${client.pick ? client.pick(to.name) : ''}`,
+      ...client.rows(to.stem, to.name).map(codeLine),
+      ...(client.tip ? [`  ${client.tip(to.name)}`] : []),
+      raises(client.down, client.slow),
+    ]
+  }
+  if (to.block === 'function') return [head, '  Code cannot call a function by name: put an API gateway or a queue between them.']
+  if (!HTTP.has(to.block)) return null
+  const outside = to.block === 'external-service'
+  const keys = outside ? [] : answers(to.stem, byStem, out)
+  const list = (endpoints || []).filter((e) => keys.includes(`${e.method} ${e.path}`))
+  const names = list.map((e) => `${e.method} ${e.path}`)
+  const rows = outside
+    ? [[`r = ${to.stem}.get("/status")`, `it answers the calls ${to.stem}.yaml lists`]]
+    : list.length ? list.slice(0, MAX_EXAMPLES).map((e) => httpRow(to.stem, e)) : [[`r = ${to.stem}.get("/")`, 'it serves no endpoint yet']]
+  return [
+    `${head}${names.length ? `. It answers ${names.join(', ')}` : ''}`,
+    '  from katta import http, httpx',
+    `  ${to.stem} = http("${to.name}")`,
+    ...rows.map(codeLine),
+    ...allDown(to, byStem, out),
+    raises(['httpx.ConnectError'], ['httpx.ReadTimeout']),
+  ]
+}
+
+// What calls a function or a worker, and what it is handed. `from`: the parts with an arrow to it, in the order the judge picks them (submit/drawing.js
+// settingsOf takes the first feed by the drawing's part ids)
+const callerBlock = (self, from) => {
+  const queue = from.find((p) => p.block === 'queue')
+  if (self.block === 'worker') {
+    // Why one search for both: a worker reads one feed, the first of the two kinds, not the queue whenever there is one
+    const feed = from.find((p) => p.block === 'queue' || p.block === 'event-stream')
+    const stream = feed?.block === 'event-stream' ? feed : null
+    if (feed?.block === 'queue') {
+      return [`on_message runs once for each message of ${feed.stem}.`,
+        '  msg["Body"]   # the str that was sent',
+        '  msg["Attributes"]["ApproximateReceiveCount"]   # how often it was handed out, a str',
+        '  Return: the message is deleted. Raise: it comes back after the visibility timeout.']
+    }
+    if (stream) {
+      return [`on_message runs once for each record of ${stream.stem}.`,
+        '  msg.key, msg.value   # both str',
+        '  msg.topic, msg.partition, msg.offset',
+        '  Return: done. Raise: the same record comes again, and the ones behind it wait.']
+    }
+    return ['Nothing sends to this worker yet: draw an arrow to it from a queue or an event stream.']
+  }
+  // Why the queue first only here: for a function the judge does the same
+  const by = queue || from.find((p) => p.block === 'pubsub' || p.block === 'scheduler')
+  if (by?.block === 'queue') return [`handler runs for the messages of ${by.stem}.`, '  event["Records"][0]["body"]   # the str that was sent', '  Return: deleted. Raise: the message comes back.']
+  if (by?.block === 'pubsub') return [`handler runs for each message published to ${by.stem}.`, '  event["Records"][0]["Sns"]["Message"]   # the str that was published']
+  if (by?.block === 'scheduler') return [`${by.stem}.yaml calls handler on its schedule.`, '  event   # the payload written for that schedule']
+  const front = from.find((p) => FRONT.has(p.block))
+  if (front) {
+    return [`${front.stem} calls handler with each HTTP request.`,
+      '  event["requestContext"]["http"]["method"], event["rawPath"]',
+      '  event.get("body")   # the request body as a str, or None',
+      '  return {"statusCode": 200, "body": "text"}']
+  }
+  return ['Nothing calls this function yet: draw an arrow to it from an API gateway, a queue, a topic or a scheduler.']
+}
+
+// The parts a settings file may send on to: compute first, else whatever can answer (as templates.js `behind`)
+const behind = (targets) => {
+  const compute = targets.filter((p) => p.block === 'server' || p.block === 'function')
+  return compute.length ? compute : targets.filter((p) => HTTP.has(p.block))
+}
+
+// What each settings or schema file may say: { does, lines } where `lines` is a whole file that builds, naming the settings and their defaults
+const FILES = Object.freeze({
+  'sql-database': () => ({
+    does: 'the tables of this database. CREATE TABLE and CREATE INDEX only; tables start empty.',
+    lines: ['CREATE TABLE example (', '    id       TEXT PRIMARY KEY,', '    name     VARCHAR(80) NOT NULL UNIQUE,', '    total    INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),',
+      '    made_at  TIMESTAMPTZ NOT NULL DEFAULT now()', ');', 'CREATE INDEX example_made_at ON example (made_at);'],
+    also: `Column types: ${SQL_TYPES.join(', ')}.`,
+  }),
+  'wide-column-database': () => ({
+    does: 'the tables of this database. CREATE TABLE only.',
+    lines: ['CREATE TABLE example (', '    room text,', '    at   timestamp,', '    body text,', '    PRIMARY KEY (room, at)', ') WITH CLUSTERING ORDER BY (at DESC)', '  AND default_time_to_live = 0;'],
+    also: `Column types: ${CQL_TYPES.join(', ')}.`,
+  }),
+  cache: () => ({
+    does: 'how the cache uses its memory.',
+    lines: ['maxmemory: 1gb', 'maxmemory-policy: allkeys-lru   # default volatile-lru'],
+    also: `Policies: ${POLICIES.join(', ')}.`,
+  }),
+  queue: (self) => ({
+    does: 'the queues and their rules.',
+    lines: ['queues:', `  ${self.stem}:`, '    type: standard                     # or fifo', '    visibility_timeout_seconds: 30     # default 30', '    delay_seconds: 0                   # default 0',
+      '    message_retention_seconds: 345600  # default 4 days', `    dead_letter: {queue: ${self.stem}_dlq, max_receive_count: 3}   # default none`, `  ${self.stem}_dlq: {}`],
+  }),
+  pubsub: (self, targets) => {
+    const to = targets.find((p) => p.block === 'queue' || p.block === 'function')
+    return {
+      does: 'the topics and who gets each message.',
+      lines: ['topics:', `  ${self.stem}:`, '    type: standard   # or fifo', ...(to ? ['    subscriptions:', `      - to: ${to.stem}   # filter: {kind: [paid]} sends only those`] : ['    subscriptions: []   # - to: a queue or a function'])],
+    }
+  },
+  'event-stream': (self) => ({
+    does: 'the topics of this stream.',
+    lines: ['topics:', `  ${self.stem}:`, '    retention_hours: 24          # default 24', '    consumer_groups: [readers]   # optional'],
+  }),
+  'key-value-store': (self) => ({
+    does: 'the tables and their keys.',
+    lines: ['tables:', `  ${self.name}:`, '    partition_key: {name: id, type: S}   # required; S text, N number, B bytes', '    sort_key: {name: at, type: N}        # optional', '    ttl_attribute: expires_at            # optional, in Unix seconds'],
+  }),
+  'document-database': (self) => ({
+    does: 'the collections and their indexes.',
+    lines: ['collections:', `  ${self.stem}:`, '    indexes:                # optional', '      - keys: {user: 1, at: -1}', '      - keys: {code: 1}', '        unique: true        # default false',
+      '    ttl: {field: expires_at, expire_after_seconds: 0}   # optional'],
+  }),
+  'object-storage': (self) => ({
+    does: 'the buckets.',
+    lines: ['buckets:', `  ${self.name}:`, '    versioning: false   # default false', '    lifecycle:          # optional: delete old objects', '      - {prefix: tmp/, expire_after_days: 7}'],
+  }),
+  'search-engine': (self) => ({
+    does: 'the indexes and their fields.',
+    lines: ['indexes:', `  ${self.stem}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],
+  }),
+  scheduler: (self, targets) => {
+    const to = targets.find((p) => ['function', 'queue', 'pubsub'].includes(p.block))
+    return {
+      does: 'what to call, and when (UTC).',
+      lines: to
+        ? ['schedules:', '  nightly:', '    cron: "0 3 * * *"       # or every: 5 minutes', `    target: ${to.stem}`, '    payload: {job: nightly}  # what the target is handed', '    duplicate_fire: false    # default false']
+        : ['schedules: {}   # draw an arrow to a function, a queue or a topic first'],
+    }
+  },
+  'external-service': (self) => ({
+    does: 'an outside service the judge plays. List every call your code makes to it.',
+    lines: ['outside_service:', `  name: ${self.stem}`, '  endpoints:', '    - route: "GET /status"', '      success: { status: 200, body: { status: string } }', '  rate_limit: { requests_per_second: 100 }   # optional'],
+  }),
+  'load-balancer': (self, targets) => {
+    const to = behind(targets)[0]?.stem
+    return {
+      does: 'where each request is sent. The first rule that matches wins.',
+      lines: ['load_balancer:', '  rules:', ...(to ? ['    - match: { method: GET, path: "/items/*" }', `      forward_to: ${to}`, `    - forward_to: ${to}`, '  target_groups:', `    ${to}: {}`] : ['    - fixed_response: { status: 503, body: "no server" }', '  target_groups: {}'])],
+    }
+  },
+  'api-gateway': (self, targets) => {
+    const to = behind(targets)[0]?.stem
+    return { does: 'which part each route goes to.', lines: ['api_gateway:', ...(to ? ['  routes:', '    - route: "GET /items/{id}"', `      target: ${to}`] : ['  routes: []'])] }
+  },
+  cdn: (self, targets) => ({
+    does: 'what the CDN keeps, and for how long. It keeps nothing until a behavior says so.',
+    lines: ['cdn:', `  origin: ${behind(targets)[0]?.stem || targets[0]?.stem || 'none'}`, '  behaviors:', '    - path: "*"', '      cache: false   # true keeps answers', '      ttl: {default_seconds: 60}'],
+  }),
+  waf: () => ({ does: 'firewall rules, top to bottom.', lines: ['waf:', '  mode: prevention        # or detection', '  default_action: allow   # or block', '  rules: []'] }),
+  dns: (self, targets) => ({
+    does: 'names that point to parts.',
+    lines: ['dns:', '  zone: example.test', ...(targets[0] ? ['  records:', '    - name: api', '      type: ALIAS', `      target: ${targets[0].stem}`, '      ttl_seconds: 60'] : ['  records: []'])],
+  }),
+})
+
+// The file type of each kind; every other kind has a .yaml file
+const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'sql-database': 'sql', 'wide-column-database': 'cql' })
+
+// Who uses a part and under which name. `from`: the parts with an arrow to it
+const usedBy = (self, from) => from.map((p) => {
+  if (p.block === 'client') return 'your callers (main.py)'
+  const call = CLIENTS[self.block]?.call || (HTTP.has(self.block) ? 'http' : null)
+  if (self.block === 'queue' && p.block === 'pubsub') return `${p.stem}.yaml (sends it a copy of each message)`
+  if (EXT[p.block] === 'py' && call) return `${p.stem}.py, as ${call}("${self.name}")${CLIENTS[self.block]?.pick?.(self.name) ?? ''}`
+  return `${p.stem}.${EXT[p.block] || 'yaml'}`
+})
+
+// The judge's order of a part's feeds: by drawing part id, compared by code unit (submit/drawing.js byText)
+const byDrawingId = (a, b) => ((a.id ?? a.stem) < (b.id ?? b.stem) ? -1 : 1)
+
+// parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
+// endpoints: problem.yaml's. Why one pass for the whole drawing: each file's note needs its neighbours, and the lookups are built once.
+// Returns { of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } } }, the lines without comment marks.
+function drawingNotes({ parts, arrows, endpoints }) {
+  const byStem = new Map(parts.map((p) => [p.stem, p]))
+  const out = new Map()
+  const into = new Map()
+  for (const a of arrows) {
+    if (!byStem.has(a.from) || !byStem.has(a.to)) continue
+    if (!out.has(a.from)) out.set(a.from, [])
+    if (!into.has(a.to)) into.set(a.to, [])
+    out.get(a.from).push(a.to)
+    into.get(a.to).push(a.from)
+  }
+  const ctx = { byStem, out, endpoints }
+  // Why sorted by name: the same drawing must give the same text, or an untouched file would be rewritten for nothing
+  const near = (map, stem) => [...new Set(map.get(stem) || [])].sort().map((s) => byStem.get(s))
+  return {
+    of(stem) {
+      const self = byStem.get(stem)
+      const from = near(into, stem)
+      const to = near(out, stem)
+      if (EXT[self.block] === 'py') {
+        const blocks = Object.fromEntries(to.map((p) => [p.stem, partBlock(p, ctx)]).filter(([, lines]) => lines))
+        const sections = [self.block === 'server' ? null : callerBlock(self, [...from].sort(byDrawingId)), ...Object.values(blocks)].filter(Boolean)
+        if (!sections.length) sections.push(['Draw an arrow from this part to a database, a cache or a queue, and how to use it appears here.'])
+        return { lines: sections.flatMap((s, i) => (i ? ['', ...s] : s)), parts: blocks }
+      }
+      const file = FILES[self.block]?.(self, to)
+      if (!file) return { lines: [], parts: {} }
+      // Why once each: two callers on one front are one line, not the same words twice
+      const users = [...new Set(usedBy(self, from))]
+      return {
+        lines: [
+          `${stem}.${EXT[self.block] || 'yaml'}: ${file.does}`,
+          users.length ? `Used by: ${users.join('; ')}` : 'No part uses it yet: draw an arrow to it.',
+          'What it can say (example names):',
+          ...file.lines.map((l) => `  ${l}`),
+          ...(file.also ? [file.also] : []),
+        ],
+        parts: {},
+      }
+    },
+  }
+}
+
+module.exports = { drawingNotes, CLIENTS, KIND, SQL_TYPES, CQL_TYPES, POLICIES }

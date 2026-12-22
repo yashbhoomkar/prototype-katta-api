@@ -9,6 +9,7 @@ const { recordSubmitDay, forgetSubmitDays } = require('../../../services/finalSt
 const gates = require('../../../gates/hldPassed')
 const repo = require('./repo')
 const { bandResult } = require('./band')
+const { briefOf } = require('./brief')
 const { QueueRefusal } = require('./queue')
 const limits = require('./limits')
 
@@ -72,7 +73,7 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     const at = now()
     if (passed) await gates.recordPassed({ userId, problem: slug, drawingHash, testsVersion: result.testsVersion, problemVersion: result.problemVersion, passedAt: at })
     const row = await repo.insert({
-      userId, problem: slug, verdict: result.verdict, passed, testsVersion: result.testsVersion, problemVersion: result.problemVersion ?? null, drawingHash, result: JSON.stringify(banded), createdAt: at,
+      userId, problem: slug, verdict: result.verdict, passed, testsVersion: result.testsVersion, problemVersion: result.problemVersion ?? null, drawingHash, result: JSON.stringify(banded), brief: JSON.stringify(briefOf(banded)), createdAt: at,
     })
     // the history limit is housekeeping: its failure must not turn a stored Submit into an error
     try {
@@ -143,7 +144,14 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     })
   }
 
-  return { requireProblem, postSubmission, getLatest }
+  // The reader's past Submits on this problem for the Submissions tab; an empty list when there are none
+  const getList = async (req, res) => {
+    const { slug } = req.params
+    if (!SLUG.test(slug)) return res.status(404).json({ error: 'Problem not found' })
+    res.status(200).json({ submissions: await repo.list(req.user._id, slug) })
+  }
+
+  return { requireProblem, postSubmission, getLatest, getList }
 }
 
 module.exports = { createHldSubmitController }

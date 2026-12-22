@@ -301,3 +301,29 @@ test('a pass written while the account is deleted leaves no Solved mark', async 
   assert.equal(await LldPassed.countDocuments({ userId }), 0)
   queue.stop()
 })
+
+// Why (first-user test): past Submits for LLD were nowhere to be seen. The list is the reader's own, newest first, with only what a row shows
+test('the list gives a reader\'s own past Submits, newest first, with counts and failed titles only', async () => {
+  const bad = result({ verdict: 'Wrong Answer', patch: { 1: { status: 'fail' } } })
+  let next = result()
+  const { url, queue, clock } = await makeApp({ answer: (s, request) => done(next)(s, request) })
+  const listOf = async (cookie) => (await call(url, 'GET', URL, { cookie })).json()
+  assert.equal((await call(url, 'GET', URL)).status, 401)
+  const cookie = await signIn(url, 'good-a')
+  await passHld(url, cookie)
+  assert.deepEqual(await listOf(cookie), { submissions: [] })
+  for (const raw of [result(), bad]) {
+    next = raw
+    clock.t += 60000
+    await finished(queue, (await (await submit(url, cookie)).json()).submission.id)
+  }
+  const { submissions } = await listOf(cookie)
+  assert.deepEqual(submissions.map((s) => [s.verdict, s.passed, s.status]), [['Wrong Answer', false, 'done'], ['Accepted', true, 'done']])
+  assert.deepEqual([submissions[0].ok, submissions[0].ran, submissions[0].failed], [PROBLEM.testIds.length - 1, PROBLEM.testIds.length, ['t1']])
+  // never the drawing, the code or the result
+  assert.deepEqual(Object.keys(submissions[0]).sort(), ['createdAt', 'failed', 'id', 'ok', 'passed', 'ran', 'status', 'verdict'])
+  // a row stored before the list existed has no brief and reads the same
+  await LldSubmission.updateMany({}, { $unset: { brief: '' } })
+  assert.deepEqual((await listOf(cookie)).submissions, submissions)
+  assert.deepEqual(await listOf(await signIn(url, 'good-b')), { submissions: [] })
+})

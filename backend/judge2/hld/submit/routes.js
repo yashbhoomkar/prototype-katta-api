@@ -3,6 +3,7 @@
 // /v1/me, after the old routes, so the URLs read like the old judge's:
 //   POST /v1/me/problems/:slug/hld/submissions          Submit for HLD: judges with every test, stores the result, writes the "HLD passed" record on Design Accepted
 //   GET  /v1/me/problems/:slug/hld/submissions/latest   the reader's newest Submit on the problem and the "HLD done" mark
+//   GET  /v1/me/problems/:slug/hld/submissions          the reader's past Submits on the problem, newest first (at most the 20 kept)
 const express = require('express')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../../../middleware/writeGuards')
 const limits = require('./limits')
@@ -19,6 +20,7 @@ function createHldSubmitRoutes({ clientOrigin, writeLimit }, requireAuth, contro
   // app.js skips its default parser for this path (OWN_PARSER_PATH)
   router.post('/problems/:slug/hld/submissions', ...guards, controller.requireProblem, express.json({ limit: limits.BODY_LIMIT }), controller.postSubmission)
   router.get('/problems/:slug/hld/submissions/latest', ...guards, controller.getLatest)
+  router.get('/problems/:slug/hld/submissions', ...guards, controller.getList)
   return router
 }
 

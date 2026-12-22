@@ -22,6 +22,8 @@ const submission = new mongoose.Schema({
   input: { type: String },
   // the redacted result as JSON: nothing hidden is ever stored in a form that could be read back
   result: { type: String },
+  // the list row's facts (brief.js) as JSON, set with the result; absent while waiting and on rows stored before the list existed
+  brief: { type: String },
   // one hand-over to a runner: the id ties its answer to this attempt, the lease notices a runner that vanished
   attempt: { type: String },
   leaseUntil: { type: Date },
