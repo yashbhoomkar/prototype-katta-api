@@ -5,6 +5,7 @@ const { STATUSES } = require('../models/Progress')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
 const { acceptedMarks, acceptedInfo, hldMarks, hldAcceptedAt } = require('../services/accepted')
 const { passedProblems } = require('../gates/hldPassed')
+const lldSubmissions = require('../judge2/lld/submit/repo')
 
 // the URL says "articles" or "problems", the stored kind is singular; one table so the two never drift
 const KINDS = { articles: 'article', problems: 'problem' }
@@ -12,18 +13,20 @@ const KINDS = { articles: 'article', problems: 'problem' }
 // the stores are the loaded content files, used to refuse and to skip slugs that are not content
 // withAccepted adds the judge's Accepted marks to the two reads (JUDGE.md 9.2); off where there is no judge, so those apps answer exactly what they always did
 // withHldPassed adds the problems whose design passed the HLD judge; on where that judge's Submit is, so other apps answer as before
-const createProgressController = ({ articleStore, problemStore, withAccepted = false, withHldPassed = false }) => {
+// withLldPassed adds the problems solved on the LLD judge's Submit, the same way
+const createProgressController = ({ articleStore, problemStore, withAccepted = false, withHldPassed = false, withLldPassed = false }) => {
   const stores = { article: articleStore, problem: problemStore }
   const notFound = { article: 'Article not found', problem: 'Problem not found' }
 
   // one query returns every tick, so a list page needs one call instead of one per row
   const getProgress = async (req, res) => {
     // the reads start together: they are independent, so a list page waits for the slowest one, not the sum
-    const [rows, accepted, hld, passed] = await Promise.all([
+    const [rows, accepted, hld, passed, solved] = await Promise.all([
       Progress.find({ userId: req.user._id }, { _id: 0, kind: 1, slug: 1, status: 1, at: 1 }).lean(),
       withAccepted ? acceptedMarks(req.user._id) : null,
       withAccepted ? hldMarks(req.user._id) : null,
       withHldPassed ? passedProblems(req.user._id) : null,
+      withLldPassed ? lldSubmissions.passedProblems(req.user._id) : null,
     ])
     const result = { articles: {}, problems: {} }
     for (const { kind, slug, status, at } of rows) {
@@ -48,6 +51,8 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
     }
     // { slug: date } of the passes on the HLD judge, kept apart from the old judge's marks above (a removed problem is left out, like theirs)
     if (passed) result.hldPassed = Object.fromEntries([...passed].filter(([slug]) => problemStore.bySlug.has(slug)))
+    // { slug: date } of the problems Solved on the LLD judge, the same shape
+    if (solved) result.lldPassed = Object.fromEntries([...solved].filter(([slug]) => problemStore.bySlug.has(slug)))
     res.status(200).json(result)
   }
 

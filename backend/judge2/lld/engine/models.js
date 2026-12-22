@@ -134,7 +134,7 @@ const MODELS = Object.freeze({
   queue: { ...managed('queue', 'standard_messages_per_s', num('queue', 'send_typical_ms'), num('queue', 'receive_p99_ms')), nouns: same('messages') },
   pubsub: { ...managed('pubsub', 'standard_publishes_per_s_account', num('pubsub', 'publish_call_ms')), nouns: same('messages') },
   'event-stream': {
-    layout: sharded('shards', 'partitions'), regional: true,
+    layout: sharded('shards'), regional: true,
     pool: readsAre(/^(poll|fetch|get|consume|commit)/i),
     rate: split(num('event-stream', 'read_records_s'), num('event-stream', 'write_records_s')),
     typical: same(num('event-stream', 'append_call_ms')), p99: same(num('event-stream', 'append_call_ms')),

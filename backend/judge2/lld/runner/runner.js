@@ -36,7 +36,12 @@ function worldSetup(built, latency, seed) {
 function runSuite({ suite, built, runtime, latency, include = 'visible' }) {
   const ctx = { runtime, model: suite.model, setup: { ...worldSetup(built, latency, suite.seed), limits: suite.limits } }
   const picked = suite.tests.filter(INCLUDE[include])
-  const results = picked.map((test) => (test.skip ? testResult(test, { skip: test.skip }) : testResult(test, getKind(test.kind).run(ctx, test))))
+  // Why every visible test runs before any hidden one: one Python interpreter serves the whole suite, so anything the
+  // reader's code managed to keep from a hidden test could otherwise show up in a later visible result. It also makes
+  // the server's visible tests run in exactly the order Run uses in the browser. Results stay in suite order.
+  const inRunOrder = [...picked.filter(INCLUDE.visible), ...picked.filter((t) => !INCLUDE.visible(t))]
+  const ran = new Map(inRunOrder.map((test) => [test, test.skip ? testResult(test, { skip: test.skip }) : testResult(test, getKind(test.kind).run(ctx, test))]))
+  const results = picked.map((test) => ran.get(test))
   return {
     ...resultVerdict(results),
     testsVersion: suite.testsVersion,

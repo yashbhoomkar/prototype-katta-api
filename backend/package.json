@@ -12,7 +12,8 @@
     "check:problems": "node scripts/check-problem.js",
     "build:judge2:hld": "node scripts/build-hld-browser-data.js",
     "judge2:hld:calibrate": "node scripts/hld-calibrate.js",
-    "judge2:lld:check": "node judge2/lld/load/problemFiles.js"
+    "judge2:lld:check": "node judge2/lld/load/problemFiles.js",
+    "judge2:lld:calibrate": "node scripts/lld-calibrate.js"
   },
   "engines": {
     "node": ">=20"

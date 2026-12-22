@@ -153,6 +153,37 @@ function endpointCosts(e, caches, kinds) {
   }
 }
 
+// What went wrong with one trace, as the judge reads it: the reader's error, or what the delivery answered
+const messageOf = (trace) => {
+  const said = trace.error || (trace.response && trace.response.error)
+  return said ? said.message || said.errorMessage || String(said) : ''
+}
+
+// The first sample request or delivery that did not work, as { reason, trace }, or null.
+// Why any of them counts (also a 4xx, and a request that could not be sent): every sample request is valid, so one that
+// is refused, crashes, passes a limit or never goes out did less work than a working one, and the costs measured from it
+// would let the design under-state its own load (L-G14, L-G15).
+function sampleFailure(steps, results, deliveries = []) {
+  for (let i = 0; i < results.length; i++) {
+    const { send, mark } = steps[i]
+    if (!send) continue
+    const name = mark ? mark.endpoint : `${send.method} ${send.path}`
+    const { skipped, trace } = results[i]
+    if (skipped) return { reason: `the sample request ${name} could not be sent: an earlier one did not answer with what it needs`, trace: null }
+    const status = trace.response && trace.response.status_code
+    // Why a range: no answer at all has no status, and that is a failure too
+    if (trace.error || !(status >= 100 && status < 400)) {
+      const said = messageOf(trace)
+      return { reason: `the sample request ${name} ${status ? `answered ${status}` : 'got no answer'}${said ? ` (${said})` : ''}`, trace }
+    }
+  }
+  // Why the deliveries too: a worker or function that fails on the sample's messages looks cheap in the same way
+  const bad = deliveries.find((d) => d.error || (d.response && d.response.outcome && d.response.outcome !== 'ok'))
+  if (!bad) return null
+  const said = messageOf(bad)
+  return { reason: `${bad.hops[0].part} failed on the work of the sample requests${said ? ` (${said})` : ''}`, trace: bad }
+}
+
 // { runtime (PythonRuntime), setup (run_world's: files, parts, latency, frontdoor, limits), workload
 // (workload.js buildWorkload), smallTableRows } -> { ok: true, costs, traces } or { ok: false, reason }.
 // Why that default: generic.yaml's L-G14 holds the one threshold, and a caller without a problem's own reads it there
@@ -186,7 +217,7 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
     consumers: consumerCalls(run.deliveries, kinds),
     queries: queries(run.traces, tableRows(before, after, workload.records), smallTableRows),
   }
-  return { ok: true, costs, traces: run.traces }
+  return { ok: true, costs, traces: run.traces, failure: sampleFailure(steps, out.steps, run.deliveries) }
 }
 
 // Why remembered per test run (`ctx` is one suite run of one design, runner.js): L-G14 and the re-test (L-G15) read
@@ -197,4 +228,4 @@ function measureOnce(ctx, workload, options = {}) {
   return measured.get(ctx)
 }
 
-module.exports = { measure, measureOnce }
+module.exports = { measure, measureOnce, sampleFailure }

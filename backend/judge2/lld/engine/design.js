@@ -37,8 +37,9 @@ function engineDesign(specs) {
       model,
       zone: spec.zone || null,
       ...model.layout(sizes),
-      // Why from the canvas: a function's concurrency is what its slots are (24-FORMATS.md)
-      concurrency: sizes.maxConcurrency || spec.max_concurrency || model.slotsMax || null,
+      // Why the account's default and never a canvas value: the HLD gate's hash covers no concurrency, so a number typed
+      // here would be capacity the HLD judge never saw
+      concurrency: model.slotsMax || null,
       // Why only replicas make a failover: with one unit there is nothing to promote (row 79)
       failoverS: spec.kind === 'server' ? detectSeconds(specs, spec) : model.failoverS ?? 0,
       replaceS: model.replaceS ?? null,
