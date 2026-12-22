@@ -33,7 +33,7 @@ from collections import deque
 from ..clients.stream import _CONSUMER_DEFAULTS
 from ..errors import CommitFailedError, IllegalStateError, KafkaTimeoutError
 from .base import Failable, Part, PartConfigError, ms_to_us
-from .queue import find_queues
+from .queue import find_queues, next_message_ms
 from .registry import register
 
 # Why exactly these two: 24 11.1, a worker loops over a queue (kind 8) or an event stream (kind 10); pub/sub reaches a
@@ -233,6 +233,23 @@ class WorkerPart(Part, Failable):
             c.extra_ms = extra_ms
 
     # ---- the loop -----------------------------------------------------------------------------------------------
+    def next_work_ms(self, now_ms):
+        """The earliest time a tick can do anything (timeline.py). Why a stream always says now: its consumer group
+        keeps members by when they last polled, so skipping polls would change what it does."""
+        if self._handler is None or self._kind is None:
+            return float("inf")
+        if self._kind != "queue":
+            return now_ms
+        wake = next_message_ms(self._source, self._qname, now_ms)
+        for c in self.copies:
+            if c.down:
+                continue
+            if c.in_hand and c.current is None:
+                return now_ms
+            if c.current is not None:
+                wake = min(wake, c.current.finish_us // 1000)
+        return wake
+
     def tick(self, now_ms):
         """Run every copy, in index order, up to the current simulated time.
 

@@ -1,0 +1,2 @@
+Wrong: the cache-aside of the correct design without handling a cache that cannot be reached, so every open and create is a 500. Must fail L-G09.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db and link_cache.

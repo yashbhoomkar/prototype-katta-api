@@ -15,6 +15,7 @@ const fs = require('fs')
 const path = require('path')
 const YAML = require('yaml')
 const Ajv2020 = require('ajv/dist/2020')
+const { GENERIC, genericProblems } = require('./genericTests')
 
 // Why the repository's content folder by default: the CLI and CI check the real problems; tests pass their own root.
 const DEFAULT_ROOT = path.join(__dirname, '..', '..', '..', '..', 'content', 'problems2')
@@ -27,8 +28,8 @@ const MIN_CORRECT_DESIGNS = 3
 // Why these file kinds: a design is a folder of the reader's files (21 section 4.1: .py app code, .sql schema, .yaml
 // configuration, .cql wide-column) plus the README that says why it is correct or wrong.
 const DESIGN_FILE_RE = /^([a-z][a-z0-9_]*\.(py|sql|yaml|cql)|README)$/
-// Why 1 to 15: the generic tests of 23 section 7.1. Replaced by judge2/lld/tests/generic.yaml once L9 writes it.
-const GENERIC_IDS = new Set(Array.from({ length: 15 }, (_, i) => `L-G${String(i + 1).padStart(2, '0')}`))
+// Why generic.yaml plus two: it lists the generic tests that exist; L-G14 and L-G15 of 23 section 7.1 arrive in L10
+const GENERIC_IDS = new Set([...GENERIC.map((g) => g.id), 'L-G14', 'L-G15'])
 // Why: a capture is a string that is exactly '$name'; '$$...' is the escape for a literal '$' (tests.schema.json).
 const VAR_RE = /^\$([a-z_][a-z0-9_]*)$/
 
@@ -360,7 +361,14 @@ function checkProblemFiles(slug, { root = DEFAULT_ROOT } = {}) {
   if (!fs.existsSync(path.join(lldDir, 'model.py'))) errors.push({ file: rel('lld/model.py'), line: null, message: 'is missing; the race and random tests need the behaviour model' })
 
   const designs = readDesigns(lldDir, rel, errors)
-  if (schemaOk) checkTests(testFiles, endpoints, designs, short, rel, errors)
+  // Why also lld.yaml's: a generic test has no row of its own, so its witnesses are named there (23 section 8, rule 1)
+  const genericCatches = (lld && lld.data && lld.data.generic && lld.data.generic.catches) || {}
+  if (schemaOk) checkTests(testFiles, endpoints, designs, short, rel, errors, Object.values(genericCatches).flat())
+  for (const [id, names] of Object.entries(genericCatches)) {
+    for (const c of Array.isArray(names) ? names : []) {
+      if (!designs.wrong.includes(c.slice('wrong/'.length))) errors.push({ file: lld.label, line: lineOf(lld, ['generic', 'catches', id]), message: `generic.catches.${id}: ${c} is not a folder of designs/wrong/` })
+    }
+  }
 
   const rowsOf = (name) => (testFiles.find((f) => f.label === rel(`lld/${name}`)) || {}).data || []
   return { errors, lld: lld && lld.data, tests: testFiles.flatMap((f) => f.data || []), visible: rowsOf('tests.visible.yaml'), hidden: rowsOf('tests.hidden.yaml'), problem: problem && problem.data }
@@ -382,6 +390,7 @@ function checkLld(lld, problem, errors) {
     if (settings[s.test]) err(['generic', 'skips', i, 'test'], `${s.test} has settings and is skipped; keep one`)
     skipped.add(s.test)
   })
+  for (const p of genericProblems(lld.data.generic)) err(['generic', ...p.keys], p.message)
   const version = problem && problem.data && problem.data.version
   // Why only "newer": tests written for a later description than exists are a copy-paste mistake; an older
   // problem_version is allowed (it may still hold) and is the reviewer's call.
@@ -423,9 +432,9 @@ function readDesigns(lldDir, rel, errors) {
 
 // The rules over all tests: ids, retired ids, witnesses, endpoints and captures.
 // Why over both files at once: ids and witnesses are one space for the problem, whichever file a test is in.
-function checkTests(testFiles, endpoints, designs, short, rel, errors) {
+function checkTests(testFiles, endpoints, designs, short, rel, errors, genericCaught = []) {
   const firstSeen = new Map()
-  const caught = new Set()
+  const caught = new Set(genericCaught.map((c) => String(c).slice('wrong/'.length)))
   const wrong = new Set(designs.wrong)
   for (const file of testFiles) {
     file.data.forEach((test, i) => {

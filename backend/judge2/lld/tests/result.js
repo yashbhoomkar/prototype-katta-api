@@ -15,7 +15,8 @@ function base(test) {
     title: test.title,
     layer: test.layer,
     ...(test.generic ? { generic: test.generic } : {}),
-    ...(test.case ? { case: test.case } : {}),
+    // Why never for a hidden test: a case names what was sent (21 section 7.4, "its title only")
+    ...(test.case && test.visibility !== 'hidden' ? { case: test.case } : {}),
     visibility: test.visibility,
     kind: test.kind,
     stage: test.stage,
@@ -33,14 +34,17 @@ function testResult(test, outcome) {
   }
   const f = outcome.failure
   const verdict = failureVerdict(test.stage, f.trace ? f.trace.error : f.error || null)
+  // Why named: a limit fails inside whichever test met it, and the reader should see which rule it was (L-G13)
+  const limit = verdict.endsWith('Limit Exceeded') ? { limit: 'L-G13' } : {}
   // Why nothing but the title for a hidden test: the reader's code could otherwise print hidden inputs back (21 7.4)
-  if (test.visibility === 'hidden') return { ...out, status: 'fail', verdict, summary: test.title }
+  if (test.visibility === 'hidden') return { ...out, status: 'fail', verdict, ...limit, summary: test.title }
   // Why no step when f.step is null: the design could not run at all, so no step is to blame (review of PR #171)
   const where = f.check ? `check ${f.check}` : f.step == null ? 'before the first step' : `step ${f.step + 1}${f.send !== undefined ? `, request ${f.send + 1} sent at once` : ''}`
   return {
     ...out,
     status: 'fail',
     verdict,
+    ...limit,
     summary: `${test.title}: ${where}${f.schedule ? ` (schedule ${f.schedule})` : ''}: ${f.reason}`,
     details: {
       step: f.step ?? null,
@@ -48,7 +52,8 @@ function testResult(test, outcome) {
       ...(f.check ? { check: f.check } : {}),
       ...(f.schedule ? { schedule: f.schedule } : {}),
       reason: f.reason,
-      ...(test.source ? { source: test.source } : {}),
+      // Why the failure's own source first: a generic row runs many visible tests and names the one that failed
+      ...(f.source || test.source ? { source: f.source || test.source } : {}),
       request: f.request || null,
       expected: f.expected || null,
       actual: f.actual ? { status: f.actual.status, body: f.actual.body } : null,

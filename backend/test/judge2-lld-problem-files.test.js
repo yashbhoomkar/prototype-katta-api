@@ -58,7 +58,7 @@ test('the URL shortener lld/ folder passes the checker', () => {
   assert.deepStrictEqual(errors, [])
   assert.strictEqual(tests.length, 8)
   assert.deepStrictEqual(tests.map((t) => t.kind), ['example', 'example', 'example', 'example', 'example', 'example', 'race', 'invariant'])
-  assert.strictEqual(lld.tests_version, 1)
+  assert.strictEqual(lld.tests_version, 2)
 })
 
 // Why: the 23 section 7.2 list must be covered with the description's exact error codes, not near-synonyms.
@@ -121,7 +121,7 @@ test('a duplicated YAML key is refused', () => {
 
 // Why: lld.yaml decides the tests version every result records; a missing one must fail.
 test('lld.yaml: tests_version is required', () => {
-  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 1\n', ''))
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 2\n', ''))
   assertError(errors, 'lld/lld.yaml', '"tests_version" is required')
 })
 
@@ -206,7 +206,8 @@ test('catches: every wrong design is caught by a test', () => {
 
 // Why: 21 section 7.3: at least three different correct designs prove the judge forces no single answer.
 test('designs: at least three correct designs', () => {
-  const errors = errorsAfter((lld) => fs.rmSync(path.join(lld, 'designs', 'correct', 'sql-on-conflict'), { recursive: true }))
+  // Why two removed: there are four correct designs, and two left is one too few
+  const errors = errorsAfter((lld) => ['sql-on-conflict', 'sql-queue-expiry'].forEach((d) => fs.rmSync(path.join(lld, 'designs', 'correct', d), { recursive: true })))
   assertError(errors, 'designs/correct/', 'has 2 designs; at least 3')
 })
 

@@ -125,10 +125,16 @@ class Failable:
 
     down = False
     extra_latency_ms = 0
+    failing = False
 
     # Why only a flag: the reaction (which error, how fast) belongs to the part's own handle().
     def kill(self):
         self.down = True
+
+    # Why only a flag, read by World.live_call: the next call is refused once, with the part's own "down" error
+    # (the `fail_next` fault, L-G08); `on=False` disarms one that no call used.
+    def fail_next(self, on=True):
+        self.failing = bool(on)
 
     # Why data stays: a process restart is not a wipe; the `flush` action models an emptied part.
     def restart(self):

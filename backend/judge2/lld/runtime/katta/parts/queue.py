@@ -428,3 +428,18 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                            "ReceiveCount": m.receive_count, **({"MessageGroupId": m.group} if st.s.fifo else {})}
                           for m in sorted(st.messages.values(), key=lambda m: m.iid)]
         return {"queues": out}
+
+
+def next_message_ms(source, qname, now_ms):
+    """When a consumer of this queue can next receive a message: now, a later time, or infinity (none is coming).
+
+    Why here: the timeline and the worker both ask it, to move the clock over stretches where nothing can happen."""
+    wake = float("inf")
+    for row in source.deliverable_work():
+        if row["queue"] != qname:
+            continue
+        if row["visible"]:
+            return now_ms
+        if (row["in_flight"] or row["delayed"]) and row["next_visible_ms"] is not None:
+            wake = row["next_visible_ms"]
+    return wake

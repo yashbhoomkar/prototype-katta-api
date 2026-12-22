@@ -1,0 +1,2 @@
+Wrong: expires_in_days above 365 is accepted instead of 400 invalid_expiry. Must fail L-G11.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

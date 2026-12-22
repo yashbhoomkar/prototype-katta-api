@@ -47,7 +47,7 @@ from .trace import Hop, Trace
 # must exist, so a test cannot kill a part that cannot be killed and the world never asks "what kind is this?".
 _ACTIONS = {
     "kill": (Failable, "kill"), "restart": (Failable, "restart"), "slow": (Failable, "slow"),
-    "flush": (Stateful, "flush"), "snapshot": (Stateful, "snapshot"),
+    "flush": (Stateful, "flush"), "snapshot": (Stateful, "snapshot"), "fail_next": (Failable, "fail_next"),
     # Why these four (L4c): the duplicate-message test (L-G07) switches a queue to deliver twice, and the "deliver
     # queued messages" step lists and takes work; none is reachable from the reader's code.
     "deliver_twice": (Duplicating, "deliver_twice"), "deliverable": (WorkSource, "deliverable_work"),
@@ -582,9 +582,16 @@ class World:
             scope = contextlib.nullcontext(Hop(name, part.copy, op, self.clock.now_ms))
         with scope as hop:
             self._call_depth += 1
+            # Why kill and restart around one call: the part then raises its own client's error, as when it is down
+            failing = getattr(part, "failing", False)
+            if failing:
+                part.failing = False
+                part.kill()
             try:
                 return part.handle(Request(op, args, kwargs), ctx)
             finally:
+                if failing:
+                    part.restart()
                 self._call_depth -= 1
                 # Why in `finally`: a failed call still took time and still has facts (the statement that violated a
                 # constraint, its plan); the error itself keeps propagating to the reader's code.

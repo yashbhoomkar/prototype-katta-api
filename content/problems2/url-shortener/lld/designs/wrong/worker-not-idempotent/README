@@ -1,0 +1,2 @@
+Wrong: the queue worker adds the days to the stored expiry, so a message delivered twice doubles it. Must fail L-G07.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db and link_jobs -> link_writer -> links_db.

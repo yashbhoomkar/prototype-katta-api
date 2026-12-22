@@ -58,6 +58,12 @@ class PythonRuntime {
     return JSON.parse(this._entry.run_test(JSON.stringify(request)))
   }
 
+  // The behaviour model over recorded requests (L9, katta/model_judge.py): { model: model.py's text, history: [event],
+  // groups: [{ race: [events], after: [events] }] } -> { history: null | reason, groups: [null | reason] }.
+  judgeModel(request) {
+    return JSON.parse(this._entry.judge_model(JSON.stringify(request)))
+  }
+
   // "Send a request" (D8, L6): one request through main.py into a world kept between sends. run_world's setup
   // { seed, files, parts, latency, frontdoor: { endpoints, callers, caller_names } } plus { session, reset?, send?,
   // advance_ms?, actions? } -> { ok, violations, rebuilt, main_py, clock_ms, trace, action_results, part_stats }.

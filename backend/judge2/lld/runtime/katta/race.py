@@ -77,6 +77,7 @@ from .race_memory import MemorySnapshot, RaceMemoryError, instance_dict, slot_de
 from .rand import Rand
 from .sandbox import owned
 from .sandbox.errors import RaceSignal
+from .sandbox.limits import limits_from
 from .trace import Hop
 from .world import World
 
@@ -536,6 +537,8 @@ class RaceSpec:
         self.setup = req.get("setup", [])
         self.requests = req["requests"]
         self.frontdoor = req.get("frontdoor")
+        # Why: a problem's own limits (L-G13) hold in a race as in any test
+        self.limits = limits_from(req.get("limits"))
         # Why (L8): a test may send more requests after the race (testrun.py, "the alias works whichever create won");
         # they run in each schedule's world once the racing requests finished, and their results join the schedule.
         self.after = None
@@ -543,7 +546,8 @@ class RaceSpec:
     # Why a fresh world per schedule: schedules must not see each other's data; the seed makes each start identical.
     # Why the front door (L6 part 2): racing sends enter through main.py, built from the same description.
     def fresh_world(self):
-        return World(self.seed, self.files, parts=self.parts, latency=self.latency, frontdoor=self.frontdoor)
+        return World(self.seed, self.files, limits=self.limits, parts=self.parts, latency=self.latency,
+                     frontdoor=self.frontdoor)
 
     def run_schedule(self, steps, world=None):
         """Run one schedule: `steps` ([request index, live calls or None]), then every request to its end in order.

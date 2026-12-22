@@ -6,8 +6,9 @@
 // Why once: a problem's rows are judged for every design and every Run; parsing "POST /links" or "1d" per run repeats
 // work, and a mistake in a row must surface at load (CI), not in a reader's result.
 const { findEndpoint } = require('../load/problemFiles')
-const { VAR_RE, resolve, sameValue } = require('../checks/values')
+const { VAR_RE, resolve, sameValue, canonical } = require('../checks/values')
 const { normalCheck } = require('../checks')
+const { eventOf } = require('../checks/matches_model')
 
 // Why integer milliseconds: the simulated clock counts them (tests.schema.json, advance), so a unit is a factor.
 const UNIT_MS = Object.freeze({ ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 })
@@ -101,8 +102,10 @@ function pythonSteps(steps) {
   const send = (s) => ({ method: s.method, path: s.path, ...(s.body !== undefined ? { body: s.body } : {}), ...(s.query !== undefined ? { query: s.query } : {}) })
   return steps.map((s) => {
     if (s.type === 'advance') return { advance_ms: s.ms }
+    // Why still a name here: which parts a fault hits depends on the design, known only when the test runs
+    if (s.type === 'fault') return { fault: s.fault, ...(s.params ? { params: s.params } : {}) }
     if (s.type === 'at_once') return { at_once: s.sends.map((x) => ({ send: send(x) })) }
-    return { send: send(s), captures: s.captures }
+    return { send: send(s), captures: s.captures, ...(s.skipUnbound ? { skip_unbound: true } : {}) }
   })
 }
 
@@ -160,21 +163,39 @@ function expectProblem(expect, response, bindings, capturedHere = new Set()) {
 // A send's expectation in a form safe to show: the captures filled in, so the reader sees the value they generated.
 const shownExpect = (expect, bindings) => (expect ? { status: expect.status, ...(expect.body !== undefined ? { body: resolve(expect.body, bindings) } : {}) } : null)
 
+// Where the response of a retried request differs from the first one, in status or in `fields`, or null (L-G06).
+function sameProblem(first, again, fields) {
+  if (!first || !again) return 'was not run'
+  const pickOf = (r) => canonical([r.status, ...fields.map((f) => (r.body && typeof r.body === 'object' ? r.body[f] : undefined))])
+  return pickOf(first) === pickOf(again) ? null : `sent again, it answered ${again.status} ${JSON.stringify(again.body)} after ${first.status} ${JSON.stringify(first.body)}; a retry must give the same answer`
+}
+
+// A write answered with a status after which its effect is unknown (L-G08, L-G12). Why: nothing later can be judged
+const endsAt = (step, result) => !!(step.endsRunOn && result && result.trace && step.endsRunOn.includes(responseOf(result.trace).status))
+// Why exported: the test's check is not run over a run that ended early (tests/run.js)
+const endedEarly = (test, results) => test.steps.some((s, i) => endsAt(s, results[i]))
+
 // The first failing step of one run (a test's whole run, or one schedule of a race), or null.
 // Why only the first: later steps usually fail because of it (a create that failed leaves nothing to open), and the
 // reader fixes the first one first.
 // `results[i]` is what the executor returned for step i ({ request, trace } | { advance_ms } | { at_once: schedule }).
+// Why `at`: a transformed test reports the step of the visible test it was made from, not its own longer numbering.
 function firstFailure(test, results, bindings, stopped, schedule) {
   for (let i = 0; i < test.steps.length; i++) {
     const step = test.steps[i]
     const result = results[i]
-    if (step.type === 'advance') continue
+    const at = step.at ?? step.origin ?? i
+    if (step.type === 'advance' || step.type === 'fault') continue
     if (step.type === 'send') {
-      if (!result) return { step: i, reason: stopped && stopped.step === i ? stopped.message : 'was not run' }
+      // Why passed over: a generated request whose value was never made is not sent (testrun.py, skip_unbound)
+      if (result && result.skipped) continue
+      if (!result) return { step: at, reason: stopped && stopped.step === i ? stopped.message : 'was not run' }
       const response = responseOf(result.trace)
       const here = new Set(step.captures.map((c) => c.name))
-      const failing = step.expect ? expectProblem(step.expect, response, bindings, here) : anyProblem(step.expectAny, response, bindings)
-      if (failing) return { step: i, reason: failing, request: result.request, expected: step.expect ? shownExpect(step.expect, bindings) : step.expectAny.map((e) => shownExpect(e, bindings)), actual: response, trace: result.trace }
+      const failing = (step.expect ? expectProblem(step.expect, response, bindings, here) : anyProblem(step.expectAny, response, bindings, here))
+        || (step.sameAs === undefined ? null : sameProblem(responseOf(results[step.sameAs] && results[step.sameAs].trace), response, step.fields))
+      if (failing) return { step: at, reason: failing, request: result.request, expected: step.expect ? shownExpect(step.expect, bindings) : (step.expectAny || []).map((e) => shownExpect(e, bindings)), actual: response, trace: result.trace }
+      if (endsAt(step, result)) return null
       continue
     }
     // at_once: each racing send against its own expectation, in this schedule
@@ -184,33 +205,41 @@ function firstFailure(test, results, bindings, stopped, schedule) {
       const response = responseOf(trace)
       if (!send.expect && !send.expectAny) continue
       const failing = send.expect ? expectProblem(send.expect, response, bindings) : anyProblem(send.expectAny, response, bindings)
-      if (failing) return { step: i, send: k, reason: failing, request: schedule.requests[k], expected: send.expect ? shownExpect(send.expect, bindings) : send.expectAny.map((e) => shownExpect(e, bindings)), actual: response, trace }
+      if (failing) return { step: at, send: k, reason: failing, request: schedule.requests[k], expected: send.expect ? shownExpect(send.expect, bindings) : send.expectAny.map((e) => shownExpect(e, bindings)), actual: response, trace }
     }
   }
   return null
 }
 
 // Why "none matched" lists the closest reasons: the reader needs to know what each allowed answer wanted.
-function anyProblem(list, response, bindings) {
+function anyProblem(list, response, bindings, capturedHere) {
   if (!list) return null
   const reasons = []
   for (const e of list) {
-    const p = expectProblem(e, response, bindings)
+    const p = expectProblem(e, response, bindings, capturedHere)
     if (!p) return null
     reasons.push(p)
   }
   return `matched none of the ${list.length} allowed responses (${reasons.join('; ')})`
 }
 
-// What a check sees (checks/index.js): one response per step, the at_once responses of this run, the captures.
+// What a check sees (checks/index.js): one response per step, the at_once responses of this run, the captures, and
+// the requests in order with their answers (`events`, for matches_model).
 // Why per run: in a race each schedule is its own run, and the rule must hold in every one of them.
+// Why by `origin`: a check's step numbers are those of the test it was written for, also after a transformer
 function checkInput(test, results, bindings, schedule) {
+  const steps = []
+  test.steps.forEach((s, i) => {
+    const at = s.origin === undefined ? i : s.origin
+    if (at !== null) steps[at] = s.type === 'send' && results[i] && results[i].trace ? responseOf(results[i].trace) : null
+  })
   return {
-    steps: test.steps.map((s, i) => (s.type === 'send' && results[i] ? responseOf(results[i].trace) : null)),
+    steps,
     atOnce: schedule ? schedule.traces.map(responseOf) : [],
     bindings,
     lastSendIndex: test.lastSendIndex,
+    events: results.filter((r) => r && r.trace).map((r) => eventOf(r.request, r.trace)),
   }
 }
 
-module.exports = { normalizeRow, advanceMs, expectProblem, firstFailure, checkInput, responseOf, varPaths }
+module.exports = { normalizeRow, advanceMs, expectProblem, firstFailure, endedEarly, checkInput, eventOf, pythonSteps, responseOf, varPaths }

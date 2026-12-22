@@ -15,6 +15,7 @@ from .world import World
 from .wiring import check_wiring
 from . import race as _race
 from . import testrun as _testrun
+from . import model_judge as _model_judge
 from .clock import Clock
 from .rand import Rand
 
@@ -204,6 +205,14 @@ def run_test(request_json):
     step feed the next one, so the steps run where the world is, and one crossing per test is the cheap way.
     """
     return json.dumps(_testrun.run_test(json.loads(request_json)))
+
+
+def judge_model(request_json):
+    """The behaviour model over recorded requests (L9, model_judge.py): which answers it allows.
+
+    Why its own entry: the judging of responses is the host's, and only this part of it is written in Python.
+    """
+    return json.dumps(_model_judge.judge(json.loads(request_json)))
 
 
 def eval_trusted(code):
