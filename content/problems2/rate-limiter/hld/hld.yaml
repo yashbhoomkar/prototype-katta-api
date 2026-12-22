@@ -1,0 +1,50 @@
+# The HLD judge's own file for the rate limiter (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Written by us and reviewed with the owner; never measured from a reference solution (21 section 6.3).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
+problem_version: 1
+
+# Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
+costs:
+  # Why these rows: "count this call and answer with the new count" (problem.yaml), as counts.
+  "POST /users/{user_id}/check":
+    # Why 1: every check is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write and no read: every database kind can do "add 1 and give me the new value" on the user's counter for
+    # this minute as one atomic write, so two calls at the same moment are each counted once. The counter is about
+    # 100 bytes, under the 1 KB of one write unit. No cache row: the count must end in the database, so a cache in
+    # front saves no write here.
+    - { role: db, op: write, count: 1, note: "one atomic add 1 on the user's counter for this minute, returning the new value" }
+  "GET /users/{user_id}/usage":
+    # Why 1: every read is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: the dashboard may be a minute old, so a drawing may look in a cache first. Applies only when it has one.
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss goes on to the database; with no cache every read does.
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, note: a lookup of the counter by user on a cache miss }
+    # Why the same share: a miss fills the cache for the next look within the minute.
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep the count for up to a minute }
+
+# Why hidden: the reader sees only the work in words; the ratio decides how hard the store is read.
+hidden:
+  cache_hit_ratio:
+    value: 0.5
+    unit: share of dashboard reads
+    why: Reads are rare and a copy may live only 60 seconds (rule in problem.yaml), so a cache helps only when a dashboard reloads the same user; about half is a fair guess. It changes little at 60 reads a second.
+
+# Why one retune: every other generic test applies as it is. H-G17 (backlog drains) has nothing to check because this
+# problem has no queue, and the judge skips it by itself.
+generic:
+  H-G15:
+    # Why 3 and not 5: every check is a write to the database, so no cache or queue can hide a slow database; only more
+    # partitions can. At 5 x slower the peak needs 60 partitions (11,940 x 5 = 59,700 writes a second), five times what
+    # the peak needs and above the 40,000 writes a second one table takes by default (capacity.yaml). 3 x asks for the
+    # same room as rush hour. Claude's choice, owner to confirm.
+    why: Every check writes to the database, so the slow-database test asks for the same 3 x room as rush hour, not 5 x.
+    settings:
+      factor: 3

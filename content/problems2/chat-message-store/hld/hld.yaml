@@ -1,0 +1,50 @@
+# The HLD judge's own file for the chat message store (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Written by us and reviewed with the owner; never measured from a reference solution (21 section 6.3).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
+problem_version: 1
+
+# Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
+costs:
+  # Why these rows: "keep the message once, even when the app sends it again" (problem.yaml), as counts.
+  # The rows of a role apply only when the drawing has a part of that role on the path.
+  "POST /chats/{chat_id}/messages":
+    # Why 1: every send is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write and no read: one conditional insert keyed by chat, sender and client id, so a retry finds the first
+    # message instead of writing a second. About 500 bytes, under the 1 KB of one write unit.
+    - { role: db, op: write, count: 1, bytes: 500, note: "one conditional insert, so a retry is the same message" }
+    # Why: a drawing that keeps chats in a cache must drop this chat's copy, or the sender would not see the message.
+    - { role: cache, op: delete, count: 1, note: drop the cached list of this chat }
+  "GET /chats/{chat_id}/messages":
+    # Why 1: every open is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: the first place to look, for a drawing that has a cache. No correct design needs one.
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss reads the store. Why bytes 10240: 20 messages of 500 bytes are about 10 KB, one
+    # query of one chat's messages in order, so a key-value or wide-column partition spends 3 read units on it.
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 10240, note: the latest 20 messages of the chat }
+    # Why the same share: a miss fills the cache until the next send to this chat.
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep the list until the next send }
+  "GET /messages/{message_id}":
+    # Why 1: every lookup is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why 1 read of 500 bytes: the message id names the chat, so one item is read; a few a second, so no cache.
+    - { role: db, op: read, count: 1, bytes: 500, note: a lookup of one message by id }
+
+# Why hidden: the reader sees only the work in words; the ratio decides how hard the store is read.
+hidden:
+  cache_hit_ratio:
+    value: 0.3
+    unit: share of chat opens
+    why: Every send drops the chat's copy and there are about 1.2 sends for each open, so only a second look with no new message is answered by a cache; about 30 %.
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 (backlog drains) has nothing to check because this
+# problem has no queue. One SQL primary takes 1,000 writes a second (capacity.yaml) and the peak sends about 4,000, so a
+# design must split the messages over many primaries or partitions. H-G15 (5 x slower store) needs about 20 partitions
+# (3,993 / 200): more than the rush needs (12), and an honest design can have them.

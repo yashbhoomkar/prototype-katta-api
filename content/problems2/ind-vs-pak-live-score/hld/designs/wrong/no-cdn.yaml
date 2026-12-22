@@ -1,0 +1,126 @@
+# Wrong design: no CDN.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: all 5 lakh reads reach the load balancer, the servers and one
+  cache node.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G06, H-S-ls-02]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller fan_app.
+  - id: fan
+    kind: client
+    name: "Fan's app"
+    caller: fan_app
+  # The caller scorer_app.
+  - id: scorer
+    kind: client
+    name: "Scorer's app"
+    caller: scorer_app
+  # The one entry; 16 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 16 }
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api0
+    kind: server
+    name: "API servers 0"
+    zone: zone-a
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api1
+    kind: server
+    name: "API servers 1"
+    zone: zone-b
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api2
+    kind: server
+    name: "API servers 2"
+    zone: zone-c
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api3
+    kind: server
+    name: "API servers 3"
+    zone: zone-a
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api4
+    kind: server
+    name: "API servers 4"
+    zone: zone-b
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api5
+    kind: server
+    name: "API servers 5"
+    zone: zone-c
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api6
+    kind: server
+    name: "API servers 6"
+    zone: zone-a
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 320 servers in all do 64,000 a second of 5 lakh.
+  - id: api7
+    kind: server
+    name: "API servers 7"
+    zone: zone-b
+    sizes: { copies: 40 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # Keeps each score about 2 seconds, so the database is asked a few times a second.
+  - id: cache
+    kind: cache
+    name: "Score cache"
+    zone: null
+    sizes: { nodes: 3 }
+  # One primary for the one update a second; two replicas take 15,000 reads a second if the cache empties, and give failover.
+  - id: scores
+    kind: sql-database
+    name: "Scores DB"
+    zone: null
+    sizes: { replicas: 2 }
+# The arrows of the drawing it copies, with the one change.
+arrows:
+  - { from: fan, to: lb }
+  - { from: scorer, to: lb }
+  - { from: lb, to: api0 }
+  - { from: lb, to: api1 }
+  - { from: lb, to: api2 }
+  - { from: lb, to: api3 }
+  - { from: lb, to: api4 }
+  - { from: lb, to: api5 }
+  - { from: lb, to: api6 }
+  - { from: lb, to: api7 }
+  - { from: api0, to: cache }
+  - { from: api0, to: scores }
+  - { from: api1, to: cache }
+  - { from: api1, to: scores }
+  - { from: api2, to: cache }
+  - { from: api2, to: scores }
+  - { from: api3, to: cache }
+  - { from: api3, to: scores }
+  - { from: api4, to: cache }
+  - { from: api4, to: scores }
+  - { from: api5, to: cache }
+  - { from: api5, to: scores }
+  - { from: api6, to: cache }
+  - { from: api6, to: scores }
+  - { from: api7, to: cache }
+  - { from: api7, to: scores }

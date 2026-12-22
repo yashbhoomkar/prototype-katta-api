@@ -1,0 +1,49 @@
+# The HLD judge's own file for the leaderboard (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Written by us and reviewed with the owner; never measured from a reference solution (21 section 6.3).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
+problem_version: 1
+
+# Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
+costs:
+  # Why these rows: "find the 100 highest scores of this game" (problem.yaml), as counts.
+  # The rows of a role apply only when the drawing has a part of that role on the path.
+  "GET /games/{game_id}/top":
+    # Why 1: every request that reaches an origin server is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: the built list is kept by game id, for a drawing that has a cache.
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss builds the list from the store.
+    # Why bytes 5120: 100 entries of about 50 bytes are about 5 KB, read in score order by game, so a key-value or
+    # wide-column partition spends 2 read units (4 KB each); a SQL or document store counts one read.
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 5120, note: the 100 highest scores of the game on a cache miss }
+    # Why the same share: a miss fills the cache for the readers of the next few seconds.
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep the list for up to 5 seconds }
+    # Why: a CDN in front may keep a list for a few seconds (rule in problem.yaml); only the share it misses goes on.
+    - { role: cdn, op: get, count: 1, note: the lists that a CDN in front answers without reaching the origin }
+  "POST /games/{game_id}/scores":
+    # Why 1: every submit is handled once; a score below zero is refused here and touches no store.
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write: the player has one row, so one write (upsert by player) replaces the score and moves the player to
+    # the new game. Under 1 KB. No cache row: a list may be 5 seconds old, so a submit need not clear it.
+    - { role: db, op: write, count: 1, note: "one upsert of the player's row" }
+
+# Why hidden: the reader sees only the work in words; the ratios decide how hard the store is read.
+hidden:
+  cache_hit_ratio:
+    value: 0.975
+    unit: share of list reads
+    why: There are about 1,000 lists and each may be kept 5 seconds, so about 1,000 / 5 = 200 reads a second miss; of 8,000 reads a second that leaves 1 - 200 / 8,000 = 0.975 answered by the cache.
+  cdn_hit_ratio:
+    value: 0.75
+    unit: share of list reads
+    why: A list may be 5 seconds old in all, so the edge keeps it for about 2 seconds; each edge location keeps its own copy, and with about 4 busy ones 1,000 lists x 4 / 2 = 2,000 of 8,000 reads a second still reach the origin.
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 (backlog drains) has nothing to check because this
+# problem has no queue. A submit is one write and writes cannot be cached: the rush's 1,200 a second are more than one
+# SQL primary takes (1,000, capacity.yaml), so a design splits the scores over primaries or partitions.

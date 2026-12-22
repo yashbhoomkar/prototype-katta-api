@@ -12,6 +12,10 @@
 // Why `keyed`: a kind whose data is split by key over its units (cache nodes, table partitions) puts ONE key on ONE unit, so a hot
 // key loads that unit alone (22 section 5, "per-key or per-partition limits"). A SQL or document store serves a hot row from any
 // replica and writes it on its single primary anyway, so it is not keyed here.
+// Why `unitBytes`: these two kinds' capacity is defined per request unit of a fixed size (capacity.yaml: 3,000 reads/s of up to
+// 4 KB and 1,000 writes/s of up to 1 KB per partition), so one op on a bigger item spends several (21 section 13, row 73). No other
+// kind has it: their numbers are per request (object storage, queues, event streams, whose MB/s limits are separate) or worked
+// out from CPU time for small items (SQL, document store, cache), so no provider says how an item's size is charged.
 // Why `*`: the op name a problem's hld.yaml writes is free text (`get`, `lookup`, `fetch`), and most kinds spend one limit
 // whatever it is called, so `*` is the answer for every op not listed by name.
 const KIND_OPS = Object.freeze({
@@ -31,7 +35,7 @@ const KIND_OPS = Object.freeze({
   },
   key_value_store: {
     keyed: true,
-    ops: { read: { limit: 'reads_per_second', ms: 8 }, write: { limit: 'writes_per_second', ms: 12 } },
+    ops: { read: { limit: 'reads_per_second', ms: 8, unitBytes: 4096 }, write: { limit: 'writes_per_second', ms: 12, unitBytes: 1024 } },
   },
   document_store: {
     keyed: false,
@@ -39,7 +43,7 @@ const KIND_OPS = Object.freeze({
   },
   wide_column_store: {
     keyed: true,
-    ops: { read: { limit: 'reads_per_second', ms: 10 }, write: { limit: 'writes_per_second', ms: 12 } },
+    ops: { read: { limit: 'reads_per_second', ms: 10, unitBytes: 4096 }, write: { limit: 'writes_per_second', ms: 12, unitBytes: 1024 } },
   },
   queue: { keyed: false, ops: { '*': { limit: 'messages_per_second', ms: 10 } } },
   pubsub: { keyed: false, ops: { '*': { limit: 'publish_messages_per_second', ms: 10 } } },
@@ -64,9 +68,16 @@ function opFor(capKind, op) {
   return Object.hasOwn(ops, '*') ? ops['*'] : null
 }
 
+// Why here, beside the table that holds the sizes: what one op on an item of `bytes` spends of its limit. A provider bills a part
+// of a unit as a whole one, so it rounds up; a row with no size, or a kind charged per request, spends 1 (as before row 73).
+function unitsFor(capKind, op, bytes) {
+  const unitBytes = opFor(capKind, op)?.unitBytes
+  return bytes && unitBytes ? Math.ceil(bytes / unitBytes) : 1
+}
+
 // Why a separate answer: whether a kind is keyed does not depend on the op, and the hot-key step asks it before it looks at ops
 function isKeyed(capKind) {
   return Object.hasOwn(KIND_OPS, capKind) && KIND_OPS[capKind].keyed
 }
 
-module.exports = { KIND_OPS, opFor, isKeyed }
+module.exports = { KIND_OPS, opFor, isKeyed, unitsFor }

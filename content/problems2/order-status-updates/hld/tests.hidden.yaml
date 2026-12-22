@@ -1,0 +1,4 @@
+# Order status updates' hidden problem-specific tests (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why empty: each order is watched by one customer, so there is no hot key or surge of its own to hide; the generic hidden
+# tests (rush hour, a lost zone, a slow database, an emptied cache) cover the traffic shapes and failures.
+[]

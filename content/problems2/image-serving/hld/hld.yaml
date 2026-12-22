@@ -1,0 +1,47 @@
+# The HLD judge's own file for image serving (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against.
+problem_version: 1
+
+costs:
+  # Why these rows: "get the photo by its name" (problem.yaml).
+  "GET /images/{image_id}":
+    # Why 1: every view that reaches an origin server is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: optional memory behind the edge; applies only when the drawing has a cache.
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss reads the store. Why or db: a database could hold the bytes too, and then it is
+    # judged on what that really costs (bytes: a 200 KB item is 50 read units of a partition).
+    - { role: object_store, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 204800, or: [db], note: the photo on a cache miss }
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: fill the cache after a miss }
+    # Why: a CDN in front answers most views itself and only its misses go on to the rows above.
+    - { role: cdn, op: get, count: 1, note: the views a CDN answers without reaching the origin }
+  "POST /restaurants/{restaurant_id}/images":
+    # Why 1: the size check and the name are part of this handling.
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write: one create-only write under a new name, so a name is never given twice. A 200 KB item is 200 write
+    # units of a partition. No database row: the name and restaurant can travel with the object.
+    - { role: object_store, op: write, count: 1, bytes: 204800, or: [db], note: one create-only write of the photo }
+
+# Why hidden: the reader sees only the work in words; the ratios decide how hard the origin is hit.
+hidden:
+  cdn_hit_ratio:
+    value: 0.99
+    unit: share of views
+    why: A photo never changes and may be kept a day, so the edge answers nearly every view. Higher than the old judge's 0.95, at which a CDN straight over one object store (a sound design) would fail at rush hour. Claude's choice, owner to confirm.
+  cache_hit_ratio:
+    value: 0.9
+    unit: share of the views that pass the CDN
+    why: A cache that holds the 200 GB of hot photos answers most of what the edges missed. Claude's choice, owner to confirm.
+  # Why: the ratio holds only if the hot photos fit; 45 nodes of 4.5 GB hold them.
+  cache_hot_set_gb:
+    value: 200
+    unit: GB
+    why: 10 lakh hot photos of about 200 KB (problem.yaml).
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 has no queue to check.

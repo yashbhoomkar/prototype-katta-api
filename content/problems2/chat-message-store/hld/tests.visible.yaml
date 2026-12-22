@@ -1,0 +1,25 @@
+# The chat message store's problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: both are requirements the reader can read in problem.yaml, so Run in the browser shows them.
+# Every test has an id that is never reused, a reason (why), and at least one wrong drawing that must fail it (catches).
+# There is no hidden file: no one chat can be busy (two people type in it), and the dinner rush and a lost storage node
+# are already graded by the generic tests.
+
+# Why a rule and not a load: "never lost, even if one zone is lost" is a property of the drawing's paths.
+- id: H-S-cm-01
+  title: An acknowledged message survives the loss of a zone
+  why: The send rule says an acknowledged message is never lost, so it must reach a store that has a copy in another zone before the app gets the answer.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /chats/{chat_id}/messages" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [wrong/messages-only-in-cache, wrong/store-in-one-zone]
+
+# Why a rule: a retry can arrive while the first send is still running, and only a conditional write gives one message.
+- id: H-S-cm-02
+  title: A retried send is one message
+  why: The send must be decided by a store with atomic conditional writes on the send path; a cache alone cannot.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /chats/{chat_id}/messages" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [wrong/messages-only-in-cache]

@@ -249,6 +249,11 @@ test('growth: data past the SQL ceiling fails, a key-value table has no ceiling,
   assert.strictEqual(byId(judgeDesign(await prep(), roomy()), 'H-G11').status, 'pass')
 })
 
+// Intent: an object store keeps the data too (21 section 13, row 74), so it is sized (no ceiling) and not reported as "no store"
+test('growth: an object store has no documented ceiling and counts as the store', async () => {
+  assert.strictEqual(byId(judgeDesign(await prep(), roomy({ store: part('obj', 'object-storage', {}) })), 'H-G11').status, 'pass')
+})
+
 // Intent: a drawing with no store has nothing to size, so growth is a skip and not a pass
 test('growth: a drawing with no store skips', async () => {
   const d = { parts: [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8)], arrows: arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's']) }
@@ -349,7 +354,7 @@ const queueProblem = (limit) => (p, h) => {
   p.endpoints[1].traffic_share = 0.2
   p.caps.copies = 30
   p.targets.queue_drain_within_s = limit
-  h.costs['POST /items'].push({ role: 'queue', op: 'send', count: 1 }, { role: 'worker', op: 'process', count: 1 })
+  h.costs['POST /items'].push({ role: 'queue', op: 'send', count: 1 }, { role: 'worker', op: 'process', count: 1, later: true })
 }
 const withQueue = () => ({
   parts: [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('s1', 8, BOTH, 'zone-a'), server('s2', 8, BOTH, 'zone-b'), part('db', 'sql-database', { replicas: 2 }), part('q', 'queue'), part('w', 'worker', { copies: 8 })],
@@ -440,4 +445,168 @@ test('judgeHld: a vendor kind (aws.rds) is judged as its block, and an unknown v
   assert.deepStrictEqual(vendor.tests.map((t) => [t.id, t.status]), block.tests.map((t) => [t.id, t.status]))
   const unknown = await judge(roomy({ store: part('db', 'aws.no-such-thing', { replicas: 2 }) }))
   assert.strictEqual(unknown.verdict, 'design_error')
+})
+
+// ---------- work done later (cost rows with `later`) ----------
+
+// Why this problem: a create (100 a second) is accepted by a queue (333 messages a second); a worker (100 a second a copy)
+// writes it to the database afterwards, so every figure below can be checked by head
+const laterProblem = (more) => (p, h) => {
+  p.targets.queue_drain_within_s = 30
+  p.caps.copies = 30
+  h.costs['POST /items'] = [
+    { role: 'server', op: 'handle', count: 1 },
+    { role: 'queue', op: 'send', count: 1 },
+    { role: 'worker', or: ['function'], op: 'process', count: 1, later: true },
+    { role: 'db', op: 'write', count: 1, later: true },
+  ]
+  more?.(p, h)
+}
+// Why options: each test breaks one thing: the number of workers, the reader's kind, the arrow's direction, or the reader's store
+const laterDrawing = ({ workers = 2, reader = 'worker', backwards = false, noDb = false } = {}) => ({
+  parts: [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('s1', 8, BOTH, 'zone-a'), server('s2', 8, BOTH, 'zone-b'), part('db', 'sql-database', { replicas: 2 }), part('q', 'queue'), part('w', reader, { copies: workers })],
+  arrows: arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's1'], ['lb', 's2'], ['s1', 'db'], ['s2', 'db'], ['s1', 'q'], ['s2', 'q'], backwards ? ['w', 'q'] : ['q', 'w'], ...(noDb ? [] : [['w', 'db']])),
+})
+const POST_KEY = 'POST /items'
+// Why through the judge's own context: the same design graph, costs and engine a reader's drawing gets
+const { makeContext } = require('../judge2/hld/tests/context')
+const { buildDesignGraph } = require('../judge2/hld/load')
+const { capacity } = require('./judge2-hld-kit')
+async function contextOf(drawing, mutate = laterProblem()) {
+  const prepared = await prep({ mutate })
+  return makeContext({ spec: prepared.spec, design: buildDesignGraph(drawing, capacity), capacity })
+}
+const sumOf = (series) => series.reduce((a, b) => a + b, 0)
+const lastOf = (series) => series[series.length - 1]
+const series = (report, id) => report.parts.find((p) => p.id === id)
+const posts = (report) => report.endpoints.find((e) => e.key === POST_KEY)
+const burst = (multiplier, forS = 10) => ({ burst: { at: 5, forS, multiplier, endpoint: POST_KEY } })
+
+// Intent: the row lands on the reader (worker or function, either arrow direction) and the write on what the reader calls; the
+// server's own database gets no write of its own
+test('later rows: they land behind the queue, for both arrow directions and for a function as the reader', async () => {
+  for (const o of [{}, { backwards: true }, { reader: 'function', workers: 30 }]) {
+    const ctx = await contextOf(laterDrawing(o))
+    const rows = ctx.costs.find((c) => c.endpoint === POST_KEY).rows.filter((r) => ['w', 'db'].includes(r.part))
+    assert.deepStrictEqual(rows.map((r) => [r.part, r.op, r.count, r.later]), [['w', 'process', 1, true], ['db', 'write', 1, true]], JSON.stringify(o))
+    assert.strictEqual(byId(judgeDesign(await prep({ mutate: laterProblem() }), laterDrawing(o)), 'H-G03').status, 'pass')
+  }
+})
+
+// Intent: a write the worker cannot make is said in the reader's words; a row without `later` does not land behind the reader
+test('later rows: a worker that reaches no database fails H-G03, and an ordinary row never lands behind a reader', async () => {
+  const r = judgeDesign(await prep({ mutate: laterProblem() }), laterDrawing({ noDb: true }))
+  assert.match(byId(r, 'H-G03').details.text, /the worker behind s1, s2 does not reach a database/)
+  const behind = laterDrawing()
+  behind.arrows = behind.arrows.filter((a) => !(a.to === 'db' && a.from !== 'w'))
+  const ctx = await contextOf(behind)
+  assert.deepStrictEqual(ctx.costs.find((c) => c.endpoint === 'GET /items/{id}').rows.filter((x) => x.part === 'db'), [])
+  assert.match(byId(judgeDesign(await prep({ mutate: laterProblem() }), behind), 'H-G03').details.text, /GET \/items\/\{id\} needs a database/)
+})
+
+// Intent: at a steady load the workers must keep up (under_busy), but their time and their losses are not the request's
+test('later rows in the steady engine: they load the worker, and add no time and no errors to the endpoint', async () => {
+  const enough = (await contextOf(laterDrawing({ workers: 8 }))).steady({ multiplier: 2 })
+  const few = (await contextOf(laterDrawing({ workers: 1 }))).steady({ multiplier: 2 })
+  assert.strictEqual(series(few, 'w').busy, 2)
+  assert.deepStrictEqual([posts(few).errorRate, posts(few).p99Ms], [0, posts(enough).p99Ms])
+  const r = judgeDesign(await prep({ mutate: laterProblem() }), laterDrawing({ workers: 1 }))
+  assert.strictEqual(byId(r, 'H-G06').status, 'pass')
+  assert.strictEqual(byId(r, 'H-G08').status, 'fail')
+})
+
+// Intent: a spike waits in the queue and is worked off; the database gets what the workers do, not what arrives
+test('later rows in the timeline: a spike is absorbed with no errors, and the store sees the workers rate', async () => {
+  const report = (await contextOf(laterDrawing())).timeline(burst(3))
+  assert.strictEqual(sumOf(posts(report).dropped), 0)
+  assert.ok(Math.max(...series(report, 'w').queue) > 900)
+  assert.strictEqual(lastOf(series(report, 'w').queue), 0)
+  // 300 creates a second arrive, two workers do 200
+  assert.strictEqual(Math.max(...series(report, 'db').groups.find((g) => g.limit === 'writes_per_second').demand), 200)
+})
+
+// Intent: too few workers never catch up; no worker alive loses nothing; a slow store holds the workers back; none is an error
+test('later rows in the timeline: too few workers, dead workers and a slow store leave a backlog and no errors', async () => {
+  const cases = [
+    (await contextOf(laterDrawing({ workers: 1 }))).timeline({ multiplier: 1.5 }),
+    (await contextOf(laterDrawing())).timeline({ faults: [{ fault: 'kill', at: 10, params: { part: 'w', units: 'all' } }] }),
+    (await contextOf(laterDrawing())).timeline({ faults: [{ fault: 'slow', at: 10, params: { part: 'db', factor: 50 } }] }),
+  ]
+  for (const report of cases) {
+    assert.strictEqual(sumOf(posts(report).dropped), 0)
+    assert.ok(lastOf(series(report, 'w').queue) > 100)
+  }
+})
+
+// Intent: a message the queue itself cannot take was never accepted, so that one is an error
+test('later rows in the timeline: a queue over its own limit still fails the request', async () => {
+  const report = (await contextOf(laterDrawing({ workers: 8 }))).timeline(burst(5))
+  assert.ok(sumOf(posts(report).dropped) > 0)
+})
+
+// Intent: "10 s at 3 x, empty again N s later" is a row a problem can write, and the run is long enough to measure it
+test('burst with later work: passes when the backlog drains in time, fails when the limit is shorter', async () => {
+  const row = (s) => ({ id: 'H-S-t-08', title: 'Spike', why: 'w', kind: 'burst', load: { endpoint: POST_KEY, multiplier: 3, duration_s: 60 }, expect: { queue_drain_within_s: s }, catches: ['wrong/a'] })
+  const judge = async (s) => byId(judgeDesign(await prep({ mutate: laterProblem(), visible: [row(s)] }), laterDrawing()), 'H-S-t-08')
+  // 60 s of 100 too many a second is 6,000 messages; 100 a second spare drains them in 60 s
+  assert.strictEqual((await judge(120)).status, 'pass')
+  assert.strictEqual((await judge(30)).status, 'fail')
+})
+
+// Intent: a dead worker is no error, so the chaos test must ask for the drain or it would pass a design that never catches up
+test('chaos with later work: losing a worker passes with spare capacity and fails when the backlog cannot drain', async () => {
+  const row = { id: 'H-S-t-09', title: 'Lose a worker', why: 'w', kind: 'chaos', fault: { type: 'kill', target: 'w', at_s: 10 }, catches: ['wrong/a'] }
+  const judge = async (workers) => byId(judgeDesign(await prep({ mutate: laterProblem(), visible: [row] }), laterDrawing({ workers })), 'H-S-t-09')
+  assert.strictEqual((await judge(3)).status, 'pass')
+  const stuck = await judge(1)
+  assert.strictEqual(stuck.status, 'fail')
+  assert.match(stuck.summary, /Backlog: w did not drain in time/)
+})
+
+// Intent: a misspelt or impossible `later` row is refused when the problem loads
+test('later rows: not for a server, and not without a worker or function row', async () => {
+  const bad = (rows) => prep({ mutate: (p, h) => { h.costs['POST /items'] = rows } })
+  await assert.rejects(bad([{ role: 'server', op: 'handle', count: 1, later: true }]), /always part of the request/)
+  await assert.rejects(bad([{ role: 'db', op: 'write', count: 1, later: true }]), /none for a worker or function/)
+})
+
+// ---------- cache memory (hidden number cache_hot_set_gb) ----------
+
+// Why 9 GB: two nodes (4.5 GB each usable) hold it exactly and one node holds half
+const hotSet = (p, h) => { h.hidden.cache_hot_set_gb = { value: 9, why: 'a test number' } }
+// reads that reach the database, per read request (hit ratio 0.8)
+const missShare = async (drawing, mutate) => (await contextOf(drawing, mutate)).costs[0].rows.find((r) => r.part === 'db').count
+
+// Intent: the hit ratio shrinks with the share of the hot set the cache holds, and only when the problem names the set
+test('cache memory: fits, half fits, no cache, and a problem that names no hot set', async () => {
+  assert.strictEqual(await missShare(roomy({ cacheNodes: 2 }), hotSet), 0.2)
+  assert.strictEqual(await missShare(roomy({ cacheNodes: 1 }), hotSet), 0.6)
+  assert.strictEqual(await missShare(roomy({ noCache: true }), hotSet), 1)
+  assert.strictEqual(await missShare(roomy({ cacheNodes: 1 }), () => {}), 0.2)
+})
+
+// Intent: the timeline asks the store the same as the steady engine (the lost share is not counted twice), and a store that is
+// over because the cache is small says so: with numbers for a visible test, without for a hidden one
+test('cache memory: the timeline agrees with the steady engine, and a busy store says the cache is too small', async () => {
+  const ctx = await contextOf(roomy({ cacheNodes: 1 }), hotSet)
+  const reads = (g) => g.limit === 'reads_per_second'
+  assert.strictEqual(ctx.timeline({}).parts.find((p) => p.id === 'db').groups.find(reads).demand[0], ctx.steady({ multiplier: 1 }).parts.find((p) => p.id === 'db').groups.find(reads).demand)
+  const small = ctx.steady({ multiplier: 40 })
+  const r = require('../judge2/hld/checks').CHECKS.under_busy.check(small)
+  assert.match(r.reason, /The cache holds 4\.5 of the 9 GB/)
+  assert.match(r.safe, /the cache is too small/)
+  assert.doesNotMatch(r.safe, /4\.5|9 GB/)
+})
+
+// ---------- the busiest-store fault without a database ----------
+
+// Intent: with only an object store, the slow-down applies to it and the kill is skipped (one managed service, nothing to lose)
+test('chaos: busiest_db falls back to the object store for a slow-down, and skips the kill of a managed one', async () => {
+  const d = roomy({ store: part('files', 'object-storage', {}) })
+  const r = judgeDesign(await prep({ mutate: (p, h) => { for (const rows of Object.values(h.costs)) for (const row of rows) if (row.role === 'db') row.or = ['object_store'] } }), d)
+  assert.notStrictEqual(byId(r, 'H-G15').status, 'skip')
+  assert.strictEqual(byId(r, 'H-G14').status, 'skip')
+  assert.match(byId(r, 'H-G14').summary, /one managed service/)
+  const db = judgeDesign(await prep(), roomy())
+  assert.deepStrictEqual(['H-G14', 'H-G15'].map((id) => byId(db, id).status === 'skip'), [false, false])
 })

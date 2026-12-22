@@ -28,15 +28,21 @@
 //    cannot be answered (flushed, node dead, cut off, over capacity) is a MISS that goes to the store, never an error. A miss on a
 //    hot key stores it, so warmth refills at the rate hot lookups arrive over the hot set's size: time constant = hot keys / hot
 //    lookups per second (the URL shortener: 1 M keys / 3,564 a second = 281 s, so a flush at the peak is mostly NOT refilled in 60 s).
+//    Where a hot set is named, warmth refills only up to what the memory still alive can hold (costs warmthCaps).
+//  * Later work (cost rows with `later`): the request ends when the message is accepted. What the readers (worker or function)
+//    cannot do now waits, one backlog per endpoint shared by its readers, never dropped by the 2 s rule. Only accepted requests
+//    enter it. Parts they pass work to (and a shared account limit) serve requests first; what is left limits how fast the readers go (a slow or dead store holds them back). Work passed on
+//    follows what the readers DO in a step. A dead reader loses nothing (redelivery). A cache never holds a reader back.
 //  * Not modelled (the notes of the report say so): requests lost at an early stage still load the parts after it (demand is not
 //    thinned, which is the cautious side); a slow store does not hold server threads; clients behind a partitioned zone do not
 //    re-route; a hot key (H-G10 is steady only).
 const { deepFreeze } = require('../load/freeze')
-const { HIT_RATIO_RE, hiddenValue, r12 } = require('../load/problemSpec')
+const { HIT_RATIO_RE, hiddenValue, hasLaterWork, r12 } = require('../load/problemSpec')
 const { computePaths } = require('../route')
-const { computeCosts } = require('../costs')
+const { computeCosts, warmthCaps } = require('../costs')
 const { analyseLoad, normalizeScenario, slowestRouteMs, HOP_MS, BUSY_CAP, DOWN_WAIT_MS } = require('./steady')
 const { opFor } = require('./ops')
+const { READER_ROLES } = require('../shape/graph')
 const { TAIL, p99WaitMs } = require('./queueing')
 
 // Why one frozen table: every tunable of the model in one place, so the owner changes a number here (or passes it in `options`)
@@ -153,7 +159,7 @@ function runTimeline(input, scenario, options) {
     const kindRow = capacity.kinds[part.capKind]
     const ps = {
       id: part.id, part, U: part.units, dead: 0, detected: 0, hasPrimary: kindRow.unitsFrom === 'one_plus_replicas', primaryDown: false,
-      isCache: part.role === 'cache', warm: 1, slowActive: new Map(), slow: 1, cuts: new Map(), cutShare: 0,
+      isCache: part.role === 'cache', warm: 1, warmCap: 1, slowActive: new Map(), slow: 1, cuts: new Map(), cutShare: 0,
       groups: [], lagDrop: 0, soft: 0, lookups: 0,
       alive: [], routed: [], warmth: [],
     }
@@ -173,6 +179,18 @@ function runTimeline(input, scenario, options) {
     const ps = P.get(id)
     if (ps) ps.dead = ps.detected = Math.min(n, ps.U)
   }
+  // Why on every death and not every step: the memory left only changes when units die
+  const capCaches = () => {
+    const caps = warmthCaps(spec, design, paths, (id) => P.get(id)?.dead ?? 0)
+    for (const ps of partList) if (ps.isCache) ps.warmCap = caps.get(ps.id) ?? 1
+  }
+  // Why min and not a product: the lost keys are already out of warmth, so multiplying by the cap would count the loss twice
+  const clipWarmth = () => {
+    for (const ps of partList) if (ps.isCache) ps.warm = Math.min(ps.warm, ps.warmCap)
+  }
+  // Why at the start too: units removed by the scenario were never there to hold keys (the steady engine judges them the same way)
+  capCaches()
+  clipWarmth()
 
   // ---------- events: how a fault reaches the engine ----------
   // Why a map from step to actions: a fault is turned into dated actions before the run, and an action may date later ones (a death
@@ -246,12 +264,17 @@ function runTimeline(input, scenario, options) {
         if (n <= 0) return
         const takesPrimary = ps.hasPrimary && which === 'primary' && primaryAlive
         ps.dead += n
-        if (ps.isCache) ps.warm *= (alive - n) / alive
+        if (ps.isCache) {
+          ps.warm *= (alive - n) / alive
+          capCaches()
+        }
         note(i, 'units_lost', ps.id, { units: n, primary: takesPrimary })
         // the health check removes them from rotation after its delay
         schedule(i + detectSteps, (j) => {
           ps.detected += n
           routingDirty = true
+          // Why here: now the other caches of the pool take the dead one's keys, and they cannot hold more than their memory
+          if (ps.isCache) clipWarmth()
           note(j, 'units_removed', ps.id, { units: n })
         })
         if (takesPrimary) {
@@ -354,11 +377,15 @@ function runTimeline(input, scenario, options) {
       gen: Array.from({ length: retries + 1 }, () => new Array(N).fill(0)),
       err: new Array(N).fill(0),
       rate: [], errorRate: [], dropped: [], p99Ms: [],
+      // later work: messages accepted and not yet done
+      backlog: 0,
     }
   })
   // Why in steps: a retry of the failed attempts of step i arrives at step i + gap
   const retryGap = stepOf(cfg.retry.delayS)
 
+  // Why `later` is in the key: one (part, op) may be asked both by the request and by a worker afterwards
+  const rowKey = (r) => r.part + SEP + r.op + (r.later ? `${SEP}later` : '')
   // Why a function and a cache: the rows depend on which units are in rotation, which only changes when a health check fires
   const routingCache = new Map()
   const rowsFor = (routed) => {
@@ -371,15 +398,15 @@ function runTimeline(input, scenario, options) {
     const perEp = new Map()
     for (const { endpoint, rows } of lo) {
       const m = new Map()
-      for (const r of rows) m.set(r.part + SEP + r.op, { part: r.part, op: r.op, c0: r.count, c1: 0 })
+      for (const r of rows) m.set(rowKey(r), { part: r.part, op: r.op, later: r.later === true, c0: r.count, c1: 0, w0: r.work, w1: 0 })
       perEp.set(endpoint, m)
     }
     for (const { endpoint, rows } of hi) {
       const m = perEp.get(endpoint)
       for (const r of rows) {
-        const k = r.part + SEP + r.op
-        if (m.has(k)) m.get(k).c1 = r.count
-        else m.set(k, { part: r.part, op: r.op, c0: 0, c1: r.count })
+        const k = rowKey(r)
+        if (m.has(k)) Object.assign(m.get(k), { c1: r.count, w1: r.work })
+        else m.set(k, { part: r.part, op: r.op, later: r.later === true, c0: 0, c1: r.count, w0: 0, w1: r.work })
       }
     }
     // with no cache ratio at all there is only one run: its counts do not move
@@ -388,11 +415,13 @@ function runTimeline(input, scenario, options) {
       const rows = [...m.values()].map((r) => {
         const hit = groupOfRow.get(r.part + SEP + r.op) ?? null
         const ps = P.get(r.part)
-        return { ...r, c1: cacheRatio === null ? r.c0 : r.c1, gi: hit === null ? -1 : hit.gi, ms: hit?.ms ?? 0, stage: hit?.stage ?? null, soft: ps?.isCache ?? false }
+        // Why `reads`: a later row on a worker or function is the reading itself; any other later row is work the readers pass on
+        const reads = r.later && READER_ROLES.has(ps?.part.role)
+        return { ...r, reads, c1: cacheRatio === null ? r.c0 : r.c1, w1: cacheRatio === null ? r.w0 : r.w1, gi: hit === null ? -1 : hit.gi, ms: hit?.ms ?? 0, stage: hit?.stage ?? null, soft: ps?.isCache ?? false }
       })
       // the lookup of a cache is its row that does not follow the hit ratio, the biggest one (the `get`; the `set` follows it)
       const byPart = new Map()
-      for (const r of rows) if (r.soft && r.c0 === r.c1 && (!byPart.has(r.part) || r.c0 > byPart.get(r.part).c0)) byPart.set(r.part, r)
+      for (const r of rows) if (r.soft && !r.later && r.c0 === r.c1 && (!byPart.has(r.part) || r.c0 > byPart.get(r.part).c0)) byPart.set(r.part, r)
       for (const r of rows) r.lookup = byPart.get(r.part) === r
       out.set(endpoint, rows)
     }
@@ -409,9 +438,91 @@ function runTimeline(input, scenario, options) {
   // units, so it loses the dead units' share.
   const reachOf = (g) => (g.ps.hasPrimary && !g.unitScoped ? 1 - g.ps.cutShare : g.ps.reach)
 
+  // Why a function: capacity is asked for twice in a step when there is later work (what a reader can take, then the queues)
+  const capacityNow = (g) => {
+    const ps = g.ps
+    const aliveN = ps.U - ps.dead
+    const aliveFrac = ps.U > 0 ? aliveN / ps.U : 0
+    if (g.unitScoped) return (g.total * aliveFrac) / ps.slow
+    return (g.total * (ps.hasPrimary ? (ps.primaryDown ? 0 : 1) : aliveN > 0 ? 1 : 0)) / ps.slow
+  }
+
+  // ---------- later work ----------
+  // Why decided once: a problem with no later work must not pay for it, and its report must not change
+  const laterWork = hasLaterWork(spec)
+  // per group, per step: later work offered to it (readers: what arrived) or wanted of it, and what it actually did
+  const offered = new Array(G.length).fill(0)
+  const done = new Array(G.length).fill(0)
+  const waiting = new Array(G.length).fill(0)
+  // Why before the queues: a downstream queue on a shared account budget needs to know what the readers will ask of it
+  const planReaders = (i) => {
+    offered.fill(0)
+    done.fill(0)
+    waiting.fill(0)
+    const want = new Array(G.length).fill(0)
+    const plans = eps.map((e) => {
+      const rows = e.rows.filter((r) => r.later && r.gi >= 0).map((r) => ({ gi: r.gi, reads: r.reads, w: r.w0 + (r.w1 - r.w0) * e.h }))
+      // the reading one message costs, over all its readers
+      const c = rows.reduce((s, r) => s + (r.reads ? r.w : 0), 0)
+      // Why only accepted requests: a failed attempt queued nothing, and its retry would otherwise be counted as a second
+      // message. Why the previous step's error rate: the readers are planned before the queues (shared limits need their
+      // demand), so this step's rate is not known yet; one 100 ms step of lag only shows at the instant the rate changes.
+      const accepted = e.attempts * (1 - (i > 0 ? e.err[i - 1] : 0))
+      const pending = e.backlog + accepted * dt
+      for (const r of rows) {
+        if (!r.reads) continue
+        want[r.gi] += pending * r.w
+        offered[r.gi] += accepted * r.w
+      }
+      return { e, rows, c, pending, can: 0 }
+    })
+    // the share of its pending later work each reader group can take, after the requests it serves directly
+    const share = want.map((units, gi) => {
+      if (units <= 0) return 0
+      const g = G[gi]
+      const cap = capacityNow(g) * dt
+      return Math.min(1, Math.max(0, cap * (1 - g.ps.cutShare) - Math.min(g.q + D[gi] * reachOf(g) * dt, cap)) / units)
+    })
+    const passOn = new Array(G.length).fill(0)
+    for (const plan of plans) {
+      if (plan.c <= 0) continue
+      // messages the readers could do this step
+      for (const r of plan.rows) if (r.reads) plan.can += (plan.pending * r.w * share[r.gi]) / plan.c
+      for (const r of plan.rows) if (!r.reads) passOn[r.gi] += plan.can * r.w
+    }
+    return { plans, share, passOn }
+  }
+
+  // Why after the queues: only now is it known what each downstream group has left once the requests are served
+  const runReaders = ({ plans, share, passOn }, stepOfGroup) => {
+    const free = passOn.map((units, gi) => {
+      if (units <= 0 || G[gi].ps.isCache) return 1
+      const { cap, served } = stepOfGroup[gi]
+      return Math.min(1, Math.max(0, cap * dt * (1 - G[gi].ps.cutShare) - served) / units)
+    })
+    for (const { e, rows, c, pending, can } of plans) {
+      // the slowest part the readers pass work to holds this endpoint's messages back
+      let theta = 1
+      for (const r of rows) if (!r.reads && r.w > 0) theta = Math.min(theta, free[r.gi])
+      const messages = can * theta
+      e.backlog = c > 0 ? Math.max(0, pending - messages) : pending
+      for (const r of rows) {
+        if (r.reads) {
+          done[r.gi] += (pending * r.w * share[r.gi] * theta) / dt
+          if (c > 0) waiting[r.gi] += (e.backlog * r.w) / c
+        } else {
+          done[r.gi] += (messages * r.w) / dt
+          offered[r.gi] += (messages * r.w) / dt
+        }
+      }
+    }
+  }
+
   // ---------- the loop ----------
   let rowsNow = null
   const D = new Array(G.length)
+  // the calls behind that demand: one call may spend several request units, and it is calls that wait (see the wait below)
+  const calls = new Array(G.length)
   const Dlive = new Array(G.length)
   const fOf = new Array(G.length)
   const waitOf = new Array(G.length)
@@ -436,8 +547,10 @@ function runTimeline(input, scenario, options) {
       ps.lookups = 0
     }
 
-    // 1. demand per group: attempts (new requests + retries) x the row's count, the count following the cache's answer ratio
+    // 1. demand per group: attempts (new requests + retries) x the row's work (request units), which follows the cache's answer
+    //    ratio as the row's count of calls does
     D.fill(0)
+    calls.fill(0)
     for (const e of eps) {
       // Why per endpoint: a traffic shape such as "sales open: 50 x the holds" raises one endpoint, not the whole service
       e.gen[0][i] = e.ep.peakRps * sc.multiplier * (inBurst && (burst.endpoint === null || burst.endpoint === e.ep.key) ? burst.multiplier : 1)
@@ -459,28 +572,54 @@ function runTimeline(input, scenario, options) {
       e.h = cacheRatio === null ? 0 : cacheRatio * (wSum > 0 ? hSum / wSum : 1)
       for (const r of e.rows) {
         r.count = r.c0 + (r.c1 - r.c0) * e.h
-        if (r.gi >= 0) D[r.gi] += attempts * r.count
+        // Why later rows are not demand here: they wait for a reader (planReaders), and are never dropped
+        if (r.gi >= 0 && !r.later) {
+          D[r.gi] += attempts * (r.w0 + (r.w1 - r.w0) * e.h)
+          calls[r.gi] += attempts * r.count
+        }
         if (r.lookup) P.get(r.part).lookups += attempts * r.c0
       }
     }
 
-    // 2. each group: capacity, queue, drops, wait. Shared budgets (account caps) are split by demand.
+    // 2. each group: capacity, queue, drops, wait. Shared budgets (account caps) are split by demand, requests before later work.
     const pool = new Map()
     for (const g of G) {
       g.reach = reachOf(g)
       Dlive[g.index] = D[g.index] * g.reach
-      if (g.shareKey !== null) pool.set(g.shareKey, (pool.get(g.shareKey) ?? 0) + Dlive[g.index])
+      if (g.shareKey === null) continue
+      const p = pool.get(g.shareKey) ?? { rate: 0, queued: 0, passed: 0 }
+      p.rate += Dlive[g.index]
+      // Why the live queue is kept apart: it is served before later work, like the requests arriving now
+      p.queued += g.q / dt
+      pool.set(g.shareKey, p)
+    }
+    const later = laterWork ? planReaders(i) : null
+    // Why added to the pool: the readers' calls spend the same shared budget as the requests do
+    if (later) {
+      for (const g of G) {
+        if (g.shareKey !== null) pool.get(g.shareKey).passed += later.passOn[g.index] / dt
+      }
+    }
+    // Why live first: a draining backlog can wait, a request cannot, so later work only ever gets what requests leave
+    const sharedCap = (g, total) => {
+      const p = pool.get(g.shareKey)
+      // no later work on this budget: split by the requests alone
+      if (p.passed === 0) return total * (p.rate > 0 ? Dlive[g.index] / p.rate : 1)
+      const live = Dlive[g.index] + g.q / dt
+      const allLive = p.rate + p.queued
+      const passed = later.passOn[g.index] / dt
+      // everything fits: split by demand, so every group of the account shows the same busy share
+      if (allLive + p.passed <= total) return (total * (live + passed)) / (allLive + p.passed)
+      // the requests alone fill the budget: later work gets nothing
+      if (allLive >= total) return (total * live) / allLive
+      // requests take what they ask; later work shares the rest
+      return live + ((total - allLive) * passed) / p.passed
     }
     for (const ps of partList) ps.nextLag = 0
-    for (const g of G) {
+    const stepOfGroup = G.map((g) => {
       const ps = g.ps
-      const aliveN = ps.U - ps.dead
-      const aliveFrac = ps.U > 0 ? aliveN / ps.U : 0
-      let cap
-      if (g.unitScoped) cap = g.total * aliveFrac
-      else cap = g.total * (ps.hasPrimary ? (ps.primaryDown ? 0 : 1) : aliveN > 0 ? 1 : 0)
-      if (g.shareKey !== null) cap *= pool.get(g.shareKey) > 0 ? Dlive[g.index] / pool.get(g.shareKey) : 1
-      cap /= ps.slow
+      let cap = capacityNow(g)
+      if (g.shareKey !== null) cap = sharedCap(g, cap)
       const arrivals = Dlive[g.index] * dt
       const avail = g.q + arrivals
       const served = Math.min(avail, cap * dt)
@@ -494,26 +633,38 @@ function runTimeline(input, scenario, options) {
       const dropFrac = arrivals > 0 ? Math.min(1, lost / arrivals) : lost > 0 ? 1 : 0
       g.q = qn
       ps.nextLag = Math.max(ps.nextLag, dropFrac)
+      return { cap, served, qn, dropFrac }
+    })
+    if (later) runReaders(later, stepOfGroup)
+    for (const g of G) {
+      const ps = g.ps
+      const { cap, qn, dropFrac } = stepOfGroup[g.index]
+      const aliveFrac = ps.U > 0 ? (ps.U - ps.dead) / ps.U : 0
       // a cache never raises an error: what it cannot answer is a miss (the soft share), so its stage loses nothing
       fOf[g.index] = ps.isCache ? 0 : 1 - g.reach * (1 - dropFrac)
-      const busy = cap > 0 ? Math.min(BUSY_CAP, Dlive[g.index] / cap) : Dlive[g.index] > 0 ? BUSY_CAP : 0
+      // Why `done` and not what arrived: a reader working off a backlog is busy with it, and one that is held back is not
+      const load = Dlive[g.index] + done[g.index]
+      const busy = cap > 0 ? Math.min(BUSY_CAP, load / cap) : load > 0 ? BUSY_CAP : 0
       const c = g.unitScoped ? Math.max(1, Math.round(g.units * aliveFrac)) : 1
       // Why 0 when units are only dead, not yet out of rotation: those requests fail (they are errors, not slow answers); and a
       // client gives up on a dead cache at once. Only a part with NOTHING left in rotation makes a request wait out the timeout.
-      waitOf[g.index] = cap > 0 ? Math.max(p99WaitMs(c, cap / c, busy), (qn / cap) * 1000) : ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
-      g.demand.push(r12(D[g.index]))
+      // Why times the units a call spends: the same reason as steady.js waitMs, and the same figure
+      const unitsPerCall = calls[g.index] > 0 ? D[g.index] / calls[g.index] : 1
+      waitOf[g.index] = cap > 0 ? Math.max(p99WaitMs(c, cap / c, busy) * unitsPerCall, (qn / cap) * 1000) : ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
+      g.demand.push(r12(D[g.index] + offered[g.index]))
       g.capacity.push(r12(cap))
       g.busy.push(r12(busy))
-      g.queue.push(r12(qn))
+      // Why the backlog shows here: the queue series of a reader is what `drains_within` reads
+      g.queue.push(r12(qn + waiting[g.index]))
       g.dropped.push(r12(D[g.index] * (ps.isCache ? 0 : 1 - g.reach * (1 - dropFrac))))
     }
 
     // 3. caches refill: a hot lookup that missed stores its key
     for (const ps of partList) {
       ps.lagDrop = ps.nextLag
-      if (ps.isCache && ps.warm < 1) {
+      if (ps.isCache && ps.warm < ps.warmCap) {
         const hot = ps.lookups * (cacheRatio ?? 0) * (1 - ps.soft)
-        ps.warm += (1 - ps.warm) * (hotKeys > 0 ? Math.min(1, (hot * dt) / hotKeys) : 1)
+        ps.warm += (ps.warmCap - ps.warm) * (hotKeys > 0 ? Math.min(1, (hot * dt) / hotKeys) : 1)
       }
       ps.alive.push(ps.U - ps.dead)
       ps.routed.push(ps.U - ps.detected)
@@ -525,7 +676,8 @@ function runTimeline(input, scenario, options) {
       const lossOf = new Map()
       const own = new Map()
       for (const r of e.rows) {
-        if (r.gi < 0) continue
+        // Why later rows are left out: the caller has its answer, so they add no time and no errors
+        if (r.gi < 0 || r.later) continue
         const f = fOf[r.gi]
         lossOf.set(r.stage, (lossOf.get(r.stage) ?? 0) + (r.count <= 1 ? f * r.count : 1 - (1 - f) ** r.count))
         if (r.count >= TAIL) {
@@ -574,6 +726,7 @@ function runTimeline(input, scenario, options) {
       'a partition cuts only arrows between two named zones; parts with zone null stay reachable, and nobody re-routes',
       'a cache lookup that cannot be answered is a miss that goes to the store, never an error',
       'the hot set a cache refills is top_fraction x the records at the start (the peak being judged), not the records after growth',
+      ...(laterWork ? ['work done later waits for its readers and is never dropped; parts they pass it to serve requests first'] : []),
     ],
   })
 }

@@ -7,7 +7,7 @@
 // has no Serves list or zone per part yet.
 const { problemList } = require('./errors')
 const { deepFreeze } = require('./freeze')
-const { capacityKindOf, unitsFor } = require('./capacity')
+const { capacityKindOf, unitsFor, capacityOf } = require('./capacity')
 
 // Why 'client': the description's callers are drawn as parts of this kind; they are not part of the judged system
 const CLIENT_KIND = 'client'
@@ -22,6 +22,9 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
 const KIND_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)?$/
 const ZONE_RE = /^[a-z][a-z0-9_-]*$/
 const ENDPOINT_KEY_RE = /^(GET|POST|PUT|PATCH|DELETE) \/[A-Za-z0-9_./{}-]*$/
+// Why a constant: the share of a cache node's memory that holds keys (used where the part is built)
+const USABLE_CACHE_MEMORY = 0.75
+
 // Why a fixed order and bounds: sizes come out in one order whatever the author wrote, so equal drawings are equal objects;
 // the bounds only stop absurd values (a caps check, H-G05, judges the sensible ones and needs to SEE a too-big number)
 const SIZE_FIELDS = Object.freeze([
@@ -152,7 +155,13 @@ function buildDesignGraph(doc, capacity, options = {}) {
       if (isClient || (read !== null && !read.includes(key))) warnings.push({ code: 'size_unused', part: p.id, message: `${key} has no effect on ${isClient ? 'a client' : p.kind}` })
     }
 
+    // Why 0.75: a cache node keeps part of its memory for its own overhead and replication buffers (capacity.yaml), and managed
+    // Redis reserves a quarter by default. Claude's choice, owner to confirm.
+    const memory = role === 'cache' && capKind !== null ? capacityOf(capacity, capKind, 'memory_gb', sizes) : null
+
     parts.push({
+      // Why only on a cache: the one kind whose memory decides an answer (how much of the hot set it holds)
+      ...(memory && { memoryGb: memory.total * USABLE_CACHE_MEMORY }),
       id: p.id,
       kind: p.kind,
       capKind,

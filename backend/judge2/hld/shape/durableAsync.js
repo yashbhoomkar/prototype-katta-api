@@ -2,11 +2,7 @@
 // Requirement rule `durable_async` (22 section 6.2: "an accepted message is never lost when a worker dies, which needs a queue
 // with redelivery on its path"). Why: work that is accepted now and done later must sit in something that hands it out again when
 // the worker that took it dies. A part that only forwards in memory (a topic with no redelivery, a cache) loses it.
-const { servingWithCalls, endpointsFor, hasReader } = require('./graph')
-
-// Why only these two: a queue hands a message out again when it is not deleted in time (visibility timeout), and an event stream
-// lets a consumer read again from its last position. A plain pub/sub topic pushes once and forgets.
-const REDELIVERING_KINDS = new Set(['queue', 'event_stream'])
+const { servingWithCalls, endpointsFor, hasReader, REDELIVERING_KINDS } = require('./graph')
 
 module.exports = {
   id: 'durable_async',

@@ -8,6 +8,7 @@
 //   text - the same with numbers, for a visible test
 //   data - structured details for a visible test (the result screen draws from it)
 const { CHECKS } = require('../checks')
+const { hasLaterWork } = require('../load/problemSpec')
 
 // Why three constructors: every kind returns the same {status, safe, text, data} shape, so the verdict and the hidden-test stripping never branch on the kind
 // pass: carries data only (the numbers a visible test may show)
@@ -47,4 +48,13 @@ function limitsOf(spec, params) {
   return { maxErrorRate: params.max_error_rate ?? spec.targets.maxErrorRate, recoverWithinS: params.recover_within_s ?? spec.targets.recoverWithinS }
 }
 
-module.exports = { pass, skip, fail, runChecks, steadyView, limitsOf }
+// Why: later work never shows as errors, so after a failure the chaos tests must also ask that the backlog empties, within the
+// problem's drain limit (its recovery limit when it has none) from `fromS`; the run is made long enough to see it. A problem
+// with no later work gets no extra check and the usual run.
+function drainAfter(spec, fromS) {
+  if (!hasLaterWork(spec)) return { checks: [], options: undefined }
+  const within = spec.targets.queueDrainWithinS ?? spec.targets.recoverWithinS
+  return { checks: [{ id: 'drains_within', params: { within_s: within, from_s: fromS } }], options: { durationS: Math.max(60, Math.ceil(fromS + within + 10)) } }
+}
+
+module.exports = { pass, skip, fail, runChecks, steadyView, limitsOf, drainAfter }

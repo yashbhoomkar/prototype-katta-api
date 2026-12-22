@@ -1,0 +1,33 @@
+# The HLD judge's own file for the notification sender (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts and the tests version).
+# The reader never sees it and the LLD judge never reads it (D14). Written by us; never measured from a reference solution.
+# Claude's choice, owner to confirm: every count below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test or a count.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against.
+problem_version: 1
+
+# Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
+costs:
+  "POST /notifications":
+    # Why 1: every send is handled once (check the fields, make the id from the key).
+    - { role: server, op: handle, count: 1 }
+    # Why one message: the accepted send is put somewhere that keeps it until it is done. Why or: a queue does the same job;
+    # a topic is listed so that such a drawing is told it loses work (H-S-ns-01), not that a part is missing.
+    - { role: stream, op: write, count: 1, bytes: 500, or: [queue, topic], note: keep the accepted send until it is delivered }
+    # Why later: the answer goes back before any of this is done. One worker takes each message once.
+    - { role: worker, op: handle, count: 1, later: true, or: [function], note: take one accepted send }
+    # Why 1 write: one insert only if the key is new, holding the result; it is what stops a second push.
+    - { role: db, op: write, count: 1, later: true, bytes: 500, note: "one conditional insert by idempotency key, with the result" }
+    # Why 1: one push per notification; retries after a time out are rare and not counted.
+    - { role: external, op: push, count: 1, later: true, note: one push to the phone }
+  "GET /notifications/{notification_id}":
+    - { role: server, op: handle, count: 1 }
+    # Why 1: one lookup by id; no cache row, because a status is asked once or twice and there is one a second.
+    - { role: db, op: read, count: 1, bytes: 500, note: a lookup by id }
+
+# Why empty: nothing here is a ratio; every send does the same work.
+hidden: {}
+
+# Why no 'generic:' block: every generic test applies as it is.

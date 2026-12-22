@@ -1,0 +1,14 @@
+# Ticket booking's problem-specific tests that stay on the server (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why hidden: a traffic shape the reader is not told in numbers. Hidden tests are never sent to the browser.
+
+# Why a traffic shape: at 10 am most fans are looking at the same match.
+- id: H-S-tb-03
+  title: The final at 10 am
+  why: The final takes 60 % of the seat-map reads while reads are 3 x the peak; one key-value or wide-column partition cannot carry that alone, so that design needs a cache in front.
+  kind: hot_key
+  # Why these numbers: 3 x the reads is about 7,980 a second, so 60 % is about 4,790 a second for one map; a map costs
+  # 4 read units, so about 19,150 units on a partition that does 3,000 (capacity.yaml). Claude's choice, owner to confirm.
+  load: { endpoint: "GET /shows/{show_id}/seats", share: 0.6, multiplier: 3, minutes: 5 }
+  # Why 1: no part may be over 100 % busy; the p99 target and the error limit of problem.yaml must also hold.
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  catches: [wrong/no-cache-hot-final]

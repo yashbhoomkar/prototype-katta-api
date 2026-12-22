@@ -3,8 +3,8 @@
 // new links). The data after the horizon is the records the problem starts with plus its growth, times the record size; each
 // store the drawing has must be able to hold it. This is arithmetic on the problem and the drawing, so it needs no engine and
 // runs even on a drawing whose paths are broken.
-// A key-value or wide-column table has no documented size ceiling (it grows by adding partitions, and its throughput is judged
-// elsewhere), so it fits; the test then reports "no ceiling" for it instead of staying silent.
+// A key-value or wide-column table (it grows by adding partitions, and its throughput is judged elsewhere) and an object store
+// have no documented size ceiling, so they fit; the test then reports "no ceiling" for it instead of staying silent.
 // Every store is judged against ALL the data: the drawing does not say which store holds which entity, and the cautious reading is
 // the one that cannot pass a store that is too small. A problem where two stores split the data says so in hld.yaml (a generic skip).
 const { capacityOf } = require('../../load')
@@ -20,6 +20,9 @@ const SIZE_LIMITS = Object.freeze({
   search: { limit: 'storage_gb_per_unit', bytes: GB },
 })
 
+// Why a closed list: without object_store a drawing that keeps its data in one would be told it "has no store"
+const DATA_ROLES = new Set(['db', 'search', 'object_store'])
+
 module.exports = {
   id: 'growth',
   defaultStage: 'headroom',
@@ -31,8 +34,9 @@ module.exports = {
     const bytes = data.entities.reduce((sum, e) => sum + (e.initialRecords + e.growthPerDay * data.horizonDays) * e.recordBytes, 0)
     const stores = []
     for (const p of ctx.design.parts) {
-      // Why role db or search: these are the parts that keep the data; a cache holds a hot copy and a queue holds messages briefly
-      if (p.capKind === null || (p.role !== 'db' && p.role !== 'search')) continue
+      // Why these roles: they are the parts that keep the data (an object store too, 21 section 13, row 74); a cache holds a hot
+      // copy and a queue holds messages briefly
+      if (p.capKind === null || !DATA_ROLES.has(p.role)) continue
       const row = SIZE_LIMITS[p.capKind]
       if (row === undefined) {
         stores.push({ part: p.id, capacityBytes: null, fits: true })

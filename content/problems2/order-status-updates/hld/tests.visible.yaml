@@ -1,0 +1,49 @@
+# Order status updates' problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why visible: each is a requirement the reader can read in problem.yaml.
+
+# Why a rule: two changes at the same moment must not both move the order, which needs a store with conditional writes.
+- id: H-S-os-01
+  title: An order only moves forward
+  why: The rules say one step at a time, even when two changes arrive together; a cache alone cannot decide that.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "PUT /orders/{order_id}/status" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [wrong/orders-only-in-cache]
+
+- id: H-S-os-02
+  title: One key makes one order
+  why: A repeated request with the same key must answer the same order, even when both arrive together.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /orders" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [wrong/orders-only-in-cache]
+
+- id: H-S-os-03
+  title: A change is always told to the customer
+  why: Every change sends one push; the change must wait in a queue or stream that hands it out again if the sender dies.
+  kind: durable_async
+  rule: { name: durable_async, endpoint: "PUT /orders/{order_id}/status" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  # Why three witnesses: the push inside the request, a topic that does not redeliver, a queue that nothing reads.
+  catches: [wrong/push-inside-request, wrong/topic-no-redelivery, wrong/queue-no-worker]
+
+- id: H-S-os-04
+  title: A placed order survives the loss of a zone
+  why: The rules say a placed order is never lost, even if a whole zone is lost.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /orders" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [wrong/one-zone-database, wrong/orders-only-in-cache]
+
+- id: H-S-os-05
+  title: An accepted change survives the loss of a zone
+  why: The rules say an accepted change is never lost, even if a whole zone is lost.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /orders/{order_id}/status" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [wrong/one-zone-database, wrong/orders-only-in-cache]

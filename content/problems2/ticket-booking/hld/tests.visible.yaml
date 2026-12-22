@@ -1,0 +1,24 @@
+# Ticket booking's problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: both are requirements the reader can read in problem.yaml, so Run in the browser shows them.
+# Every test has an id that is never reused, a reason (why), and at least one wrong drawing that must fail it (catches).
+
+# Why a rule: two fans can ask for the same seat at the same moment, and only a store that writes if the seat is free can
+# give it to one of them.
+- id: H-S-tb-01
+  title: A seat is never sold twice
+  why: The booking must be decided by a store with atomic conditional writes on the booking path; a cache alone cannot.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /shows/{show_id}/bookings" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [wrong/bookings-only-in-cache]
+
+# Why a rule and not a load: "never lost, even if one zone is lost" is a property of the drawing's paths.
+- id: H-S-tb-02
+  title: A confirmed booking survives the loss of a zone
+  why: The booking rule says a confirmed booking is never lost, so it must reach a store that has a copy in another zone before the fan gets the answer.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /shows/{show_id}/bookings" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [wrong/bookings-only-in-cache, wrong/bookings-in-one-zone]

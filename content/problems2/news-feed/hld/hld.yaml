@@ -1,0 +1,44 @@
+# The HLD judge's own file for the news feed (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against.
+problem_version: 1
+
+costs:
+  # Why these rows: "find the user's feed and send it back" (problem.yaml). Rows of a role apply only when the drawing
+  # has a part of that role on the path.
+  "GET /feeds/{user_id}":
+    # Why 1: every open is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: the first place to look, for a drawing that has a cache. No CDN row: a feed is private to one user.
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss reads the store. Why bytes: a feed is one 4 KB item (one read unit).
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 4096, note: the feed on a cache miss }
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: fill the cache after a miss }
+  "POST /feeds/{user_id}/posts":
+    # Why 1: every post is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why a read and a write: the statement says a ready feed is kept per user, so a post reads it, adds the post,
+    # drops the 21st and writes the feed back. 4 KB is 1 read unit and 4 write units of a partition.
+    - { role: db, op: read, count: 1, bytes: 4096, note: read the feed to change it }
+    - { role: db, op: write, count: 1, bytes: 4096, note: write the changed feed }
+    # Why: a cached feed must be dropped or replaced, or it is older than 30 seconds.
+    - { role: cache, op: set, count: 1, note: drop or replace the cached feed }
+
+# Why hidden: the reader sees only the work in words; the ratio and the memory decide how hard the store is hit.
+hidden:
+  cache_hit_ratio:
+    value: 0.9
+    unit: share of opens
+    why: A cache that holds every feed and drops one when a post changes it misses only first opens and just-changed feeds. 800 posts a second against 50 lakh feeds is little. Claude's choice, owner to confirm.
+  # Why: the ratio holds only if the feeds fit; a node keeps 4.5 GB of its 6, so 5 nodes hold them all.
+  cache_hot_set_gb:
+    value: 20
+    unit: GB
+    why: 50 lakh feeds of about 4 KB, and opens are spread over all of them (problem.yaml).
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 has no queue to check.

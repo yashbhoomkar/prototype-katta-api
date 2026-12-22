@@ -1,0 +1,69 @@
+# Correct design C: two zones, with its own entry for uploads.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Servers in two zones; views come through the CDN and one load balancer, uploads through their own load balancer.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller customer_app.
+  - id: customer
+    kind: client
+    name: "Customer's app"
+    caller: customer_app
+  # The caller restaurant_app.
+  - id: restaurant
+    kind: client
+    name: "Restaurant's app"
+    caller: restaurant_app
+  # Answers 99 % of the 60,000 views at the edge; three copies take 3 lakh a second, so rush hour is 60 %.
+  - id: cdn
+    kind: cdn
+    name: "CDN for reads"
+    zone: null
+    sizes: { copies: 3 }
+  # The one entry; 3 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 24 servers in two zones: 17 % busy at the peak, 50 % at rush hour.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 12 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 24 servers in two zones: 17 % busy at the peak, 50 % at rush hour.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 12 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # The one store: 600 misses a second of 5,000 and 200 uploads of 1,000, so rush hour is 60 % and 5 x slower is just full.
+  - id: photos
+    kind: object-storage
+    name: "Photos bucket"
+    zone: null
+  # A second entry for uploads, so a view surge cannot slow them; 2 nodes for failover.
+  - id: uploadlb
+    kind: load-balancer
+    name: "Upload load balancer"
+    zone: null
+    sizes: { nodes: 2 }
+# Both load balancers reach both zones.
+arrows:
+  - { from: customer, to: cdn }
+  - { from: cdn, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: api_a, to: photos }
+  - { from: api_b, to: photos }
+  - { from: restaurant, to: uploadlb }
+  - { from: uploadlb, to: api_a }
+  - { from: uploadlb, to: api_b }

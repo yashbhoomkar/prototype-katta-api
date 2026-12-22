@@ -29,6 +29,23 @@ const good = (extra = []) => design(
   arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srvA'], ['lb', 'srvB'], ['srvA', 'cache'], ['srvA', 'db'], ['srvB', 'cache'], ['srvB', 'db']),
 )
 
+// ---------- H-G03 with a row that names other roles ----------
+
+// Intent: a row with `or` is served by any of its kinds, the message names every choice, and a row of the same role without `or`
+// still insists on its own role
+test('H-G03: a row with `or` accepts either kind and names both, a row without it still needs its own', () => {
+  const spec = tinySpec((p, h) => { h.costs[GET][2].or = ['object_store']; h.costs[POST][1].or = ['object_store'] })
+  const mk = (store) => design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), store], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', store.id]))
+  assert.deepStrictEqual(check('H-G03', mk(part('o', 'object-storage')), { spec }), [])
+  assert.deepStrictEqual(check('H-G03', mk(part('db', 'sql-database')), { spec }), [])
+  const none = check('H-G03', mk(part('c', 'cache')), { spec })
+  assert.deepStrictEqual(none.map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
+  assert.match(none[0].message, /needs a database \(a durable store\) or an object store, but s does not reach one/)
+  // only the read may use an object store: the write still needs a database
+  const readOnly = tinySpec((p, h) => { h.costs[GET][2].or = ['object_store'] })
+  assert.deepStrictEqual(check('H-G03', mk(part('o', 'object-storage')), { spec: readOnly }).map((x) => x.endpoint), [POST])
+})
+
 // ---------- the registry ----------
 
 // Intent: the generic rules come in the order the reader sees them, and only the unused-part rule is a warning; the four requirement
@@ -122,6 +139,18 @@ test('H-G03: a drawing with a database and no cache passes (a cache is an improv
   assert.deepStrictEqual(check('H-G03', d), [])
 })
 
+// Intent: a booking or a message must be written before the answer. A database only a worker reaches is written after it, so no rule may count it,
+// even in a problem whose costs name no later work (the drawing brought the queue)
+test('H-G03 and atomic_write: a database behind a queue and worker does not do the request\'s own work', () => {
+  const parts = [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', 'queue'), part('w', 'worker'), part('db', 'sql-database')]
+  const wires = [['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'q'], ['q', 'w'], ['w', 'db']]
+  const behind = design(parts, arrows(...wires))
+  assert.deepStrictEqual(check('H-G03', behind).map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
+  assert.strictEqual(check('atomic_write', behind, { params: { endpoint: POST } })[0].code, 'no_atomic_store')
+  const direct = design(parts, arrows(...wires, ['s', 'db']))
+  assert.deepStrictEqual([...check('H-G03', direct), ...check('atomic_write', direct, { params: { endpoint: POST } })], [])
+})
+
 // ---------- H-G04 queues have readers ----------
 
 // Intent: a queue with nothing reading it is named; a worker it points to, or a worker that points at it, is a reader
@@ -200,13 +229,14 @@ test('durable_write: without an endpoint every endpoint is checked, with one onl
   assert.deepStrictEqual(check('durable_write', d, { params: { endpoint: GET } }).map((f) => f.endpoint), [GET])
 })
 
-// Intent: atomic_write: SQL, key-value, document and wide-column stores can decide one winner; a cache alone cannot
+// Intent: atomic_write: SQL, key-value, document and wide-column stores and an object store's create-only write can decide one
+// winner (21 section 13, row 74); a cache alone cannot
 test('atomic_write: a SQL store passes and a cache alone fails', () => {
   const mk = (store) => design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), store], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', store.id]))
   assert.deepStrictEqual(check('atomic_write', mk(part('db', 'sql-database')), { params: { endpoint: POST } }), [])
   assert.deepStrictEqual(check('atomic_write', mk(part('db', 'key-value-store')), { params: { endpoint: POST } }), [])
   assert.deepStrictEqual(codes(check('atomic_write', mk(part('c', 'cache')), { params: { endpoint: POST } })), ['no_atomic_store'])
-  assert.deepStrictEqual(codes(check('atomic_write', mk(part('o', 'object-storage')), { params: { endpoint: POST } })), ['no_atomic_store'])
+  assert.deepStrictEqual(check('atomic_write', mk(part('o', 'object-storage')), { params: { endpoint: POST } }), [])
 })
 
 // Intent: fanout_within: only a real-time gateway, a topic or a stream gives a push path; polling from servers does not, and the
@@ -234,4 +264,22 @@ test('durable_async: a queue with a reader passes; a topic, no queue, or an unre
 test('a requirement rule reports nothing for an endpoint that no server serves', () => {
   const d = design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8, [GET])], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's']))
   assert.deepStrictEqual(check('durable_write', d, { params: { endpoint: POST } }), [])
+})
+
+// Intent: the canvas does not say which way a reader's arrow goes, so no rule may answer differently for `q -> w` and `w -> q`; a
+// worker's write cannot decide who won a request; and a store behind a topic is not safe, because the topic can lose the message
+test('requirement rules see a reader drawn either way, only after a queue that keeps the message, and not for atomic writes', () => {
+  const spec = tinySpec((p, h) => { h.costs['POST /items'].push({ role: 'worker', op: 'handle', count: 1, later: true }) })
+  const mk = (kind, reversed, extra) => design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', kind), part('w', 'worker'), extra],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'q'], reversed ? ['w', 'q'] : ['q', 'w'], ['w', extra.id]),
+  )
+  const rule = (id, d) => codes(check(id, d, { spec, params: { endpoint: POST } }))
+  for (const reversed of [false, true]) {
+    const stored = mk('queue', reversed, part('db', 'sql-database'))
+    assert.deepStrictEqual(rule('durable_write', stored), [])
+    assert.deepStrictEqual(rule('atomic_write', stored), ['no_atomic_store'])
+    assert.deepStrictEqual(rule('fanout_within', mk('queue', reversed, part('g', 'realtime-gateway'))), [])
+    assert.deepStrictEqual(rule('durable_write', mk('pubsub', reversed, part('db', 'sql-database'))), ['no_durable_store'])
+  }
 })

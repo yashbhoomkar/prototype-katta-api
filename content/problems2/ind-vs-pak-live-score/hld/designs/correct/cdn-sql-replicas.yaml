@@ -1,0 +1,72 @@
+# Correct design B: CDN and SQL with read replicas, no cache.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  The CDN takes 99 % of reads, so five read replicas answer the rest and no cache is needed; the CDN keeps a score
+  at most 5 seconds.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller fan_app.
+  - id: fan
+    kind: client
+    name: "Fan's app"
+    caller: fan_app
+  # The caller scorer_app.
+  - id: scorer
+    kind: client
+    name: "Scorer's app"
+    caller: scorer_app
+  # Answers 99 % of 5 lakh reads; 20 copies take 20 lakh a second: 25 % busy at the peak, 75 % at rush hour.
+  - id: cdn
+    kind: cdn
+    name: "CDN for reads"
+    zone: null
+    sizes: { copies: 20 }
+  # The one entry; 4 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 4 }
+  # 96 servers in three zones: about 5,000 a second reach them, 26 % busy, and 15,000 at rush hour, 78 %.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 32 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 96 servers in three zones: about 5,000 a second reach them, 26 % busy, and 15,000 at rush hour, 78 %.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 32 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # 96 servers in three zones: about 5,000 a second reach them, 26 % busy, and 15,000 at rush hour, 78 %.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 32 }
+    serves: ["GET /matches/{match_id}/score", "PUT /matches/{match_id}/score"]
+  # No cache, so it takes every CDN miss: 5,000 a second of 30,000, 15,000 at rush hour.
+  - id: scores
+    kind: sql-database
+    name: "Scores DB"
+    zone: null
+    sizes: { replicas: 5 }
+# Servers read and write the database.
+arrows:
+  - { from: fan, to: cdn }
+  - { from: cdn, to: lb }
+  - { from: scorer, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: scores }
+  - { from: api_b, to: scores }
+  - { from: api_c, to: scores }

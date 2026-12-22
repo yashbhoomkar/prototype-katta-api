@@ -1,0 +1,12 @@
+# The live score's problem-specific test that stays on the server (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why hidden: a traffic shape the reader is not told about in numbers.
+
+- id: H-S-ls-02
+  title: One match takes nearly every read
+  why: During IND vs PAK about 95 of every 100 reads ask for that one score; one cache node cannot answer them alone, so they must be answered at the edge.
+  kind: hot_key
+  # Why these numbers: 95 % of 5 lakh is 4.75 lakh a second on one key, about six times what one cache node does
+  # (80,000, capacity.yaml). Claude's choice, owner to confirm.
+  load: { endpoint: "GET /matches/{match_id}/score", share: 0.95, multiplier: 1, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  catches: [wrong/no-cdn]

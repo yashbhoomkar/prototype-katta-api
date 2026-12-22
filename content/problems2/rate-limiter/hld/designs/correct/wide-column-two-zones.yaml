@@ -1,0 +1,57 @@
+# Correct design B: servers in two zones and a wide-column table.
+# Zone convention: a part with a zone sits in that zone only; `zone: null` is a managed regional service whose
+# units the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Two zones instead of three and a wide-column table instead of a key-value one. At the peak the servers are 27 %
+  busy (12,000 of 44,000) and the table 27 % (11,940 of 44,000 writes). Losing a zone leaves 22,000 server requests
+  and 22,000 writes a second.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of the check.
+  - id: partner
+    kind: client
+    name: 'Partner calling the API'
+    caller: api_caller
+  # The caller of the usage read.
+  - id: dash
+    kind: client
+    name: 'Partner dashboard'
+    caller: dashboard
+  # The one entry: 12,000 x 1 / (6 nodes x 10,000) = 20 % at the peak, 66 % in a match start; a lost zone still leaves enough.
+  - id: lb
+    kind: load-balancer
+    name: 'Load balancer'
+    zone: null
+    sizes: { nodes: 6 }
+  # 110 copies a zone: 12,000 x 1 / (220 x 200) = 27 % at the peak, 90 % in a match start (39,600); one zone alone holds 22,000.
+  - id: api_a
+    kind: server
+    name: 'API servers (a)'
+    zone: zone-a
+    sizes: { copies: 110 }
+    serves: ["POST /users/{user_id}/check", "GET /users/{user_id}/usage"]
+  # 110 copies a zone: 12,000 x 1 / (220 x 200) = 27 % at the peak, 90 % in a match start (39,600); one zone alone holds 22,000.
+  - id: api_b
+    kind: server
+    name: 'API servers (b)'
+    zone: zone-b
+    sizes: { copies: 110 }
+    serves: ["POST /users/{user_id}/check", "GET /users/{user_id}/usage"]
+  # Writes: 12,000 x 0.995 x 1 / (44 x 1,000) = 27 % at the peak, 90 % in a match start (39,402). Reads: 12,000 x 0.005 x 1 / (44 x 3,000) is under 1 %. A user with 5 % of checks puts 597 + 258 = 855 on one partition.
+  - id: store
+    kind: wide-column-database
+    name: 'Counters table'
+    zone: null
+    sizes: { shards: 44 }
+# Why these arrows: each request goes from its caller through the entry to a server, which calls what it needs.
+arrows:
+  - { from: partner, to: lb }
+  - { from: dash, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }

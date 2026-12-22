@@ -1,0 +1,52 @@
+# The HLD judge's own file for order status updates (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and the
+# tests version). The reader never sees it and the LLD judge never reads it (D14). Written by us.
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against.
+problem_version: 1
+
+# Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
+# Why bytes 500: one order record with its steps is one unit on any partitioned store.
+costs:
+  "GET /orders/{order_id}/status":
+    - { role: server, op: handle, count: 1 }
+    # Why: the first place to look, for a drawing that has a cache; a cache is not needed to pass.
+    - { role: cache, op: get, count: 1 }
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 500, note: the status of the order }
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: fill the cache after a miss }
+  "GET /orders/{order_id}/history":
+    - { role: server, op: handle, count: 1 }
+    # Why 1 read and no cache: the steps sit with the order (at most five) and grow with each change.
+    - { role: db, op: read, count: 1, bytes: 500, note: the order with up to five steps }
+  "POST /orders":
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write: the order id comes from the key, so one conditional insert does both the check and the save.
+    - { role: db, op: write, count: 1, bytes: 500, note: "one conditional insert by idempotency key" }
+  "PUT /orders/{order_id}/status":
+    - { role: server, op: handle, count: 1 }
+    # Why a read and a write: check the step, then write only if the order has not moved meanwhile.
+    - { role: db, op: read, count: 1, bytes: 500, note: the current status }
+    - { role: db, op: write, count: 1, bytes: 500, note: "one conditional write of the next step" }
+    # Why 1: a change is shown at once, so a kept copy is overwritten; only for a drawing with a cache.
+    - { role: cache, op: set, count: 1, note: overwrite the kept status }
+    # Why one message: the push is done after the answer. Why or: a queue, topic or stream takes it; a topic then fails H-S-os-03.
+    - { role: queue, op: write, count: 1, bytes: 200, or: [topic, stream], note: hand the change on to be pushed }
+    # Why later: the courier's answer does not wait for the push.
+    - { role: worker, op: handle, count: 1, later: true, or: [function], note: take one change }
+    - { role: external, op: push, count: 1, later: true, note: one push to the customer }
+
+# Why: the reader sees only the work in words; this ratio decides how hard the database is read.
+hidden:
+  cache_hit_ratio:
+    value: 0.9
+    unit: share of status reads
+    why: A watched order is read again and again and its copy is overwritten on each change (the old judge used 0.9 too).
+  cache_hot_set_gb:
+    value: 0.1
+    unit: GB
+    why: 500 thousand active orders of about 200 bytes of status each.
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 skips itself (no drain limit).

@@ -26,7 +26,7 @@ const ID_RE = /^[a-z][a-z0-9_]*$/
 // Why closed key lists (row, line, top level): a misspelt key (`usd ` or `per_op`) would otherwise be ignored silently and price
 // a part wrong; the loader names any key it does not know
 const ROW_KEYS = new Set(['canvas_kind', 'service', 'source', 'read_on', 'note', 'free', 'lines'])
-const LINE_KEYS = new Set(['id', 'bill', 'unit', 'usd', 'per_ops', 'ops', 'copies', 'why'])
+const LINE_KEYS = new Set(['id', 'bill', 'unit', 'usd', 'per_ops', 'ops', 'request_units', 'copies', 'why'])
 const TOP_KEYS = new Set(['version', 'cloud', 'region', 'region_name', 'basis', 'currency', 'label', 'read_on', 'hours_per_month', 'average_share_of_peak', 'kinds'])
 
 // Why these three small checks: the loader validates a hand-written YAML file, so it must tell a missing value, an empty string
@@ -50,9 +50,12 @@ function readLine(raw, where, problems) {
   if (raw.bill === 'ops') {
     if (!Number.isInteger(raw.per_ops) || raw.per_ops < 1) problems.add(`${where}.per_ops`, 'expected a whole number from 1 (operations per priced unit, such as 1000000)')
     if (raw.ops !== undefined && (!Array.isArray(raw.ops) || raw.ops.length === 0 || raw.ops.some((o) => !isText(o)))) problems.add(`${where}.ops`, 'expected a non-empty list of op names such as [read]')
+    // Why only true: left out already means "per call", so a second way to say it would only hide a typo
+    if (raw.request_units !== undefined && raw.request_units !== true) problems.add(`${where}.request_units`, 'expected true, or leave it out')
   } else {
     if (raw.per_ops !== undefined) problems.add(`${where}.per_ops`, 'only an ops line has per_ops')
     if (raw.ops !== undefined) problems.add(`${where}.ops`, 'only an ops line has ops')
+    if (raw.request_units !== undefined) problems.add(`${where}.request_units`, 'only an ops line has request_units')
   }
   if (raw.bill === 'gb_month') {
     if (!COPIES.includes(raw.copies)) problems.add(`${where}.copies`, `expected one of ${COPIES.join(', ')}`)
@@ -68,6 +71,7 @@ function readLine(raw, where, problems) {
     usd: raw.usd ?? null,
     perOps: raw.bill === 'ops' ? raw.per_ops : null,
     ops: raw.bill === 'ops' && Array.isArray(raw.ops) ? [...raw.ops] : null,
+    requestUnits: raw.request_units === true,
     copies: raw.bill === 'gb_month' ? raw.copies : null,
     why: raw.bill === 'not_counted' ? raw.why : null,
   }

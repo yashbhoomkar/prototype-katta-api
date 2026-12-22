@@ -1,0 +1,29 @@
+# The paste bin's problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: these two are requirements the reader can read in problem.yaml (the "never lost" rule and the
+# "no id is ever given to two pastes" rule), so Run in the browser shows them, with the failing part named.
+# Every test has an id that is never reused, a reason (why), and at least one wrong drawing that must fail it (catches).
+
+# Why a rule and not a load: "never lost, even if one zone is lost" is a property of the drawing's paths, not of its traffic.
+- id: H-S-pb-01
+  title: A created paste survives the loss of a zone
+  why: The create rule in problem.yaml says a paste is never lost, even if a machine, a zone or a copy kept for speed is lost; a create must reach a store that has a copy in another zone.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /pastes" }
+  expect: { rule_holds: true }
+  # Why not_fault_tolerant: the drawing is fine until a zone dies, so it is a fault-tolerance verdict, as in 21 section 6.1.
+  on_fail: not_fault_tolerant
+  # Why two witnesses: one keeps pastes only in a cache, the other in one database node in one zone with no copy elsewhere.
+  catches: [wrong/no-durable-store, wrong/db-single-zone]
+
+# Why a rule: two creates at the same moment must never get the same id, which needs a store that can write only if the id
+# is free (SQL, a key-value store with conditions, or an object store's create-only write); a cache cannot be trusted to.
+- id: H-S-pb-02
+  title: An id is given to one paste only
+  why: The create rule says no id is ever given to two pastes, even when two servers create one at the same moment; that needs a store with atomic conditional writes on the create path (a database, or an object store's create-only write). A cache alone fails.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /pastes" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  # Why one witness: it keeps pastes only in a cache, which has no conditional write. Every store kind a paste may live in
+  # (a database, or an object store: S3 If-None-Match, GCS ifGenerationMatch=0) passes, so a cache is the one way to fail.
+  catches: [wrong/no-durable-store]

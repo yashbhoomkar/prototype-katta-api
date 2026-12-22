@@ -1,0 +1,178 @@
+# The game leaderboard, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it (decision of 2026-12-20).
+# Source: the old statement content/problems/leaderboard.json (story, requirements, fields, error code and figures).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: leaderboard
+title: Design a game leaderboard
+# Why medium: the old statement's level.
+difficulty: medium
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  **Uber Eats** runs a quiz game during cricket matches. Players **submit scores** after every question, and everyone
+  keeps the **top-100 list** of their game open, refreshing it all the time. (The numbers and the design here are our
+  own estimates, not Uber's.)
+
+  Scores are stored **per player**; the top list is read **per game**. A player plays in one game at a time. Only about
+  a thousand games run at once, so a few lists take all the reads. A lost score is not a disaster: the player's next
+  answer sends it again.
+
+  This problem leaves out an in-memory sorted set, and the single column `index(game_id)` stands for the index on game
+  and score together.
+
+# Why the old ids: canvases that readers saved already carry them (content/judges/leaderboard.json).
+callers:
+  - id: viewer_app
+    name: "Game screen: the top list"
+    description: Reads the top-100 list of a game and keeps it fresh.
+  - id: player_app
+    name: "Game screen: submitting a score"
+    description: Sends a player's new score after a question.
+
+# Why both endpoints in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is about 95 % of the traffic, so it decides most of the design.
+  - title: Get the top list of a game
+    method: GET
+    path: /games/{game_id}/top
+    called_by: [viewer_app]
+    # Why 0.952381: 8,000 of the 8,400 requests a second (20 in 21), rounded so the two shares add to 1.
+    traffic_share: 0.952381
+    # Why 120 ms: the old statement's top-list latency, its owner's 99th percentile.
+    target: { p99_ms: 120 }
+    request:
+      path_params:
+        # Why no limit on it: the old statement takes any text, and there is no list of games to check it against.
+        game_id: { type: string, description: "The game. Any text is taken" }
+    response:
+      # Why 200: the old statement says every success is status 200.
+      status: 200
+      body:
+        type: object
+        fields:
+          game_id: { type: string, description: The game that was asked for }
+          entries:
+            type: list
+            description: "At most 100 entries, highest score first; on equal scores the lower player id first"
+            items:
+              type: object
+              fields:
+                player_id: { type: string, description: The player }
+                score: { type: integer, description: "The player's score, zero or more" }
+    # Why none: any game_id is a game, so there is no not_found (old statement).
+    errors: []
+    examples:
+      - name: two players
+        request: { path: { game_id: game-7 } }
+        response: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1002, score: 90 }, { player_id: player-1003, score: 70 } ] } }
+      - name: a game nobody has scored in
+        request: { path: { game_id: game-9 } }
+        response: { status: 200, body: { game_id: game-9, entries: [] } }
+    # Why true: reading a list changes nothing.
+    safe_to_retry: true
+    rules:
+      - A top list may be at most 5 seconds old, so a score that was accepted shows in its game's list within 5 seconds.
+      - A game with fewer than 100 players lists all of them, and a game nobody has scored in has an empty list, not an error.
+    work_per_request:
+      - Find the 100 highest scores of this game, highest first.
+
+  - title: Submit a score
+    method: POST
+    path: /games/{game_id}/scores
+    called_by: [player_app]
+    # Why 0.047619: 400 of the 8,400 requests a second (1 in 21).
+    traffic_share: 0.047619
+    # Why 200 ms: the old statement's submit latency.
+    target: { p99_ms: 200 }
+    request:
+      path_params:
+        game_id: { type: string, description: The game the player is playing }
+      body:
+        type: object
+        fields:
+          player_id: { type: string, description: "The player. Any text is taken" }
+          # Why no minimum here: a score below zero has its own error (invalid_score), listed below.
+          score: { type: integer, description: "The player's new score, zero or more. It replaces the old one, even when it is lower" }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          player_id: { type: string, description: The player }
+          game_id: { type: string, description: The game }
+          score: { type: integer, description: The score that is now kept }
+    errors:
+      - { status: 400, code: invalid_score, when: "the score is below zero; nothing is stored and the player's old score and game stay as they were" }
+    examples:
+      - name: a new score
+        request: { path: { game_id: game-7 }, body: { player_id: player-1001, score: 120 } }
+        response: { status: 200, body: { player_id: player-1001, game_id: game-7, score: 120 } }
+      - name: a score below zero
+        request: { path: { game_id: game-7 }, body: { player_id: player-1001, score: -5 } }
+        response: { status: 400, body: { error: invalid_score } }
+    # Why true: the same score written twice leaves the same one score for the player.
+    safe_to_retry: true
+    rules:
+      - A player has one score. A new one replaces the old, even a lower one.
+      - A player who starts another game leaves the first game's list.
+      - A lost score is not a disaster, but the design must keep working when any one part or a whole zone is lost.
+    work_per_request:
+      - Keep the player's new score, in the place of the old one.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom); each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Why 8,400: about 8,000 top-list reads and 400 submits a second (old statement). At 3 x, the usual rush, that is
+  # the 24,000 reads and 1,200 submits of the busiest minute of a close match.
+  peak_rps: 8400
+  note: A busy match. About 20 reads of a list for every score submitted.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: player_score
+      # Why 100: a player id, a game id and a number, with room for an index entry. Claude's choice, owner to confirm.
+      record_bytes: 100
+      # Why 10 lakh: the old statement's players; one score each.
+      initial_records: 1000000
+      # Why 1,000: a few new players a day; a player's new score replaces the old one. Claude's choice, owner to confirm.
+      growth_per_day: 1000
+      note: One row for each player, with their game and score.
+
+# Why: the hot-key tests need to know how uneven the reads are.
+key_skew:
+  # Why these numbers: "a few lists take all the reads" (old statement). The judge reads top_fraction as a share of the
+  # records (100 of 10 lakh), which stands for about 100 of the 1,000 lists. Claude's choice, owner to confirm.
+  top_fraction: 0.0001
+  top_share: 0.8
+  note: A few close matches take most of the reads.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+caps:
+  # Why 64: one server copy does about 200 requests a second (capacity.yaml) and the busiest minute is 25,200, so
+  # about 126 copies in all; at least two server parts, each well under 64.
+  copies: 64
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 16
+  # Why 24: a key-value table that answers every read itself needs 16 partitions at the busiest minute
+  # (24,000 lists x 2 read units / 3,000).
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A top list may be at most 5 seconds old, so any copy kept for speed may be up to 5 seconds old.
+  - The design must keep working when the cache restarts. The lists are rebuilt from the scores, so the scores are kept in a database, not only in a cache.
+  - A lost score is not a disaster (the player's next answer sends it again), but the design must keep working when any one part or a whole zone is lost.

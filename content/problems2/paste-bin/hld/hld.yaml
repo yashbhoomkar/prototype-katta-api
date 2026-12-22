@@ -1,0 +1,60 @@
+# The HLD judge's own file for the paste bin (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Written by us and reviewed with the owner; never measured from a reference solution (21 section 6.3).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 4
+# Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
+problem_version: 2
+
+# Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
+costs:
+  # Why these rows: "one lookup of the paste by its id" (problem.yaml), as counts.
+  # The rows of a role apply only when the drawing has a part of that role on the path; a drawing with no cache sends
+  # every lookup to the store (the miss share is then 1).
+  "GET /pastes/{id}":
+    # Why 1: every request that reaches an origin server is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: the first place to look for a paste, for a drawing that has a cache.
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss goes on to the store; it follows the hidden hit ratio, so the ratio is written once.
+    # Why bytes: one paste is one 10 KB item (problem.yaml), so a key-value or wide-column partition spends 3 read units on it
+    # (4 KB each); a store charged per request spends 1. Why or: a paste is written once and read whole by its id, so an object
+    # store can hold it instead of a database.
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 10240, or: [object_store], note: a lookup by id on a cache miss }
+    # Why the same share: a miss fills the cache so that the next open is a hit.
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: fill the cache after a miss }
+    # Why: a CDN in front answers some opens itself (a paste never changes, so the edge may keep it); only the share it
+    # misses (1 - cdn_hit_ratio) goes on to the origin rows above. Applies only when the drawing has a CDN on the path.
+    - { role: cdn, op: get, count: 1, note: the opens that a CDN in front answers without reaching the origin }
+  "POST /pastes":
+    # Why 1: every create is handled once; the size check is part of this handling and touches no store.
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write: "give the paste an id that no other paste has and keep it" is one conditional insert (insert only if the
+    # id is free); it must reach a durable store. The text is kept in the same record: 10 KB fits every store kind's item limit.
+    # Why bytes and or: as on the read; the write spends 10 units of 1 KB on a partition, and an object store can make the same
+    # create-only write.
+    - { role: db, op: write, count: 1, bytes: 10240, or: [object_store], note: "one conditional insert, so an id is never given twice" }
+
+# Why hidden: the reader sees only the work in words; the ratios decide how hard the stores are hit.
+hidden:
+  cache_hit_ratio:
+    value: 0.9
+    unit: share of opens
+    why: 2 % of the pastes (10 lakh) take 90 % of the opens (key_skew in problem.yaml), so a cache that holds that hot set answers about 90 % of opens. That hot set is about 10 GB at 10 KB a paste (cache_hot_set_gb below); a smaller cache answers a smaller share.
+  # Why: the ratio above holds only for a cache that can keep the hot set; a node keeps 4.5 GB of its 6, so 3 nodes hold it.
+  # Claude's choice, owner to confirm.
+  cache_hot_set_gb:
+    value: 10
+    unit: GB
+    why: 10 lakh hot pastes of 10 KB each (data and key_skew in problem.yaml).
+  cdn_hit_ratio:
+    value: 0.8
+    unit: share of opens
+    why: A paste never changes and may be kept for a day (rule in problem.yaml), so the hot pastes are answered at the edge; slightly below the cache ratio because each edge location warms up on its own.
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 (backlog drains) has nothing to check because this
+# problem has no queue, and the judge skips it by itself. H-G11 (data growth) applies to every store: a paste is kept in
+# one record, so the whole data set (about 2.7 TB after 3 years) must fit each store a drawing has.

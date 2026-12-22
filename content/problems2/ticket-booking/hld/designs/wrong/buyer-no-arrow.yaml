@@ -1,0 +1,89 @@
+# Wrong design: the booking caller is not connected.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
+# database, an object store).
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Correct design A except that the app that books has no arrow to anything.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G01]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of the seat map.
+  - id: fan_map
+    kind: client
+    name: "Fan app: the seat map"
+    caller: map_app
+  # The caller that books and opens a booking.
+  - id: fan_buy
+    kind: client
+    name: "Fan app: booking"
+    caller: buy_app
+  # One node takes 10,000 requests a second and 10 am is about 9,200; three nodes so that two still have room.
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes: { nodes: 3 }
+  # 20 copies in zone a. 60 copies in all take 12,000 requests a second against 9,200 at 10 am; with one zone lost 40
+  # copies take 8,000 against the peak of 3,067.
+  - id: api_a
+    kind: server
+    name: API servers (zone a)
+    zone: zone-a
+    sizes: { copies: 20 }
+    serves: ["GET /shows/{show_id}/seats", "POST /shows/{show_id}/bookings", "GET /bookings/{booking_id}"]
+  # 20 copies in zone b. 60 copies in all take 12,000 requests a second against 9,200 at 10 am; with one zone lost 40
+  # copies take 8,000 against the peak of 3,067.
+  - id: api_b
+    kind: server
+    name: API servers (zone b)
+    zone: zone-b
+    sizes: { copies: 20 }
+    serves: ["GET /shows/{show_id}/seats", "POST /shows/{show_id}/bookings", "GET /bookings/{booking_id}"]
+  # 20 copies in zone c. 60 copies in all take 12,000 requests a second against 9,200 at 10 am; with one zone lost 40
+  # copies take 8,000 against the peak of 3,067.
+  - id: api_c
+    kind: server
+    name: API servers (zone c)
+    zone: zone-c
+    sizes: { copies: 20 }
+    serves: ["GET /shows/{show_id}/seats", "POST /shows/{show_id}/bookings", "GET /bookings/{booking_id}"]
+  # About 5,000 maps of 16 KB, each kept 2 seconds. A node does 80,000 operations a second, far more than 10 am needs.
+  - id: cache
+    kind: cache
+    name: Seat-map cache
+    zone: null
+    sizes: { nodes: 3 }
+  # Half of the shows: one primary and one replica. It takes half of the 1,200 bookings of 10 am (600 of 1,000 writes
+  # a second), and a seat is unique in it, so it is sold once.
+  - id: book_1
+    kind: sql-database
+    name: Bookings database 1
+    zone: null
+    sizes: { replicas: 1 }
+  # Half of the shows: one primary and one replica. It takes half of the 1,200 bookings of 10 am (600 of 1,000 writes
+  # a second), and a seat is unique in it, so it is sold once.
+  - id: book_2
+    kind: sql-database
+    name: Bookings database 2
+    zone: null
+    sizes: { replicas: 1 }
+# Why: the arrows of the correct drawing it copies, changed only where the flaw needs it.
+arrows:
+  - { from: fan_map, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: book_1 }
+  - { from: api_a, to: book_2 }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: book_1 }
+  - { from: api_b, to: book_2 }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: book_1 }
+  - { from: api_c, to: book_2 }

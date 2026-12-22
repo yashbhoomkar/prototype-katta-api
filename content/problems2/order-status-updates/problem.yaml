@@ -1,0 +1,233 @@
+# Order status updates, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it (decision of 2026-12-20: the reader sees what a
+# request must do, the HLD judge keeps its own counts in hld/hld.yaml).
+# Source: the old statement content/problems/order-status-updates.json (story, endpoints, errors and figures are kept from it).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: order-status-updates
+title: Design order status updates
+# Why medium: the level of the problem it replaces.
+difficulty: easy
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  After a customer places an **Uber Eats** order, the app shows its status as it moves from placed to preparing, picked
+  up, on the way and delivered, and the customer is told of every change. (The numbers and the design here are our own
+  estimates, not Uber's.)
+
+  Design the service that keeps those statuses and tells the customer:
+  - The **customer app** places an order and reads its status and history.
+  - The **courier app** moves the order to its next status, and every move tells the customer.
+
+  About 500 thousand orders are active at the peak, each with a customer watching.
+
+# Why ids: the reader draws each caller on the canvas (HLD test H-G01) and endpoints name them; saved canvases use them.
+callers:
+  - id: customer_app
+    name: Customer app
+    description: Places orders and shows where they are.
+  - id: courier_app
+    name: Courier app
+    description: Moves an order to its next status.
+
+# Why all four in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is most of the traffic.
+  - title: Current status
+    method: GET
+    path: /orders/{order_id}/status
+    called_by: [customer_app]
+    # Why 0.69: the old statement's 690 status reads out of 1,000 requests a second.
+    traffic_share: 0.69
+    target: { p99_ms: 200 }
+    request:
+      path_params:
+        order_id: { type: string, description: The order }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id: { type: string, description: The order }
+          status: { type: string, description: "placed, preparing, picked_up, on_the_way or delivered" }
+          seq: { type: integer, description: "The status's place in that list, counted from 1" }
+    errors:
+      - { status: 404, code: not_found, when: no order has this order_id }
+    examples:
+      - name: an order being cooked
+        request: { path: { order_id: o81 } }
+        response: { status: 200, body: { order_id: o81, status: preparing, seq: 2 } }
+    safe_to_retry: true
+    rules:
+      - A change is shown at once, not after a kept copy expires.
+    # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
+    work_per_request:
+      - One lookup of the order's status.
+
+  - title: Status history
+    method: GET
+    path: /orders/{order_id}/history
+    called_by: [customer_app]
+    # Why 0.25: the old statement's 250 history reads a second.
+    traffic_share: 0.25
+    target: { p99_ms: 200 }
+    request:
+      path_params:
+        order_id: { type: string, description: The order }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id: { type: string, description: The order }
+          events:
+            type: list
+            description: Every status the order has had, oldest first
+            items:
+              type: object
+              fields:
+                status: { type: string }
+                seq: { type: integer }
+    errors:
+      - { status: 404, code: not_found, when: no order has this order_id }
+    examples:
+      - name: an order with two statuses
+        request: { path: { order_id: o81 } }
+        response: { status: 200, body: { order_id: o81, events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 } ] } }
+    safe_to_retry: true
+    work_per_request:
+      - Read every status the order has had, at most five.
+
+  - title: Place an order
+    method: POST
+    path: /orders
+    called_by: [customer_app]
+    # Why 0.02: the old statement's 20 new orders a second.
+    traffic_share: 0.02
+    target: { p99_ms: 500 }
+    request:
+      body:
+        type: object
+        fields:
+          customer_id: { type: string, description: "The customer. Any text but a blank one" }
+          restaurant_id: { type: string, description: "The restaurant. Any text but a blank one" }
+          idempotency_key: { type: string, description: "Chosen by the app, one for each order the customer means to place" }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id: { type: string, description: The order }
+          status: { type: string, description: placed for a new order }
+          seq: { type: integer, description: 1 for a new order }
+    errors:
+      - { status: 400, code: invalid_order, when: "customer_id, restaurant_id or idempotency_key is empty or only spaces; nothing is stored" }
+      - { status: 409, code: key_reused, when: "the key already belongs to an order of another customer or restaurant; nothing is stored and that order is not shown" }
+    examples:
+      - name: a new order
+        request: { body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 } }
+        response: { status: 200, body: { order_id: o81, status: placed, seq: 1 } }
+    # Why true: the idempotency key answers a retry with the same order.
+    safe_to_retry: true
+    rules:
+      - The same key with the same customer and restaurant answers the same order; no second order is made.
+      - A refused request does not use up its key.
+    work_per_request:
+      - Keep a new order once for its key.
+
+  - title: Change the status
+    method: PUT
+    path: /orders/{order_id}/status
+    called_by: [courier_app]
+    # Why 0.04: the old statement's 40 status changes a second.
+    traffic_share: 0.04
+    target: { p99_ms: 500 }
+    request:
+      path_params:
+        order_id: { type: string, description: The order }
+      body:
+        type: object
+        fields:
+          status: { type: string, description: "The status the order moves to: the one after its own" }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          order_id: { type: string }
+          status: { type: string }
+          seq: { type: integer }
+    errors:
+      - { status: 400, code: invalid_status, when: the status is none of the five; nothing is stored }
+      - { status: 404, code: not_found, when: no order has this order_id }
+      - { status: 409, code: bad_transition, when: "a step is skipped, taken back or follows delivered; nothing is stored and nobody is told" }
+    examples:
+      - name: the food is picked up
+        request: { path: { order_id: o81 }, body: { status: picked_up } }
+        response: { status: 200, body: { order_id: o81, status: picked_up, seq: 3 } }
+      - name: a skipped step
+        request: { path: { order_id: o81 }, body: { status: delivered } }
+        response: { status: 409, body: { error: bad_transition } }
+    # Why true: sending the status an order already has changes nothing.
+    safe_to_retry: true
+    rules:
+      - An order moves one step at a time, placed, preparing, picked_up, on_the_way, delivered.
+      - Sending the status the order already has is not an error; nothing changes and nobody is told again.
+      - A request with both an unknown order and an unknown status may answer either code.
+    work_per_request:
+      - Read the order's current status and keep the new one only if it is the next step.
+      - Afterwards, send the customer one push notification.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom).
+traffic:
+  # Why 1,000: the old statement's peak.
+  peak_rps: 1000
+  note: About 690 status reads, 250 history reads, 40 changes and 20 new orders a second.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: order
+      # Why 500: the ids, the key and up to five steps with their times. Claude's choice, owner to confirm.
+      record_bytes: 500
+      # Claude's choice, owner to confirm: 36 crore past orders (a year), 10 lakh new a day.
+      initial_records: 360000000
+      growth_per_day: 1000000
+      note: An order with its status history.
+
+# Why: the cache refill after a loss depends on how few orders are being watched.
+key_skew:
+  # Why these numbers: the old statement's 500 thousand active orders are about 0.1 % of the orders kept, and nearly all
+  # status reads are for them. Claude's choice, owner to confirm.
+  top_fraction: 0.001
+  top_share: 0.9
+  note: The orders being delivered right now are the ones read.
+
+# Why: the limits that failure tests compare against. No queue_drain_within_s: the statement gives no time limit for a push.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+caps:
+  # Why 40: rush hour is 3,000 requests a second, 15 servers in all, so this is generous.
+  copies: 40
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 8
+  shards: 8
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - An order only moves forward, one step at a time, even when two changes arrive together, and one key makes one order.
+  - A placed order and an accepted change are never lost, even if a whole zone is lost.
+  - Every change after the order is placed is told to the customer with one push notification, once; a message delivered twice must not send two.
+  - A status still shows, and a change is still accepted, when a kept copy does not answer.
+  - The design keeps working when the customer briefly loses connection, when any one part fails and when a whole zone is lost.

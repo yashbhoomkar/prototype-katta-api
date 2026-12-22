@@ -1,7 +1,7 @@
 'use strict'
 // Why this file exists: the steady half of the HLD engine (22 section 5, "Steady load"). Given the drawing, the work per request
 // and a Scenario, it answers four questions for each part and endpoint without any clock or randomness:
-//   1. how much is asked of each part (demand = endpoint rate x multiplier x the DeclaredCosts count),
+//   1. how much is asked of each part (demand = endpoint rate x multiplier x the DeclaredCosts `work`: calls x request units),
 //   2. how much each part can do (capacity.yaml: value x units, or a shared account/namespace budget, or a per-partition limit),
 //   3. so how busy it is and how much it must drop above 100 %,
 //   4. how long a request takes (a M/M/c queue per part, summed along the endpoint's path plus the hops).
@@ -9,8 +9,8 @@
 // time; `runSteady` adds 4 and the endpoint figures. It knows no test, no verdict and no kind by name: kinds are rows of ops.js.
 const { deepFreeze } = require('../load/freeze')
 const { capacityOf } = require('../load/capacity')
-const { HIT_RATIO_RE, r12 } = require('../load/problemSpec')
-const { computeCosts } = require('../costs')
+const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
+const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
 const { opFor, isKeyed } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 
@@ -57,7 +57,9 @@ function normalizeScenario(scenario, spec, design) {
 // (cache get 1, database read 0, and 0 at the origin behind a CDN) without a second copy of the cost rules. Where the drawing
 // has no cache the costs step already counts the ratio as 0, so the hot key goes to the store: exactly the viral-link failure.
 function certainHitSpec(spec) {
-  return { ...spec, hld: { ...spec.hld, hidden: spec.hld.hidden.map((h) => (HIT_RATIO_RE.test(h.name) ? { ...h, value: 1 } : h)) } }
+  // Why the hot set is dropped too: ONE key fits in any cache, however small
+  const hidden = spec.hld.hidden.filter((h) => h.name !== HOT_SET).map((h) => (HIT_RATIO_RE.test(h.name) ? { ...h, value: 1 } : h))
+  return { ...spec, hld: { ...spec.hld, hidden } }
 }
 
 // Why one function for "how many units are left": removing units (a copy lost, a zone's share lost) is the one thing the
@@ -84,8 +86,11 @@ function functionUnits(design, capacity, removed) {
 // { spec, design, paths, costs, capacity } (the outputs of load, route and costs). Returns plain numbers, unrounded, for
 // `runSteady` and `breakingPoint` to use; nothing here knows about time.
 function analyseLoad(input, scenario) {
-  const { spec, design, paths, costs, capacity } = input
+  const { spec, design, paths, capacity } = input
   const sc = normalizeScenario(scenario, spec, design)
+  // Why only then: a lost cache node takes memory with it, which moves the hit ratio; every other scenario keeps the costs given
+  const shrunk = withoutLostMemory(spec, design, sc.removed)
+  const costs = shrunk ? computeCosts(spec, shrunk, paths) : input.costs
   const rateOf = new Map(spec.endpoints.map((e) => [e.key, e.peakRps * sc.multiplier]))
   const hotEp = sc.hotKey?.endpoint ?? null
 
@@ -97,23 +102,25 @@ function analyseLoad(input, scenario) {
     let ops = offeredByPart.get(part)
     if (!ops) offeredByPart.set(part, (ops = new Map()))
     let s = ops.get(op)
-    if (!s) ops.set(op, (s = { part, op, demand: 0, byEp: new Map(), hotRate: 0 }))
+    if (!s) ops.set(op, (s = { part, op, demand: 0, calls: 0, byEp: new Map(), hotRate: 0 }))
     return s
   }
   for (const c of costs) {
     const rate = rateOf.get(c.endpoint)
     for (const row of c.rows) {
       const s = slot(row.part, row.op)
-      const d = rate * row.count
+      // `work`, not `count`: a limit is spent in request units, and a big item spends several (costs/)
+      const d = rate * row.work
       s.demand += d
+      s.calls += rate * row.count
       s.byEp.set(c.endpoint, (s.byEp.get(c.endpoint) ?? 0) + d)
     }
   }
-  // the hot key's own requests per second on each (part, op): the hot endpoint's rate x the key's share x the hot key's count
+  // the hot key's own units per second on each (part, op): the hot endpoint's rate x the key's share x the hot key's work
   if (hotEp !== null) {
     const hotCosts = computeCosts(certainHitSpec(spec), design, paths).find((c) => c.endpoint === hotEp)
     const rate = rateOf.get(hotEp) * sc.hotKey.share
-    for (const row of hotCosts.rows) slot(row.part, row.op).hotRate += rate * row.count
+    for (const row of hotCosts.rows) slot(row.part, row.op).hotRate += rate * row.work
   }
 
   const fnUnits = functionUnits(design, capacity, sc.removed)
@@ -146,12 +153,13 @@ function analyseLoad(input, scenario) {
         } else total = cap.total
         g = {
           limit: entry.limit, unit: cap.unit, scope: cap.scope, estimate: cap.estimate, perUnit: cap.perUnit, units, total,
-          shareKey: cap.shareKey, ops: [], demand: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
+          shareKey: cap.shareKey, ops: [], demand: 0, calls: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
         }
         groups.set(entry.limit, g)
       }
       g.ops.push({ op: s.op, demand: s.demand })
       g.demand += s.demand
+      g.calls += s.calls
       for (const [ep, d] of s.byEp) g.byEp.set(ep, (g.byEp.get(ep) ?? 0) + d)
       g.hotRate += s.hotRate
       // what the hot endpoint's hot requests would have counted at the average hit ratio, to take them out of the even spread
@@ -198,7 +206,8 @@ function analyseLoad(input, scenario) {
       g.down = down
     }
   }
-  return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled }
+  // Why costs and cacheDesign go back: the endpoint figures and the shortfall note must use the same memory as the demand did
+  return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
 }
 
 // Why a function for the endpoint's own drop share in a group: a drop from overload falls on everyone alike, but the hot
@@ -212,8 +221,11 @@ function waitMs(group, endpoint, sc) {
   if (group.waitMs === undefined) {
     const c = group.scope === 'unit' ? Math.max(1, Math.round(group.units)) : 1
     const mu = group.scope === 'unit' ? group.perUnit : group.total
-    group.waitMs = p99WaitMs(c, mu, group.aggBusy)
-    group.hotWaitMs = group.hotUnit ? p99WaitMs(1, group.perUnit, group.hotUnit.busy) : 0
+    // Why times the units a call spends: `mu` is in request units, but it is calls that queue, and one that spends 10 units keeps the
+    // copy busy 10 times as long. The wait grows in step with that service time (queueing.js), so the average is a plain factor.
+    const unitsPerCall = group.calls > 0 ? group.demand / group.calls : 1
+    group.waitMs = p99WaitMs(c, mu, group.aggBusy) * unitsPerCall
+    group.hotWaitMs = group.hotUnit ? p99WaitMs(1, group.perUnit, group.hotUnit.busy) * unitsPerCall : 0
   }
   // the hot key's requests only set the endpoint's p99 when they are at least 1 % of its requests
   const hotCounts = group.hotUnit !== null && endpoint === sc.hotKey?.endpoint && sc.hotKey.share >= TAIL
@@ -249,8 +261,9 @@ function slowestRouteMs(path, own) {
 // p99 (ops.js) and the queue wait at the part's busy share. Summing p99s over-states a true p99, which keeps a design from
 // passing on optimism.
 function runSteady(input, scenario) {
-  const { spec, costs } = input
+  const { spec } = input
   const load = analyseLoad(input, scenario)
+  const { costs } = load
   const sc = load.scenario
   const hotEp = sc.hotKey?.endpoint ?? null
   const costsByEp = new Map(costs.map((c) => [c.endpoint, c]))
@@ -267,7 +280,8 @@ function runSteady(input, scenario) {
     const lines = []
     for (const row of costsByEp.get(ep.key)?.rows ?? []) {
       const hit = load.groupOf.get(row.part + SEP + row.op)
-      if (!hit) continue
+      // Why `later` rows are left out: the answer has gone by then, so they add no time and no errors (they still load the part)
+      if (!hit || row.later) continue
       // errors: with count below 1 only that share of the requests visits the part, and a visit is lost with the part's drop
       // share; a request that visits it `count` times above 1 must survive every visit
       const f = dropFor(hit.group, ep.key, hotEp)
@@ -340,7 +354,9 @@ function runSteady(input, scenario) {
     return out
   })
 
-  return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled })
+  // Why only when short: the checks explain a busy store with it, and a report without it is unchanged
+  const cacheShort = cacheShortfall(spec, load.cacheDesign, input.paths)
+  return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled, ...(cacheShort && { cacheShort }) })
 }
 
 module.exports = { analyseLoad, runSteady, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
