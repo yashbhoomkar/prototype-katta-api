@@ -38,9 +38,13 @@ function createLldQueue({
     if (outcome.passed && (await repo.isCurrent(row))) {
       await repo.recordPassed({ userId: row.userId, problem: row.problem, testsVersion: row.testsVersion, passedAt: finishedAt })
     }
-    if (!(await repo.finish(row, { ...outcome, finishedAt }, expiredBefore))) return false
+    const finished = await repo.finish(row, { ...outcome, finishedAt }, expiredBefore)
+    // Why a pass goes on although nothing was finished: the Solved mark above may be written already, and an account
+    // deleted in between (which also removed the row) must not leave it behind
+    if (!finished && !outcome.passed) return false
     // the account may have been deleted while this was written; the same post-write guard as the rest of the app
     if (await signedOutAfterWrite(row.userId, () => repo.deleteForUsers([row.userId]))) return true
+    if (!finished) return false
     try {
       await repo.trim(row.userId, row.problem)
     } catch (err) {
@@ -95,8 +99,15 @@ function createLldQueue({
         if (closed) return
         if (slot.busy) continue
         if (slot.retryAt > now()) { schedule(slot.retryAt - now()); continue }
-        const row = await repo.claim({ attempt: randomId(), leaseUntil: new Date(now() + leaseMs), handedBy: processId })
-        if (!row) return
+        let row = null
+        try {
+          row = await repo.claim({ attempt: randomId(), leaseUntil: new Date(now() + leaseMs), handedBy: processId })
+        } catch (err) {
+          log(`Claiming an LLD submission failed: ${err && err.name}`)
+        }
+        // Why break and not return: a Submit queued while this claim was in flight only set `again`, so the outer loop
+        // must still look at it, or its row stays queued
+        if (!row) break
         slot.busy = true
         // not awaited: a run takes seconds, and the next idle instance can start meanwhile
         const run = runOn(slot, row)
@@ -134,7 +145,8 @@ function createLldQueue({
     const t = new Date(now())
     const expired = await repo.findExpired(t)
     for (const row of expired) await fail(row, t)
-    if (expired.length) await kick()
+    // Why always: a safety net for a queued row that no kick picked up (a claim that failed, a kick that was missed)
+    await kick()
     return expired.length
   }
 

@@ -89,6 +89,20 @@ test('the re-test figures become bands, once', () => {
   assert.deepEqual([out.summary, out.details.reason], ['(over 100% busy)', '(over 100% busy)'])
 })
 
+// Intent: only measured figures are banded; the problem's own limit and share stay exact, or a sentence reads as
+// "under 70% of requests still fail (the limit is under 70%)". The sentences are the ones tests/kinds/*.js write
+test('limits and shares stay exact, failure rates get their own bands', () => {
+  const chaos = 'At 20 s db dies, and 10 s later 35 % of requests still fail (the limit is 1 %). db: 900 reads a second arrive and it takes 600 (150 % busy).'
+  assert.equal(bandText(chaos), 'At 20 s db dies, and 10 s later 10-50% of requests still fail (the limit is 1 %). db: 900 reads a second arrive and it takes 600 (over 100% busy).')
+  assert.equal(bandText(bandText(chaos)), bandText(chaos))
+  // Why a two-digit limit too: a match must not start inside the number
+  assert.equal(bandText('(the limit is 10 %)'), '(the limit is 10 %)')
+  assert.equal(bandText('With one key taking 10 % of the reads, db: (120 % busy).'), 'With one key taking 10 % of the reads, db: (over 100% busy).')
+  assert.equal(bandText('db has one instance; without it 100 % of requests fail. Add one.'), 'db has one instance; without it 50-100% of requests fail. Add one.')
+  assert.equal(bandText('Without zone a: 0.4 % of requests fail. '), 'Without zone a: under 1% of requests fail. ')
+  assert.equal(bandText('Without zone a: 8 % of requests fail. '), 'Without zone a: 1-10% of requests fail. ')
+})
+
 // Intent: the runner ran a stranger's code, so Accepted is believed only when every test is there and none failed
 test('an Accepted must be whole; anything odd is a judge failure', () => {
   assert.equal(outcomeOf(result(), PROBLEM).passed, true)

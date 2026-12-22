@@ -6,6 +6,7 @@ const assert = require('node:assert/strict')
 const { useDatabase, serveApp, signIn, call } = require('./helpers')
 const { createLldSubmit } = require('../judge2/lld/submit')
 const { LldSubmission, LldPassed } = require('../judge2/lld/submit/model')
+const repo = require('../judge2/lld/submit/repo')
 const gates = require('../gates/hldPassed')
 const { SLUG, PROBLEM, design, result } = require('./judge2LldSubmitKit')
 
@@ -243,4 +244,59 @@ test('old submissions are trimmed, the Solved mark stays', async () => {
   await finished(queue, submission.id)
   assert.equal(await LldSubmission.countDocuments({ userId }), 20)
   assert.equal(await LldPassed.countDocuments({ userId }), 1)
+})
+
+// Why a real user: the guard after a write removes the rows of a reader who does not exist
+const realUser = async (name) => (await require('../models/User').create({ googleSub: name, email: `${name}@example.com` }))._id
+// a queued row written directly, for the tests that drive the queue without the route
+const queuedRow = (userId, clock) => LldSubmission.create({ userId, problem: SLUG, status: 'queued', pending: true, testsVersion: 1, drawingHash: 'h', input: JSON.stringify(DESIGN), createdAt: new Date(clock.t) })
+
+// Intent: a Submit that arrives while an empty or failing claim is in flight is still handed over, not left queued
+test('a Submit queued during an empty or failed claim is not stranded', async (t) => {
+  for (const [name, answer] of [['empty', () => null], ['failed', () => { throw new Error('db down') }]]) {
+    const { queue, clock } = await makeApp()
+    const userId = await realUser(name)
+    const claim = repo.claim
+    let row
+    let calls = 0
+    // Why only the first call is faked: it stands for a claim sent before the row existed
+    const mock = t.mock.method(repo, 'claim', async (args) => {
+      if (calls++) return claim(args)
+      row = await queuedRow(userId, clock)
+      queue.kick()
+      return answer()
+    })
+    await settle(queue)
+    assert.equal((await LldSubmission.findById(row._id).lean()).status, 'done', name)
+    mock.mock.restore()
+    queue.stop()
+    await LldSubmission.deleteMany({})
+  }
+})
+
+// Intent: whatever left a row queued with no kick, the watchdog picks it up
+test('the sweep hands over a queued row nothing kicked for', async () => {
+  const { queue, clock } = await makeApp()
+  const row = await queuedRow(await realUser('swept'), clock)
+  assert.equal(await queue.sweep(), 0)
+  await queue.idle()
+  assert.equal((await LldSubmission.findById(row._id).lean()).status, 'done')
+  queue.stop()
+})
+
+// Intent: an account deleted between the run and the write leaves no Solved mark, though the finish matches no row
+test('a pass written while the account is deleted leaves no Solved mark', async (t) => {
+  const { queue, clock } = await makeApp()
+  const User = require('../models/User')
+  const userId = await realUser('gone')
+  await queuedRow(userId, clock)
+  const recordPassed = repo.recordPassed
+  // Why here: the deletion lands after the row was seen current and before the mark is written
+  t.mock.method(repo, 'recordPassed', async (args) => {
+    await Promise.all([User.deleteOne({ _id: userId }), repo.deleteForUsers([userId])])
+    return recordPassed(args)
+  })
+  await settle(queue)
+  assert.equal(await LldPassed.countDocuments({ userId }), 0)
+  queue.stop()
 })
