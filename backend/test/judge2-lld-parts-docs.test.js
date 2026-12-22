@@ -273,6 +273,30 @@ def missing():
 
 // ---- indexes and plans ------------------------------------------------------------------------------------------
 
+// Why: a range on an index's first field walks one stretch of the index; counted as a full scan it failed L-G14 for a
+// correct design
+test('plans: a range on the first field of an index is an index scan of the documents inside it', async () => {
+  const { trace } = await runWorld({
+    code: prelude + `
+def handle():
+    orders.create_index("total")
+    for i in range(10):
+        orders.insert_one({"_id": i, "user": "u%d" % i, "total": i, "note": i})
+    a = [d["_id"] for d in orders.find({"total": {"$gte": 3, "$lt": 5}})]
+    b = [d["_id"] for d in orders.find({"$and": [{"total": {"$gt": 7}}, {"note": {"$lt": 9}}]})]
+    c = [d["_id"] for d in orders.find({"_id": {"$lte": 1}})]
+    d = [d["_id"] for d in orders.find({"user": {"$gt": "u8"}})]
+    list(orders.find({"note": {"$gt": 5}}))
+    list(orders.find({"total": {"$ne": 5}}))
+    return [a, b, c, d]
+`, parts: [db()],
+  })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  assert.deepStrictEqual(trace.response, [[3, 4], [8], [0, 1], [9]])
+  const finds = trace.hops.filter((h) => h.operation === 'find').map((h) => [h.detail.plan, h.detail.examined])
+  assert.deepStrictEqual(finds, [['IXSCAN total_1', 2], ['IXSCAN total_1', 2], ['IXSCAN _id_', 2], ['IXSCAN user_1_created_-1', 1], ['COLLSCAN', 10], ['COLLSCAN', 10]])
+})
+
 // Why: the later meter prices a find by how it ran: by _id (IDHACK) and by an indexed field (IXSCAN) never examine
 // other documents; any other filter scans (COLLSCAN) and says how many it examined.
 test('plans: _id and indexed equality look up without a scan; other filters scan and report what they examined', async () => {

@@ -5,7 +5,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+version: 2
 slug: url-shortener
 title: Design a URL shortener
 # Why easy: it is the same level as the problem it replaces (content/problems/url-shortener.json).
@@ -170,6 +170,7 @@ caps:
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
   - A code points at one URL for as long as its link lives.
-  # Claude's choice, owner to confirm: the old statement allowed a cache to keep an answer for up to an hour but wanted an
-  # expired link to stop at once. Both cannot hold if a cache sits in front, so one number covers both.
-  - Any cache may keep an answer, a not_found answer included, for at most 60 seconds. A link that was just created, has changed or has expired is therefore seen correctly within 60 seconds.
+  # Claude's choice, owner to confirm: a link never changes after it is made, so a found one may be kept until it
+  # expires (a 60 s life would let a cache answer only about 4 % of the opens of 1 million hot links). What can change is
+  # that a code gets a link (not_found, or gone for a reused alias), and that a link expires: each shows within 60 s.
+  - A cache may keep a link it found until that link expires. It may keep a not_found or gone answer for at most 60 seconds, so a new link is seen within 60 seconds. An expired link stops working within 60 seconds.

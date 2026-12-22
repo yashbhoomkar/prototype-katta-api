@@ -1,0 +1,225 @@
+// The meter (L10a; 23-LLD-JUDGE-PLAN.md sections 3 and 6): MeasuredCosts from a sample workload, the cache's hit-ratio
+// model and the query plans (L-G14).
+const test = require('node:test')
+const assert = require('node:assert')
+
+const { getPythonRuntime, loadLatencyTable } = require('./judge2LldKit')
+const { design, listed } = require('./judge2LldDesignKit')
+const { loadSuite } = require('../judge2/lld/runner/suite')
+const { judgeDesign } = require('../judge2/lld/runner/runner')
+const { buildDesign } = require('../judge2/lld/build/build')
+const { measure } = require('../judge2/lld/meter/meter')
+const { shapeProblems } = require('../judge2/lld/meter/shape')
+const { hitRatio } = require('../judge2/lld/meter/hitRatio')
+const { sqlScans, tableRows, queries } = require('../judge2/lld/meter/queryPlans')
+
+const LATENCY = loadLatencyTable()
+const SUITE = loadSuite('url-shortener')
+// Why the suite's own: the tests must measure with the workload the judge uses
+const [{ workload }] = SUITE.tests.find((t) => t.id === 'L-G14').runs
+
+// One design built and measured, as L-G14 does it
+async function measured({ canvas, files }) {
+  const runtime = await getPythonRuntime()
+  const built = await buildDesign({ canvas, files, problem: SUITE.problem, runtime, latency: LATENCY, seed: SUITE.seed })
+  assert.deepStrictEqual(built.errors, [])
+  const sources = Object.fromEntries(Object.entries(built.workspace.python).map(([p, m]) => [p, m.source]))
+  const setup = { seed: SUITE.seed, files: sources, parts: built.parts, latency: LATENCY, frontdoor: built.frontdoor, limits: SUITE.limits }
+  const out = measure({ runtime, setup, workload })
+  assert.strictEqual(out.ok, true, out.reason)
+  return out.costs
+}
+const endpoint = (costs, name) => costs.endpoints.find((e) => e.endpoint === name)
+const count = (rows, part, operation) => (rows.find((r) => r.part === part && r.operation === operation) || { count: 0 }).count
+
+test('every correct design: the shape, no failed request and no full read', async () => {
+  for (const name of listed('correct')) {
+    const costs = await measured(design(`correct/${name}`))
+    assert.deepStrictEqual(shapeProblems(costs), [], name)
+    assert.deepStrictEqual(costs.endpoints.map((e) => [e.endpoint, e.failed]), [['GET /links/{code}', 0], ['POST /links', 0]], name)
+    assert.deepStrictEqual(costs.queries.filter((q) => q.fullReads.length), [], name)
+    assert.strictEqual(count(endpoint(costs, 'POST /links').calls, 'link_server', 'POST'), 1, name)
+  }
+})
+
+test('a cache: hit and miss apart, mixed by the ratio of the reader\'s settings', async () => {
+  const costs = await measured(design('correct/sql-cache-aside'))
+  const open = endpoint(costs, 'GET /links/{code}')
+  assert.strictEqual(count(open.cache.hit.calls, 'links_db', 'SELECT'), 0)
+  assert.strictEqual(count(open.cache.miss.calls, 'links_db', 'SELECT'), 1)
+  assert.strictEqual(count(open.cache.miss.calls, 'link_cache', 'SET'), 1)
+  // Why near the hot share of 0.9: each of today's 1 million hot links is read about every 5 minutes and its entry lives
+  // a day, and 1 GiB holds them all
+  assert.ok(open.cache.hitRatio > 0.85 && open.cache.hitRatio < 0.92, `${open.cache.hitRatio}`)
+  assert.ok(Math.abs(count(open.calls, 'links_db', 'SELECT') - (1 - open.cache.hitRatio)) < 1e-9)
+  const [cache] = costs.caches
+  // Why two counts: the cache is sized for today's links, the tables are judged at the size they grow to
+  assert.deepStrictEqual([cache.part, cache.policy, cache.ttlSeconds, cache.memoryBytes, cache.keys, costs.records], ['link_cache', 'allkeys-lru', 86400, 1024 ** 3, 100000000, 428500000])
+  // Why: the sample's records are the problem's 500 bytes, so memory per entry is realistic
+  assert.ok(cache.entryBytes > 500 && cache.entryBytes < 800, `${cache.entryBytes}`)
+})
+
+test('work after the answer is kept apart from the request', async () => {
+  const create = endpoint(await measured(design('correct/sql-queue-expiry')), 'POST /links')
+  // Why a third: one of the three create variants expires, and only that one sends a message
+  assert.strictEqual(count(create.calls, 'link_jobs', 'SendMessage'), 1 / 3)
+  assert.strictEqual(count(create.calls, 'link_writer', 'on_message'), 0)
+  assert.strictEqual(count(create.after, 'link_writer', 'on_message'), 1 / 3)
+  assert.strictEqual(count(create.after, 'links_db', 'UPDATE'), 1 / 3)
+})
+
+test('the same design measured twice gives the same costs', async () => {
+  assert.deepStrictEqual(await measured(design('correct/sql-queue-expiry')), await measured(design('correct/sql-queue-expiry')))
+})
+
+test('a CDN in front: its hits reach no server', async () => {
+  const d = design('correct/sql-unique-catch')
+  d.canvas.parts.push({ id: 'cdn', kind: 'cdn' })
+  d.canvas.arrows = [...d.canvas.arrows.map((a) => (a.to === 'lb' ? { from: a.from, to: 'cdn' } : a)), { from: 'cdn', to: 'lb' }]
+  d.files['cdn.yaml'] = 'cdn:\n  origin: lb\n  behaviors:\n    - path: "/links/*"\n      cache: true\n      ttl: { min_seconds: 0, default_seconds: 60, max_seconds: 60 }\n'
+  const costs = await measured(d)
+  const open = endpoint(costs, 'GET /links/{code}')
+  assert.strictEqual(count(open.cache.hit.calls, 'link_server', 'GET'), 0)
+  assert.strictEqual(count(open.cache.miss.calls, 'link_server', 'GET'), 1)
+  // Why no memory limit: an edge cache forgets by time only, so hot links read within 60 s are the only hits
+  assert.deepStrictEqual([costs.caches[0].memoryBytes, costs.caches[0].ttlSeconds], [null, 60])
+  // Why low: 1 million hot links read within a 60 s life are few
+  assert.ok(open.cache.hitRatio > 0.1 && open.cache.hitRatio < 0.2, `${open.cache.hitRatio}`)
+})
+
+test('L-G14: a query with no index on a big table names the file and line', async () => {
+  const tests = SUITE.tests.filter((t) => t.id === 'L-G14')
+  const r = await judgeDesign({ ...design('wrong/url-lookup-no-index'), suite: { ...SUITE, tests }, runtime: await getPythonRuntime(), latency: LATENCY })
+  assert.strictEqual(r.verdict, "Doesn't Scale")
+  assert.strictEqual(r.stage, 'design')
+  const source = design('wrong/url-lookup-no-index').files['link_server.py'].split('\n')
+  const line = source.findIndex((l) => l.includes('WHERE url = %s')) + 1
+  assert.strictEqual(r.results[0].summary, `Queries on big tables use an index: links_db: the query on line ${line} of link_server.py reads all of links (about 429 million rows). Add an index on url.`)
+})
+
+test('L-G14: a document find with no index is a full read, and an index on the field clears it', async () => {
+  const d = design('correct/sql-unique-catch')
+  d.canvas.parts = d.canvas.parts.map((p) => (p.id === 'links_db' ? { id: 'links_db', kind: 'document-database' } : p))
+  delete d.files['links_db.sql']
+  d.files['link_server.py'] = [
+    'from katta import APIRouter, BaseModel, HTTPException, docs',
+    'router = APIRouter()',
+    'links = docs("links")',
+    'class CreateLink(BaseModel):',
+    '    url: str',
+    '    alias: str | None = None',
+    '    expires_in_days: int | None = None',
+    '@router.get("/links/{code}")',
+    'def open_link(code: str):',
+    '    row = links.find_one({"code": code})',
+    '    if row is None:',
+    '        raise HTTPException(404, detail={"error": "not_found"})',
+    '    return {"code": code, "url": row["url"]}',
+    '@router.post("/links", status_code=201)',
+    'def create_link(body: CreateLink):',
+    '    code = body.alias or "c%06d" % links.count_documents({})',
+    '    links.insert_one({"code": code, "url": body.url})',
+    '    return {"code": code, "url": body.url}',
+  ].join('\n')
+  d.files['links_db.yaml'] = 'collections:\n  links:\n    indexes: []\n'
+  const bad = (await measured(d)).queries.filter((q) => q.fullReads.length)
+  assert.deepStrictEqual(bad.map((q) => [q.statement, q.line, q.column]), [['count_documents links', 16, null], ['find links', 10, 'code']])
+  d.files['links_db.yaml'] = 'collections:\n  links:\n    indexes:\n      - keys: {code: 1}\n'
+  assert.deepStrictEqual((await measured(d)).queries.filter((q) => q.fullReads.length).map((q) => q.statement), ['count_documents links'])
+})
+
+test('full reads: scans, aliases, index scans, passing indexes; a LIMIT alone stops early', () => {
+  const scans = (sql, ...plan) => sqlScans(sql, plan)
+  assert.deepStrictEqual(scans('SELECT * FROM links AS l WHERE l.url = %s', 'SCAN l'), ['links'])
+  assert.deepStrictEqual(scans('SELECT count(*) FROM links', 'SCAN links USING COVERING INDEX i'), ['links'])
+  assert.deepStrictEqual(scans('SELECT * FROM links WHERE code = %s', 'SEARCH links USING INDEX i (code=?)'), [])
+  assert.deepStrictEqual(scans('SELECT * FROM a, b WHERE a.x = b.y', 'SCAN a', 'SEARCH b USING AUTOMATIC COVERING INDEX (y=?)'), ['a', 'b'])
+  assert.deepStrictEqual(scans('SELECT * FROM links LIMIT 10', 'SCAN links'), [])
+  assert.deepStrictEqual(scans('SELECT * FROM links ORDER BY url LIMIT 10', 'SCAN links', 'USE TEMP B-TREE FOR ORDER BY'), ['links'])
+  assert.deepStrictEqual(scans('SELECT * FROM links WHERE url = %s LIMIT 1', 'SCAN links'), ['links'])
+})
+
+test('a table that does not grow keeps its few rows; one that grows is as big as the data', () => {
+  const rows = tableRows({ db: { links: 50, settings: 1 } }, { db: { links: 112, settings: 1 } }, 1000000)
+  assert.deepStrictEqual([...rows], [['db links', 1000000], ['db settings', 1]])
+})
+
+test('hit ratio: expiry, memory, policy', () => {
+  const base = { keys: 1000000, topFraction: 0.01, topShare: 0.9, readsPerSecond: 1000, entryBytes: 100, capacityBytes: Infinity, policy: 'allkeys-lru', ttlSeconds: null }
+  const ratio = (over) => hitRatio({ ...base, ...over })
+  // Why 1: nothing expires and everything fits
+  assert.strictEqual(ratio({}), 1)
+  // Why x / (1 + x): a key read r times a second with a time to live T hits rT of every 1 + rT reads
+  const one = hitRatio({ ...base, keys: 1, topFraction: 1, topShare: 1, readsPerSecond: 2, ttlSeconds: 3 })
+  assert.ok(Math.abs(one - 6 / 7) < 1e-9, `${one}`)
+  // Why near the hot share: memory for 20,000 keys holds most of the 10,000 hot ones and few others
+  const tight = ratio({ capacityBytes: 20000 * 100 })
+  assert.ok(tight > 0.8 && tight < 0.95, `${tight}`)
+  assert.ok(ratio({ capacityBytes: 40000 * 100 }) > tight)
+  assert.ok(ratio({ capacityBytes: 20000 * 100, policy: 'allkeys-lfu' }) > tight)
+  assert.ok(ratio({ capacityBytes: 20000 * 100, policy: 'allkeys-random' }) < tight)
+  assert.ok(ratio({ capacityBytes: 20000 * 100, ttlSeconds: 1 }) < tight)
+  assert.strictEqual(ratio({ readsPerSecond: 0 }), 0)
+  assert.strictEqual(ratio({ capacityBytes: 0 }) < 1e-6, true)
+})
+
+// Why: a timer's work comes whether or not requests do, so the engine must not multiply it by the traffic
+test('a scheduled job is background work, per second and not per request', async () => {
+  const d = design('correct/sql-unique-catch')
+  d.canvas.parts.push({ id: 'ticker', kind: 'scheduler' }, { id: 'beats', kind: 'queue' })
+  d.canvas.arrows.push({ from: 'ticker', to: 'beats' })
+  d.files['ticker.yaml'] = 'schedules:\n  beat:\n    every: 1 minute\n    target: beats\n    payload: { beat: true }\n'
+  d.files['beats.yaml'] = 'queues:\n  beats: {}\n'
+  const costs = await measured(d)
+  assert.deepStrictEqual(shapeProblems(costs), [])
+  const beat = costs.background.find((r) => r.part === 'beats')
+  assert.ok(beat && beat.perSecond > 0.005 && beat.perSecond < 0.05, JSON.stringify(costs.background))
+  assert.ok(costs.endpoints.every((e) => ![...e.calls, ...e.after].some((r) => r.part === 'beats')))
+})
+
+// Why: a key-value Scan reads every item as surely as a SQL scan does; with a Limit it stops
+test('full reads: a key-value scan is one unless it has a limit', () => {
+  const hop = (bounded) => ({ part: 'kv', operation: 'scan', detail: { table: 'links', bounded, meter: { at: ['a.py', 3] } } })
+  const rows = new Map([['kv links', 1000000]])
+  const found = (bounded) => queries([{ request_id: 'r1', hops: [hop(bounded)] }], rows, 10000).flatMap((q) => q.fullReads)
+  assert.deepStrictEqual(found(false), [{ table: 'links', rows: 1000000 }])
+  assert.deepStrictEqual(found(true), [])
+})
+
+// Why: a trace's status is `status_code`, so a count read from `status` was 0 however many requests failed
+test('a request answered with 500 or above is counted as failed', async () => {
+  const d = design('correct/sql-unique-catch', (files) => ({ ...files, 'link_server.py': files['link_server.py'].replace('        fail(400, "invalid_code")\n', '        fail(400, "invalid_code")\n    fail(503, "unavailable")\n') }))
+  const open = endpoint(await measured(d), 'GET /links/{code}')
+  assert.ok(open.samples > 0)
+  assert.strictEqual(open.failed, open.samples)
+})
+
+// Why: a counter, a create's SET and a note under another key are not the entry a later open reads, so they must change
+// neither its size nor its time to live
+test('a cache entry is weighed only by what a miss wrote for the key it read', async () => {
+  const base = design('correct/sql-cache-aside')
+  const other = design('correct/sql-cache-aside', (files) => ({
+    ...files,
+    'link_server.py': files['link_server.py']
+      .replace('    hit = cached(code)\n', '    hit = cached(code)\n    cache.incr("opens:" + code)\n    cache.hset("seen:" + code, "a", "1")\n    cache.set("note:" + code, "y" * 5000, ex=5)\n')
+      .replace('    out = {"code": code, "url": body.url}\n', '    cache.set("new:" + code, "z" * 5000, ex=5)\n    out = {"code": code, "url": body.url}\n'),
+  }))
+  assert.notStrictEqual(other.files['link_server.py'], base.files['link_server.py'])
+  const [want] = (await measured(base)).caches
+  const [got] = (await measured(other)).caches
+  assert.deepStrictEqual([got.ttlSeconds, got.entryBytes], [want.ttlSeconds, want.entryBytes])
+})
+
+// Why: HSET then EXPIRE is how a hash entry gets its time to live; EXPIRE stores nothing, yet its entry is the same one
+test('a fill made of two writes has the time to live of the second', async () => {
+  const d = design('correct/sql-cache-aside', (files) => ({
+    ...files,
+    'link_server.py': files['link_server.py']
+      .replace('return cache.get(code)', 'return cache.hgetall(code).get("v")')
+      .replace(/        cache\.set\(code, (json\.dumps\(\{.*?\}\)),\n\s+ex=ttl\)\n/, '        cache.hset(code, "v", $1)\n        cache.expire(code, ttl)\n'),
+  }))
+  assert.match(d.files['link_server.py'], /cache\.expire\(code, ttl\)/)
+  const [cache] = (await measured(d)).caches
+  assert.strictEqual(cache.ttlSeconds, 86400)
+  assert.ok(cache.entryBytes > 500, `${cache.entryBytes}`)
+})

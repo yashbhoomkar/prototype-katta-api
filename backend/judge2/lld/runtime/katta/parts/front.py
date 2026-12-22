@@ -9,7 +9,7 @@ fake. A part that was never wired behaves like one with no arrow: nothing is lis
 
 import re
 
-from .base import Failable, NotWiredError, Part, PartConfigError, config_line, ms_to_us
+from .base import Failable, NotWiredError, Part, PartConfigError, config_line, ms_to_us, approx_bytes
 from .http_types import DEFAULT_CLIENT_IP, FORWARDER_IP, METHODS, ConnectRefused, HttpRequest, NoAnswer
 
 
@@ -129,6 +129,10 @@ class HttpPart(Part, Failable):
         self._stats["status"][key] = self._stats["status"].get(key, 0) + 1
         ctx.detail = {**(ctx.detail or {}), "status": resp.status_code}
         return resp
+
+    # Why the request and the answer only: the world's own call options (timeout, copy) never cross the network.
+    def meter_bytes(self, request, reply):
+        return approx_bytes(request.args) + approx_bytes(reply)
 
     # Why: a copy, so the meter cannot change the part's counters
     def stats(self):

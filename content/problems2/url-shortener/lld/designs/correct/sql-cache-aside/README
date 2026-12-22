@@ -1,2 +1,2 @@
-Correct: the SQL design of sql-unique-catch plus a cache-aside for opens whose entries live at most 60 s and never past the link's expiry.
+Correct: the SQL design of sql-unique-catch plus a cache-aside for opens whose entries live at most 1 day and never past the link's expiry.
 Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db and link_cache.

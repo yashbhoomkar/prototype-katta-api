@@ -26,13 +26,15 @@ to read it apart from the requests; the counter makes the ids repeat per seed. S
 
 import json
 
-from .parts.queue import find_queues
+from .parts.queue import find_queues, next_message_ms
 from .parts.scheduler import FireSource
 from .parts.base import PartConfigError, PushSource, config_line
 from .trace import Trace
 
 # Why 100 ms: the plan's timeline step (section 6); finer steps cost Pyodide time, coarser ones blur visibility timeouts.
 STEP_MS = 100
+# Why 10 s: far above any test's short wait and far below a day; stepping a shorter gap costs at most 100 steps.
+SKIP_GAP_MS = 10_000
 # Why 60 s then 120 s and three attempts in all: Lambda retries a failed asynchronous invocation twice, waiting about
 # one minute and then two (24 12.2 [S163] gives "two retries"; the waits are unverified). Decided by Claude, owner to
 # confirm the waits.
@@ -216,26 +218,39 @@ class Timeline:
         """
         clock = self._clock
         end = clock.now_ms + ms
-        if self._idle():
-            # Why one step (L8): with nothing on the timeline a step only ticks the front parts, whose health checks
-            # catch up every round due by then (front.HealthChecks.catch_up), so the steps in between change nothing a
-            # single step at the end does not. A test's "advance: 1d" was 864,000 steps, seconds in Pyodide per test.
-            if end > clock.now_ms:
-                clock.advance_to(end)
-            self.step()
-            return
         while True:
-            nxt = min((clock.now_ms // STEP_MS + 1) * STEP_MS, end)
+            nxt = (clock.now_ms // STEP_MS + 1) * STEP_MS
+            # Why jump (L8, L9): a step before the next possible work changes nothing a later one does not (a step only
+            # ticks the front parts, whose health checks catch up every round due by then, front.HealthChecks.catch_up,
+            # and finds the consumers idle). A test's "advance: 1d" was 864,000 steps, seconds per test in Pyodide and
+            # minutes once a design had a queue and a worker.
+            wake = self._next_work_ms()
+            # Why only long gaps when something consumes: over a short advance every step is run as before, so its
+            # polls and counters read the same as a reader expects
+            consumers = self._workers or self._mappings
+            if wake > nxt and (not consumers or min(wake, end) - clock.now_ms > SKIP_GAP_MS):
+                nxt = end if wake >= end else -(-int(wake) // STEP_MS) * STEP_MS
+            nxt = min(nxt, end)
             if nxt > clock.now_ms:
                 clock.advance_to(nxt)
             self.step()
             if clock.now_ms >= end:
                 return
 
-    def _idle(self):
-        """True when no part does work on the timeline: no scheduler, topic, worker, queue-fed function or waiting push.
-        Why so strict: any of them may act at a step between two grid points, and then every step must run."""
-        return not (self._fire_sources or self._push_sources or self._workers or self._mappings or self._pushes)
+    def _next_work_ms(self):
+        """The earliest time a step can do anything: now = step the grid, infinity = nothing is coming.
+
+        Why so strict: a scheduler, a topic or a waiting push may act at any step between two grid points, and then
+        every step must run; only queue consumers can say when their next message comes."""
+        now = self._clock.now_ms
+        if self._fire_sources or self._push_sources or self._pushes:
+            return now
+        wake = float("inf")
+        for part in self._workers:
+            wake = min(wake, part.next_work_ms(now))
+        for _, client, _, source in self._mappings:
+            wake = min(wake, next_message_ms(source, client.queue_name, now))
+        return wake
 
     def step(self):
         """One step at the current time, in the module text's order. Also "deliver queued messages" (no clock move)."""

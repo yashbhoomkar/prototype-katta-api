@@ -56,3 +56,17 @@ class Limits:
     # Why a cap on violations listed: the reader needs the first few; a file full of them would otherwise
     # produce a wall of text.
     MAX_VIOLATIONS_REPORTED = 20
+
+
+def limits_from(numbers):
+    """`Limits` with one problem's L-G13 numbers ({statements_per_request, memory_mb, response_bytes}) over it.
+
+    Why a subclass: every guard reads the limits as attributes, so only the changed ones differ; None means the defaults.
+    """
+    if not numbers:
+        return Limits
+    return type("ProblemLimits", (Limits,), {
+        "MAX_STATEMENTS_PER_REQUEST": numbers["statements_per_request"],
+        "MAX_MEMORY_BYTES": numbers["memory_mb"] * 1024 * 1024,
+        "MAX_RESPONSE_BYTES": numbers["response_bytes"],
+    })

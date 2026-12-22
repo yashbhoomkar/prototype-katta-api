@@ -84,8 +84,9 @@ function partSpecs(parts, arrows, workspace) {
   return parts.map((p) => {
     // Why settings first: the fields the judge sets itself must win over a setting of the same name
     const spec = { ...p.settings, name: p.id, kind: p.kind, file: p.file, arrows: [...new Set(outgoing.get(p.id))].sort() }
-    // Why copies only: it is the one size a simulator reads (server and worker copies); the others are the HLD
-    // judge's and the engine's (21 section 4.2)
+    // Why copies on its own: it is the one size a simulator reads (server and worker copies). The rest (shards, nodes,
+    // replicas) are for the meter and the engine, which read `sizes` (21 section 4.2)
+    spec.sizes = p.sizes
     if (p.sizes.copies !== undefined) spec.copies = p.sizes.copies
     if (workspace.config[p.file]) Object.assign(spec, { config: workspace.config[p.file].data, lines: workspace.config[p.file].lines })
     if (workspace.sql[p.file]) spec.statements = workspace.sql[p.file].statements

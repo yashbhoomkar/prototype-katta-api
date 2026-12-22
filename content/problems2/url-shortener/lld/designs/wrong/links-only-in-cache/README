@@ -1,0 +1,2 @@
+Wrong: links are kept only in the cache, so an emptied or unreachable cache loses them. Must fail L-G05.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> link_cache; no database.

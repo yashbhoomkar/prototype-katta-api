@@ -1,0 +1,4 @@
+# link_jobs.yaml -- the queue of expiries to set.
+queues:
+  link_jobs:
+    visibility_timeout_seconds: 30

@@ -1,0 +1,2 @@
+Wrong: a create whose database write failed still answers 201, so the link is lost. Must fail L-G08.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

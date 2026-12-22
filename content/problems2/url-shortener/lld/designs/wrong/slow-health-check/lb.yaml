@@ -1,0 +1,8 @@
+# lb.yaml -- the load balancer in front of link_server.
+load_balancer:
+  rules:
+    - forward_to: link_server
+  target_groups:
+    link_server:
+      # Wrong: ten failed checks 300 s apart are 50 minutes.
+      health_check: { interval_seconds: 300, unhealthy_threshold: 10 }

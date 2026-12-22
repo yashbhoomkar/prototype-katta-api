@@ -2,8 +2,8 @@
 
 Each collection keeps its documents in a dict keyed by `_id` (the `_id_` index), and every declared index keeps a
 map from its first field's value to the documents holding it; a unique index also maps its whole key to the one
-document holding it. A find by `_id` or by an indexed field therefore never scans; any other filter scans the
-collection and says so in the hop's detail (`plan: COLLSCAN`, `examined`), for the later meter.
+document holding it. A find by `_id` or by an indexed field (equality or a range) therefore never scans; any other
+filter scans the collection and says so in the hop's detail (`plan: COLLSCAN`, `examined`), for the later meter.
 
 The file is `<name>.yaml` (24 section 4.5):
     collections:
@@ -23,7 +23,7 @@ from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
 from .cache_eviction import LazyHeap
 from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
 from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, matches,
-                         project, sort_docs, upsert_seed, values_at)
+                         project, range_conditions, sort_docs, upsert_seed, values_at)
 from .docs_schema import Collection, Index, ParallelArrays, check_fields, index_name, parse_collections
 from .registry import register
 
@@ -226,7 +226,8 @@ class DocsPart(Part, Failable, Stateful):
                                                           "keyValue": dict(key_values)})
 
     def _candidates(self, col, filt):
-        """(documents to examine, plan) using `_id` or an index when the filter pins its field, else a scan."""
+        """(documents to examine, plan) using `_id` or an index when the filter pins or bounds its first field, else
+        a scan."""
         ids = equality_values(filt, "_id")
         if ids is not None and not any(type(v) is list for v in ids):
             keys = dict.fromkeys(hkey(v) for v in ids)
@@ -241,6 +242,14 @@ class DocsPart(Part, Failable, Stateful):
                         keys.update(ix.by_first.get(k, {}))
                 self._stats["index_lookups"] += 1
                 return [(k, col.docs[k]) for k in keys], f"IXSCAN {ix.name}"
+        # Why after equality: a pinned value reads fewer entries than a range, so it is the better index
+        for field, name in [("_id", "_id_")] + [(ix.fields[0][0], ix.name) for ix in col.indexes]:
+            bounds = range_conditions(filt, field)
+            if bounds:
+                # Why a filter over the documents: the index maps are unordered, and this examines exactly the
+                # documents inside the range, which is what walking the index would
+                self._stats["index_lookups"] += 1
+                return [(k, d) for k, d in col.docs.items() if matches(d, {field: bounds})], f"IXSCAN {name}"
         self._stats["collection_scans"] += 1
         return list(col.docs.items()), "COLLSCAN"
 
@@ -269,6 +278,12 @@ class DocsPart(Part, Failable, Stateful):
         hits = hits[skip:skip + limit] if limit else hits[skip:]
         self._stats["docs_examined"] += examined
         ctx.detail = {"collection": col.name, "plan": plan, "examined": examined, "returned": len(hits)}
+        if ctx.meter:
+            # Why: L-G14 names the fields to index, and a scan that stops at its limit is not a full read. A limit
+            # bounds it only with no filter and a sort the collection's own order or an index already gives.
+            ordered = not sort or sort[0][0] == "_id" or any(ix.fields[0][0] == sort[0][0] for ix in col.indexes)
+            ctx.detail["fields"] = sorted(k for k in filt if not k.startswith("$"))
+            ctx.detail["bounded"] = bool(not filt and limit and ordered)
         return hits
 
     # ---- writes -----------------------------------------------------------------------------------------------
@@ -460,6 +475,11 @@ class DocsPart(Part, Failable, Stateful):
                 if ix.unique:
                     ix.by_key.clear()
         self._expiry.clear()
+
+    # Why the live count only: L-G14 asks which collections grow, not what they hold.
+    def sizes(self):
+        self._purge()
+        return {c.name: len(c.docs) for c in self.collections.values()}
 
     def snapshot(self):
         """Every live document of every collection in insertion order, plus each collection's index specs."""

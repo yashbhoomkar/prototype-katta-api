@@ -22,7 +22,7 @@ parts:
     kind: client
     name: Marketing tool
     caller: marketing
-  # Answers the hot opens at the edge for up to 60 seconds (allowed by the rules); two copies so that losing one still leaves a path.
+  # Answers the hot opens at the edge; the rules let it keep a found link until that link expires. Two copies so that losing one still leaves a path.
   - id: cdn
     kind: cdn
     name: CDN for opens

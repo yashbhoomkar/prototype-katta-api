@@ -5,6 +5,8 @@ The host (judge2/lld/tests/) turns a test row into plain steps and judges what c
     a path segment or a body value that is exactly "$name" is replaced by the value captured earlier ("$$x" is "$x"),
     and each capture then takes the value at `path` in the response body.
   * {"advance_ms": n}: the clock moves, the timeline runs (World.advance).
+  * {"actions": [{part, action, args}]}: faults applied to parts (World.perform), made by judge2/lld/faults/.
+  A send with "skip_unbound" that names a value never captured is passed over instead of ending the test (L-G11).
   * {"at_once": [sends]}: the sends run at the same time under every schedule of race.py (L5, deterministic replay);
     the steps before it are each schedule's setup and the steps after it run in each schedule's world.
 
@@ -18,6 +20,7 @@ import copy
 import re
 
 from . import race as _race
+from .sandbox.limits import limits_from
 from .world import World
 from urllib.parse import quote   # Why: captured path values are encoded as in shapes.js
 
@@ -101,10 +104,23 @@ def _run_steps(world, steps, bindings, first_index):
         if "advance_ms" in step:
             world.advance(step["advance_ms"])
             results.append({"advance_ms": step["advance_ms"]})
+            if world.meter:
+                # Why after each advance: the meter gives the work done after an answer to the request before it
+                results[-1]["deliveries"] = world.timeline.take_traces()
+            continue
+        if "actions" in step:
+            # Why ticked first: health checks due before a fault must see the target as it was
+            world.tick_parts()
+            done = [world.perform(act["part"], act["action"], act.get("args")) for act in step["actions"]]
+            # Why the answers only for the meter: it reads table sizes; a test's faults answer nothing it needs
+            results.append({"actions": step["actions"], **({"results": done} if world.meter else {})})
             continue
         try:
             send = _concrete(step["send"], bindings)
         except _Unbound as err:
+            if step.get("skip_unbound"):
+                results.append({"skipped": True})
+                continue
             return results, {"step": first_index + offset, "message": f"${err.name} was never captured"}
         trace = world.send(send).to_dict()
         _bind(step, trace, bindings)
@@ -117,7 +133,11 @@ def _setup_calls(results):
     schedule, and the same seed gives the same generated values there, so the substituted sends are the same ones."""
     calls = []
     for r in results:
-        if "advance_ms" in r:
+        if "actions" in r:
+            calls.append({"actions": r["actions"]})
+        elif r.get("skipped"):
+            continue
+        elif "advance_ms" in r:
             calls.append({"advance_ms": r["advance_ms"]})
         else:
             calls.append({"send": r["request"]})
@@ -136,8 +156,8 @@ def run_test(req):
     Why at most one at_once: race.py replays one group of racing requests per schedule; a second group would need
     schedules of schedules, which no test uses (the host refuses it when the problem loads).
     """
-    world = World(req["seed"], req.get("files", {}), parts=req.get("parts", ()), latency=req.get("latency"),
-                  frontdoor=req.get("frontdoor"))
+    world = World(req["seed"], req.get("files", {}), limits=limits_from(req.get("limits")), parts=req.get("parts", ()),
+                  latency=req.get("latency"), frontdoor=req.get("frontdoor"), meter=bool(req.get("meter")))
     violations = world.part_errors + world.sandbox.check_all()
     out = {"ok": False, "violations": violations, "error": None, "steps": [], "bindings": {}, "stopped": None}
     if violations:
@@ -164,7 +184,7 @@ def run_test(req):
         done, halt = _run_steps(schedule_world, after_steps, own, race_at + 1)
         return {"after": done, "after_bindings": own, "after_stopped": halt}
 
-    race_req = {k: req[k] for k in ("seed", "files", "parts", "latency", "frontdoor", "max_single", "max_double")
+    race_req = {k: req[k] for k in ("seed", "files", "parts", "latency", "frontdoor", "max_single", "max_double", "limits")
                 if k in req}
     race_req.update(setup=_setup_calls(results), requests=requests)
     race = _race.run_race(race_req, after=after)

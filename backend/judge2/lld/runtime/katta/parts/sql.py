@@ -14,7 +14,7 @@ from ..errors import (AmbiguousColumn, CheckViolation, DataError, DatatypeMismat
                       InterfaceError, IntegrityError, InvalidTextRepresentation, NotNullViolation, NumericValueOutOfRange,
                       OperationalError, ProgrammingError, QueryCanceled, SqlSyntaxError, StringDataRightTruncation,
                       UndefinedColumn, UndefinedFunction, UndefinedTable, UniqueViolation)
-from .base import Failable, Part, Stateful, ms_to_us
+from .base import Failable, Part, Stateful, approx_bytes, ms_to_us
 from .registry import register
 from .sql_schema import SchemaError, translate_schema
 from .sql_statement import translate_statement
@@ -218,6 +218,10 @@ class SqlPart(Part, Failable, Stateful):
     def stats(self):
         return {**self._stats, "distinct_statements": len(self._cache)}
 
+    # Why the parameters and rows only: the statement's text is not data the database reads or writes.
+    def meter_bytes(self, request, reply):
+        return approx_bytes(request.args[1]) + approx_bytes(reply["rows"] if reply else None)
+
     # ---- statements -------------------------------------------------------------------------------------------
     def _prepare(self, query, params_given):
         key = (query, params_given)
@@ -329,6 +333,10 @@ class SqlPart(Part, Failable, Stateful):
                 self._db.execute("DELETE FROM sqlite_sequence")
         finally:
             self._db.execute("PRAGMA foreign_keys = ON")
+
+    # Why COUNT(*): the data is the sample's, a few hundred rows, and only the meter asks.
+    def sizes(self):
+        return {t: self._db.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in self._tables}
 
     def snapshot(self):
         """Every table's rows as stored (text for timestamps, 0/1 for booleans); bytes as {"$bytes": hex}."""

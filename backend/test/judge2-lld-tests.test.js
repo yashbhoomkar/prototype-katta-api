@@ -8,6 +8,7 @@ const fs = require('fs')
 const path = require('path')
 const YAML = require('yaml')
 const { getPythonRuntime, loadLatencyTable } = require('./judge2LldKit')
+const { design, listed } = require('./judge2LldDesignKit')
 const { loadSuite, prepareSuite } = require('../judge2/lld/runner/suite')
 const { judgeDesign } = require('../judge2/lld/runner/runner')
 const { CHECKS, checkProblems } = require('../judge2/lld/checks')
@@ -20,33 +21,19 @@ const { normalizeRow, expectProblem } = require('../judge2/lld/tests/steps')
 before(async () => { await getPythonRuntime() })
 
 const ROOT = path.join(__dirname, '../../content/problems2/url-shortener')
-const DESIGNS = path.join(ROOT, 'lld/designs')
 const LATENCY = loadLatencyTable()
-const SUITE = loadSuite('url-shortener')
+// Why without the generic tests L-G04 to L-G12: this file is L8's (shapes and the problem's own tests); the generic
+// ones have their own files (judge2-lld-generic*.test.js)
+const LOADED = loadSuite('url-shortener')
+const SUITE = { ...LOADED, tests: LOADED.tests.filter((t) => !t.runs) }
+// Why: a wrong design may be the witness of a generic test only (lld.yaml generic.catches), and fail no L-S test
+const GENERIC_WITNESSES = new Set(Object.values(YAML.parse(fs.readFileSync(path.join(ROOT, 'lld/lld.yaml'), 'utf8')).generic.catches).flat())
 const read = (name) => YAML.parse(fs.readFileSync(path.join(ROOT, name), 'utf8'))
 
-// Why the brief's small canvas: both callers into one load balancer, two server copies, the database and, for the
-// designs that have one, the cache (the same drawing the wiring tests build every correct design on).
-const LB_YAML = 'load_balancer:\n  rules:\n    - forward_to: link_server\n  target_groups:\n    link_server: {}\n'
-function design(name, edit = (f) => f) {
-  const dir = path.join(DESIGNS, name)
-  const files = { 'lb.yaml': LB_YAML }
-  for (const f of fs.readdirSync(dir)) if (f !== 'README') files[f] = fs.readFileSync(path.join(dir, f), 'utf8')
-  const parts = [
-    { id: 'phone', kind: 'client', caller: 'customer' }, { id: 'marketing', kind: 'client', caller: 'marketing' },
-    { id: 'lb', kind: 'load-balancer' }, { id: 'link_server', kind: 'server', sizes: { copies: 2 } },
-  ]
-  const arrows = [{ from: 'phone', to: 'lb' }, { from: 'marketing', to: 'lb' }, { from: 'lb', to: 'link_server' }]
-  for (const [file, id, kind] of [['links_db.sql', 'links_db', 'sql-database'], ['link_cache.yaml', 'link_cache', 'cache']]) {
-    if (files[file]) { parts.push({ id, kind }); arrows.push({ from: 'link_server', to: id }) }
-  }
-  return { canvas: { parts, arrows }, files: edit(files) }
-}
 // Why Submit's set ('all'): the calibration covers the hidden tests too (23 section 8, rule 2)
 async function judge(name, { suite = SUITE, include = 'all', edit } = {}) {
   return judgeDesign({ ...design(name, edit), suite, runtime: await getPythonRuntime(), latency: LATENCY, include })
 }
-const listed = (group) => fs.readdirSync(path.join(DESIGNS, group)).sort()
 const failing = (result) => result.results.filter((r) => r.status === 'fail')
 
 // ---- the calibration: L8's "done when" -----------------------------------------------------------------------------
@@ -62,7 +49,7 @@ test('URL shortener: every correct design passes L-G01, L-G02 and every visible 
     assert.deepStrictEqual(failing(r).map((x) => x.summary), [], name)
     assert.deepStrictEqual(r.results.filter((x) => x.status === 'skip').map((x) => x.case), [], name)
     assert.strictEqual(r.results.length, SUITE.tests.length, name)
-    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 1], name)
+    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 4], name)
     assert.deepStrictEqual(r.endpoints, { 'GET /links/{code}': 'passed', 'POST /links': 'passed' }, name)
   }
 })
@@ -75,9 +62,9 @@ test('URL shortener: every wrong design fails exactly the L-S tests whose catche
   for (const name of listed('wrong')) {
     const r = await judge(`wrong/${name}`)
     const expected = tests.filter((t) => t.catches.includes(`wrong/${name}`)).map((t) => t.id)
-    assert.ok(expected.length, `${name} is the witness of no test`)
+    assert.ok(expected.length || GENERIC_WITNESSES.has(`wrong/${name}`), `${name} is the witness of no test`)
     assert.deepStrictEqual(failing(r).filter((x) => x.layer === 'L-S').map((x) => x.id), expected, name)
-    assert.notStrictEqual(r.verdict, 'Accepted', name)
+    if (expected.length) assert.notStrictEqual(r.verdict, 'Accepted', name)
   }
 })
 
@@ -270,10 +257,10 @@ test('payload shapes: missing and mistyped fields fail, extra and optional ones 
 
 // ---- the registries ------------------------------------------------------------------------------------------------
 
-// Why: 23 section 9's contracts: the three kinds of 7.2 and every check the problems' test files name exist, and each
+// Why: 23 section 9's contracts: the kinds of 7.2 and the generic ones, and every check the problems' test files name exist, and each
 // has a parameter schema (checked at load) and a run or check function
-test('registries: the three kinds and every check named in any problem\'s test files', () => {
-  assert.deepStrictEqual(Object.keys(KINDS), ['example', 'invariant', 'race'])
+test('registries: the test kinds and every check named in any problem\'s test files', () => {
+  assert.deepStrictEqual(Object.keys(KINDS), ['example', 'invariant', 'race', 'model_sequences', 'query_plan'])
   for (const k of Object.values(KINDS)) assert.ok(k.paramsSchema && typeof k.run === 'function', k.id)
   for (const c of Object.values(CHECKS)) assert.ok(c.paramsSchema && typeof c.check === 'function', c.id)
   const problems = path.join(__dirname, '../../content/problems2')
@@ -328,7 +315,7 @@ test('rows are checked at load: unknown checks, bad parameters and what the exec
   ]
   const { errors } = prepareSuite({ problem, lld: { tests_version: 1, seed: 1 }, visible: rows })
   assert.deepStrictEqual(errors, [
-    'L-S-us-91: no check named "no_such_check" (the checks are exactly_one_success, at_most_one_success, distinct, equals, same_response, matches_schema)',
+    'L-S-us-91: no check named "no_such_check" (the checks are exactly_one_success, at_most_one_success, distinct, equals, same_response, matches_schema, matches_model)',
     'L-S-us-92: distinct params/values: must NOT have fewer than 2 items',
     'L-S-us-93: exactly_one_success counts the requests of an at_once step; this test has none',
     'L-S-us-94: an at_once step sends exactly two requests for now',

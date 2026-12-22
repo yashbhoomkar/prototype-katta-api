@@ -4,7 +4,8 @@
 // else in the judge names a check.
 //
 // What a check sees, `responses`: { steps: [{ status, body, error } | null per step], atOnce: [responses of the at_once
-// sends] | [], bindings: { capture: value }, lastSendIndex }. Why plain data: the browser and the server run the same
+// sends] | [], bindings: { capture: value }, lastSendIndex, events: [each request with its answer] }; a third argument
+// { runtime, model } only for a check that asks the behaviour model. Why plain data: the browser and the server run the same
 // checks on the same JSON, and a check can never reach a world or a part.
 // `use(params, test)` (optional) is the load-time rule a parameter schema cannot say, for example "this test needs an
 // at_once"; it returns a message or null.
@@ -18,6 +19,7 @@ const CHECKS = Object.freeze(Object.fromEntries([
   require('./equals'),
   require('./same_response'),
   require('./matches_schema'),
+  require('./matches_model'),
 ].map((c) => [c.id, c])))
 
 // Why compiled once per process and lazily: problems load many times in the tests and once per server start.

@@ -5,25 +5,57 @@
 
 # Why: the short slug of this problem's test ids (L-S-us-NN); the checker refuses an id with any other prefix.
 short: us
-# Why 1: the first version of this problem's LLD tests; raise it on every change to a test, a setting or a skip.
-tests_version: 1
+# Why 4: the cache rule of problem.yaml changed; raise it on every change to a test, a setting or a skip.
+tests_version: 4
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
-problem_version: 1
+problem_version: 2
 # Why one fixed seed: the same seed gives the same codes, the same race switches and the same result everywhere.
 seed: 1
 
 sample_workload:
-  # Why 1,000: the walk-through of 23 section 4 measures 1,000 requests; enough to see 1 % creates (about 10) and
-  # the hot codes, small enough to run in the browser on Run.
-  requests: 1000
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a miss, a hit, each create
+  # below), not on how often it is sent, so a few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
   seed: 1
-  # Why 2,000 links first: the opens must find real links, and 1 % of 2,000 (20 hot codes) is enough to show the skew.
-  warm_records: 2000
-
+  # Why 100 first: opens must find real links, and 1 % of them is the one hot code of the key skew.
+  warm_records: 100
+  record:
+    send: POST /links
+    body: { url: "https://ubereats.example/offers/{n}/{pad}" }
+    keep: [code]
+  endpoints:
+    "GET /links/{code}": [{}]
+    # Why these three: a plain link, one that expires and one with an alias take different code paths (and queued
+    # work). Claude's choice, owner to confirm: a third of the creates each.
+    "POST /links":
+      - body: { url: "https://ubereats.example/offers/{n}/{pad}" }
+      - body: { url: "https://ubereats.example/offers/{n}/{pad}", expires_in_days: 30 }
+      - body: { url: "https://ubereats.example/offers/{n}/{pad}", alias: "meter{n}" }
 generic:
   settings:
     # Why 20 sequences of 12 requests: random sequences (L-G11) mix creates, opens, aliases and clock moves; 12 steps
     # reach "alias taken, expire, take again" and 20 seeds stay within the Submit time budget (23 section 12).
-    # Why these clock moves: 61 s crosses the 60 s cache rule of problem.yaml, and 1 d crosses the shortest expiry.
-    L-G11: { sequences: 20, steps_per_sequence: 12, advances: ["61s", "1d"] }
+    # Why these clock moves: 61 s crosses the 60 s a cache may lag (problem.yaml), and 1 d crosses the shortest expiry.
+    L-G11:
+      reason: An alias must be able to be taken, expire and be taken again inside one sequence.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["61s", "1d"]
   skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/in-memory-links]
+    L-G02: [wrong/no-url-validation]
+    L-G03: [wrong/in-memory-links]
+    L-G04: [wrong/expiry-in-memory]
+    L-G05: [wrong/links-only-in-cache]
+    L-G06: [wrong/open-refuses-retry]
+    L-G07: [wrong/worker-not-idempotent]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/check-then-insert]
+    L-G11: [wrong/no-expiry-limit]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/slow-expiry]
+    L-G14: [wrong/url-lookup-no-index]

@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://techkatta.example/schemas/lld-measured.schema.json",
+  "title": "MeasuredCosts (23-LLD-JUDGE-PLAN.md section 3)",
+  "description": "Why this schema exists: the meter (meter/meter.js) writes this shape and the engine (L-G15) reads nothing else of a design, so a change to it must be made on both sides and fails a test until it is. Counts are per request of the endpoint; bytes are per call, both ways. Every number is an estimate from a sample on the simulated parts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "seed", "estimate", "records", "endpoints", "background", "caches", "queries"],
+  "properties": {
+    "version": { "description": "Raised when the shape changes.", "const": 1 },
+    "seed": { "type": "integer" },
+    "estimate": { "const": true },
+    "records": { "description": "The problem's records at its horizon: the size tables were judged at.", "type": "number", "minimum": 0 },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["endpoint", "share", "samples", "failed", "calls", "after", "cache"],
+        "properties": {
+          "endpoint": { "description": "METHOD /path of problem.yaml.", "type": "string" },
+          "share": { "description": "Its share of the traffic (problem.yaml).", "type": "number", "minimum": 0, "maximum": 1 },
+          "samples": { "type": "integer", "minimum": 1 },
+          "failed": { "description": "Samples answered with 500 or above; above 0 the costs are of failing requests.", "type": "integer", "minimum": 0 },
+          "calls": { "description": "Work before the answer. With a cache: the hit and the miss mixed by the hit ratio. This and `after` are what the engine puts on each part.", "$ref": "#/$defs/rows" },
+          "after": { "description": "Work done after the answer (queue and stream readers, pushes), per request. No part of the latency.", "$ref": "#/$defs/rows" },
+          "cache": {
+            "description": "Set when the endpoint reads a cache: its ratio and both sides apart, for the tests that empty the cache.",
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["part", "hitRatio", "hit", "miss"],
+                "properties": {
+                  "part": { "type": "string" },
+                  "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "hit": { "$ref": "#/$defs/side" },
+                  "miss": { "$ref": "#/$defs/side" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "background": {
+      "description": "Work a timer starts (scheduled jobs that fired during the sample), per simulated second and not per request.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["part", "kind", "operation", "perSecond", "bytes"],
+        "properties": { "part": { "type": "string" }, "kind": { "type": "string" }, "operation": { "type": "string" }, "perSecond": { "type": "number", "exclusiveMinimum": 0 }, "bytes": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "caches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["part", "kind", "policy", "memoryBytes", "entryBytes", "ttlSeconds", "keys", "readsPerSecond", "hitRatio"],
+        "properties": {
+          "part": { "type": "string" },
+          "kind": { "type": "string" },
+          "policy": { "type": "string" },
+          "memoryBytes": { "description": "What all its shards hold; null when the kind has no memory limit (a CDN).", "type": ["number", "null"] },
+          "entryBytes": { "type": ["integer", "null"] },
+          "ttlSeconds": { "type": ["number", "null"] },
+          "keys": { "description": "The problem's records today: the peak the cache is sized for is today's.", "type": "number" },
+          "readsPerSecond": { "type": "number" },
+          "hitRatio": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "queries": {
+      "description": "Every distinct query the sample made, with its plan; fullReads lists the big tables it reads in full (L-G14).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["part", "statement", "plan", "column", "file", "line", "fullReads", "request"],
+        "properties": {
+          "part": { "type": "string" },
+          "statement": { "type": "string" },
+          "plan": { "type": "array", "items": { "type": "string" } },
+          "column": { "type": ["string", "null"] },
+          "file": { "type": ["string", "null"] },
+          "line": { "type": ["integer", "null"] },
+          "fullReads": {
+            "type": "array",
+            "items": { "type": "object", "additionalProperties": false, "required": ["table", "rows"], "properties": { "table": { "type": "string" }, "rows": { "type": "number" } } }
+          },
+          "request": { "description": "The id of the sampled request's trace that first made it.", "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "rows": {
+      "description": "One row per part and operation, in a fixed order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["part", "kind", "operation", "count", "bytes"],
+        "properties": {
+          "part": { "type": "string" },
+          "kind": { "description": "The capacity.yaml kind of the part.", "type": "string" },
+          "operation": { "description": "The trace hop's operation; an HTTP call is its method only.", "type": "string" },
+          "count": { "description": "Calls per request.", "type": "number", "exclusiveMinimum": 0 },
+          "bytes": { "description": "Bytes per call, both ways.", "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "side": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["calls", "after"],
+      "properties": { "calls": { "$ref": "#/$defs/rows" }, "after": { "$ref": "#/$defs/rows" } }
+    }
+  }
+}
