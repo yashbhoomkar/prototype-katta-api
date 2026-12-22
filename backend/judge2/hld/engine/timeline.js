@@ -412,6 +412,8 @@ function runTimeline(input, scenario, options) {
   // ---------- the loop ----------
   let rowsNow = null
   const D = new Array(G.length)
+  // the calls behind that demand: one call may spend several request units, and it is calls that wait (see the wait below)
+  const calls = new Array(G.length)
   const Dlive = new Array(G.length)
   const fOf = new Array(G.length)
   const waitOf = new Array(G.length)
@@ -439,6 +441,7 @@ function runTimeline(input, scenario, options) {
     // 1. demand per group: attempts (new requests + retries) x the row's work (request units), which follows the cache's answer
     //    ratio as the row's count of calls does
     D.fill(0)
+    calls.fill(0)
     for (const e of eps) {
       // Why per endpoint: a traffic shape such as "sales open: 50 x the holds" raises one endpoint, not the whole service
       e.gen[0][i] = e.ep.peakRps * sc.multiplier * (inBurst && (burst.endpoint === null || burst.endpoint === e.ep.key) ? burst.multiplier : 1)
@@ -460,7 +463,10 @@ function runTimeline(input, scenario, options) {
       e.h = cacheRatio === null ? 0 : cacheRatio * (wSum > 0 ? hSum / wSum : 1)
       for (const r of e.rows) {
         r.count = r.c0 + (r.c1 - r.c0) * e.h
-        if (r.gi >= 0) D[r.gi] += attempts * (r.w0 + (r.w1 - r.w0) * e.h)
+        if (r.gi >= 0) {
+          D[r.gi] += attempts * (r.w0 + (r.w1 - r.w0) * e.h)
+          calls[r.gi] += attempts * r.count
+        }
         if (r.lookup) P.get(r.part).lookups += attempts * r.c0
       }
     }
@@ -501,7 +507,9 @@ function runTimeline(input, scenario, options) {
       const c = g.unitScoped ? Math.max(1, Math.round(g.units * aliveFrac)) : 1
       // Why 0 when units are only dead, not yet out of rotation: those requests fail (they are errors, not slow answers); and a
       // client gives up on a dead cache at once. Only a part with NOTHING left in rotation makes a request wait out the timeout.
-      waitOf[g.index] = cap > 0 ? Math.max(p99WaitMs(c, cap / c, busy), (qn / cap) * 1000) : ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
+      // Why times the units a call spends: the same reason as steady.js waitMs, and the same figure
+      const unitsPerCall = calls[g.index] > 0 ? D[g.index] / calls[g.index] : 1
+      waitOf[g.index] = cap > 0 ? Math.max(p99WaitMs(c, cap / c, busy) * unitsPerCall, (qn / cap) * 1000) : ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
       g.demand.push(r12(D[g.index]))
       g.capacity.push(r12(cap))
       g.busy.push(r12(busy))

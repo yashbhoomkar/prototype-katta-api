@@ -97,7 +97,7 @@ function analyseLoad(input, scenario) {
     let ops = offeredByPart.get(part)
     if (!ops) offeredByPart.set(part, (ops = new Map()))
     let s = ops.get(op)
-    if (!s) ops.set(op, (s = { part, op, demand: 0, byEp: new Map(), hotRate: 0 }))
+    if (!s) ops.set(op, (s = { part, op, demand: 0, calls: 0, byEp: new Map(), hotRate: 0 }))
     return s
   }
   for (const c of costs) {
@@ -107,6 +107,7 @@ function analyseLoad(input, scenario) {
       // `work`, not `count`: a limit is spent in request units, and a big item spends several (costs/)
       const d = rate * row.work
       s.demand += d
+      s.calls += rate * row.count
       s.byEp.set(c.endpoint, (s.byEp.get(c.endpoint) ?? 0) + d)
     }
   }
@@ -147,12 +148,13 @@ function analyseLoad(input, scenario) {
         } else total = cap.total
         g = {
           limit: entry.limit, unit: cap.unit, scope: cap.scope, estimate: cap.estimate, perUnit: cap.perUnit, units, total,
-          shareKey: cap.shareKey, ops: [], demand: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
+          shareKey: cap.shareKey, ops: [], demand: 0, calls: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
         }
         groups.set(entry.limit, g)
       }
       g.ops.push({ op: s.op, demand: s.demand })
       g.demand += s.demand
+      g.calls += s.calls
       for (const [ep, d] of s.byEp) g.byEp.set(ep, (g.byEp.get(ep) ?? 0) + d)
       g.hotRate += s.hotRate
       // what the hot endpoint's hot requests would have counted at the average hit ratio, to take them out of the even spread
@@ -213,8 +215,11 @@ function waitMs(group, endpoint, sc) {
   if (group.waitMs === undefined) {
     const c = group.scope === 'unit' ? Math.max(1, Math.round(group.units)) : 1
     const mu = group.scope === 'unit' ? group.perUnit : group.total
-    group.waitMs = p99WaitMs(c, mu, group.aggBusy)
-    group.hotWaitMs = group.hotUnit ? p99WaitMs(1, group.perUnit, group.hotUnit.busy) : 0
+    // Why times the units a call spends: `mu` is in request units, but it is calls that queue, and one that spends 10 units keeps the
+    // copy busy 10 times as long. The wait grows in step with that service time (queueing.js), so the average is a plain factor.
+    const unitsPerCall = group.calls > 0 ? group.demand / group.calls : 1
+    group.waitMs = p99WaitMs(c, mu, group.aggBusy) * unitsPerCall
+    group.hotWaitMs = group.hotUnit ? p99WaitMs(1, group.perUnit, group.hotUnit.busy) * unitsPerCall : 0
   }
   // the hot key's requests only set the endpoint's p99 when they are at least 1 % of its requests
   const hotCounts = group.hotUnit !== null && endpoint === sc.hotKey?.endpoint && sc.hotKey.share >= TAIL
