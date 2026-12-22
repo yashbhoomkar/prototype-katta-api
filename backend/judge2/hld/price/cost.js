@@ -29,7 +29,8 @@ function priceKindOf(part) {
 }
 
 // Why per (part, op): a line asks "how many operations of these names reach this part", and the costs list that per endpoint
-// and row. The rate is the endpoint's peak rate times the row's count, as the engine's demand is (engine/steady.js step 1).
+// and row. Why two sums: a table billed in request units charges a big item several times (the row's `work`, the engine's own
+// demand), while one billed per document or request charges each call once (the row's `count`).
 function opsPerSecond(costs, spec) {
   const rate = new Map(spec.endpoints.map((e) => [e.key, e.peakRps]))
   const byPart = new Map()
@@ -37,7 +38,11 @@ function opsPerSecond(costs, spec) {
     for (const row of c.rows) {
       let ops = byPart.get(row.part)
       if (!ops) byPart.set(row.part, (ops = new Map()))
-      ops.set(row.op, (ops.get(row.op) ?? 0) + (rate.get(c.endpoint) ?? 0) * row.count)
+      let sum = ops.get(row.op)
+      if (!sum) ops.set(row.op, (sum = { calls: 0, units: 0 }))
+      const r = rate.get(c.endpoint) ?? 0
+      sum.calls += r * row.count
+      sum.units += r * row.work
     }
   }
   return byPart
@@ -70,7 +75,7 @@ function priceLine(line, part, ctx) {
     case 'ops': {
       const ops = ctx.opsOf.get(part.id)
       let perSecond = 0
-      for (const [op, rps] of ops ?? []) if (line.ops === null || line.ops.includes(op)) perSecond += rps
+      for (const [op, sum] of ops ?? []) if (line.ops === null || line.ops.includes(op)) perSecond += line.requestUnits ? sum.units : sum.calls
       quantity = (perSecond * ctx.averageShare * ctx.hours * SECONDS_PER_HOUR) / line.perOps
       break
     }

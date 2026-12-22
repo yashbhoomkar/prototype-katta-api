@@ -401,3 +401,44 @@ test('wrong/sql-no-cache-slow-db passes every steady load', async () => {
   const { peak, rush, viral } = await realReports('wrong/sql-no-cache-slow-db')
   assert.ok(passes(peak) && passes(rush) && passes(viral))
 })
+
+// ---------- item sizes (`bytes`, 21 section 13 row 73) ----------
+
+const bigItems = () => tinySpec((p, h) => {
+  h.costs[GET][2].bytes = 10240
+  h.costs[POST][1].bytes = 10240
+})
+// Why 16 partitions: enough that neither size makes a queue (1 erlang of writes at most), so any latency change would be the calls
+const kvShape = () => design(
+  [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', 8), part('cache', 'cache', { nodes: 2 }), part('db', 'key-value-store', { shards: 16 })],
+  arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+)
+
+// Intent: demand on the limit is rate x calls x units; the calls, and so the p99 of a drawing with no queue, do not move
+test('a 10 KB item spends 3 read and 10 write units, and leaves calls, errors and latency alone', () => {
+  const small = steady(tinySpec(), kvShape())
+  const big = steady(bigItems(), kvShape())
+  // reads: 900 x 0.2 misses = 180 calls = 540 units; writes: 100 calls = 1,000 units of 16 x 1,000
+  assert.ok(near(groupOf(big, 'db', 'reads_per_second').demand, 540))
+  assert.ok(near(groupOf(big, 'db', 'writes_per_second').demand, 1000))
+  assert.ok(near(groupOf(big, 'db', 'writes_per_second').busy, 1000 / 16000))
+  assert.ok(near(groupOf(small, 'db', 'reads_per_second').demand, 180))
+  for (const key of [GET, POST]) {
+    const [a, b] = [endpointOf(small, key), endpointOf(big, key)]
+    assert.deepStrictEqual(b.path.map((l) => [l.part, l.op, l.count, l.ms]), a.path.map((l) => [l.part, l.op, l.count, l.ms]))
+    assert.deepStrictEqual([b.p99Ms, b.errorRate], [a.p99Ms, a.errorRate])
+  }
+})
+
+// Intent: the hot key's own partition is loaded in units too, or a large viral item would look a third as heavy as it is
+test('hot key: the key\'s own reads and the even spread are both counted in units', () => {
+  const d = design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', 8), part('db', 'key-value-store', { shards: 4 })],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'db']),
+  )
+  const r = steady(bigItems(), d, { hotKey: { endpoint: GET, share: 0.5 } })
+  // 900 reads x 3 = 2,700 units; half on one key = 1,350 on its owner, the other 1,350 over 4 partitions = 337.5 each
+  const reads = groupOf(r, 'db', 'reads_per_second')
+  assert.ok(near(reads.hotUnit.demand, 1350 + 1350 / 4))
+  assert.ok(near(reads.demand, 2700))
+})

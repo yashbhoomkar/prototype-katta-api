@@ -6,7 +6,7 @@ const { breakingPoint } = require('./breakingPoint')
 const { runTimeline, TIMELINE_DEFAULTS } = require('./timeline')
 const { busiestOfRole, errorSeries, maxErrorRate, timeToRecover, peakQueue, maxP99Ms } = require('./summary')
 const { erlangC, p99WaitMs, TAIL, MAX_RHO } = require('./queueing')
-const { KIND_OPS, opFor, isKeyed } = require('./ops')
+const { KIND_OPS, opFor, isKeyed, unitsFor } = require('./ops')
 
 module.exports = {
   runSteady,
@@ -25,6 +25,7 @@ module.exports = {
   p99WaitMs,
   KIND_OPS,
   opFor,
+  unitsFor,
   isKeyed,
   HOP_MS,
   BUSY_CAP,

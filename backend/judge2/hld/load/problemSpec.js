@@ -16,6 +16,9 @@ const r12 = (x) => Math.round(x * 1e12) / 1e12
 // Why: a hidden number named `<role>_hit_ratio` belongs to that role, so a cost row can follow it only when the drawing has a
 // part of that role on the path (costs/). The loader checks the name once, here.
 const HIT_RATIO_RE = /^([a-z_]+)_hit_ratio$/
+// Why these take no `or`: a cache or CDN row is an improvement that a drawing may lack, and `server` is the serving part itself,
+// so for none of them can another kind of part "do this work instead"
+const NO_ALTERNATIVE = new Set(['server', 'cache', 'cdn'])
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
@@ -117,6 +120,18 @@ function readProblem(doc, problems) {
   return out
 }
 
+// Why its own function and these checks: a misspelt or useless alternative would be skipped by the costs step without a word,
+// and the drawing it was written to accept would fail. The schema cannot say "not the row's own role", so this does.
+function readAlternatives(row, where, problems) {
+  if (NO_ALTERNATIVE.has(row.role)) return problems.add(`${where}.or`, `a ${row.role} row takes no alternative`)
+  if (!Array.isArray(row.or) || row.or.length === 0) return problems.add(`${where}.or`, 'expected a non-empty list of roles')
+  for (const [i, role] of row.or.entries()) {
+    if (!ROLES.includes(role) || NO_ALTERNATIVE.has(role) || role === row.role || row.or.indexOf(role) !== i) {
+      problems.add(`${where}.or[${i}]`, `expected another role than ${row.role}, not server, cache or cdn, and listed once`)
+    }
+  }
+}
+
 // Why this reader takes the endpoint keys: hld.yaml names endpoints as "METHOD path", and a key that matches nothing in
 // problem.yaml would be silently ignored by the engine, so it is an error here.
 function readHld(doc, endpoints, problems) {
@@ -173,7 +188,10 @@ function readHld(doc, endpoints, problems) {
           problems.add(`${w}.count`, 'expected a number, or { factor, times, complement }')
           continue
         }
-        parsed.push({ role: r.role, op: r.op, count, note: typeof r.note === 'string' ? r.note : null })
+        // Why checked here too: the engine divides by a unit size, so a size of 0 or text would give a wrong demand silently
+        if (r.bytes !== undefined && (!Number.isInteger(r.bytes) || r.bytes < 1)) problems.add(`${w}.bytes`, 'expected a whole number from 1 (the size of the item one op moves)')
+        if (r.or !== undefined) readAlternatives(r, w, problems)
+        parsed.push({ role: r.role, op: r.op, count, note: typeof r.note === 'string' ? r.note : null, bytes: r.bytes ?? null, or: Array.isArray(r.or) ? [...r.or] : [] })
       }
       out.costs.push({ endpoint: key, rows: parsed })
     }

@@ -141,7 +141,7 @@ test('ProblemSpec of the URL shortener: endpoints with their peak rates, callers
   assert.deepStrictEqual(spec.keySkew, { topFraction: 0.01, topShare: 0.9 })
   assert.deepStrictEqual(spec.caps, { copies: 64, replicas: 5, nodes: 16, shards: 8, parts: 30 })
   assert.strictEqual(spec.data.horizonDays, 1095)
-  assert.strictEqual(spec.hld.testsVersion, 1)
+  assert.strictEqual(spec.hld.testsVersion, 2)
   assert.deepStrictEqual(spec.hld.hidden.map((h) => [h.name, h.value]), [['cache_hit_ratio', 0.9], ['cdn_hit_ratio', 0.8]])
   const get = spec.hld.costs.find((c) => c.endpoint === 'GET /links/{code}')
   // a fixed count and a scaled one come out in one shape: value x (factor or 1 - factor)
@@ -378,4 +378,27 @@ test('no HLD judge module reads files, the clock or randomness, or imports anoth
     assert.ok(!/require\(['"][./]*\/?judge\//.test(text) && !/judge2\/lld|\.\.\/lld/.test(text), `${rel} imports another judge`)
     if (rel !== path.join('load', 'nodeStore.js')) assert.ok(!/require\(['"](fs|path|os)['"]\)/.test(text), `${rel} uses a Node module`)
   }
+})
+
+// Intent: a size or an alternative the engine cannot use must stop the load, not be skipped without a word (21 rows 73 and 74)
+test('ProblemSpec: a bad `bytes` or `or` on a cost row is refused, and a good one is kept', () => {
+  const lines = problemsOf(() =>
+    tinySpec((p, h) => {
+      h.costs['GET /items/{id}'][0].or = ['db']
+      h.costs['GET /items/{id}'][1].or = ['object_store']
+      h.costs['GET /items/{id}'][2].bytes = 0
+      h.costs['GET /items/{id}'][2].or = ['db', 'cache', 'object_store', 'object_store', 'disk']
+      h.costs['POST /items'][1].bytes = 1.5
+      h.costs['POST /items'][1].or = []
+    }),
+  )
+  assert.ok(has(lines, '[0].or', 'a server row takes no alternative'))
+  assert.ok(has(lines, '[1].or', 'a cache row takes no alternative'))
+  assert.ok(has(lines, '[2].bytes', 'whole number from 1'))
+  for (const i of [0, 1, 3, 4]) assert.ok(has(lines, `[2].or[${i}]`, 'expected another role than db'), `or[${i}]`)
+  assert.ok(!lines.some((l) => l.includes('[2].or[2]')), lines.join('\n'))
+  assert.ok(has(lines, 'POST /items', '[1].bytes'))
+  assert.ok(has(lines, '[1].or', 'non-empty list'))
+  const rows = tinySpec((p, h) => Object.assign(h.costs['POST /items'][1], { bytes: 500, or: ['object_store'] })).hld.costs.find((c) => c.endpoint === 'POST /items').rows
+  assert.deepStrictEqual(rows.map((r) => [r.bytes, r.or]), [[null, []], [500, ['object_store']]])
 })

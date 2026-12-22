@@ -6,7 +6,7 @@
 // 1 s apart for endpoints safe to retry, a queued call gives up after 2 s, a flushed cache refills at hot lookups / hot keys.
 const { test } = require('node:test')
 const assert = require('node:assert')
-const { runSteady, runTimeline, busiestOfRole, errorSeries, maxErrorRate, timeToRecover, peakQueue, maxP99Ms, TIMELINE_DEFAULTS } = require('../judge2/hld/engine')
+const { runSteady, runTimeline, busiestOfRole, errorSeries, maxErrorRate, timeToRecover, peakQueue, maxP99Ms, TIMELINE_DEFAULTS, p99WaitMs } = require('../judge2/hld/engine')
 const { FAULTS } = require('../judge2/hld/faults')
 const { tinySpec, client, server, part, arrows, design, inputOf, near, realProblem, realDesign } = require('./judge2-hld-kit')
 
@@ -312,4 +312,44 @@ test('a cost row proportional to the hit ratio with no complement still loads it
   const db = steady.parts.find((p) => p.id === 'db')
   assert.ok(db.busy > 0)
   assert.ok(partOf(r, 'db').busy.every((b) => near(b, db.busy, 1e-9)), `timeline ${partOf(r, 'db').busy[300]} vs steady ${db.busy}`)
+})
+
+// Intent: the two engines must judge the same work (21 section 13, row 73): with no fault and a warm cache, every step's demand
+// on a sized key-value store equals the steady engine's, and the latency of the sized drawing is the unsized one's
+test('item size: the timeline asks the same units of a key-value store as the steady engine', () => {
+  const spec = tinySpec((p, h) => {
+    h.costs['GET /items/{id}'][2].bytes = 10240
+    h.costs['POST /items'][1].bytes = 10240
+  })
+  const d = design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', 8), part('cache', 'cache', { nodes: 2 }), part('db', 'key-value-store', { shards: 16 })],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+  )
+  const input = inputOf(spec, d)
+  const steadyGroups = partOf(runSteady(input), 'db').groups
+  const timeGroups = partOf(run(input, []), 'db').groups
+  assert.deepStrictEqual(steadyGroups.map((g) => g.limit), timeGroups.map((g) => g.limit))
+  for (const [i, g] of timeGroups.entries()) assert.ok(g.demand.every((v) => near(v, steadyGroups[i].demand)), g.limit)
+  const unsized = run(inputOf(tinySpec(), d), [])
+  assert.deepStrictEqual(run(input, []).endpoints.map((e) => e.p99Ms), unsized.endpoints.map((e) => e.p99Ms))
+})
+
+// Intent: calls queue, not units: a partition 80 % busy with 10-unit writes serves 100 calls a second, so its wait is that of a 100-a-second
+// copy. Why both engines in one test: a wait worked out from units in either would pass a slow design at the speed target.
+test('item size: the queue wait is that of the calls, in both engines', () => {
+  const spec = tinySpec((p, h) => { h.costs['POST /items'][1].bytes = 10240 })
+  // 100 creates a second x 10 units over 1 partition's 1,000 units would be 100 % busy, so 80 % of the peak
+  const withShards = (shards) => design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('srv', 8), part('cache', 'cache', { nodes: 2 }), part('db', 'key-value-store', { shards })],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+  )
+  const input = inputOf(spec, withShards(1))
+  const wait = p99WaitMs(1, 100, 0.8)
+  assert.ok(wait > 200, 'the case is a real wait')
+  // the same drawing with small items and room to spare: its line is the write's own time with no wait
+  const line = (r) => r.endpoints.find((e) => e.key === 'POST /items').path.find((l) => l.part === 'db').ms
+  const noWait = runSteady(inputOf(tinySpec(), withShards(16)), { multiplier: 0.8 })
+  assert.ok(near(line(runSteady(input, { multiplier: 0.8 })) - line(noWait), wait, 1e-6))
+  const steadyP99 = runSteady(input, { multiplier: 0.8 }).endpoints.find((e) => e.key === 'POST /items').p99Ms
+  assert.ok(near(run(input, [], { multiplier: 0.8 }).endpoints.find((e) => e.key === 'POST /items').p99Ms[300], steadyP99, 1e-6))
 })

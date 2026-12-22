@@ -5,6 +5,7 @@ const { test } = require('node:test')
 const assert = require('node:assert')
 const { computePaths } = require('../judge2/hld/route')
 const { computeCosts, costsFor } = require('../judge2/hld/costs')
+const { unitsFor } = require('../judge2/hld/engine')
 const { tinySpec, client, server, part, arrows, design, realProblem, realDesign, near } = require('./judge2-hld-kit')
 
 const GET = 'GET /items/{id}'
@@ -298,4 +299,80 @@ test('every URL shortener drawing costs without throwing, and the costs are the 
       assert.strictEqual(first.length, 2, file)
     }
   }
+})
+
+// ---------- item sizes (`bytes`, 21 section 13 row 73) ----------
+
+// the tiny problem with a size on its two store rows, and a drawing whose store is the given kind
+const sized = (bytes) => tinySpec((p, h) => {
+  h.costs[GET][2].bytes = bytes
+  h.costs[POST][1].bytes = bytes
+})
+const withStore = (kind) => design(
+  [client('u', 'user'), client('a', 'admin'), server('srv', 3), part('cache', 'cache', { nodes: 1 }), part('db', kind, {})],
+  arrows(['u', 'srv'], ['a', 'srv'], ['srv', 'cache'], ['srv', 'db']),
+)
+const rowOf = (costs, endpoint, partId, op) => costsFor(costs, endpoint).rows.find((r) => r.part === partId && r.op === op)
+
+// Intent: a provider bills part of a unit as a whole one, so exactly one unit's size is 1 and one byte more is 2
+test('request units round up: exactly a unit is 1, one byte over is 2, for reads of 4 KB and writes of 1 KB', () => {
+  for (const kind of ['key_value_store', 'wide_column_store']) {
+    assert.deepStrictEqual([4096, 4097, 8192].map((b) => unitsFor(kind, 'read', b)), [1, 2, 2], kind)
+    assert.deepStrictEqual([1, 1024, 1025, 10240].map((b) => unitsFor(kind, 'write', b)), [1, 1, 2, 10], kind)
+  }
+  // a kind charged per request, an unknown op and a kind with no capacity row are 1 whatever the size
+  assert.deepStrictEqual([unitsFor('sql_database', 'read', 1e6), unitsFor('object_storage', 'write', 1e6), unitsFor('key_value_store', 'scan', 1e6), unitsFor(null, 'read', 1e6)], [1, 1, 1, 1])
+})
+
+// Intent: only the limit's work changes; the calls (which latency and loss read) stay, and a row with no size is as before
+test('a sized row adds work on a key-value store and leaves the calls, and no size leaves both alone', () => {
+  const big = run(sized(10240), withStore('key-value-store'))
+  const read = rowOf(big, GET, 'db', 'read')
+  assert.deepStrictEqual([read.count, read.work], [0.2, 0.6])
+  assert.deepStrictEqual([rowOf(big, POST, 'db', 'write').count, rowOf(big, POST, 'db', 'write').work], [1, 10])
+  // the server's own rows have no size
+  assert.strictEqual(rowOf(big, GET, 'srv', 'handle').work, 1)
+  for (const c of run(tinySpec(), withStore('key-value-store'))) for (const r of c.rows) assert.strictEqual(r.work, r.count)
+  for (const c of run(sized(10240), withStore('sql-database'))) for (const r of c.rows) assert.strictEqual(r.work, r.count)
+})
+
+// Intent: two rows of one (part, op) with different sizes each keep their own units, not the first row's
+test('two rows of one operation with different sizes add their own units', () => {
+  const spec = tinySpec((p, h) => {
+    h.costs[POST][1].bytes = 1024
+    h.costs[POST].push({ role: 'db', op: 'write', count: 1, bytes: 3000 })
+  })
+  const write = rowOf(run(spec, withStore('key-value-store')), POST, 'db', 'write')
+  assert.deepStrictEqual([write.count, write.work], [2, 4])
+})
+
+// ---------- rows that name other roles (`or`, 21 section 13 row 74) ----------
+
+const orSpec = () => tinySpec((p, h) => { h.costs[POST][1].or = ['object_store', 'search'] })
+const postParts = (stores, calls = stores) => {
+  const d = design([client('u', 'user'), client('a', 'admin'), server('srv', 2), ...stores], arrows(['u', 'srv'], ['a', 'srv'], ...calls.map((s) => ['srv', s.id])))
+  return costsFor(run(orSpec(), d), POST)
+}
+const written = (post) => post.rows.filter((r) => r.op === 'write').map((r) => [r.part, r.role])
+
+// Intent: the row's own role wins; else the first listed `or` role the server calls; else the row is missing under its own role
+test('`or`: own role first, then the listed roles in order, else the row is missing', () => {
+  const db = part('db', 'sql-database', {})
+  const obj = part('obj', 'object-storage', {})
+  const find = part('find', 'search-engine', {})
+  assert.deepStrictEqual(written(postParts([db, obj, find])), [['db', 'db']])
+  assert.deepStrictEqual(written(postParts([find, obj])), [['obj', 'object_store']])
+  assert.deepStrictEqual(written(postParts([find])), [['find', 'search']])
+  assert.deepStrictEqual(postParts([]).missing.map((m) => [m.role, m.reason]), [['db', 'no_part_of_role']])
+  assert.deepStrictEqual(postParts([obj]).missing, [])
+})
+
+// Intent: each serving part uses what IT reaches, and the work is split between them as before
+test('`or` is decided per serving part', () => {
+  const d = design(
+    [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s1', 2), server('s2', 2), part('db', 'sql-database', {}), part('obj', 'object-storage', {})],
+    arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's1'], ['lb', 's2'], ['s1', 'db'], ['s2', 'obj']),
+  )
+  const post = costsFor(run(orSpec(), d), POST)
+  assert.deepStrictEqual(post.rows.filter((r) => r.op === 'write').map((r) => [r.part, r.count]), [['db', 0.5], ['obj', 0.5]])
 })

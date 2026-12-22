@@ -6,9 +6,13 @@
 //   * a CDN answers `cdn_hit_ratio` of the requests that reach it; only the miss share goes on to the origin (21 section 13, row 24)
 //   * a cache answers `cache_hit_ratio` of the lookups; a row that follows that ratio is 0 when the drawing has no cache,
 //     so a drawing without a cache sends every lookup to the store (hld.yaml says "the miss share is then 1")
-// Counts are per ENDPOINT request: demand on a part = the endpoint's rate x the count here, summed over endpoints (22 section 4).
+// Counts are per ENDPOINT request, and every row carries two: `count`, the calls (latency, loss and the "calls per request" lines
+// read it), and `work`, what those calls spend of the part's limit (count x the request units of the item's size, engine/ops.js
+// unitsFor). Demand on a part = the endpoint's rate x `work`, summed over endpoints (22 section 4). `work` equals `count` wherever
+// no item size applies. It is worked out here, once per drawing, so no engine step repeats it.
 const { deepFreeze } = require('../load/freeze')
 const { hiddenValue, costRowsFor, HIT_RATIO_RE, r12 } = require('../load/problemSpec')
+const { unitsFor } = require('../engine/ops')
 
 // Why optional: a cache or a CDN is an improvement, not a need. A drawing without one is still a complete answer, so a row
 // for it is dropped quietly (and listed in `skipped`). A missing database or queue is a real gap (H-G03), listed in `missing`.
@@ -74,39 +78,49 @@ function costsForEndpoint(spec, ep, path, idx) {
 
   // 3. Turn each row into counts on parts. Contributions are added per (part, op), in the order first seen.
   const total = new Map()
-  const bump = (part, role, op, source, value, note) => {
+  // Why the size is applied per contribution and not to the sum: two rows of one (part, op) may move items of different sizes
+  const bump = (part, op, source, value, note, bytes) => {
     if (value === 0) return
+    const { role, capKind } = byId.get(part)
+    const work = value * unitsFor(capKind, op, bytes)
     const key = `${part}\u0000${op}`
     const prev = total.get(key)
-    if (prev) prev.count += value
-    else total.set(key, { part, role, op, source, count: value, note })
+    if (prev) {
+      prev.count += value
+      prev.work += work
+    } else total.set(key, { part, role, op, source, count: value, work, note })
   }
 
   for (const row of rows) {
-    const { role, op, count, note } = row
+    const { role, op, count, note, bytes } = row
     if (role === 'cdn') {
       if (cdnParts.length === 0) {
         skipped.push({ role, op, reason: 'no_part_of_role' })
         continue
       }
       // each CDN part counts the requests that arrive at it
-      for (const id of cdnParts) bump(id, role, op, 'declared', rowValue(count, spec, anywhere) * (arrive.get(id) ?? 0), note)
+      for (const id of cdnParts) bump(id, op, 'declared', rowValue(count, spec, anywhere) * (arrive.get(id) ?? 0), note, bytes)
     } else if (role === 'server') {
       if (servingNodes.length === 0) {
         missing.push({ role, op, reason: 'no_serving_part' })
         continue
       }
-      for (const s of servingNodes) bump(s.part, role, op, 'declared', rowValue(count, spec, rolePresentFor(s.part)) * (arrive.get(s.part) ?? 0), note)
+      for (const s of servingNodes) bump(s.part, op, 'declared', rowValue(count, spec, rolePresentFor(s.part)) * (arrive.get(s.part) ?? 0), note, bytes)
     } else {
       let found = false
+      // the row's own role first, then the other kinds the problem says can do this work (`or`), in the order it lists them
+      const choices = [role, ...row.or]
       for (const s of servingNodes) {
-        const targets = (calleesOf.get(s.part) ?? []).filter((id) => byId.get(id).role === role)
-        if (targets.length === 0) continue
+        const callees = calleesOf.get(s.part) ?? []
+        // Why per serving part: each server uses what IT reaches, so one with a database and one with only an object store both count
+        const wanted = choices.find((r) => callees.some((id) => byId.get(id).role === r))
+        if (wanted === undefined) continue
+        const targets = callees.filter((id) => byId.get(id).role === wanted)
         found = true
         // the serving part's requests that reach the store are shared over the parts of that role by their units
         const share = (arrive.get(s.part) ?? 0) * rowValue(count, spec, rolePresentFor(s.part))
         const units = targets.reduce((sum, id) => sum + byId.get(id).units, 0)
-        for (const id of targets) bump(id, role, op, 'declared', (share * byId.get(id).units) / units, note)
+        for (const id of targets) bump(id, op, 'declared', (share * byId.get(id).units) / units, note, bytes)
       }
       if (!found) (OPTIONAL_ROLES.has(role) ? skipped : missing).push({ role, op, reason: servingNodes.length === 0 ? 'no_serving_part' : 'no_part_of_role' })
     }
@@ -117,10 +131,10 @@ function costsForEndpoint(spec, ep, path, idx) {
   const declaredCdn = new Set([...total.values()].filter((r) => r.role === 'cdn').map((r) => r.part))
   for (const node of path.nodes) {
     if (node.as !== 'front' || declaredCdn.has(node.part)) continue
-    bump(node.part, byId.get(node.part).role, 'forward', 'path', arrive.get(node.part) ?? 0, null)
+    bump(node.part, 'forward', 'path', arrive.get(node.part) ?? 0, null, null)
   }
 
-  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), note: r.note ?? null }))
+  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null }))
   // the share of the endpoint's requests that reach a server at all (1 without a CDN; the CDN's miss share with one)
   const originShare = r12(servingNodes.reduce((sum, s) => sum + (arrive.get(s.part) ?? 0), 0))
   return { endpoint: ep.key, rows: out, originShare, missing, skipped }

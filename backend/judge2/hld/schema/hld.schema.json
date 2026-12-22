@@ -56,7 +56,19 @@
             { "$ref": "#/$defs/scaledCount" }
           ]
         },
-        "note": { "type": "string" }
+        "note": { "type": "string" },
+        "bytes": {
+          "description": "The size of the item one op moves. Why: a key-value or wide-column partition serves a fixed number of request units a second (4 KB read, 1 KB write), so a big item spends several (21 section 13, row 73). Left out: one unit, whatever the kind.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "or": {
+          "description": "Other roles whose parts can do this work when the serving part calls none of the row's own role, first listed first (21 section 13, row 74: a write-once item may live in an object store). Why not cache, cdn or server: the first two are optional and the last is the serving part itself. That it is not the row's own role, and that the row is not itself one of those three, is checked by the loader.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["db", "queue", "topic", "stream", "object_store", "search", "worker", "function", "external"] }
+        }
       }
     },
     "scaledCount": {

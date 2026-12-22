@@ -29,6 +29,23 @@ const good = (extra = []) => design(
   arrows(['u', 'lb'], ['a', 'lb'], ['lb', 'srvA'], ['lb', 'srvB'], ['srvA', 'cache'], ['srvA', 'db'], ['srvB', 'cache'], ['srvB', 'db']),
 )
 
+// ---------- H-G03 with a row that names other roles ----------
+
+// Intent: a row with `or` is served by any of its kinds, the message names every choice, and a row of the same role without `or`
+// still insists on its own role
+test('H-G03: a row with `or` accepts either kind and names both, a row without it still needs its own', () => {
+  const spec = tinySpec((p, h) => { h.costs[GET][2].or = ['object_store']; h.costs[POST][1].or = ['object_store'] })
+  const mk = (store) => design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), store], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', store.id]))
+  assert.deepStrictEqual(check('H-G03', mk(part('o', 'object-storage')), { spec }), [])
+  assert.deepStrictEqual(check('H-G03', mk(part('db', 'sql-database')), { spec }), [])
+  const none = check('H-G03', mk(part('c', 'cache')), { spec })
+  assert.deepStrictEqual(none.map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
+  assert.match(none[0].message, /needs a database \(a durable store\) or an object store, but s does not reach one/)
+  // only the read may use an object store: the write still needs a database
+  const readOnly = tinySpec((p, h) => { h.costs[GET][2].or = ['object_store'] })
+  assert.deepStrictEqual(check('H-G03', mk(part('o', 'object-storage')), { spec: readOnly }).map((x) => x.endpoint), [POST])
+})
+
 // ---------- the registry ----------
 
 // Intent: the generic rules come in the order the reader sees them, and only the unused-part rule is a warning; the four requirement
@@ -200,13 +217,14 @@ test('durable_write: without an endpoint every endpoint is checked, with one onl
   assert.deepStrictEqual(check('durable_write', d, { params: { endpoint: GET } }).map((f) => f.endpoint), [GET])
 })
 
-// Intent: atomic_write: SQL, key-value, document and wide-column stores can decide one winner; a cache alone cannot
+// Intent: atomic_write: SQL, key-value, document and wide-column stores and an object store's create-only write can decide one
+// winner (21 section 13, row 74); a cache alone cannot
 test('atomic_write: a SQL store passes and a cache alone fails', () => {
   const mk = (store) => design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), store], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', store.id]))
   assert.deepStrictEqual(check('atomic_write', mk(part('db', 'sql-database')), { params: { endpoint: POST } }), [])
   assert.deepStrictEqual(check('atomic_write', mk(part('db', 'key-value-store')), { params: { endpoint: POST } }), [])
   assert.deepStrictEqual(codes(check('atomic_write', mk(part('c', 'cache')), { params: { endpoint: POST } })), ['no_atomic_store'])
-  assert.deepStrictEqual(codes(check('atomic_write', mk(part('o', 'object-storage')), { params: { endpoint: POST } })), ['no_atomic_store'])
+  assert.deepStrictEqual(check('atomic_write', mk(part('o', 'object-storage')), { params: { endpoint: POST } }), [])
 })
 
 // Intent: fanout_within: only a real-time gateway, a topic or a stream gives a push path; polling from servers does not, and the

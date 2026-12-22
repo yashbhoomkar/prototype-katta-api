@@ -249,6 +249,11 @@ test('growth: data past the SQL ceiling fails, a key-value table has no ceiling,
   assert.strictEqual(byId(judgeDesign(await prep(), roomy()), 'H-G11').status, 'pass')
 })
 
+// Intent: an object store keeps the data too (21 section 13, row 74), so it is sized (no ceiling) and not reported as "no store"
+test('growth: an object store has no documented ceiling and counts as the store', async () => {
+  assert.strictEqual(byId(judgeDesign(await prep(), roomy({ store: part('obj', 'object-storage', {}) })), 'H-G11').status, 'pass')
+})
+
 // Intent: a drawing with no store has nothing to size, so growth is a skip and not a pass
 test('growth: a drawing with no store skips', async () => {
   const d = { parts: [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8)], arrows: arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's']) }

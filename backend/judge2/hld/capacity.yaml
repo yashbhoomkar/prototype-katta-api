@@ -938,6 +938,7 @@ kinds:
     # Mapping across clouds: AWS DynamoDB partition (3,000 read units and 1,000 write units per second), Azure
     # Cosmos DB physical partition (10,000 RU/s, where 1 RU = one point read of a 1 KB item), Google Cloud one
     # Bigtable node (rows of 1 KB, key-value access by row key). Item sizes are taken as 1 KB for the mapping.
+    # A cost row that gives a bigger item's `bytes` spends one of these units per 4 KB read or 1 KB written (engine/ops.js).
     unit: "one partition of a table (DynamoDB partition, Cosmos DB for NoSQL physical partition of 10,000 RU/s, Bigtable node), items of about 1 KB"
     # Why: a table scales by partitions, and the reader's `shards` is the partition count.
     canvas_kind: key-value-store
