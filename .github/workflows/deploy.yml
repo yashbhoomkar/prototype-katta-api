@@ -113,7 +113,7 @@ jobs:
             console.log("API settings from GitHub (names only): " + set.join(" "));'
 
       - name: Set up and deploy on the VPS
-        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           envs: API_ENV_B64
           host: ${{ vars.VPS_HOST || secrets.VPS_HOST || '129.121.133.47' }}
