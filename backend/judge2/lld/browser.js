@@ -2,11 +2,15 @@
 // Why this file exists: the browser's one entry to the LLD judge (23-LLD-JUDGE-PLAN.md sections 4 and 9; 21 section 7.4:
 // Run is the visible tests in the reader's browser, never saved). The web app's worker gives it a Pyodide, the problem's
 // public files and the reader's design; it answers with the same LldResult the server builds, from the same code.
+// It also answers "Send a request" (21 section 5): the reader's own request through main.py, on the same design.
 // Why it takes no hidden rows and no model: it has no way to receive them, so a Run can never judge with them
 // (21 section 7.4). Race answers are then judged by the written expectations only.
 // Why no file is read here: the few files the judge reads when it loads are served to the bundle from browserData.js
 // (the web build stands in for `fs`); everything else arrives as arguments.
 const { judgeDesign } = require('./runner/runner')
+const { buildDesign } = require('./build/build')
+const { checkWiring } = require('./wiring/wiring')
+const { shapeProblems } = require('./contract/payload')
 const { prepareSuite } = require('./runner/suite')
 const { loadLatencyTable } = require('./load/latencyTable')
 const { readCanvas, frontdoorFromCanvas, CODE_KINDS } = require('./build/canvas')
@@ -223,4 +227,75 @@ function mainPyText({ problem, canvas, runtime }) {
   return runtime.mainPy(frontdoor)
 }
 
-module.exports = { runBrowser, mainPyText, createBrowserRuntime, browserSuite, notWritten, PYODIDE_ENV, RUNTIME_ROOT }
+// Why one second: a reader's sends are one after another, so queued work of the last one (a worker, a schedule, a push)
+// must have had time to run before the next one looks for what it wrote
+const SEND_GAP_MS = 1000
+// Why one name: one panel per worker, and the worker lives for one problem
+const SEND_SESSION = 'panel'
+
+// Why kept for the runtime: building imports and checks all the reader's code, and most sends follow one with the same
+// design (CLAUDE.md: optimal code). The key is the exact input, so an edit builds again
+const sendBuilds = new WeakMap()
+
+// The world's setup for one design, or the build or wiring errors that stop it: the same two checks, in the same order,
+// as a Run and a Submit make before any request
+async function sendSetup(suite, canvas, files, runtime) {
+  const key = JSON.stringify([canvas, files])
+  const held = sendBuilds.get(runtime)
+  if (held && held.key === key && held.suite === suite) return held.out
+  const latency = loadLatencyTable()
+  const built = await buildDesign({ canvas, files, problem: suite.problem, runtime, latency, seed: suite.seed })
+  let out
+  if (!built.ok) out = { stage: 'build', errors: built.errors }
+  else {
+    const wiring = checkWiring(built)
+    const sources = () => Object.fromEntries(Object.entries(built.workspace.python).map(([path, m]) => [path, m.source]))
+    // Why the same fields as runner.js worldSetup: a sent request must meet the world the tests meet
+    out = wiring.ok
+      ? { setup: { seed: suite.seed, files: sources(), parts: built.parts, latency, frontdoor: built.frontdoor } }
+      : { stage: 'wiring', errors: wiring.errors }
+  }
+  sendBuilds.set(runtime, { key, suite, out })
+  return out
+}
+
+// Does the answer fit the description? [] when it does, else one sentence per difference; null when there is nothing to
+// compare with (no answer, or main.py refused the request before any of the reader's code).
+function answerProblems(problem, endpoint, response) {
+  const described = ((problem && problem.endpoints) || []).find((e) => `${e.method} ${e.path}` === endpoint)
+  if (!described || !response || response.status_code === 422) return null
+  const status = response.status_code
+  if (described.response && status === described.response.status) {
+    if (!described.response.body) return []
+    return shapeProblems(described.response.body, response.body).map((p) => `${p.at}: ${p.message}`)
+  }
+  // Why by status and code: an error's body is `{ "error": code }`, the two things the description lists
+  const listed = (described.errors || []).filter((e) => e.status === status)
+  if (!listed.length) return [`the description lists no ${status} answer for this request`]
+  const code = response.body && response.body.error
+  return listed.some((e) => e.code === code) ? [] : [`a ${status} here has the error ${listed.map((e) => e.code).join(' or ')}`]
+}
+
+// "Send a request" (21 sections 5 and 13 row 17): one request of the reader's own through main.py, in a world that keeps
+// its data until `reset` or until the files or the drawing change. send: { method, path, query?, headers?, body? };
+// endpoint: the "METHOD path" of the description it was made from.
+// Returns { ok: false, stage, errors } for a design that does not build or wire, else { ok: true, rebuilt (the data
+// starts empty), trace, background (what ran on its own since the last send), problems, notWritten }.
+async function sendBrowser({ data, canvas, files, runtime, endpoint, send, reset = false }) {
+  const suite = browserSuite(data)
+  const made = await sendSetup(suite, canvas, files, runtime)
+  if (!made.setup) return { ok: false, stage: made.stage, errors: made.errors }
+  const reply = runtime.sendRequest({ ...made.setup, session: SEND_SESSION, reset, advance_ms: SEND_GAP_MS, send })
+  // Why a build error: the Python world refused a part's file, which is the reader's and named with its line
+  if (!reply.ok) return { ok: false, stage: 'build', errors: reply.violations }
+  return {
+    ok: true,
+    rebuilt: reply.rebuilt,
+    trace: reply.trace,
+    background: reply.deliveries,
+    problems: answerProblems(suite.problem, endpoint, reply.trace && reply.trace.response),
+    notWritten: notWritten(runtime, suite.problem, canvas, files).includes(endpoint),
+  }
+}
+
+module.exports = { runBrowser, sendBrowser, mainPyText, createBrowserRuntime, browserSuite, notWritten, answerProblems, PYODIDE_ENV, RUNTIME_ROOT }

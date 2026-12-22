@@ -151,3 +151,64 @@ test('only an empty function a request can reach makes an undeclared endpoint "n
   assert.deepStrictEqual(unwritten(front, { 'f.py': empty }), BOTH)
   assert.deepStrictEqual(unwritten(front, { 'f.py': empty.replace('pass', 'return {}') }), [])
 })
+
+const sendOn = (made, endpoint, send, extra = {}) => browser.sendBrowser({ data, ...made, runtime, endpoint, send, ...extra })
+const create = (made, body, extra) => sendOn(made, 'POST /links', { method: 'POST', path: '/links', body }, extra)
+const open = (made, code, extra) => sendOn(made, 'GET /links/{code}', { method: 'GET', path: `/links/${code}` }, extra)
+const LONG = 'https://ubereats.example/offers/diwali'
+
+// Why (21 section 13 row 17): "Send a request" keeps the data between sends, until "Reset data" or an edit of the files
+test('sent requests share data until a reset or an edit, and a Run in between does not disturb it', async () => {
+  const made = design('correct/sql-on-conflict')
+  const first = await create(made, { url: LONG, alias: 'diwali' })
+  assert.strictEqual(first.rebuilt, true)
+  assert.strictEqual(first.trace.response.status_code, 201)
+  assert.deepStrictEqual(first.problems, [])
+  assert.strictEqual(first.notWritten, false)
+  assert.strictEqual(first.trace.hops[0].part, 'main.py')
+  assert.ok(first.trace.hops.some((h) => h.part === 'link_server'))
+  await run('correct/sql-on-conflict')
+  const again = await create(made, { url: LONG, alias: 'diwali' })
+  assert.strictEqual(again.rebuilt, false)
+  assert.strictEqual(again.trace.response.status_code, 409)
+  assert.deepStrictEqual(again.problems, [], 'a listed error fits the description')
+  const opened = await open(made, 'diwali')
+  assert.strictEqual(opened.trace.response.body.url, LONG)
+  assert.strictEqual((await open(made, 'diwali', { reset: true })).trace.response.status_code, 404)
+  await create(made, { url: LONG, alias: 'diwali' })
+  const edited = { ...made, files: { ...made.files, 'link_server.py': `${made.files['link_server.py']}\n# edited\n` } }
+  const after = await open(edited, 'diwali')
+  assert.strictEqual(after.rebuilt, true)
+  assert.strictEqual(after.trace.response.status_code, 404)
+})
+
+// Why: a broken file must come back with its line, and a wrong or endless handler as an answer, never as a hang
+test('a send reports build errors, a crash with the reader\'s line, an endless loop and a wrong body', async () => {
+  const broken = await open(design('correct/sql-on-conflict', (f) => ({ ...f, 'link_server.py': 'x = 1\ndef f(:\n' })), 'abcd')
+  assert.strictEqual(broken.ok, false)
+  assert.strictEqual(broken.stage, 'build')
+  assert.strictEqual(broken.errors[0].line, 2)
+  const server = (body) => design('correct/sql-on-conflict', (f) => ({
+    ...f,
+    'link_server.py': `from katta import APIRouter\nrouter = APIRouter()\n\n@router.get("/links/{code}")\ndef open_link(code: str):\n${body}\n`,
+  }))
+  const crash = await open(server('    print("looking up", code)\n    return {}["missing"]'), 'abcd')
+  assert.strictEqual(crash.trace.response.status_code, 500)
+  assert.strictEqual(crash.trace.error.file, 'link_server.py')
+  assert.ok(crash.trace.error.line > 0)
+  assert.deepStrictEqual(crash.trace.logs, ['looking up abcd'])
+  const endless = await open(server('    while True:\n        code = code'), 'abcd')
+  assert.strictEqual(endless.trace.error.kind, 'TimeLimitExceeded')
+  const wrong = await open(server('    return {"code": code}'), 'abcd')
+  assert.deepStrictEqual(wrong.problems, ['body.url: required field is missing'])
+  const empty = await open(server('    pass'), 'abcd')
+  assert.strictEqual(empty.notWritten, true)
+})
+
+// Why: main.py refuses what the description's types refuse, so there is no answer of the reader's to compare
+test('the answer check has nothing to say about a request main.py refused', () => {
+  assert.strictEqual(browser.answerProblems(data.problem, 'GET /links/{code}', { status_code: 422, body: {} }), null)
+  assert.strictEqual(browser.answerProblems(data.problem, 'GET /links/{code}', null), null)
+  assert.match(browser.answerProblems(data.problem, 'GET /links/{code}', { status_code: 201, body: {} })[0], /lists no 201/)
+  assert.match(browser.answerProblems(data.problem, 'GET /links/{code}', { status_code: 404, body: { error: 'nope' } })[0], /not_found/)
+})

@@ -49,9 +49,9 @@ function checkPart(p, i) {
 
 // -> { canvas: { parts, arrows } } or { error }
 function checkCanvas(canvas) {
-  if (!isObject(canvas) || !Array.isArray(canvas.parts) || !Array.isArray(canvas.arrows)) return { error: 'canvas must have a parts list and an arrows list' }
-  if (canvas.parts.length > limits.MAX_PARTS) return { error: `canvas has more than ${limits.MAX_PARTS} parts` }
-  if (canvas.arrows.length > limits.MAX_ARROWS) return { error: `canvas has more than ${limits.MAX_ARROWS} arrows` }
+  if (!isObject(canvas) || !Array.isArray(canvas.parts) || !Array.isArray(canvas.arrows)) return { error: 'the drawing must have a parts list and an arrows list' }
+  if (canvas.parts.length > limits.MAX_PARTS) return { error: `the drawing has more than ${limits.MAX_PARTS} parts` }
+  if (canvas.arrows.length > limits.MAX_ARROWS) return { error: `the drawing has more than ${limits.MAX_ARROWS} arrows` }
   const parts = []
   for (const [i, p] of canvas.parts.entries()) {
     const out = checkPart(p, i)

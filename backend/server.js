@@ -144,7 +144,7 @@ const start = async () => {
 
   // Submit for LLD: the LLD judge's own route, queue and storage. It runs on the same judge-runner instances (a busy one answers `busy` and the job waits);
   // its problem files (hidden tests included) are read on the server from the same folder as the HLD judge's
-  const lldSubmit = createLldSubmit({ instances: sockets, root: process.env.PROBLEMS2_DIR || undefined, now: Date.now })
+  const lldSubmit = createLldSubmit({ instances: sockets, root: process.env.PROBLEMS2_DIR || undefined, now: Date.now, blockOf: (kind) => componentStore.lookup.get(kind)?.block })
   onAccountDeleted((userId) => lldSubmit.queue.cancelUser(userId))
   await lldSubmit.queue.start()
 

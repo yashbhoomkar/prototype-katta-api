@@ -2,9 +2,10 @@
 // Why this file exists: the HTTP side of Submit for HLD (21 section 11): checks the body, enforces the limits, judges with every test
 // through the queue, stores the result, and writes the "HLD passed" record when the verdict is Design Accepted.
 // Used by submit/routes.js. It never imports the old judge or the LLD judge; the only things it shares with the app are the rate-limit
-// counter, the signed-out-after-write guard and the "HLD passed" gate module, none of which belongs to a judge.
+// counter, the signed-out-after-write guard, the heat map's day counter and the "HLD passed" gate module, none of which belongs to a judge.
 const { createQuota, tooMany } = require('../../../middleware/rateLimit')
 const { signedOutAfterWrite } = require('../../../services/accountDeletion')
+const { recordSubmitDay, forgetSubmitDays } = require('../../../services/finalStats')
 const gates = require('../../../gates/hldPassed')
 const repo = require('./repo')
 const { bandResult } = require('./band')
@@ -79,8 +80,9 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     } catch (err) {
       console.error(`Trimming HLD submissions failed: ${err && err.name}`)
     }
+    await recordSubmitDay(row, { passed })
     // the account may have been deleted while this ran (it passed sign-in before the delete committed): the same post-write guard as the old judge removes what was just written
-    if (await signedOutAfterWrite(userId, () => Promise.all([repo.deleteForUsers([userId]), gates.deleteForUsers([userId])]))) return { signedOut: true }
+    if (await signedOutAfterWrite(userId, () => Promise.all([repo.deleteForUsers([userId]), gates.deleteForUsers([userId]), forgetSubmitDays([userId])]))) return { signedOut: true }
     // quota is used only now that the Submit was judged and stored
     const key = String(userId)
     perMinute.record(key)
@@ -121,7 +123,7 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     }
     if (out.signedOut) return res.status(401).json({ error: 'Signed out' })
     res.status(200).json({
-      submission: { id: String(out.row._id), createdAt: out.row.createdAt, verdict: out.row.verdict, passed: out.passed, testsVersion: out.row.testsVersion },
+      submission: { id: String(out.row._id), createdAt: out.row.createdAt, verdict: out.row.verdict, passed: out.passed, testsVersion: out.row.testsVersion, drawingHash: out.row.drawingHash },
       hldDone: out.passed || (await gates.hasPassedProblem(userId, slug)),
       result: out.banded,
     })
@@ -136,7 +138,7 @@ function createHldSubmitController({ store, judge, queue, now, limit = {} }) {
     if (!row) return res.status(200).json({ hldDone, submission: null, result: null })
     res.status(200).json({
       hldDone,
-      submission: { id: String(row._id), createdAt: row.createdAt, verdict: row.verdict, passed: row.passed, testsVersion: row.testsVersion },
+      submission: { id: String(row._id), createdAt: row.createdAt, verdict: row.verdict, passed: row.passed, testsVersion: row.testsVersion, drawingHash: row.drawingHash },
       result: JSON.parse(row.result),
     })
   }

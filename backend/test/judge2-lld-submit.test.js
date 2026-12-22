@@ -8,13 +8,14 @@ const { createLldSubmit } = require('../judge2/lld/submit')
 const { LldSubmission, LldPassed } = require('../judge2/lld/submit/model')
 const repo = require('../judge2/lld/submit/repo')
 const gates = require('../gates/hldPassed')
-const { SLUG, PROBLEM, design, result } = require('./judge2LldSubmitKit')
+const { SLUG, PROBLEM, design, bodyOf, result } = require('./judge2LldSubmitKit')
 
 const servers = useDatabase()
 before(async () => { await Promise.all([LldSubmission.init(), LldPassed.init(), gates.HldPassed.init()]) })
 beforeEach(async () => { await Promise.all([LldSubmission.deleteMany({}), LldPassed.deleteMany({}), gates.HldPassed.deleteMany({})]) })
 
 const DESIGN = design('correct/sql-unique-catch')
+const BODY = bodyOf(DESIGN)
 const URL = `/problems/${SLUG}/lld/submissions`
 const done = (raw) => async (socket, request) => ({ status: 'done', attempt: request.attempt, result: raw })
 
@@ -34,7 +35,7 @@ const passHld = async (url, cookie, canvas = DESIGN.canvas) => {
   await gates.recordPassed({ userId, problem: SLUG, drawingHash: gates.hashDrawing(canvas), testsVersion: 3, passedAt: new Date() })
   return userId
 }
-const submit = (url, cookie, body = DESIGN, more = {}) => call(url, 'POST', URL, { cookie, body, ...more })
+const submit = (url, cookie, body = BODY, more = {}) => call(url, 'POST', URL, { cookie, body, ...more })
 const read = async (url, cookie, route) => (await call(url, 'GET', `${URL}/${route}`, { cookie })).json()
 const settle = async (queue) => { await queue.kick(); await queue.idle() }
 // waits until the row is done, however many retries it takes. Why the clock moves: a slot cools down by the app's clock
@@ -54,9 +55,9 @@ test('signed out, another origin and an unknown problem are refused', async () =
   const { url } = await makeApp()
   assert.equal((await submit(url, null)).status, 401)
   const cookie = await signIn(url)
-  assert.equal((await submit(url, cookie, DESIGN, { origin: 'https://evil.example' })).status, 403)
+  assert.equal((await submit(url, cookie, BODY, { origin: 'https://evil.example' })).status, 403)
   for (const slug of ['nope', '..%2F..%2Fetc', 'order-status-updates']) {
-    assert.equal((await call(url, 'POST', `/problems/${slug}/lld/submissions`, { cookie, body: DESIGN })).status, 404, slug)
+    assert.equal((await call(url, 'POST', `/problems/${slug}/lld/submissions`, { cookie, body: BODY })).status, 404, slug)
   }
   assert.equal(await LldSubmission.countDocuments(), 0)
 })
@@ -65,13 +66,13 @@ test('signed out, another origin and an unknown problem are refused', async () =
 test('the gate: no HLD pass, or another drawing, is refused before judging', async () => {
   const { url, seen } = await makeApp()
   const cookie = await signIn(url)
-  let res = await submit(url, cookie, { canvas: DESIGN.canvas, files: 'junk' })
+  let res = await submit(url, cookie, { ...BODY, files: 'junk' })
   assert.equal(res.status, 409)
   assert.equal((await res.json()).reason, 'no_record')
   await passHld(url, cookie)
   const changed = structuredClone(DESIGN.canvas)
   changed.parts.find((p) => p.id === 'link_server').sizes.copies = 9
-  res = await submit(url, cookie, { ...DESIGN, canvas: changed })
+  res = await submit(url, cookie, { ...BODY, drawing: changed })
   assert.deepEqual([res.status, (await res.json()).reason], [409, 'design_changed'])
   assert.equal(await LldSubmission.countDocuments(), 0)
   assert.equal(seen.length, 0)
@@ -81,10 +82,10 @@ test('input that is not a drawing or files is a 400, and a body over the limit i
   const { url } = await makeApp()
   const cookie = await signIn(url)
   await passHld(url, cookie)
-  for (const body of [{}, { canvas: 'x', files: {} }, { canvas: DESIGN.canvas }, { canvas: DESIGN.canvas, files: { '../a.py': '' } }]) {
+  for (const body of [{}, { drawing: 'x', files: {} }, { ...BODY, files: undefined }, { ...BODY, names: undefined }, { ...BODY, files: { '../a.py': '' } }]) {
     assert.equal((await submit(url, cookie, body)).status, 400, JSON.stringify(body).slice(0, 60))
   }
-  assert.equal((await submit(url, cookie, { ...DESIGN, files: { 'a.py': 'x'.repeat(600 * 1024) } })).status, 413)
+  assert.equal((await submit(url, cookie, { ...BODY, files: { 'a.py': 'x'.repeat(600 * 1024) } })).status, 413)
   assert.equal(await LldSubmission.countDocuments(), 0)
 })
 

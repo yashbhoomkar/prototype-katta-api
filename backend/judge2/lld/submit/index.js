@@ -9,17 +9,25 @@
 // - A hidden test's pass or fail tells a reader a few bits about it; only the rate limits bound that.
 // - Reader code that can tell the meter's sample requests or the tests' values apart could behave well only for them.
 // - The verdict is as good as the engine's model: a setting inside a reader's file is taken at its word.
+const path = require('node:path')
+const { loadComponents } = require('../../../services/componentStore')
 const { createLldProblems } = require('./problems')
 const { createLldQueue } = require('./queue')
 const { createLldSubmitController } = require('./controller')
 const { createLldSubmitRoutes } = require('./routes')
 const limits = require('./limits')
 
-// instances: the runner sockets; root: the problems folder (hidden tests included, server only); now: the app's clock
-function createLldSubmit({ instances, root, now, records, limit, ...queueOptions }) {
+// Why a default: tests build this without a server; server.js passes the components it already loaded, so there the file is read once
+const defaultBlockOf = () => {
+  const { lookup } = loadComponents(path.join(__dirname, '../../../../content/components.json'))
+  return (kind) => lookup.get(kind)?.block
+}
+
+// instances: the runner sockets; root: the problems folder (hidden tests included, server only); now: the app's clock; blockOf: component id -> block
+function createLldSubmit({ instances, root, now, records, limit, blockOf = defaultBlockOf(), ...queueOptions }) {
   const problems = createLldProblems({ root })
   const queue = createLldQueue({ instances, problems, now, ...queueOptions })
-  const controller = createLldSubmitController({ problems, queue, now, records, limit })
+  const controller = createLldSubmitController({ problems, queue, now, blockOf, records, limit })
   return { controller, queue }
 }
 
