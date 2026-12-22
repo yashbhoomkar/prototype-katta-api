@@ -104,13 +104,16 @@ def _run_steps(world, steps, bindings, first_index):
         if "advance_ms" in step:
             world.advance(step["advance_ms"])
             results.append({"advance_ms": step["advance_ms"]})
+            if world.meter:
+                # Why after each advance: the meter gives the work done after an answer to the request before it
+                results[-1]["deliveries"] = world.timeline.take_traces()
             continue
         if "actions" in step:
             # Why ticked first: health checks due before a fault must see the target as it was
             world.tick_parts()
-            for act in step["actions"]:
-                world.perform(act["part"], act["action"], act.get("args"))
-            results.append({"actions": step["actions"]})
+            done = [world.perform(act["part"], act["action"], act.get("args")) for act in step["actions"]]
+            # Why the answers only for the meter: it reads table sizes; a test's faults answer nothing it needs
+            results.append({"actions": step["actions"], **({"results": done} if world.meter else {})})
             continue
         try:
             send = _concrete(step["send"], bindings)
@@ -154,7 +157,7 @@ def run_test(req):
     schedules of schedules, which no test uses (the host refuses it when the problem loads).
     """
     world = World(req["seed"], req.get("files", {}), limits=limits_from(req.get("limits")), parts=req.get("parts", ()),
-                  latency=req.get("latency"), frontdoor=req.get("frontdoor"))
+                  latency=req.get("latency"), frontdoor=req.get("frontdoor"), meter=bool(req.get("meter")))
     violations = world.part_errors + world.sandbox.check_all()
     out = {"ok": False, "violations": violations, "error": None, "steps": [], "bindings": {}, "stopped": None}
     if violations:

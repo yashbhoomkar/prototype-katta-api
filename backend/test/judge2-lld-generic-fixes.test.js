@@ -152,11 +152,11 @@ test('6: catches under an unknown or skipped generic test are refused and catch 
   const at = path.join(tmp, 'url-shortener/lld/lld.yaml')
   const lld = YAML.parse(fs.readFileSync(at, 'utf8'))
   lld.generic.skips = [{ test: 'L-G09', reason: 'no cache may be needed here' }]
-  lld.generic.catches['L-G14'] = ['wrong/no-expiry-limit']
+  lld.generic.catches['L-G15'] = ['wrong/no-expiry-limit']
   delete lld.generic.catches['L-G11']
   fs.writeFileSync(at, YAML.stringify(lld))
   const messages = checkProblemFiles('url-shortener', { root: tmp }).errors.map((e) => `${e.file}: ${e.message}`).join('\n')
-  assert.match(messages, /L-G14 is not a generic test/)
+  assert.match(messages, /L-G15 is not a generic test/)
   assert.match(messages, /L-G09 is skipped for this problem/)
   for (const name of ['no-expiry-limit', 'cache-outage-crashes']) assert.match(messages, new RegExp(`wrong/${name}/: no active test catches`))
 })

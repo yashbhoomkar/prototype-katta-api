@@ -269,6 +269,12 @@ class DocsPart(Part, Failable, Stateful):
         hits = hits[skip:skip + limit] if limit else hits[skip:]
         self._stats["docs_examined"] += examined
         ctx.detail = {"collection": col.name, "plan": plan, "examined": examined, "returned": len(hits)}
+        if ctx.meter:
+            # Why: L-G14 names the fields to index, and a scan that stops at its limit is not a full read. A limit
+            # bounds it only with no filter and a sort the collection's own order or an index already gives.
+            ordered = not sort or sort[0][0] == "_id" or any(ix.fields[0][0] == sort[0][0] for ix in col.indexes)
+            ctx.detail["fields"] = sorted(k for k in filt if not k.startswith("$"))
+            ctx.detail["bounded"] = bool(not filt and limit and ordered)
         return hits
 
     # ---- writes -----------------------------------------------------------------------------------------------
@@ -460,6 +466,11 @@ class DocsPart(Part, Failable, Stateful):
                 if ix.unique:
                     ix.by_key.clear()
         self._expiry.clear()
+
+    # Why the live count only: L-G14 asks which collections grow, not what they hold.
+    def sizes(self):
+        self._purge()
+        return {c.name: len(c.docs) for c in self.collections.values()}
 
     def snapshot(self):
         """Every live document of every collection in insertion order, plus each collection's index specs."""

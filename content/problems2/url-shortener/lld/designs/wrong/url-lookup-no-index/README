@@ -1,0 +1,2 @@
+Wrong: every create first looks for links with the same url, a column with no index, so it reads the whole table. The answers are right; at the problem's data size the query is too slow. Must fail L-G14 only.
+Drawing: marketing and customer -> lb -> link_server (2 copies) -> links_db.

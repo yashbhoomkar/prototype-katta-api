@@ -36,9 +36,9 @@ const own = (steps, more = {}) => ({
 const send = (method, p, status, body) => ({ type: 'send', method, path: p, ...(body ? { body } : {}), expect: { status }, expectAny: null, captures: [] })
 const CREATE = (alias) => send('POST', '/links', 201, { url: 'https://ubereats.example/a', alias })
 
-// Why: the list is section 7.1 without L-G14 and L-G15 (phase L10), and each entry is complete
-test('generic.yaml lists L-G01 to L-G13, each with its way of being made', () => {
-  assert.deepStrictEqual(GENERIC.map((g) => g.id), Array.from({ length: 13 }, (_, i) => `L-G${String(i + 1).padStart(2, '0')}`))
+// Why: the list is section 7.1 without L-G15 (the second half of phase L10), and each entry is complete
+test('generic.yaml lists L-G01 to L-G14, each with its way of being made', () => {
+  assert.deepStrictEqual(GENERIC.map((g) => g.id), Array.from({ length: 14 }, (_, i) => `L-G${String(i + 1).padStart(2, '0')}`))
   for (const g of GENERIC) {
     for (const field of ['title', 'why', 'shown', 'verdict', 'defaults']) assert.ok(g[field], `${g.id}.${field}`)
     assert.strictEqual([g.transformer, g.kind, g.from_description, g.always_on].filter(Boolean).length, 1, g.id)
@@ -90,7 +90,7 @@ test('the suite has the generic rows, the same each time, with one visible race 
   const made = SUITE.tests.filter((t) => t.runs)
   assert.deepStrictEqual(made.map((t) => [t.id, t.visibility]), [
     ['L-G04', 'visible'], ['L-G05', 'visible'], ['L-G06', 'visible'], ['L-G07', 'visible'], ['L-G08', 'hidden'],
-    ['L-G09', 'hidden'], ['L-G10', 'visible'], ['L-G10', 'hidden'], ['L-G11', 'hidden'], ['L-G12', 'hidden'],
+    ['L-G09', 'hidden'], ['L-G10', 'visible'], ['L-G10', 'hidden'], ['L-G11', 'hidden'], ['L-G12', 'hidden'], ['L-G14', 'visible'],
   ])
   assert.strictEqual(rows('L-G10')[0].runs.length, 1)
   assert.strictEqual(rows('L-G11')[0].runs.length, 20)

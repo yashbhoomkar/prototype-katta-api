@@ -58,7 +58,7 @@ test('the URL shortener lld/ folder passes the checker', () => {
   assert.deepStrictEqual(errors, [])
   assert.strictEqual(tests.length, 8)
   assert.deepStrictEqual(tests.map((t) => t.kind), ['example', 'example', 'example', 'example', 'example', 'example', 'race', 'invariant'])
-  assert.strictEqual(lld.tests_version, 2)
+  assert.strictEqual(lld.tests_version, 3)
 })
 
 // Why: the 23 section 7.2 list must be covered with the description's exact error codes, not near-synonyms.
@@ -120,8 +120,14 @@ test('a duplicated YAML key is refused', () => {
 })
 
 // Why: lld.yaml decides the tests version every result records; a missing one must fail.
+// Why: an endpoint with no sample request, or a path field no record keeps, would be measured with no costs
+test('lld.yaml: the sample workload covers every endpoint and keeps what paths need', () => {
+  assertError(errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), '"GET /links/{code}": [{}]', '"GET /gone": [{}]')), 'lld/lld.yaml', 'no requests for GET /links/{code}')
+  assertError(errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'keep: [code]', 'keep: [url]')), 'lld/lld.yaml', 'keep must hold code')
+})
+
 test('lld.yaml: tests_version is required', () => {
-  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 2\n', ''))
+  const errors = errorsAfter((lld) => edit(path.join(lld, 'lld.yaml'), 'tests_version: 3\n', ''))
   assertError(errors, 'lld/lld.yaml', '"tests_version" is required')
 })
 

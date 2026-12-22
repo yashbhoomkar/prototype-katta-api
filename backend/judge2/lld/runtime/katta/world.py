@@ -6,6 +6,7 @@ path every call to a part takes, so the clock moves and the trace records in one
 """
 
 import contextlib
+import sys
 
 from . import parts as _parts  # noqa: F401  (importing registers every simulator)
 from .clients.blob import make_blob_client
@@ -34,7 +35,7 @@ from .sandbox.errors import ReaderError
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
 from .parts.base import (CallContext, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
-                         Request, Stateful, WorkSource)
+                         Purgeable, Request, Stateful, WorkSource)
 from .parts.registry import part_class
 from .parts.scheduler import FireSource
 from .timeline import Timeline
@@ -53,6 +54,8 @@ _ACTIONS = {
     "deliver_twice": (Duplicating, "deliver_twice"), "deliverable": (WorkSource, "deliverable_work"),
     "pending_push": (PushSource, "pending_push_deliveries"), "take_push": (PushSource, "take_push_deliveries"),
 }
+# Why these two (L10a): the meter asks which tables grow (L-G14) and drops an edge cache to see what a miss costs.
+_ACTIONS.update({"sizes": (Stateful, "sizes"), "purge": (Purgeable, "purge")})
 # Why (L4d): a test scripts an outside service's failures ("fail the next 2 calls with 503") as a world action.
 _ACTIONS["script"] = (Scriptable, "script")
 # Why (L6 part 2): a test may look at a scheduler's produced fires, or take and settle them by hand (the timeline does
@@ -156,12 +159,16 @@ class World:
     # Why parts and latency are arguments: the host (browser or server) loads the files and capacity.yaml; Python reads none.
     # Why `frontdoor` (L6): the description's endpoints and the canvas's caller arrows, from which main.py is built;
     # without it the world runs module functions only, as before.
-    def __init__(self, seed, files, limits=Limits, parts=(), latency=None, frontdoor=None):
+    # Why `meter` (L10a): the meter needs sizes, cache facts and the calling line on every hop; a test run does not.
+    def __init__(self, seed, files, limits=Limits, parts=(), latency=None, frontdoor=None, meter=False):
         self.seed = seed
+        self.meter = meter
         self.clock = Clock()
         self.rand = Rand(seed)
         self._log = []
         self.sandbox = Sandbox(files, self.clock, self.rand, log_sink=self._on_log, limits=limits)
+        # Why once: _reader_line is asked on every metered call and the reader's files never change in a world
+        self._reader_files = self.sandbox.reader_files()
         self._limits = limits
         self._request_count = 0
         self._trace = None
@@ -576,6 +583,10 @@ class World:
             # in every attempt, so its replay meets the same process memory (race.py, L6 note).
             kwargs = {**(kwargs or {}), "copy": self.copy_pin % len(part.copies) + 1}
         ctx = CallContext(self.clock, self.rand)
+        ctx.meter = self.meter
+        # Why before the call: afterwards the stack is the same, but a failed call must still name its line
+        at = self._reader_line() if self.meter else None
+        request, reply = Request(op, args, kwargs), None
         if traced and self._trace is not None:
             scope = self._trace.hop(name, part.copy, op)
         else:  # a call outside a request (nothing records it): same path, no trace
@@ -588,7 +599,8 @@ class World:
                 part.failing = False
                 part.kill()
             try:
-                return part.handle(Request(op, args, kwargs), ctx)
+                reply = part.handle(request, ctx)
+                return reply
             finally:
                 if failing:
                     part.restart()
@@ -605,6 +617,21 @@ class World:
                     copy = ctx.detail.get("copy") if isinstance(ctx.detail, dict) else None
                     if type(copy) is int:
                         hop.copy = copy
+                if ctx.meter:
+                    facts = {"bytes": part.meter_bytes(request, reply), "at": at}
+                    if ctx.cache is not None:
+                        facts["cache"] = ctx.cache
+                    hop.detail = {**(hop.detail or {}), "meter": facts}
+
+    # Why the nearest reader frame: L-G14 names the line of the reader's own file that made the query, even when the
+    # call went through a helper of theirs.
+    def _reader_line(self):
+        frame = sys._getframe(1)
+        while frame is not None:
+            if frame.f_code.co_filename in self._reader_files:
+                return [frame.f_code.co_filename, frame.f_lineno]
+            frame = frame.f_back
+        return None
 
     def run_calls(self, calls):
         """Run run_world's list of calls (clock steps, actions, requests); return (traces, action_results).

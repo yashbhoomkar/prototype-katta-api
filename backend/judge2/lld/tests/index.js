@@ -1,6 +1,6 @@
 // The test-kind registry (23-LLD-JUDGE-PLAN.md sections 8 and 9): TestKind { id, paramsSchema, run(ctx, test) }.
 // `run` returns { failure, traces }, which tests/result.js turns into the TestResult of section 3.
-// Why a registry: a new kind (query_plan, load, ... in L10) is one file and one line here,
+// Why a registry: a new kind (load, chaos, ... in L10) is one file and one line here,
 // and the runner never asks which kind a row is.
 const Ajv2020 = require('ajv/dist/2020')
 
@@ -10,6 +10,7 @@ const KINDS = Object.freeze(Object.fromEntries([
   require('./kinds/invariant'),
   require('./kinds/race'),
   require('./kinds/model_sequences'),
+  require('./kinds/query_plan'),
 ].map((k) => [k.id, k])))
 
 // Why compiled once per process and lazily: see checks/index.js.

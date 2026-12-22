@@ -42,7 +42,8 @@ function genericTests(ctx) {
         layer: 'L-G',
         generic: entry.id,
         visibility: group.visibility,
-        stage: 'behaviour',
+        // Why from the entry: L-G14 judges the design (stage 5), not the answers (stage 4)
+        stage: entry.stage || 'behaviour',
         endpoints: [...new Set(group.runs.flatMap((r) => r.endpoints))],
         runs: group.runs,
         ...(group.needs ? { needs: group.needs } : {}),

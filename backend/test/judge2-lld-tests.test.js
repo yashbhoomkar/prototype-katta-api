@@ -49,7 +49,7 @@ test('URL shortener: every correct design passes L-G01, L-G02 and every visible 
     assert.deepStrictEqual(failing(r).map((x) => x.summary), [], name)
     assert.deepStrictEqual(r.results.filter((x) => x.status === 'skip').map((x) => x.case), [], name)
     assert.strictEqual(r.results.length, SUITE.tests.length, name)
-    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 2], name)
+    assert.deepStrictEqual([r.verdict, r.stage, r.testsVersion], ['Accepted', null, 3], name)
     assert.deepStrictEqual(r.endpoints, { 'GET /links/{code}': 'passed', 'POST /links': 'passed' }, name)
   }
 })
@@ -257,10 +257,10 @@ test('payload shapes: missing and mistyped fields fail, extra and optional ones 
 
 // ---- the registries ------------------------------------------------------------------------------------------------
 
-// Why: 23 section 9's contracts: the three kinds of 7.2 and every check the problems' test files name exist, and each
+// Why: 23 section 9's contracts: the kinds of 7.2 and the generic ones, and every check the problems' test files name exist, and each
 // has a parameter schema (checked at load) and a run or check function
-test('registries: the three kinds and every check named in any problem\'s test files', () => {
-  assert.deepStrictEqual(Object.keys(KINDS), ['example', 'invariant', 'race', 'model_sequences'])
+test('registries: the test kinds and every check named in any problem\'s test files', () => {
+  assert.deepStrictEqual(Object.keys(KINDS), ['example', 'invariant', 'race', 'model_sequences', 'query_plan'])
   for (const k of Object.values(KINDS)) assert.ok(k.paramsSchema && typeof k.run === 'function', k.id)
   for (const c of Object.values(CHECKS)) assert.ok(c.paramsSchema && typeof c.check === 'function', c.id)
   const problems = path.join(__dirname, '../../content/problems2')

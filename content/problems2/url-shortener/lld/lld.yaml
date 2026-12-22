@@ -5,21 +5,33 @@
 
 # Why: the short slug of this problem's test ids (L-S-us-NN); the checker refuses an id with any other prefix.
 short: us
-# Why 2: the generic tests joined (L9); raise it on every change to a test, a setting or a skip.
-tests_version: 2
+# Why 3: the query plan test joined (L10a); raise it on every change to a test, a setting or a skip.
+tests_version: 3
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
 problem_version: 1
 # Why one fixed seed: the same seed gives the same codes, the same race switches and the same result everywhere.
 seed: 1
 
 sample_workload:
-  # Why 1,000: the walk-through of 23 section 4 measures 1,000 requests; enough to see 1 % creates (about 10) and
-  # the hot codes, small enough to run in the browser on Run.
-  requests: 1000
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a miss, a hit, each create
+  # below), not on how often it is sent, so a few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
   seed: 1
-  # Why 2,000 links first: the opens must find real links, and 1 % of 2,000 (20 hot codes) is enough to show the skew.
-  warm_records: 2000
-
+  # Why 100 first: opens must find real links, and 1 % of them is the one hot code of the key skew.
+  warm_records: 100
+  record:
+    send: POST /links
+    body: { url: "https://ubereats.example/offers/{n}/{pad}" }
+    keep: [code]
+  endpoints:
+    "GET /links/{code}": [{}]
+    # Why these three: a plain link, one that expires and one with an alias take different code paths (and queued
+    # work). Claude's choice, owner to confirm: a third of the creates each.
+    "POST /links":
+      - body: { url: "https://ubereats.example/offers/{n}/{pad}" }
+      - body: { url: "https://ubereats.example/offers/{n}/{pad}", expires_in_days: 30 }
+      - body: { url: "https://ubereats.example/offers/{n}/{pad}", alias: "meter{n}" }
 generic:
   settings:
     # Why 20 sequences of 12 requests: random sequences (L-G11) mix creates, opens, aliases and clock moves; 12 steps
@@ -46,3 +58,4 @@ generic:
     L-G11: [wrong/no-expiry-limit]
     L-G12: [wrong/slow-health-check]
     L-G13: [wrong/slow-expiry]
+    L-G14: [wrong/url-lookup-no-index]

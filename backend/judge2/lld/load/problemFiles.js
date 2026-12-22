@@ -28,8 +28,8 @@ const MIN_CORRECT_DESIGNS = 3
 // Why these file kinds: a design is a folder of the reader's files (21 section 4.1: .py app code, .sql schema, .yaml
 // configuration, .cql wide-column) plus the README that says why it is correct or wrong.
 const DESIGN_FILE_RE = /^([a-z][a-z0-9_]*\.(py|sql|yaml|cql)|README)$/
-// Why generic.yaml plus two: it lists the generic tests that exist; L-G14 and L-G15 of 23 section 7.1 arrive in L10
-const GENERIC_IDS = new Set([...GENERIC.map((g) => g.id), 'L-G14', 'L-G15'])
+// Why generic.yaml plus one: it lists the generic tests that exist; L-G15 of 23 section 7.1 is the rest of L10
+const GENERIC_IDS = new Set([...GENERIC.map((g) => g.id), 'L-G15'])
 // Why: a capture is a string that is exactly '$name'; '$$...' is the escape for a literal '$' (tests.schema.json).
 const VAR_RE = /^\$([a-z_][a-z0-9_]*)$/
 
@@ -377,7 +377,7 @@ function genericWitnesses(lld, designs, errors) {
   const out = []
   for (const [id, names] of Object.entries(generic.catches || {})) {
     const bad = (message) => errors.push({ file: lld.label, line: lineOf(lld, ['generic', 'catches', id]), message: `generic.catches.${id}: ${message}` })
-    // Why GENERIC and not GENERIC_IDS: L-G14 and L-G15 have no test yet, so they catch nothing
+    // Why GENERIC and not GENERIC_IDS: L-G15 has no test yet, so it catches nothing
     if (!GENERIC.some((g) => g.id === id)) bad(`${id} is not a generic test (generic.yaml)`)
     else if (skipped.has(id)) bad(`${id} is skipped for this problem, so it catches nothing`)
     else {
@@ -407,11 +407,28 @@ function checkLld(lld, problem, errors) {
     skipped.add(s.test)
   })
   for (const p of genericProblems(lld.data.generic)) err(['generic', ...p.keys], p.message)
+  checkSample(lld, problem, err)
   const version = problem && problem.data && problem.data.version
   // Why only "newer": tests written for a later description than exists are a copy-paste mistake; an older
   // problem_version is allowed (it may still hold) and is the reviewer's call.
   if (version !== undefined && lld.data.problem_version > version) {
     err(['problem_version'], `is ${lld.data.problem_version} but problem.yaml is version ${version}`)
+  }
+}
+
+// The meter's requests must cover the description: every endpoint has templates, and a path's {field} is one the
+// sample's records keep. Why here: a missing one would only show as a request with no costs, deep in a result.
+function checkSample(lld, problem, err) {
+  const { record, endpoints } = lld.data.sample_workload
+  const listed = problem && problem.data && problem.data.endpoints
+  // Why: malformed endpoints are already reported by readEndpoints, and nothing can be said about requests for them
+  if (!Array.isArray(listed)) return
+  const known = listed.map((e) => `${e && e.method} ${e && e.path}`)
+  const at = ['sample_workload', 'endpoints']
+  for (const name of known) if (!endpoints[name]) err(at, `no requests for ${name}`)
+  for (const name of [...Object.keys(endpoints), record.send]) if (!known.includes(name)) err(at, `${name} is not an endpoint of problem.yaml`)
+  for (const name of known) {
+    for (const [, field] of name.matchAll(/\{(\w+)\}/g)) if (!record.keep.includes(field)) err(['sample_workload', 'record'], `keep must hold ${field}, which ${name} needs`)
   }
 }
 

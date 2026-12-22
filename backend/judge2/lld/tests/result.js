@@ -39,13 +39,14 @@ function testResult(test, outcome) {
   // Why nothing but the title for a hidden test: the reader's code could otherwise print hidden inputs back (21 7.4)
   if (test.visibility === 'hidden') return { ...out, status: 'fail', verdict, ...limit, summary: test.title }
   // Why no step when f.step is null: the design could not run at all, so no step is to blame (review of PR #171)
-  const where = f.check ? `check ${f.check}` : f.step == null ? 'before the first step' : `step ${f.step + 1}${f.send !== undefined ? `, request ${f.send + 1} sent at once` : ''}`
+  // Why `where` may be given: a failure of the design (L-G14) belongs to no step, and '' then leaves the place out
+  const where = f.where ?? (f.check ? `check ${f.check}` : f.step == null ? 'before the first step' : `step ${f.step + 1}${f.send !== undefined ? `, request ${f.send + 1} sent at once` : ''}`)
   return {
     ...out,
     status: 'fail',
     verdict,
     ...limit,
-    summary: `${test.title}: ${where}${f.schedule ? ` (schedule ${f.schedule})` : ''}: ${f.reason}`,
+    summary: `${test.title}: ${where}${f.schedule ? ` (schedule ${f.schedule})` : ''}${where ? ': ' : ''}${f.reason}`,
     details: {
       step: f.step ?? null,
       ...(f.send !== undefined ? { send: f.send } : {}),

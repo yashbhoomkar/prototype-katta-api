@@ -62,6 +62,9 @@ function latencyTableFrom(data) {
     },
     cache: {
       op_ms: leaf(data, 'cache', 'latency', 'round_trip_typical_ms'),
+      // Why here: the meter's hit-ratio model needs what one node can hold, and this table is how capacity numbers
+      // reach it in the browser, which reads no files
+      node_usable_bytes: Math.round(data.kinds.cache.unit.size.memory_gib.value * 1024 ** 3 * (1 - leaf(data, 'cache', 'limits', 'reserved_memory_percent') / 100)),
       timeout_ms: CACHE_SOCKET_TIMEOUT_MS,
       refused_ms: REFUSED_MS,
     },

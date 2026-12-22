@@ -65,7 +65,7 @@ class CallContext:
     raise are kept by the world.
     """
 
-    __slots__ = ("clock", "rand", "latency_us", "operation", "detail")
+    __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache")
 
     # Why every field starts empty: a part sets only what it knows (latency, operation label, detail).
     def __init__(self, clock, rand):
@@ -74,6 +74,9 @@ class CallContext:
         self.latency_us = 0         # simulated cost of the call in microseconds; the world advances the clock by it
         self.operation = None       # label for the trace hop ("SELECT", "SET"); None keeps the client's label
         self.detail = None          # JSON-able facts for the hop (SQL text, plan); None adds nothing
+        # Why off by default: the extra facts are only for the meter (L10a), and a test's trace must stay as it was.
+        self.meter = False
+        self.cache = None           # under the meter, a caching part's facts: read, hit, fill, ttl_ms, sizes
 
 
 class PartEnv:
@@ -92,6 +95,30 @@ class PartEnv:
         self.latency = latency            # this kind's numbers from capacity.yaml, loaded by the host (ms)
         self.datetime_cls = datetime_cls  # the reader-visible datetime classes, so rows hold the reader's types
         self.date_cls = date_cls
+
+
+def approx_bytes(value):
+    """The rough size of what a call carries, for the meter.
+
+    Why rough: capacity numbers count in kilobytes (a read unit, a write unit, a node's bandwidth), so only the size of
+    the data matters, not an encoding's exact overhead.
+    """
+    if value is None or isinstance(value, bool):
+        return 1
+    if isinstance(value, str):
+        return len(value) if value.isascii() else len(value.encode("utf-8"))
+    if isinstance(value, (bytes, bytearray)):
+        return len(value)
+    if isinstance(value, dict):
+        return sum(approx_bytes(k) + approx_bytes(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return sum(map(approx_bytes, value))
+    # Why: a request or a response object weighs what its body weighs
+    body = getattr(value, "body", None)
+    if body is not None:
+        return approx_bytes(body)
+    # Why 8: a number, a date or an id is a fixed, small field
+    return 8
 
 
 def ms_to_us(ms, what):
@@ -114,6 +141,11 @@ class Part:
     def stats(self):
         """Counters the meter reads (operations, hits, evictions); plain JSON-able numbers."""
         raise NotImplementedError
+
+    def meter_bytes(self, request, reply):
+        """The bytes one call carried, both ways. Why a method: a part whose request is mostly text of its own (SQL)
+        counts only its data, and the world never asks which kind it is."""
+        return approx_bytes(request.args) + approx_bytes(request.kwargs) + approx_bytes(reply)
 
 
 class Failable:
@@ -157,6 +189,22 @@ class Stateful:
 
     def snapshot(self):
         """The part's whole data as plain JSON-able values (for checks and the result screen)."""
+        raise NotImplementedError
+
+    def sizes(self):
+        """{table or collection: how many records}. Why apart from snapshot: the meter asks which tables grow (L-G14)
+        and must not copy every row to count them. Empty for a part whose reads never go through a whole table."""
+        return {}
+
+
+class Purgeable:
+    """A part with stored answers that can be dropped (an edge cache).
+
+    Why not Stateful: what it holds is a copy of answers, not the system's data, so it is in no race's final state;
+    the meter only needs to drop it to see what a miss costs (L10a).
+    """
+
+    def purge(self):
         raise NotImplementedError
 
 
