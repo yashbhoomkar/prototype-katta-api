@@ -141,7 +141,8 @@ const MODELS = Object.freeze({
     nouns: split('reads', 'records'),
   },
   'api-gateway': { ...managed('api-gateway', 'steady_requests_per_s', num('api-gateway', 'added_typical_ms'), num('api-gateway', 'added_p99_ms')), nouns: same('requests') },
-  cdn: { ...managed('cdn', 'requests_per_s', num('cdn', 'edge_hit_ms')), optional: true, nouns: same('requests') },
+  // Why copies: the requests_per_s figure is the quota of one distribution, and the drawing sizes a CDN by how many it has, as the HLD judge reads it
+  cdn: { ...managed('cdn', 'requests_per_s', num('cdn', 'edge_hit_ms')), layout: stateless('copies'), optional: true, nouns: same('requests') },
   waf: { ...managed('waf', 'inspected_requests_per_s', num('waf', 'added_typical_ms')), nouns: same('requests') },
   dns: { ...managed('dns', 'queries_per_s', num('dns', 'uncached_answer_ms')), nouns: same('queries') },
   scheduler: { ...managed('scheduler', 'fires_per_s', num('scheduler', 'fire_delay_ms')), nouns: same('fires') },

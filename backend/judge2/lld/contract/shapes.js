@@ -45,7 +45,9 @@ function producerFor(ep, param, endpoints) {
     .map((other) => ({ ep: other, ex: successExamples(other)[0] }))
     .filter((p) => p.ex)
   return made.find((p) => !pathParams(p.ep).length) ||
-    made.find((p) => p.ep.method !== 'GET' && !pathParams(p.ep).includes(param) && pathParams(p.ep).every((q) => mapOf(mapOf(p.ex.request).path)[q] !== undefined)) || null
+    made.find((p) => p.ep.method !== 'GET' && !pathParams(p.ep).includes(param) && pathParams(p.ep).every((q) => mapOf(mapOf(p.ex.request).path)[q] !== undefined)) ||
+    // Why a PUT on the same path last: PUT /matches/{id}/score is what makes GET /matches/{id}/score answer, though its response names no id
+    made.find((p) => ep.method === 'GET' && p.ep.method === 'PUT' && p.ep.path === ep.path) || null
 }
 
 // The set-up steps and the send of one example's request. `values` overrides path values (a broken parameter).
