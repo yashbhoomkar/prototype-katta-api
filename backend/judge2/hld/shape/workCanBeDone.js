@@ -6,8 +6,7 @@
 // which would make a half-built design look cheaper than it is.
 const { costRowsFor } = require('../load')
 const { OPTIONAL_ROLES } = require('../costs')
-const { hasLaterWork } = require('../load/problemSpec')
-const { servingWithCalls, splitAtQueues, arrowsFrom, READER_ROLES } = require('./graph')
+const { servingWithCalls, splitAtQueues, arrowsFrom, READER_ROLES, splitsAtQueue } = require('./graph')
 
 // Why words for the roles: the reader draws kinds of part, not "roles", so the message names what to add
 const ROLE_WORDS = Object.freeze({
@@ -31,7 +30,7 @@ module.exports = {
     const findings = []
     const byId = new Map(design.parts.map((p) => [p.id, p]))
     // Why the same split as costs/: a database behind a worker does not serve the request, and the other way round
-    const out = hasLaterWork(spec) ? arrowsFrom(design) : null
+    const out = splitsAtQueue(spec, design) ? arrowsFrom(design) : null
     const words = (choices) => choices.map((r) => ROLE_WORDS[r] ?? r).join(' or ')
     const does = (ids) => (ids.length === 1 ? 'does' : 'do')
     for (const ep of spec.endpoints) {

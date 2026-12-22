@@ -1,0 +1,81 @@
+# Correct design B: no cache, a key-value table, a stream and functions that push.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Every read goes to the table. At the peak: servers 1,000 of 4,000 (25 %, the tightest part), table 980 of 9,000
+  reads (690 statuses + 250 histories + 40 changes) and 60 of 3,000 writes, stream 40 of 2,000 records, functions 40
+  of 300.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # Places orders and reads their status and history.
+  - id: customer
+    kind: client
+    name: "Customer app"
+    caller: customer_app
+  # Moves an order to its next status.
+  - id: courier
+    kind: client
+    name: "Courier app"
+    caller: courier_app
+  # The one entry; 3 nodes (10,000 requests a second each), so losing one changes nothing.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 10 servers in zone a; 20 in all do 4,000 requests a second.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 10 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
+  # 10 servers in zone b; 20 in all do 4,000 requests a second.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 10 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
+  # Orders and their steps, written only if the order is still at the step before; 3 partitions do 9,000 reads and
+  # 3,000 writes a second.
+  - id: db
+    kind: key-value-store
+    name: "Orders table"
+    zone: null
+    sizes: { shards: 3 }
+  # Holds each change until a function has pushed it; 2 partitions, so one lost partition leaves one.
+  - id: changes
+    kind: event-stream
+    name: "Changes stream"
+    zone: null
+    sizes: { shards: 2 }
+  # Run when a change arrives, spread over zones by the provider; 30 copies handle 300 changes a second.
+  - id: fn
+    kind: function
+    name: "Push functions"
+    zone: null
+    sizes: { copies: 30 }
+  # The outside service that shows the push on the phone; only what reads the queue calls it.
+  - id: push
+    kind: external-service
+    name: "Push service"
+    zone: null
+# Both apps to the load balancer to the servers; servers to the table and the stream; stream to the functions to
+# the push service.
+arrows:
+  - { from: customer, to: lb }
+  - { from: courier, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: api_a, to: db }
+  - { from: api_a, to: changes }
+  - { from: api_b, to: db }
+  - { from: api_b, to: changes }
+  - { from: changes, to: fn }
+  - { from: fn, to: push }

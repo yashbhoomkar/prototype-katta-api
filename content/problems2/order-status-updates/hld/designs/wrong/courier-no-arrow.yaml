@@ -1,0 +1,117 @@
+# Wrong design: the courier app has no arrow to the system.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: the courier app has no arrow, so no change reaches the system.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G01]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # Places orders and reads their status and history.
+  - id: customer
+    kind: client
+    name: "Customer app"
+    caller: customer_app
+  # The courier app; the flaw: no arrow leaves it.
+  - id: courier
+    kind: client
+    name: "Courier app"
+    caller: courier_app
+  # The one entry; 3 nodes (10,000 requests a second each), so losing one changes nothing.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 7 servers in zone a; 21 in all do 4,200 requests a second.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 7 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
+  # 7 servers in zone b; 21 in all do 4,200 requests a second.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 7 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
+  # 7 servers in zone c; 21 in all do 4,200 requests a second.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 7 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
+  # Keeps the status of orders being watched; a change overwrites it, so it is never old. 2 nodes, so one lost
+  # node leaves one.
+  - id: cache
+    kind: cache
+    name: "Status cache"
+    zone: null
+    sizes: { nodes: 2 }
+  # One primary and 1 read replica with copies in every zone; a write only if the order is still at the step
+  # before.
+  - id: db
+    kind: sql-database
+    name: "Orders database"
+    zone: null
+    sizes: { replicas: 1 }
+  # Holds each change until a worker has pushed it, and hands it out again if the worker dies.
+  - id: changes
+    kind: queue
+    name: "Changes queue"
+    zone: null
+  # 2 worker(s) in zone a; 6 in all handle 600 changes a second, so losing one leaves enough for the 40 at the
+  # peak.
+  - id: w_a
+    kind: worker
+    name: "Push workers (zone a)"
+    zone: zone-a
+    sizes: { copies: 2 }
+  # 2 worker(s) in zone b; 6 in all handle 600 changes a second, so losing one leaves enough for the 40 at the
+  # peak.
+  - id: w_b
+    kind: worker
+    name: "Push workers (zone b)"
+    zone: zone-b
+    sizes: { copies: 2 }
+  # 2 worker(s) in zone c; 6 in all handle 600 changes a second, so losing one leaves enough for the 40 at the
+  # peak.
+  - id: w_c
+    kind: worker
+    name: "Push workers (zone c)"
+    zone: zone-c
+    sizes: { copies: 2 }
+  # The outside service that shows the push on the phone; only what reads the queue calls it.
+  - id: push
+    kind: external-service
+    name: "Push service"
+    zone: null
+# Design A with its one flaw.
+arrows:
+  - { from: customer, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: db }
+  - { from: api_a, to: changes }
+  - { from: api_a, to: cache }
+  - { from: api_b, to: db }
+  - { from: api_b, to: changes }
+  - { from: api_b, to: cache }
+  - { from: api_c, to: db }
+  - { from: api_c, to: changes }
+  - { from: api_c, to: cache }
+  - { from: changes, to: w_a }
+  - { from: changes, to: w_b }
+  - { from: changes, to: w_c }
+  - { from: w_a, to: push }
+  - { from: w_b, to: push }
+  - { from: w_c, to: push }

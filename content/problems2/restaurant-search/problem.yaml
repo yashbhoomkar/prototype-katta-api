@@ -1,0 +1,209 @@
+# Restaurant search, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it (decision of 2026-12-20: the reader sees what a
+# request must do, the HLD judge keeps its own counts in hld/hld.yaml).
+# Source: the old statement content/problems/restaurant-search.json (story, endpoints, errors and figures are kept from it).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: restaurant-search
+title: Design a restaurant search
+# Why medium: the level of the problem it replaces.
+difficulty: medium
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  A customer types "pad thai" into **Uber Eats** and sees the open restaurants that deliver to their address. Restaurants
+  list themselves with a name, the area they deliver to, a delivery time and a menu; they open and close during the day and
+  change their menus all the time. (The numbers and the design here are our own estimates, not Uber's.)
+
+  There are 500 thousand restaurants and about 5 crore dishes. At dinner time almost every request is a search.
+
+  Design the service behind it:
+  - **Customers** search for a dish in their area.
+  - **Restaurants** list themselves, and open and close.
+
+# Why ids: the reader draws each caller on the canvas (HLD test H-G01) and endpoints name them; saved canvases use them.
+callers:
+  - id: customer_app
+    name: Customer app
+    description: Searches for dishes in the customer's area.
+  - id: restaurant_app
+    name: Restaurant app
+    description: Lists a restaurant and opens or closes it.
+
+# Why all three in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is nearly all the traffic.
+  - title: Search
+    method: GET
+    path: /restaurants/search
+    called_by: [customer_app]
+    # Why 0.975: the old statement's 3,900 searches out of 4,000 requests a second.
+    traffic_share: 0.975
+    target: { p99_ms: 300 }
+    request:
+      query:
+        query: { type: string, description: The words typed. Capitals and extra spaces do not matter }
+        area: { type: string, description: "The customer's area, which stands for the address, compared exactly as sent" }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          query: { type: string, description: "The words as searched: lower case, single spaces" }
+          area: { type: string, description: The area }
+          results:
+            type: list
+            description: The matching restaurants, best first
+            items:
+              type: object
+              fields:
+                restaurant_id: { type: string }
+                name: { type: string }
+                eta_minutes: { type: integer }
+    errors:
+      - { status: 400, code: empty_query, when: the query has nothing but spaces or nothing at all }
+    examples:
+      - name: a dish search
+        request: { query: { query: pad thai, area: a1 } }
+        response: { status: 200, body: { query: pad thai, area: a1, results: [ { restaurant_id: r7, name: Thai Corner, eta_minutes: 25 } ] } }
+      - name: only spaces
+        request: { query: { query: "   ", area: a1 } }
+        response: { status: 400, body: { error: empty_query } }
+    safe_to_retry: true
+    rules:
+      - "A restaurant matches when it is open, delivers to the area and has a dish that is the words, or has the words as one of its words (thai and pad find pad thai, th does not)."
+      - "A whole dish comes before a word of a dish, then the soonest delivery, then the name, then the id. A restaurant is shown once."
+      - A search that finds nothing answers an empty list, and the answer may be up to a minute behind the listings.
+    # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
+    work_per_request:
+      - Find the open restaurants in the area with a matching dish, and rank them.
+
+  - title: List a restaurant
+    method: PUT
+    path: /restaurants/{restaurant_id}
+    called_by: [restaurant_app]
+    # Why 0.02: the old statement's 80 listing updates a second.
+    traffic_share: 0.02
+    target: { p99_ms: 2000 }
+    request:
+      path_params:
+        restaurant_id: { type: string, description: The restaurant }
+      body:
+        type: object
+        fields:
+          name: { type: string, description: The name shown in the results }
+          area: { type: string, description: The one area the restaurant delivers to }
+          eta_minutes: { type: integer, description: "The delivery time in minutes, 1 or more" }
+          dishes: { type: list, items: { type: string }, description: The names of the dishes on the menu }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          restaurant_id: { type: string }
+          dishes: { type: integer, description: How many different dishes the menu has }
+          is_open: { type: boolean }
+    errors:
+      - { status: 400, code: empty_menu, when: there is no dish that is not blank; nothing is changed }
+      - { status: 400, code: invalid_eta, when: eta_minutes is below 1; nothing is changed }
+    examples:
+      - name: a listing
+        request: { path: { restaurant_id: r7 }, body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: [Pad Thai, pad  thai, Green Curry] } }
+        response: { status: 200, body: { restaurant_id: r7, dishes: 2, is_open: true } }
+    # Why true: listing again replaces everything, so sending it twice gives the same result.
+    safe_to_retry: true
+    rules:
+      - Listing again replaces everything the restaurant had listed; a closed restaurant stays closed.
+      - A restaurant listed for the first time is open. A dish sent twice is one dish. A listing with both mistakes may answer either code.
+    work_per_request:
+      - Keep the listing.
+      - Afterwards, make the search show it.
+
+  - title: Open or close a restaurant
+    method: PUT
+    path: /restaurants/{restaurant_id}/open
+    called_by: [restaurant_app]
+    # Why 0.005: the old statement's 20 a second.
+    traffic_share: 0.005
+    target: { p99_ms: 1000 }
+    request:
+      path_params:
+        restaurant_id: { type: string, description: The restaurant }
+      body:
+        type: object
+        fields:
+          is_open: { type: boolean, description: "true to open, false to close" }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          restaurant_id: { type: string }
+          dishes: { type: integer }
+          is_open: { type: boolean }
+    errors:
+      - { status: 404, code: unknown_restaurant, when: the restaurant was never listed }
+    examples:
+      - name: closing for the night
+        request: { path: { restaurant_id: r7 }, body: { is_open: false } }
+        response: { status: 200, body: { restaurant_id: r7, dishes: 2, is_open: false } }
+    safe_to_retry: true
+    rules:
+      - Closing a closed restaurant, or opening an open one, is not an error.
+    work_per_request:
+      - Keep whether the restaurant is open.
+      - Afterwards, make the search show it.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom).
+traffic:
+  # Why 4,000: the old statement's peak at dinner time.
+  peak_rps: 4000
+  note: At dinner time, about 3,900 searches, 80 listing updates and 20 opens or closes a second.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: restaurant
+      # Why 5,000: a name, an area, a delivery time and about 100 dish names. Claude's choice, owner to confirm.
+      record_bytes: 5000
+      # Why 5 lakh: the old statement; 100 new a day is Claude's choice, owner to confirm.
+      initial_records: 500000
+      growth_per_day: 100
+      note: One listing with its menu.
+
+# Why: the hot-key and cache tests need to know how much searches repeat.
+key_skew:
+  # Claude's choice, owner to confirm: the popular word and area pairs, about 20 thousand (4 % of 5 lakh), take 90 % of searches.
+  top_fraction: 0.04
+  top_share: 0.9
+  note: People in one area search for the same popular dishes.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+  # Why 60: the rule below that a change is searchable within a minute.
+  queue_drain_within_s: 60
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+caps:
+  # Why 40: rush hour is 10,000 requests a second, 50 servers, which three parts carry.
+  copies: 40
+  # Why 20: a search engine answers more searches only by adding replicas, about 100 a second each (capacity.yaml).
+  replicas: 20
+  nodes: 16
+  shards: 16
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A menu change, an opening or closing and a move to another area are searchable within a minute.
+  - A listing that was accepted is never lost, even if a whole zone is lost.
+  - A search is still answered when a kept copy does not answer.
+  - The design keeps working when any one part fails and when a whole zone is lost.

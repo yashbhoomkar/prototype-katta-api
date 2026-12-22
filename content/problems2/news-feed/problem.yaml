@@ -1,0 +1,171 @@
+# The news feed, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it (decision of 2026-12-20).
+# Source: the old statement content/problems/news-feed.json (story, requirements and figures are kept from it).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why 1: the first version of this problem here; a judge records which description it judged against.
+version: 1
+slug: news-feed
+title: Design a news feed (read path)
+# Why medium: the old statement's level.
+difficulty: medium
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  **Uber Eats** has a community app that shows each user a home feed of posts from the restaurants and friends they
+  follow. A feed is kept ready for each user, about **4 KB** (the newest 20 posts), and it changes when someone they
+  follow posts. (The numbers and the design here are our own estimates, not Uber's.)
+
+  Design the **feed read** and the **post write**. Opening the app reads one feed; a post goes into the feed it belongs
+  to. One thing this problem leaves out is **fan-out**: here one post is one write to one user's feed.
+
+# Why these ids: saved canvases already carry them (content/judges/news-feed.json clients).
+callers:
+  - id: reader_app
+    name: Community app, reading
+    description: Opens a user's home feed.
+  - id: poster_app
+    name: Community app, posting
+    description: Publishes a post into a user's feed.
+
+# Why both endpoints in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is about 91 % of the traffic, so it decides most of the design.
+  - title: Open the feed
+    method: GET
+    path: /feeds/{user_id}
+    called_by: [reader_app]
+    # Why 0.909091: 8,000 of the 8,800 requests a second at the peak (10 opens to 1 post), the old statement's figures.
+    traffic_share: 0.909091
+    # Why 120 ms: the old statement's figure for an open, even at the peak.
+    target: { p99_ms: 120 }
+    request:
+      path_params:
+        # Why no limits: the old statement gives none for a user id.
+        user_id: { type: string, description: The user whose feed to read }
+    response:
+      # Why 200: a feed always exists, if only as an empty list.
+      status: 200
+      body:
+        type: object
+        fields:
+          user_id: { type: string, description: The user that was asked for }
+          # Why at most 20: the feed keeps only the newest 20 posts.
+          posts:
+            type: list
+            max_items: 20
+            description: "The newest 20 posts, newest first"
+            items:
+              type: object
+              fields:
+                id: { type: string, description: The id of the post }
+                text: { type: string, description: The text of the post }
+    # Why none: the old statement names no error; a user with no posts is a success with an empty list.
+    errors: []
+    examples:
+      - name: a feed with one post
+        request: { path: { user_id: user-1001 } }
+        response: { status: 200, body: { user_id: user-1001, posts: [{ id: p1, text: "Udupi Corner has masala dosa back on the menu" }] } }
+      # Why an example: the empty feed is a success, not an error, and readers often get that wrong.
+      - name: a user nobody has posted to
+        request: { path: { user_id: user-1003 } }
+        response: { status: 200, body: { user_id: user-1003, posts: [] } }
+    # Why true: opening changes nothing.
+    safe_to_retry: true
+    rules:
+      - A user nobody has posted to has an empty feed, not an error.
+      - A post that was accepted shows in the feed within 30 seconds.
+    # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
+    work_per_request:
+      - Find the user's feed and send it back.
+
+  - title: Publish a post
+    method: POST
+    path: /feeds/{user_id}/posts
+    called_by: [poster_app]
+    # Why 0.090909: 800 of the 8,800 requests a second at the peak.
+    traffic_share: 0.090909
+    # Why 200 ms: the old statement's figure for a post.
+    target: { p99_ms: 200 }
+    request:
+      path_params:
+        user_id: { type: string, description: The user whose feed gets the post }
+      body:
+        type: object
+        fields:
+          text: { type: string, description: The text of the post }
+    response:
+      # Why 200: every success is status 200, as in the other problems.
+      status: 200
+      body:
+        type: object
+        fields:
+          id: { type: string, description: The id of the new post }
+    # Why none: the old statement names no error for a post.
+    errors: []
+    examples:
+      - name: a post
+        request: { path: { user_id: user-1001 }, body: { text: "Chai Point opens a new counter near the metro" } }
+        response: { status: 200, body: { id: p3 } }
+    # Why false: a retried post is a second post by design; the old statement makes no retry promise.
+    safe_to_retry: false
+    rules:
+      - A feed keeps only the newest 20 posts, so the oldest fall off the end.
+      - A post that was accepted is never lost, not when a machine or a zone is lost and not when a copy kept for speed is emptied.
+    work_per_request:
+      - Put the post into the user's feed, which is about 4 KB.
+      - Keep it so that it survives the loss of any one machine or zone.
+      - Make sure the next opens show it within 30 seconds.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Why 8,800: the old statement's peak, 8,000 opens and 800 posts a second.
+  peak_rps: 8800
+  note: About 8,000 feed opens and 800 posts a second.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: feed
+      # Why 4,096: a feed is about 4 KB (the old statement).
+      record_bytes: 4096
+      # Why 50 lakh: the old statement's users with a feed, about 20 GB in all.
+      initial_records: 5000000
+      # Claude's choice, owner to confirm: 5,000 new users a day; the old statement gave no growth.
+      growth_per_day: 5000
+      note: The newest 20 posts of one user. A feed stays about the same size.
+
+# Why: the hot-key tests need to know how uneven the reads are.
+key_skew:
+  # Why the whole set: the old statement says opens are spread over all 50 lakh feeds with little skew, so there is no
+  # small hot part; all of them are in use. Claude's choice, owner to confirm.
+  top_fraction: 1
+  top_share: 1
+  note: Opens are spread over all the feeds.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm. Rush hour is 26,400 requests a second and one server does 200, so 132 servers
+# are the least; the correct drawings use at most 64 in one part.
+caps:
+  copies: 64
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 16
+  # Why 24: a key-value table needs 16 partitions to take the posts when it is 5 x slower, so 24 leaves room.
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A feed may be at most 30 seconds old.
+  - A post that was accepted must not be lost. A feed that lives only in a cache is not kept.
+  - The design must keep working when any one part fails.

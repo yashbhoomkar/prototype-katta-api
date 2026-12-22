@@ -1,0 +1,26 @@
+# The notification sender's problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why visible: both are requirements the reader can read in problem.yaml.
+
+# Why a rule: an accepted send must never be lost, which is a property of the drawing's paths, not of its traffic.
+- id: H-S-ns-01
+  title: An accepted send is not lost
+  why: The rules say every accepted send is delivered and none is lost; it must wait in a queue or stream that hands it out again when a worker dies.
+  kind: durable_async
+  rule: { name: durable_async, endpoint: "POST /notifications" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  # Why two witnesses: one sends the push inside the request, one uses a topic that never hands a message out twice.
+  catches: [wrong/push-inside-request, wrong/topic-no-redelivery]
+
+# Why a burst: the statement's own spike.
+- id: H-S-ns-02
+  title: A match starts
+  why: The story says 12,000 sends a second for a minute; every send is accepted and all are out within 3 minutes, so the backlog is gone 120 seconds after the spike.
+  kind: burst
+  # Why 12.012: the peak has 999 sends a second, and 999 x 12.012 is 12,000.
+  load: { endpoint: "POST /notifications", multiplier: 12.012, start_s: 10, duration_s: 60 }
+  # Why no errors: a send that is refused is a user who never hears about the match.
+  expect: { max_error_rate: 0, queue_drain_within_s: 120 }
+  on_fail: design_error
+  # Why these: too small a queue kind, stream, server fleet, worker fleet and record store.
+  catches: [wrong/plain-queue, wrong/too-few-partitions, wrong/too-few-servers-for-spike, wrong/too-few-workers, wrong/sql-primary-writes]

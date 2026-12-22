@@ -1,0 +1,111 @@
+# Wrong design: every search goes to the search engine.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: there is no cache, so 3,900 searches a second reach an index that
+  does 1,600.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G06]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # Searches for restaurants.
+  - id: customer
+    kind: client
+    name: "Customer app"
+    caller: customer_app
+  # Lists a restaurant and opens or closes it.
+  - id: restaurant
+    kind: client
+    name: "Restaurant app"
+    caller: restaurant_app
+  # The one entry; 3 nodes (10,000 requests a second each), so rush hour (10,000) still fits with one lost.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 26 servers in zone a; 78 in all do 15,600 requests a second.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # 26 servers in zone b; 78 in all do 15,600 requests a second.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # 26 servers in zone c; 78 in all do 15,600 requests a second.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # The search copy of the open restaurants and their dishes, with copies in every zone: 1 partition and 15
+  # replicas, 16 units of about 100 searches a second each.
+  - id: index
+    kind: search-engine
+    name: "Restaurant index"
+    zone: null
+    sizes: { shards: 1, replicas: 15 }
+  # One primary and 1 read replica with copies in every zone; the record of every listing.
+  - id: db
+    kind: sql-database
+    name: "Listings database"
+    zone: null
+    sizes: { replicas: 1 }
+  # Holds each change until a worker has put it in the index; 2 partitions, so one lost partition leaves one.
+  - id: changes
+    kind: event-stream
+    name: "Changes stream"
+    zone: null
+    sizes: { shards: 2 }
+  # 2 workers in zone a; 6 in all handle 600 changes a second, against 100 at the peak.
+  - id: w_a
+    kind: worker
+    name: "Index workers (zone a)"
+    zone: zone-a
+    sizes: { copies: 2 }
+  # 2 workers in zone b; 6 in all handle 600 changes a second, against 100 at the peak.
+  - id: w_b
+    kind: worker
+    name: "Index workers (zone b)"
+    zone: zone-b
+    sizes: { copies: 2 }
+  # 2 workers in zone c; 6 in all handle 600 changes a second, against 100 at the peak.
+  - id: w_c
+    kind: worker
+    name: "Index workers (zone c)"
+    zone: zone-c
+    sizes: { copies: 2 }
+# Design A with its one flaw.
+arrows:
+  - { from: customer, to: lb }
+  - { from: restaurant, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: index }
+  - { from: api_a, to: db }
+  - { from: api_a, to: changes }
+  - { from: api_b, to: index }
+  - { from: api_b, to: db }
+  - { from: api_b, to: changes }
+  - { from: api_c, to: index }
+  - { from: api_c, to: db }
+  - { from: api_c, to: changes }
+  - { from: changes, to: w_a }
+  - { from: changes, to: w_b }
+  - { from: changes, to: w_c }
+  - { from: w_a, to: index }
+  - { from: w_b, to: index }
+  - { from: w_c, to: index }

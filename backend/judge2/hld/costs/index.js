@@ -11,8 +11,8 @@
 // unitsFor). Demand on a part = the endpoint's rate x `work`, summed over endpoints (22 section 4). `work` equals `count` wherever
 // no item size applies. It is worked out here, once per drawing, so no engine step repeats it.
 const { deepFreeze } = require('../load/freeze')
-const { hiddenValue, costRowsFor, hasLaterWork, HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
-const { splitAtQueues, arrowsFrom, READER_ROLES } = require('../shape/graph')
+const { hiddenValue, costRowsFor, HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
+const { splitAtQueues, splitsAtQueue, arrowsFrom, READER_ROLES } = require('../shape/graph')
 const { unitsFor } = require('../engine/ops')
 
 // Why optional: a cache or a CDN is an improvement, not a need. A drawing without one is still a complete answer, so a row
@@ -130,7 +130,7 @@ function costsForEndpoint(spec, ep, path, idx) {
   const servingNodes = path.serving
   const cdnParts = path.nodes.filter((n) => byId.get(n.part).role === 'cdn').map((n) => n.part)
   // Why two views per serving part: `now` is what the request reaches, `later` what happens behind a queue's reader. Only a
-  // problem with later work makes the split (hasLaterWork), so every other problem counts as before.
+  // problem with later work or a drawing with a queue makes the split (splitsAtQueue); every other counts all it reaches.
   const reach = new Map(
     servingNodes.map((s) => {
       const calls = s.calls.map((c) => c.part)
@@ -226,8 +226,8 @@ function costsForEndpoint(spec, ep, path, idx) {
 // Why: DeclaredCosts for every endpoint, in the problem's order. `paths` is the output of route/computePaths for the same spec
 // and design. Pure: the same inputs always give a deep-equal result.
 function computeCosts(spec, design, paths) {
-  // Why `out` only for a problem with later work: it is what turns the split at the queues on
-  const idx = { byId: new Map(design.parts.map((p) => [p.id, p])), design, out: hasLaterWork(spec) ? arrowsFrom(design) : null }
+  // Why `out` only when there is a queue to split at: it is what turns the split at the queues on
+  const idx = { byId: new Map(design.parts.map((p) => [p.id, p])), design, out: splitsAtQueue(spec, design) ? arrowsFrom(design) : null }
   const pathByKey = new Map(paths.map((p) => [p.endpoint, p]))
   return deepFreeze(spec.endpoints.map((ep) => costsForEndpoint(spec, ep, pathByKey.get(ep.key), idx)))
 }

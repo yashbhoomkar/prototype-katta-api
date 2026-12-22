@@ -1,0 +1,87 @@
+# Wrong design: the index is written inside the request.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: there is no stream and no worker; a failed index write leaves the
+  change out of the search for good.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G03, H-S-rs-02, H-S-rs-03]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # Searches for restaurants.
+  - id: customer
+    kind: client
+    name: "Customer app"
+    caller: customer_app
+  # Lists a restaurant and opens or closes it.
+  - id: restaurant
+    kind: client
+    name: "Restaurant app"
+    caller: restaurant_app
+  # The one entry; 3 nodes (10,000 requests a second each), so rush hour (10,000) still fits with one lost.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # The flaw: these servers write the database and then the index inside the request.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # The flaw: these servers write the database and then the index inside the request.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # The flaw: these servers write the database and then the index inside the request.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # Keeps the answer for popular words in an area for up to a minute; 2 nodes, so one lost node leaves one.
+  - id: cache
+    kind: cache
+    name: "Search cache"
+    zone: null
+    sizes: { nodes: 2 }
+  # The search copy of the open restaurants and their dishes, with copies in every zone: 1 partition and 15
+  # replicas, 16 units of about 100 searches a second each. Here the servers write it directly: the flaw.
+  - id: index
+    kind: search-engine
+    name: "Restaurant index"
+    zone: null
+    sizes: { shards: 1, replicas: 15 }
+  # One primary and 1 read replica with copies in every zone; the record of every listing.
+  - id: db
+    kind: sql-database
+    name: "Listings database"
+    zone: null
+    sizes: { replicas: 1 }
+# Design A with its one flaw.
+arrows:
+  - { from: customer, to: lb }
+  - { from: restaurant, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: index }
+  - { from: api_a, to: db }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: index }
+  - { from: api_b, to: db }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: index }
+  - { from: api_c, to: db }

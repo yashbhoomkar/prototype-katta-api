@@ -1,0 +1,104 @@
+# Correct design C: opens and posts on their own servers, a wide-column table.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Separate server groups for opens and posts, each in three zones, a cache and a wide-column table partitioned by
+  user.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller reader_app.
+  - id: reader
+    kind: client
+    name: "Community app, reading"
+    caller: reader_app
+  # The caller poster_app.
+  - id: poster
+    kind: client
+    name: "Community app, posting"
+    caller: poster_app
+  # The one entry; 4 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 4 }
+  # 156 servers for opens: 8,000 a second is 26 % busy, 77 % at rush hour.
+  - id: read_a
+    kind: server
+    name: "Feed servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 52 }
+    serves: ["GET /feeds/{user_id}"]
+  # 156 servers for opens: 8,000 a second is 26 % busy, 77 % at rush hour.
+  - id: read_b
+    kind: server
+    name: "Feed servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 52 }
+    serves: ["GET /feeds/{user_id}"]
+  # 156 servers for opens: 8,000 a second is 26 % busy, 77 % at rush hour.
+  - id: read_c
+    kind: server
+    name: "Feed servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 52 }
+    serves: ["GET /feeds/{user_id}"]
+  # 24 servers for posts: 800 a second is 17 % busy, 50 % at rush hour.
+  - id: post_a
+    kind: server
+    name: "Post servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 8 }
+    serves: ["POST /feeds/{user_id}/posts"]
+  # 24 servers for posts: 800 a second is 17 % busy, 50 % at rush hour.
+  - id: post_b
+    kind: server
+    name: "Post servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 8 }
+    serves: ["POST /feeds/{user_id}/posts"]
+  # 24 servers for posts: 800 a second is 17 % busy, 50 % at rush hour.
+  - id: post_c
+    kind: server
+    name: "Post servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 8 }
+    serves: ["POST /feeds/{user_id}/posts"]
+  # Six nodes are 27 GB usable, so all 20 GB of feeds fit, even with one node lost.
+  - id: cache
+    kind: cache
+    name: "Feed cache"
+    zone: null
+    sizes: { nodes: 6 }
+  # Partitioned by user; 20 shards take 20,000 write units a second against 3,200.
+  - id: feeds
+    kind: wide-column-database
+    name: "Feeds table"
+    zone: null
+    sizes: { shards: 20 }
+# Both groups reach the cache and the table.
+arrows:
+  - { from: reader, to: lb }
+  - { from: poster, to: lb }
+  - { from: lb, to: read_a }
+  - { from: lb, to: read_b }
+  - { from: lb, to: read_c }
+  - { from: lb, to: post_a }
+  - { from: lb, to: post_b }
+  - { from: lb, to: post_c }
+  - { from: read_a, to: cache }
+  - { from: read_a, to: feeds }
+  - { from: read_b, to: cache }
+  - { from: read_b, to: feeds }
+  - { from: read_c, to: cache }
+  - { from: read_c, to: feeds }
+  - { from: post_a, to: cache }
+  - { from: post_a, to: feeds }
+  - { from: post_b, to: cache }
+  - { from: post_b, to: feeds }
+  - { from: post_c, to: cache }
+  - { from: post_c, to: feeds }

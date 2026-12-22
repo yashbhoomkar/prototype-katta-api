@@ -1,0 +1,76 @@
+# Wrong design: one SQL primary for all users.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design B except for the one flaw: replicas add reads, not writes, and the posts overload the
+  primary.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G08, H-G15]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller reader_app.
+  - id: reader
+    kind: client
+    name: "Community app, reading"
+    caller: reader_app
+  # The caller poster_app.
+  - id: poster
+    kind: client
+    name: "Community app, posting"
+    caller: poster_app
+  # The one entry; 4 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 4 }
+  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 56 }
+    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
+  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 56 }
+    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
+  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 56 }
+    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
+  # Six nodes are 27 GB usable, so all 20 GB of feeds fit, even with one node lost.
+  - id: cache
+    kind: cache
+    name: "Feed cache"
+    zone: null
+    sizes: { nodes: 6 }
+  # One primary takes all 800 writes a second: 2,400 at rush hour against 1,000.
+  - id: db1
+    kind: sql-database
+    name: "Feeds SQL"
+    zone: null
+    sizes: { replicas: 2 }
+# The arrows of the drawing it copies, with the one change.
+arrows:
+  - { from: reader, to: lb }
+  - { from: poster, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: db1 }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: db1 }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: db1 }

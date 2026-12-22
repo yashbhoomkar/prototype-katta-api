@@ -1,0 +1,128 @@
+# Correct design C: search and listing on separate server fleets, a document database and functions that index.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Search servers only read; listing servers keep the change and put it on the stream, and functions index it. At the
+  peak: search servers 3,900 of 15,600 (25 %), listing servers 100 of 1,200, search engine 390 of 1,600 (24 %),
+  functions 100 of 400 (25 %, the tightest part), documents 100 of 800 writes (13 %).
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # Searches for restaurants.
+  - id: customer
+    kind: client
+    name: "Customer app"
+    caller: customer_app
+  # Lists a restaurant and opens or closes it.
+  - id: restaurant
+    kind: client
+    name: "Restaurant app"
+    caller: restaurant_app
+  # The one entry; 3 nodes (10,000 requests a second each), so rush hour (10,000) still fits with one lost.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 26 servers in zone a; 78 in all do 15,600 requests a second.
+  - id: search_a
+    kind: server
+    name: "Search servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search"]
+  # 26 servers in zone b; 78 in all do 15,600 requests a second.
+  - id: search_b
+    kind: server
+    name: "Search servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search"]
+  # 26 servers in zone c; 78 in all do 15,600 requests a second.
+  - id: search_c
+    kind: server
+    name: "Search servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 26 }
+    serves: ["GET /restaurants/search"]
+  # 2 servers in zone a; 6 in all do 1,200 requests a second.
+  - id: listing_a
+    kind: server
+    name: "Listing servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 2 }
+    serves: ["PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # 2 servers in zone b; 6 in all do 1,200 requests a second.
+  - id: listing_b
+    kind: server
+    name: "Listing servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 2 }
+    serves: ["PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # 2 servers in zone c; 6 in all do 1,200 requests a second.
+  - id: listing_c
+    kind: server
+    name: "Listing servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 2 }
+    serves: ["PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
+  # Keeps the answer for popular words in an area for up to a minute; 2 nodes, so one lost node leaves one.
+  - id: cache
+    kind: cache
+    name: "Search cache"
+    zone: null
+    sizes: { nodes: 2 }
+  # The search copy of the open restaurants and their dishes, with copies in every zone: 1 partition and 15
+  # replicas, 16 units of about 100 searches a second each.
+  - id: index
+    kind: search-engine
+    name: "Restaurant index"
+    zone: null
+    sizes: { shards: 1, replicas: 15 }
+  # The record of every listing, one document each; one primary and 1 replica with copies in every zone.
+  - id: db
+    kind: document-database
+    name: "Listings documents"
+    zone: null
+    sizes: { replicas: 1 }
+  # Holds each change until a worker has put it in the index; 2 partitions, so one lost partition leaves one.
+  - id: changes
+    kind: event-stream
+    name: "Changes stream"
+    zone: null
+    sizes: { shards: 2 }
+  # Run when a change arrives, spread over zones by the provider; 40 copies handle 400 changes a second.
+  - id: fn
+    kind: function
+    name: "Index functions"
+    zone: null
+    sizes: { copies: 40 }
+# Customer app to the search servers, restaurant app to the listing servers; search side to cache and index;
+# listing side to database and stream, then functions to the index.
+arrows:
+  - { from: customer, to: lb }
+  - { from: restaurant, to: lb }
+  - { from: lb, to: search_a }
+  - { from: lb, to: search_b }
+  - { from: lb, to: search_c }
+  - { from: lb, to: listing_a }
+  - { from: lb, to: listing_b }
+  - { from: lb, to: listing_c }
+  - { from: search_a, to: cache }
+  - { from: search_a, to: index }
+  - { from: search_b, to: cache }
+  - { from: search_b, to: index }
+  - { from: search_c, to: cache }
+  - { from: search_c, to: index }
+  - { from: listing_a, to: db }
+  - { from: listing_a, to: changes }
+  - { from: listing_b, to: db }
+  - { from: listing_b, to: changes }
+  - { from: listing_c, to: db }
+  - { from: listing_c, to: changes }
+  - { from: changes, to: fn }
+  - { from: fn, to: index }

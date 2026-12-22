@@ -1,0 +1,135 @@
+# Wrong design: no CDN, a small cache instead.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: all 60,000 views reach the servers, and a small cache sends
+  them on to the store.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G06, H-G08, H-G09, H-S-is-03]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller customer_app.
+  - id: customer
+    kind: client
+    name: "Customer's app"
+    caller: customer_app
+  # The caller restaurant_app.
+  - id: restaurant
+    kind: client
+    name: "Restaurant's app"
+    caller: restaurant_app
+  # The one entry; 16 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 16 }
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api0
+    kind: server
+    name: "API servers 0"
+    zone: zone-a
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api1
+    kind: server
+    name: "API servers 1"
+    zone: zone-b
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api2
+    kind: server
+    name: "API servers 2"
+    zone: zone-c
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api3
+    kind: server
+    name: "API servers 3"
+    zone: zone-a
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api4
+    kind: server
+    name: "API servers 4"
+    zone: zone-b
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api5
+    kind: server
+    name: "API servers 5"
+    zone: zone-c
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api6
+    kind: server
+    name: "API servers 6"
+    zone: zone-a
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api7
+    kind: server
+    name: "API servers 7"
+    zone: zone-b
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 360 servers in all do 72,000 a second, and every view reaches them.
+  - id: api8
+    kind: server
+    name: "API servers 8"
+    zone: zone-c
+    sizes: { copies: 40 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # Two nodes hold 9 GB of the 200 GB of hot photos: no replacement for an edge.
+  - id: cache
+    kind: cache
+    name: "Photo cache"
+    zone: null
+    sizes: { nodes: 2 }
+  # The one store: 600 misses a second of 5,000 and 200 uploads of 1,000, so rush hour is 60 % and 5 x slower is just full.
+  - id: photos
+    kind: object-storage
+    name: "Photos bucket"
+    zone: null
+# The arrows of the drawing it copies, with the one change.
+arrows:
+  - { from: customer, to: lb }
+  - { from: restaurant, to: lb }
+  - { from: lb, to: api0 }
+  - { from: lb, to: api1 }
+  - { from: lb, to: api2 }
+  - { from: lb, to: api3 }
+  - { from: lb, to: api4 }
+  - { from: lb, to: api5 }
+  - { from: lb, to: api6 }
+  - { from: lb, to: api7 }
+  - { from: lb, to: api8 }
+  - { from: api0, to: cache }
+  - { from: api0, to: photos }
+  - { from: api1, to: cache }
+  - { from: api1, to: photos }
+  - { from: api2, to: cache }
+  - { from: api2, to: photos }
+  - { from: api3, to: cache }
+  - { from: api3, to: photos }
+  - { from: api4, to: cache }
+  - { from: api4, to: photos }
+  - { from: api5, to: cache }
+  - { from: api5, to: photos }
+  - { from: api6, to: cache }
+  - { from: api6, to: photos }
+  - { from: api7, to: cache }
+  - { from: api7, to: photos }
+  - { from: api8, to: cache }
+  - { from: api8, to: photos }

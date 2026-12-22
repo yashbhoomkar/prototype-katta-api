@@ -1,0 +1,12 @@
+# The live score's problem-specific test that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: "no score update is ever lost" is a requirement written in problem.yaml.
+
+- id: H-S-ls-01
+  title: A score update survives the loss of a zone
+  why: The update rule says no update is ever lost; it must reach a store with a copy in another zone, not only a cache.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /matches/{match_id}/score" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  # Why two witnesses: one keeps scores only in a cache, the other keeps the database in one zone.
+  catches: [wrong/no-durable-store, wrong/db-single-zone]

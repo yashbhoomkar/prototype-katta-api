@@ -1,0 +1,42 @@
+# The HLD judge's own file for the live score (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against.
+problem_version: 1
+
+costs:
+  # Why these rows: "find the score of the match and send it back" (problem.yaml).
+  "GET /matches/{match_id}/score":
+    # Why 1: every read that reaches an origin server is handled once.
+    - { role: server, op: handle, count: 1 }
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss reads the database.
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, note: the score on a cache miss }
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep it for a short time }
+    # Why: a CDN in front answers nearly all reads with a copy a few seconds old.
+    - { role: cdn, op: get, count: 1, note: the reads a CDN answers without reaching the origin }
+  "PUT /matches/{match_id}/score":
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write and no cache row: "replace the score"; short lifetimes keep copies within 5 seconds on their own.
+    - { role: db, op: write, count: 1, note: replace the score }
+
+# Why hidden: the reader sees only the age limit; how much each copy answers follows from it.
+hidden:
+  # Why 0.99: the 5 seconds are shared, say 3 at the edge and 2 behind it. About 10 scores kept 3 seconds in even 1,000
+  # edge locations are about 3,300 fetches a second of 5 lakh reads, under 1 %. Rounded to 99 %.
+  cdn_hit_ratio:
+    value: 0.99
+    unit: share of reads
+    why: A few keys kept a few seconds are answered at the edge almost every time. Claude's choice, owner to confirm.
+  # Why 0.99: with 10 scores kept 2 seconds, the database is asked about 5 times a second however many reads arrive;
+  # 99 % leaves room for copies that run out together. A handful of scores fits any cache, so there is no hot set.
+  cache_hit_ratio:
+    value: 0.99
+    unit: share of the reads that pass the CDN
+    why: The same few scores are asked again and again within their 2 seconds. Claude's choice, owner to confirm.
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 has no queue to check.
