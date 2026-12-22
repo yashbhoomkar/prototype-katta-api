@@ -70,29 +70,46 @@ function demandAt(design, costs, endpoints) {
 
 // The extra load one much-read key puts on the unit that holds it, and on the row it changes (row 79).
 function addHotKey(design, state, pools, endpoints, share) {
+  // Why summed before anything is set: one request can send a part several kinds of call, and several endpoints read
+  // the same key; each of them loads the same unit and the same row
+  const hotPools = new Map()
+  const hotRows = new Map()
   for (const e of endpoints.filter((x) => x.read)) {
     // Why the hit path: a much-read key is in the cache, so it loads what a hit loads
     for (const row of e.hitCalls) {
       const part = design.parts.get(row.part)
       if (!part) continue
       const kind = part.model.pool(row.operation)
-      const pool = pools.get(poolKey(row.part, kind))
       const hot = share * e.rps * row.count
-      const partState = state.parts.get(row.part)
-      if (part.model.keyRate) {
-        pool.hot = { demand: hot, capacity: part.model.keyRate[kind] / partState.slow }
-      } else if (part.groups > 1) {
-        // Why the first group: one key lives in one shard, and which one changes nothing
-        const units = kind === 'write' ? 1 : partState.groups[0].units
-        pool.hot = { demand: (pool.live + pool.later) / part.groups + hot * (1 - 1 / part.groups), capacity: (units * rateOf(part, kind)) / partState.slow }
-      }
-      if (part.model.rowWrite && part.model.rowWrite.test(row.operation)) {
-        pools.set(poolKey(row.part, 'row'), { part: row.part, pool: 'row', live: hot, later: 0, capacity: part.model.rowWrites / partState.slow, failed: 0 })
-      }
+      const key = poolKey(row.part, kind)
+      hotPools.set(key, { part, kind, hot: (hotPools.get(key)?.hot || 0) + hot })
+      if (part.model.rowWrite && part.model.rowWrite.test(row.operation)) hotRows.set(part, (hotRows.get(part) || 0) + hot)
     }
+  }
+  for (const [key, { part, kind, hot }] of hotPools) {
+    const pool = pools.get(key)
+    const partState = state.parts.get(part.name)
+    if (part.model.keyRate) {
+      pool.hot = { demand: hot, capacity: part.model.keyRate[kind] / partState.slow }
+    } else if (part.groups > 1) {
+      // Why the first group: one key lives in one shard, and which one changes nothing. Why the even load once: the
+      // shard has its share of everything, and the rest of the hot key's calls on top
+      const units = kind === 'write' ? 1 : partState.groups[0].units
+      pool.hot = { demand: (pool.live + pool.later) / part.groups + hot * (1 - 1 / part.groups), capacity: (units * rateOf(part, kind)) / partState.slow }
+    }
+  }
+  for (const [part, hot] of hotRows) {
+    pools.set(poolKey(part.name, 'row'), { part: part.name, pool: 'row', live: hot, later: 0, capacity: part.model.rowWrites / state.parts.get(part.name).slow, failed: 0 })
   }
 }
 
+// Why an error: every comparison with NaN is false, so a number that is not one would pass every limit
+function finite(value, what) {
+  if (!Number.isFinite(value)) throw new Error(`the engine got ${value} for ${what}`)
+  return value
+}
+
+// Why Infinity only from here: nothing left to serve a demand is far past any limit
 const busyOf = (demand, capacity) => (capacity > 0 ? demand / capacity : demand > 0 ? Infinity : 0)
 
 // One endpoint's p99 in ms; `over` names the first part on its path that is past 100 %.
@@ -151,7 +168,9 @@ function evaluate(design, costs, goals, { multiplier = 1, keys, events = [], t =
   }
   if (hotShare) addHotKey(design, state, pools, endpoints, hotShare)
   for (const pool of pools.values()) {
-    pool.demand = pool.live + pool.later
+    pool.demand = finite(pool.live + pool.later, `the demand on ${pool.part}`)
+    finite(pool.capacity, `the capacity of ${pool.part}`)
+    if (pool.hot) finite(pool.hot.demand / pool.hot.capacity, `the busy share of ${pool.part}`)
     pool.busy = Math.max(busyOf(pool.demand, pool.capacity), pool.hot ? busyOf(pool.hot.demand, pool.hot.capacity) : 0)
     // Why only the live requests: they are served first (row 75), so later work never makes a request fail
     const reaching = pool.live * (1 - pool.failed)
@@ -180,10 +199,12 @@ function evaluate(design, costs, goals, { multiplier = 1, keys, events = [], t =
     return { name: e.name, rps: e.rps, error, p99: timing.p99, over: timing.over, hit: e.hit, cache: e.cache, calls: e.calls, after: e.after, missCalls: e.missCalls, hitCalls: e.hitCalls, read: e.read }
   })
   for (const [name, inFlight] of slots) {
+    finite(inFlight, `the demand on ${name}`)
     const part = design.parts.get(name)
     const capacity = serving(part, state.parts.get(name), 'all').units * part.model.slots
     pools.set(poolKey(name, 'slots'), { part: name, pool: 'slots', live: inFlight, later: 0, demand: inFlight, capacity, busy: busyOf(inFlight, capacity), failed: 0, drop: inFlight > capacity ? 1 - capacity / inFlight : 0 })
   }
+  for (const e of out) finite(e.error + e.p99, `the errors and latency of ${e.name}`)
   const total = out.reduce((sum, e) => sum + e.rps, 0)
   return {
     state,

@@ -5,6 +5,8 @@ const C = require('../core/constants')
 const { judgeSubmission } = require('../core/submission')
 const { judgeDesign } = require('../core/judge')
 const { isObject } = require('../core/values')
+// the new LLD judge's jobs (judge2/lld) run beside these, with their own fresh worker; only this hand-over is shared
+const { runLldJob, isLldJob } = require('../../judge2/lld/submit/runner/job')
 
 // job, the step 1 shape: { files, parts, scenarios, contract?, options? }: the runtime and its escape tests drive the engine directly with it
 const validJob = (job) => job && typeof job === 'object' && job.files && typeof job.files === 'object' && Array.isArray(job.parts) && Array.isArray(job.scenarios)
@@ -19,7 +21,10 @@ const validDesignJob = (job) =>
 const toLookup = (pairs) => new Map(pairs.map(([id, spec]) => [id, { ...spec, propsByKey: new Map((spec.props || []).map((p) => [p.key, p])) }]))
 
 // signal: an AbortSignal, so a caller that went away frees the slot at once
-const runJob = async (pool, job, { backstopMs = C.BACKSTOP_MS, signal } = {}) => {
+const runJob = async (pool, job, options = {}) => {
+  // WHY before the defaults below: an LLD job has its own backstop and never takes a worker from this pool
+  if (isLldJob(job)) return runLldJob(job, options)
+  const { backstopMs = C.BACKSTOP_MS, signal } = options
   const design = validDesignJob(job)
   if (!design && !validJob(job)) return { stage: 'bad_job' }
   const host = await pool.acquire()

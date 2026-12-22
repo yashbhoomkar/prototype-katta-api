@@ -76,7 +76,8 @@ const MODELS = Object.freeze({
   'sql-database': sql(),
   'document-database': {
     ...sql(),
-    pool: readsAre(/^(find|aggregate|count|distinct)/i),
+    // Why whole words: find_one_and_update and its relatives start with "find" and are writes
+    pool: readsAre(/^(find|find_one|aggregate|count_documents|estimated_document_count|distinct)\b/i),
     rate: split(num('document-database', 'point_read_per_s'), num('document-database', 'point_write_per_s')),
     typical: split(num('document-database', 'read_typical_ms'), num('document-database', 'write_typical_ms')),
     p99: split(num('document-database', 'read_typical_ms'), num('document-database', 'write_typical_ms')),
@@ -133,7 +134,7 @@ const MODELS = Object.freeze({
   queue: { ...managed('queue', 'standard_messages_per_s', num('queue', 'send_typical_ms'), num('queue', 'receive_p99_ms')), nouns: same('messages') },
   pubsub: { ...managed('pubsub', 'standard_publishes_per_s_account', num('pubsub', 'publish_call_ms')), nouns: same('messages') },
   'event-stream': {
-    layout: sharded('shards', 'partitions'), regional: true,
+    layout: sharded('shards'), regional: true,
     pool: readsAre(/^(poll|fetch|get|consume|commit)/i),
     rate: split(num('event-stream', 'read_records_s'), num('event-stream', 'write_records_s')),
     typical: same(num('event-stream', 'append_call_ms')), p99: same(num('event-stream', 'append_call_ms')),

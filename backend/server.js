@@ -26,6 +26,8 @@ const { createHldSubmit } = require('./judge2/hld/submit')
 const { createNodeStore } = require('./judge2/hld/load/nodeStore')
 const { loadHldPrices } = require('./services/hldPriceStore')
 const HldSubmission = require('./judge2/hld/submit/model')
+const { createLldSubmit } = require('./judge2/lld/submit')
+const { LldSubmission, LldPassed } = require('./judge2/lld/submit/model')
 const { HldPassed } = require('./gates/hldPassed')
 const { migrateOldWorkspaces, addFilesHalf } = require('./services/workspaceMigration')
 const { normaliseOrigin, parseTrustProxy, resolveAuthDisabled, AUTH_DISABLED_VALUE } = require('./config')
@@ -91,7 +93,7 @@ const start = async () => {
   // the 409 on a double first save, the one-tick-per-slug rule, one note per deletion, one user per Google account (googleSub) and one session per
   // token (tokenHash) all rest on these unique indexes, and Session's TTL index is what expires sessions, so wait for them before
   // taking traffic instead of trusting the background build to have finished
-  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init(), HldSubmission.init(), HldPassed.init()])
+  await Promise.all([User.init(), Session.init(), Workspace.init(), Progress.init(), PendingDeletion.init(), Submission.init(), ProblemStat.init(), UserActivity.init(), HldSubmission.init(), HldPassed.init(), LldSubmission.init(), LldPassed.init()])
 
   // after the indexes (the unique googleSub index backs the upsert); once here, not per request, and only on the deployment that asked for it
   const testUser = authDisabled ? await ensureTestUser() : null
@@ -126,8 +128,9 @@ const start = async () => {
   // JUDGE_WORKERS is how many instances run (default 1 on a single-CPU VPS, at most 2); JUDGE_SOCKET_DIR is where systemd makes their sockets.
   const workers = Math.min(2, Math.max(1, parseInt(process.env.JUDGE_WORKERS, 10) || 1))
   const socketDir = process.env.JUDGE_SOCKET_DIR || '/run/judge-runner'
+  const sockets = Array.from({ length: workers }, (_, i) => path.join(socketDir, String(i + 1), 'sock'))
   const submissionQueue = createJudgeQueue({
-    instances: Array.from({ length: workers }, (_, i) => path.join(socketDir, String(i + 1), 'sock')),
+    instances: sockets,
     judgeStore,
     lookup: componentStore.lookup,
   })
@@ -138,6 +141,12 @@ const start = async () => {
   // Submit for HLD (21 section 11): the HLD judge's own route, queue and storage. Its ProblemStore reads the problems folder with the hidden tests, so it lives on the server only;
   // PROBLEMS2_DIR points elsewhere for previews and tests (the same habit as PROBLEMS_DIR), unset it reads content/problems2 next to the code; the vendor-to-block map comes from COMPONENTS_FILE (or content/components.json)
   const hldSubmit = createHldSubmit({ store: createNodeStore(process.env.PROBLEMS2_DIR || undefined, { componentsFile: process.env.COMPONENTS_FILE || undefined }), now: Date.now })
+
+  // Submit for LLD: the LLD judge's own route, queue and storage. It runs on the same judge-runner instances (a busy one answers `busy` and the job waits);
+  // its problem files (hidden tests included) are read on the server from the same folder as the HLD judge's
+  const lldSubmit = createLldSubmit({ instances: sockets, root: process.env.PROBLEMS2_DIR || undefined, now: Date.now })
+  onAccountDeleted((userId) => lldSubmit.queue.cancelUser(userId))
+  await lldSubmit.queue.start()
 
   // the HLD judge's price tables (judge2/hld/prices/<cloud>.yaml) are read once here and checked like the content files, so a bad table stops the start
   const hldPrices = await loadHldPrices()
@@ -160,6 +169,7 @@ const start = async () => {
     solutionStore,
     submissionQueue,
     hldSubmit,
+    lldSubmit,
     hldPrices,
     // the submission counters behind the acceptance column (one batched read for the list, one lookup for a detail)
     problemStats: { readAll: readProblemStats, readOne: readProblemStat },

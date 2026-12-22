@@ -53,7 +53,8 @@ function cause(design, costs, result, pool, { emptied = false } = {}) {
   const each = on(rows)
   // Why nothing to say at one call of the request itself: the peak is then simply more than the units take
   if (!cached && each <= 1 && ['server', 'load-balancer'].includes(design.parts.get(pool.part).kind)) return ''
-  const operations = new Set(rows.filter(mine).map((r) => r.operation))
+  // Why upper case on both sides: a document call is "find" in the rows and the statement's first word in the queries
+  const operations = new Set(rows.filter(mine).map((r) => r.operation.toUpperCase()))
   const calls = `${plural(Math.max(1, Math.round(each)), noun)} of ${pool.part}${lines(design, costs, pool, operations)}`
   if (!cached) return ` Each ${e.name} makes ${calls}.`
   const cache = costs.caches.find((c) => c.part === e.cache)

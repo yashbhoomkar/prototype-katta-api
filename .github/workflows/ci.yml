@@ -45,5 +45,10 @@ jobs:
       # wrong drawing must fail its must_fail tests, and every problem-specific test must catch its witness; this fails the build when an
       # engine number, a test or a drawing changes that
       - run: npm run judge2:hld:calibrate
+      # the LLD judge checks itself the same way (23-LLD-JUDGE-PLAN.md section 8, rule 5): every solution of every problem against
+      # every test, through Pyodide in Node and through the runner's worker, which must agree. In two halves so that each step
+      # stays well under two minutes (each about a minute on 4 cores)
+      - run: npm run judge2:lld:calibrate -- --all --part 1/2
+      - run: npm run judge2:lld:calibrate -- --all --part 2/2
       # catches a syntax error in the entry file that the tests might not import
       - run: node --check server.js

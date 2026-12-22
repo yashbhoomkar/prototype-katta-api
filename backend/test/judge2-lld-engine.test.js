@@ -8,6 +8,7 @@ const { evaluate, busiestPool } = require('../judge2/lld/engine/steady')
 const { simulate } = require('../judge2/lld/engine/timeline')
 const { scenario } = require('../judge2/lld/engine/state')
 const { FAULTS } = require('../judge2/lld/faults')
+const { hitRatio } = require('../judge2/lld/meter/hitRatio')
 
 // Why one server in front of one database: the smallest design with a queue at two parts and a replica to lose
 const SPECS = [
@@ -71,4 +72,43 @@ test('the engine gives the same answer twice', () => {
   const strip = (r) => JSON.parse(JSON.stringify({ pools: r.pools, endpoints: r.endpoints, errorRate: r.errorRate }))
   assert.deepStrictEqual(strip(evaluate(design, costsWith(12), GOALS)), strip(evaluate(design, costsWith(12), GOALS)))
   assert.deepStrictEqual(simulate(design, costsWith(12), GOALS), simulate(design, costsWith(12), GOALS))
+})
+
+// Why two read endpoints and two kinds of call: the hot key's load is their sum, and counting only the last one let an
+// overloaded shard or row pass
+test('one much-read key: every call and every read endpoint adds to its shard and its row', () => {
+  const design = engineDesign([SPECS[0], { ...SPECS[1], sizes: { shards: 2 } }])
+  const calls = [row('api', 'GET', 1), row('db', 'SELECT', 1), row('db', 'UPDATE', 1), row('db', 'INSERT', 1)]
+  const endpoint = (name) => ({ endpoint: name, share: 0.5, calls, after: [], cache: null })
+  const costs = { ...costsWith(1), endpoints: [endpoint('GET /x'), endpoint('GET /y')] }
+  const result = evaluate(design, costs, { ...GOALS, reads: new Set(['GET /x', 'GET /y']) }, { hotShare: 0.1 })
+  // Why: a tenth of 2000 reads is 200; half of 2000 even reads and the other half of the hot 200 land on one shard
+  assert.strictEqual(pool(result, 'db', 'read').hot.demand, 1100)
+  // Why: 200 updates and 200 inserts on top of one shard's half of 4000 writes
+  assert.strictEqual(pool(result, 'db', 'write').hot.demand, 2200)
+  assert.strictEqual(pool(result, 'db', 'row').demand, 200)
+})
+
+// Why: a find-and-change counted as a read took the reads' larger rate and both replicas
+test('a document store: find-and-change calls are writes, finds and counts are reads', () => {
+  const { model } = engineDesign([{ name: 'docs', kind: 'document-database', sizes: {}, settings: {}, arrows: [] }]).parts.get('docs')
+  for (const op of ['find_one_and_update', 'find_one_and_delete', 'find_one_and_replace', 'insert_one', 'update_one']) assert.strictEqual(model.pool(op), 'write', op)
+  for (const op of ['find', 'find_one', 'find links', 'count_documents', 'aggregate', 'distinct']) assert.strictEqual(model.pool(op), 'read', op)
+})
+
+// Why: with all the reads on the top keys the others are never read, and their 0 / 0 made the ratio not a number
+test('hit ratio: a class of keys that is never read leaves the memory limit in force', () => {
+  const base = { keys: 1000000, topFraction: 0.01, topShare: 1, readsPerSecond: 1000, entryBytes: 100, policy: 'allkeys-lru', ttlSeconds: null }
+  const tight = hitRatio({ ...base, capacityBytes: 1000 * 100 })
+  assert.ok(tight > 0 && tight < 0.2, `${tight}`)
+  assert.strictEqual(hitRatio({ ...base, capacityBytes: Infinity }), 1)
+  assert.throws(() => hitRatio({ ...base, capacityBytes: NaN }), /not a number/)
+})
+
+// Why: every comparison with NaN is false, so without this a part with no number passes every test
+test('a demand or capacity that is not a number is an error, never a pass', () => {
+  const design = engineDesign(SPECS)
+  assert.throws(() => evaluate(design, costsWith(NaN), GOALS), /the engine got NaN for/)
+  design.parts.get('api').perGroup = NaN
+  assert.throws(() => evaluate(design, costsWith(1), GOALS), /the engine got NaN for the capacity of api/)
 })

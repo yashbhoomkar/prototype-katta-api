@@ -139,6 +139,20 @@ test('full reads: scans, aliases, index scans, passing indexes; a LIMIT alone st
   assert.deepStrictEqual(scans('SELECT * FROM links WHERE url = %s LIMIT 1', 'SCAN links'), ['links'])
 })
 
+// Why each form: a table read in full was missed when its alias was lost, so the plan's name matched no table
+test('full reads: an alias is read from the FROM, JOIN, UPDATE and INTO parts only', () => {
+  const scans = (sql, ...plan) => sqlScans(sql, plan)
+  // Why this one first: the column list's comma and the FROM after it were read as a table and its alias
+  assert.deepStrictEqual(scans('SELECT code, url FROM links AS l WHERE url = %s', 'SCAN l'), ['links'])
+  assert.deepStrictEqual(scans('SELECT code, url FROM links l WHERE url = %s', 'SCAN l'), ['links'])
+  assert.deepStrictEqual(scans('SELECT a.x, b.y FROM hits h, public.links AS l WHERE h.code = l.code', 'SCAN h', 'SCAN l'), ['hits', 'links'])
+  assert.deepStrictEqual(scans('SELECT u.n, l.url FROM (SELECT code, count(*) AS n FROM hits AS h GROUP BY code) AS u, links l', 'SCAN h', 'SCAN l'), ['hits', 'links'])
+  assert.deepStrictEqual(scans('SELECT code, url FROM links AS l WHERE EXISTS (SELECT 1, code FROM hits h WHERE h.code = l.code)', 'SCAN l', 'SCAN h'), ['links', 'hits'])
+  assert.deepStrictEqual(scans("UPDATE links AS l SET url = 'from links x' WHERE url = %s", 'SCAN l'), ['links'])
+  assert.deepStrictEqual(scans('DELETE FROM links l WHERE url = %s', 'SCAN l'), ['links'])
+  assert.deepStrictEqual(scans('SELECT url, extract(epoch from expires_at) FROM "links" WHERE url = %s', 'SCAN links'), ['links'])
+})
+
 test('a table that does not grow keeps its few rows; one that grows is as big as the data', () => {
   const rows = tableRows({ db: { links: 50, settings: 1 } }, { db: { links: 112, settings: 1 } }, 1000000)
   assert.deepStrictEqual([...rows], [['db links', 1000000], ['db settings', 1]])

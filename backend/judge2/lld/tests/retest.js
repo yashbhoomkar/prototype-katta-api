@@ -22,15 +22,23 @@ function generate({ problem, lld, settings, shown }, needs) {
 // Why per test run: every sub-test reads the same parts and their settings
 const designs = new WeakMap()
 
-// { design, costs, goals, params } for the checks, or { skip } when the design cannot be measured.
+// The outcome of a test whose measurement did not work, or null. Why a failure and never a skip: the reader's own code
+// decides whether the sample works, so leaving the test out would let code that fails only there avoid the scale tests.
+function unmeasured(out) {
+  if (!out.ok) return { failure: { where: '', reason: `the sample requests could not run: ${out.reason}` }, traces: [] }
+  if (!out.failure) return null
+  const { reason, trace } = out.failure
+  return { failure: { where: '', reason, ...(trace ? { trace } : {}) }, traces: trace ? [trace] : [] }
+}
+
+// { design, costs, goals, params } for the checks, or { broken: outcome } when the design cannot be measured.
 function inputs(ctx, test) {
   const [{ workload, goals, params, smallTableRows }] = test.runs
   const out = measureOnce(ctx, workload, { smallTableRows })
-  if (!out.ok) return { skip: `the sample requests could not run: ${out.reason}` }
-  // Why skipped: the engine has no time or load for a full read, and L-G14 already fails the design and names the line
-  if (out.costs.queries.some((q) => q.fullReads.length)) return { skip: 'a query reads a whole table, so its load cannot be judged; fix it first' }
-  // Why: the cost of a request that crashes says nothing about the request that works
-  if (out.costs.endpoints.some((e) => e.failed)) return { skip: 'some sample requests fail, so their cost cannot be measured' }
+  const broken = unmeasured(out)
+  if (broken) return { broken }
+  // Why failed too: the engine has no time or load for a full read, and it is the reader's query (L-G14 names the line)
+  if (out.costs.queries.some((q) => q.fullReads.length)) return { broken: { failure: { where: '', reason: 'a query reads a whole table, so its load cannot be judged; fix it first' }, traces: [] } }
   if (!designs.has(ctx)) designs.set(ctx, engineDesign(ctx.setup.parts))
   return { design: designs.get(ctx), costs: out.costs, goals, params }
 }
@@ -38,11 +46,11 @@ function inputs(ctx, test) {
 // The run() of a re-test kind. `check` gets the inputs and gives null (passed), a reason, or { skip }.
 const run = (check) => (ctx, test) => {
   const given = inputs(ctx, test)
-  if (given.skip) return given
+  if (given.broken) return given.broken
   const found = check(given)
   if (found && found.skip) return found
   // Why no step and no trace: the finding is of the whole design under load, not of one request
   return { failure: found ? { where: '', reason: found } : null, traces: [] }
 }
 
-module.exports = { generate, run, inputs }
+module.exports = { generate, run, inputs, unmeasured }

@@ -15,6 +15,24 @@ const CODE_KINDS = new Set(['server', 'function', 'worker'])
 // Why: a SQL schema is .sql and a wide-column one .cql (24-FORMATS.md Decision 6); every other configuration is YAML.
 const SCHEMA_EXTENSIONS = Object.freeze({ 'sql-database': '.sql', 'wide-column-database': '.cql' })
 
+// Why these sizes only: they are the ones the HLD gate's hash covers (gates/hldPassed.js SIZE_KEYS, listed here because
+// the browser bundle cannot load that module; a test compares the two), so capacity is what passed Submit for HLD.
+const SIZE_KEYS = Object.freeze(['copies', 'replicas', 'nodes', 'shards'])
+// The canvas settings the judge reads. The hash covers none of them, so each must buy no capacity the HLD judge did not see:
+const CANVAS_SETTINGS = Object.freeze([
+  // which queue or stream a worker or function reads: wiring refuses it without an arrow, and the arrows are hashed
+  'source',
+  // how a function is started: a label the simulator only checks; the arrows and `source` decide what really runs it
+  'trigger',
+  // a cut-off within the service's own maximum: it can only stop a run, and wiring holds it to the queue's timeout
+  'timeout_seconds',
+  // who is let in: a key or a secret admits or refuses a request and changes no rate, size or latency
+  'api_key', 'api_keys', 'jwt_secret',
+])
+// Why dropped, not refused: everything else (batch size, concurrency, warm copies, partitions, a firewall's target) then
+// takes its default, or the value the hashed drawing gives it (partSpecs, engine/design.js)
+const only = (given, keys) => (isObject(given) ? Object.fromEntries(keys.filter((k) => given[k] !== undefined).map((k) => [k, given[k]])) : {})
+
 // Why its own test: arrays and null are objects to typeof, and neither is a part or a canvas
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Why a finding with no file: a canvas mistake is on the drawing, not in a file, and the screen shows it on top
@@ -64,7 +82,7 @@ function readCanvas(canvas) {
     files.set(file, p.id)
     // Why the zone: the re-test loses each zone in turn (L-G15), and a part placed in one goes with it
     const zone = typeof p.zone === 'string' && p.zone ? { zone: p.zone } : {}
-    parts.push({ id: p.id, kind: p.kind, file, sizes: isObject(p.sizes) ? p.sizes : {}, settings: isObject(p.settings) ? p.settings : {}, ...zone })
+    parts.push({ id: p.id, kind: p.kind, file, sizes: only(p.sizes, SIZE_KEYS), settings: only(p.settings, CANVAS_SETTINGS), ...zone })
   })
   const arrows = []
   for (const a of canvas.arrows) {
@@ -91,6 +109,8 @@ function partSpecs(parts, arrows, workspace) {
     spec.sizes = p.sizes
     if (p.zone) spec.zone = p.zone
     if (p.sizes.copies !== undefined) spec.copies = p.sizes.copies
+    // Why from the shards: a stream's partitions are its shards, and the shards are what the HLD drawing gives
+    if (p.kind === 'event-stream' && p.sizes.shards !== undefined) spec.partitions = p.sizes.shards
     if (workspace.config[p.file]) Object.assign(spec, { config: workspace.config[p.file].data, lines: workspace.config[p.file].lines })
     if (workspace.sql[p.file]) spec.statements = workspace.sql[p.file].statements
     return spec
@@ -116,4 +136,4 @@ function frontdoorFromCanvas(problem, clients, arrows) {
   return { frontdoor: { endpoints: problem.endpoints, callers, caller_names: problem.callers || {} }, errors }
 }
 
-module.exports = { readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, CLIENT_KIND, CODE_KINDS }
+module.exports = { SIZE_KEYS, CANVAS_SETTINGS, readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, CLIENT_KIND, CODE_KINDS }

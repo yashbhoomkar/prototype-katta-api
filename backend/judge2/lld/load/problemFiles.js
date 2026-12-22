@@ -546,4 +546,4 @@ function main(argv, { root = DEFAULT_ROOT, log = console.log } = {}) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2))
 
-module.exports = { checkProblemFiles, findEndpoint, main }
+module.exports = { checkProblemFiles, findEndpoint, problemsWithLld, main }

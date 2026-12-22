@@ -1,0 +1,103 @@
+'use strict'
+// Why this file exists: the HTTP side of Submit for LLD: the gate first, then the input's shape and size, then the queue.
+// It answers at once (202) and the page polls; the judging happens on a runner (queue.js).
+const mongoose = require('mongoose')
+const { createQuota, tooMany } = require('../../../middleware/rateLimit')
+const { signedOutAfterWrite } = require('../../../services/accountDeletion')
+const gates = require('../../../gates/hldPassed')
+const { checkGate } = require('../gate/hldGate')
+const { checkCanvas, checkFiles } = require('./input')
+const repo = require('./repo')
+const limits = require('./limits')
+
+// A row as the page reads it. Why named: nothing of the queue's bookkeeping (attempt, lease, drawing) leaves the server
+const submissionView = (row) => ({
+  id: String(row._id), status: row.status, verdict: row.verdict ?? null, passed: row.passed === true,
+  testsVersion: row.testsVersion, createdAt: row.createdAt, finishedAt: row.finishedAt ?? null,
+})
+const view = (row) => ({ submission: submissionView(row), result: row.status === 'done' ? JSON.parse(row.result) : null })
+
+// problems: submit/problems.js; queue: submit/queue.js; records: the HldRecordStore of the gate; now: the clock
+function createLldSubmitController({ problems, queue, now, records = gates, limit = {} }) {
+  if (typeof now !== 'function') throw new TypeError('createLldSubmitController needs a clock: now')
+  // Why counted only for a Submit that was queued: a refused or invalid request never uses up the reader's quota
+  const perMinute = createQuota({ limit: limit.perMinute ?? limits.PER_MINUTE, windowMs: limits.MINUTE_MS, now })
+  const perDay = createQuota({ limit: limit.perDay ?? limits.PER_DAY, windowMs: limits.DAY_MS, now })
+  const maxWaiting = limit.maxWaiting ?? limits.MAX_WAITING
+
+  // Why before the body is parsed: an unknown problem must not cost a buffered body
+  const requireProblem = (req, res, next) => {
+    const problem = problems.load(req.params.slug)
+    if (!problem) return res.status(404).json({ error: 'Problem not found' })
+    req.lldProblem = problem
+    next()
+  }
+
+  const pending = (res) => {
+    res.set('Retry-After', String(limits.PENDING_RETRY_AFTER))
+    return res.status(429).json({ error: 'submission_pending' })
+  }
+
+  // Refusals in order of cost: a second press, the limits, a drawing that is not one, the gate, the files, a full line
+  const postSubmission = async (req, res) => {
+    const { slug } = req.params
+    const userId = req.user._id
+    const key = String(userId)
+    if (await repo.hasPending(userId)) return pending(res)
+    const wait = Math.max(perMinute.check(key), perDay.check(key))
+    if (wait) return tooMany(res, wait)
+
+    const drawing = checkCanvas(req.body && req.body.canvas)
+    if (drawing.error) return res.status(400).json({ error: drawing.error })
+    // Why the checked drawing is what is hashed: the gate then answers for exactly the drawing that will be judged
+    const gate = await checkGate({ mode: 'submit', userId, problem: slug, canvas: drawing.canvas, records })
+    if (!gate.open) return res.status(409).json({ error: 'hld_required', reason: gate.reason, message: gate.message })
+
+    const upload = checkFiles(req.body.files)
+    if (upload.error) return res.status(400).json({ error: upload.error })
+
+    if ((await repo.countQueued()) >= maxWaiting) {
+      res.set('Retry-After', String(limits.BUSY_RETRY_AFTER))
+      return res.status(503).json({ error: 'judge_busy' })
+    }
+    let row
+    try {
+      row = await repo.insert({
+        userId, problem: slug, testsVersion: req.lldProblem.testsVersion, problemVersion: req.lldProblem.problemVersion,
+        hldTestsVersion: gate.record.testsVersion, drawingHash: gate.drawingHash,
+        input: JSON.stringify({ canvas: drawing.canvas, files: upload.files }), createdAt: new Date(now()),
+      })
+    } catch (err) {
+      // the unique index refused: two presses arrived at once
+      if (err && err.code === 11000) return pending(res)
+      throw err
+    }
+    // the account may have been deleted while this ran: remove what was just written
+    if (await signedOutAfterWrite(userId, () => repo.deleteForUsers([userId]))) return res.status(401).json({ error: 'Signed out' })
+    perMinute.record(key)
+    perDay.record(key)
+    queue.kick()
+    res.status(202).json({ submission: submissionView(row) })
+  }
+
+  // The reader's newest Submit on the problem and whether it is Solved; nulls, not a 404, when there is none
+  const getLatest = async (req, res) => {
+    const { slug } = req.params
+    const userId = req.user._id
+    const [row, solved] = await Promise.all([repo.findLatest(userId, slug), repo.hasSolved(userId, slug)])
+    res.status(200).json({ solved, ...(row ? view(row) : { submission: null, result: null }) })
+  }
+
+  // The page polls this until status is done
+  const getOne = async (req, res) => {
+    const { slug, id } = req.params
+    // Why checked: a junk id would make the query throw, and a 500 is not "not found"
+    const row = mongoose.isValidObjectId(id) ? await repo.findOne(req.user._id, slug, id) : null
+    if (!row) return res.status(404).json({ error: 'Submission not found' })
+    res.status(200).json(view(row))
+  }
+
+  return { requireProblem, postSubmission, getLatest, getOne }
+}
+
+module.exports = { createLldSubmitController }

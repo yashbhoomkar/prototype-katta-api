@@ -112,7 +112,8 @@ const createWorkspaceController = (problemStore, lookup) => {
     return saveHalf(res, req.user._id, req.params.slug, half, checked.text, version)
   }
   const putCanvas = putDocument('canvas', (canvas) => validateCanvas(canvas, lookup))
-  const putFiles = putDocument('files', validateFiles)
+  // WHY lld: the new LLD code screen saves its parts' files here, beside the old judge's
+  const putFiles = putDocument('files', (files) => validateFiles(files, { lld: true }))
 
   // the answer is plain text with its own length limit, so it skips putDocument's validators; the version check and the save are the same
   const putAnswer = async (req, res) => {

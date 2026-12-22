@@ -3,7 +3,7 @@
 const repo = require('../repositories/submissionRepo')
 const { CLIENT_ID_REGEX, MAX_WAITING } = require('../models/Submission')
 const { validateCanvas } = require('../models/Canvas')
-const { validateFiles } = require('../models/Files')
+const { validateFiles, oldJudgeFiles } = require('../models/Files')
 const { tooMany, createQuota } = require('../middleware/rateLimit')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
 
@@ -83,8 +83,11 @@ const createSubmissionController = ({ judgeStore, queue, lookup, solutionStore, 
 
     const checkedCanvas = validateCanvas(canvas, lookup)
     if (checkedCanvas.error) return res.status(400).json({ error: checkedCanvas.error })
-    const checkedFiles = validateFiles(files)
-    if (checkedFiles.error) return res.status(400).json({ error: checkedFiles.error })
+    // WHY accepted and then left out: the page sends its whole saved files, which may hold the new LLD judge's; this judge must never be handed those,
+    // so the stored row (the only thing the queue reads) is made without them
+    const sentFiles = validateFiles(files, { lld: true })
+    if (sentFiles.error) return res.status(400).json({ error: sentFiles.error })
+    const checkedFiles = oldJudgeFiles(sentFiles)
 
     // fair queue: one submission queued or running per reader; the unique partial index is the guarantee, this read only keeps a refused request from using quota
     if (await repo.hasPending(userId)) return pendingRefusal(res)

@@ -3,8 +3,55 @@
 // SQLite picks an index or a full read from the schema and the statement alone, so no large data is ever inserted.
 'use strict'
 
-// Why: SQL names a table by its name or by an alias ("FROM links AS l"), and the plan prints whichever the query used
-const TABLE_REF = /(?:\bfrom\b|\bjoin\b|\bupdate\b|\binto\b|,)\s*"?(\w+)"?(?:\s+(?:as\s+)?(?!(?:where|join|on|set|order|group|limit|left|right|inner|cross|natural|full|using|values|returning|union|having|offset)\b)"?(\w+)"?)?/gi
+// Why strings and comments first: their text looks like SQL and names no table
+const NOT_CODE = /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//g
+const TOKEN = /"(?:[^"]|"")*"|\w+|\S/g
+// Why these: the only words after which SQL names a table
+const BEFORE_TABLE = new Set(['from', 'join', 'update', 'into'])
+// Why: a word after a table name is its alias unless it starts the next part of the statement
+const NOT_ALIAS = new Set(['where', 'join', 'on', 'set', 'order', 'group', 'limit', 'left', 'right', 'inner', 'outer', 'cross',
+  'natural', 'full', 'using', 'values', 'select', 'default', 'returning', 'union', 'intersect', 'except', 'having', 'offset',
+  'window', 'for', 'from', 'indexed', 'not'])
+
+const bare = (token) => (token || '').replace(/^"|"$/g, '').toLowerCase()
+
+// The token after the bracket that closes the one at `open`.
+function pastBrackets(tokens, open) {
+  let depth = 0
+  for (let i = open; i < tokens.length; i++) {
+    if (tokens[i] === '(') depth++
+    else if (tokens[i] === ')' && --depth === 0) return i + 1
+  }
+  return tokens.length
+}
+
+// alias -> table, for every table a statement names with one. Why by tokens and not one pattern: a comma separates
+// tables in a FROM list and columns everywhere else, and a list may hold a subquery between two tables.
+function aliasesOf(sql) {
+  const tokens = sql.replace(NOT_CODE, ' ').match(TOKEN) || []
+  const aliases = new Map()
+  tokens.forEach((word, at) => {
+    if (!BEFORE_TABLE.has(word.toLowerCase())) return
+    let i = at + 1
+    for (;;) {
+      let table = null
+      // Why skipped whole: a subquery's own FROM is met by the outer loop
+      if (tokens[i] === '(') i = pastBrackets(tokens, i)
+      else {
+        // Why the last part: `public.links` is the table links
+        while (tokens[i + 1] === '.') i += 2
+        table = bare(tokens[i++])
+      }
+      if (bare(tokens[i]) === 'as') i++
+      const alias = tokens[i] && /^["\w]/.test(tokens[i]) && !NOT_ALIAS.has(tokens[i].toLowerCase()) ? bare(tokens[i++]) : null
+      if (alias && table) aliases.set(alias, table)
+      if (tokens[i] !== ',') break
+      i++
+    }
+  })
+  return aliases
+}
+
 // Why these two forms: "SCAN t" reads every row; "AUTOMATIC" means SQLite built a passing index by reading every row
 const SCAN = /^SCAN (\S+)|^(?:SEARCH|BLOOM FILTER ON) (\S+) .*AUTOMATIC/
 
@@ -13,8 +60,7 @@ const stopsEarly = (sql, plan) => /\blimit\b/i.test(sql) && !/\b(where|group by|
 
 // The tables (lower case) a SQL plan reads in full.
 function sqlScans(sql, plan) {
-  const aliases = new Map()
-  for (const m of sql.matchAll(TABLE_REF)) if (m[2]) aliases.set(m[2].toLowerCase(), m[1].toLowerCase())
+  const aliases = aliasesOf(sql)
   if (stopsEarly(sql, plan)) return []
   return [...new Set(plan.map((p) => SCAN.exec(p)).filter(Boolean).map((m) => (m[1] || m[2]).toLowerCase()).map((name) => aliases.get(name) || name))]
 }
