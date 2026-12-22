@@ -4,6 +4,7 @@
 //   POST /v1/me/problems/:slug/lld/submissions          Submit for LLD: { drawing, names, files } -> 202 { submission }
 //   GET  /v1/me/problems/:slug/lld/submissions/latest   the newest Submit, its result and the Solved mark
 //   GET  /v1/me/problems/:slug/lld/submissions/:id      one Submit, polled until its status is done
+//   GET  /v1/me/problems/:slug/lld/submissions          the reader's past Submits on the problem, newest first (at most the 20 kept)
 const express = require('express')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../../../middleware/writeGuards')
 const limits = require('./limits')
@@ -20,6 +21,7 @@ function createLldSubmitRoutes({ clientOrigin, writeLimit }, requireAuth, contro
   // Why `latest` before `:id`: otherwise it would be read as an id
   router.get('/problems/:slug/lld/submissions/latest', ...guards, controller.getLatest)
   router.get('/problems/:slug/lld/submissions/:id', ...guards, controller.getOne)
+  router.get('/problems/:slug/lld/submissions', ...guards, controller.getList)
   return router
 }
 

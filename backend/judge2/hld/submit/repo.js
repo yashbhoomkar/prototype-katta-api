@@ -3,6 +3,7 @@
 // (the same split as repositories/submissionRepo.js for the old judge).
 const HldSubmission = require('./model')
 const { MAX_PER_PROBLEM } = require('./limits')
+const { briefOf } = require('./brief')
 
 // Why one insert returning the row: the controller needs the id and createdAt it just stored
 const insert = (fields) => HldSubmission.create(fields)
@@ -17,7 +18,17 @@ async function trim(userId, problem) {
 // Why one document read: the reader's newest Submit on a problem is the only thing the page needs on load
 const findLatest = (userId, problem) => HldSubmission.findOne({ userId, problem }).sort({ createdAt: -1 }).lean()
 
+// The Submissions list: the reader's own rows on one problem, newest first, served by the {userId, problem, createdAt} index, at most as many as
+// are kept, and only the fields a row shows (never the result, which is read only for rows older than `brief`, all of them in one query)
+async function list(userId, problem) {
+  const rows = await HldSubmission.find({ userId, problem }, { createdAt: 1, verdict: 1, passed: 1, brief: 1 }).sort({ createdAt: -1 }).limit(MAX_PER_PROBLEM).lean()
+  const old = rows.filter((r) => !r.brief).map((r) => r._id)
+  const results = old.length ? await HldSubmission.find({ _id: { $in: old } }, { result: 1 }).lean() : []
+  const made = new Map(results.map((r) => [String(r._id), briefOf(JSON.parse(r.result))]))
+  return rows.map((r) => ({ id: String(r._id), createdAt: r.createdAt, verdict: r.verdict, passed: r.passed, ...(r.brief ? JSON.parse(r.brief) : made.get(String(r._id))) }))
+}
+
 // Why one query for many ids: account deletion and its retry pass several readers at once (services/accountDeletion.js)
 const deleteForUsers = (userIds) => HldSubmission.deleteMany({ userId: { $in: userIds } })
 
-module.exports = { insert, trim, findLatest, deleteForUsers }
+module.exports = { insert, trim, findLatest, list, deleteForUsers }

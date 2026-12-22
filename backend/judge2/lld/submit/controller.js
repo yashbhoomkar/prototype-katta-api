@@ -113,7 +113,12 @@ function createLldSubmitController({ problems, queue, now, blockOf, records = ga
     res.status(200).json(view(row))
   }
 
-  return { requireProblem, postGate, postSubmission, getLatest, getOne }
+  // The reader's past Submits on this problem for the Submissions tab; an empty list when there are none
+  const getList = async (req, res) => {
+    res.status(200).json({ submissions: await repo.list(req.user._id, req.params.slug) })
+  }
+
+  return { requireProblem, postGate, postSubmission, getLatest, getOne, getList }
 }
 
 module.exports = { createLldSubmitController }

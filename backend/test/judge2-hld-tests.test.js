@@ -630,3 +630,30 @@ test('shape messages name a part by its label alone', async () => {
   assert.ok(said.some((m) => m.startsWith('Spare cache has 99 nodes')), said.join('\n'))
   assert.ok(said.includes('Spare cache is not used by any request.'), said.join('\n'))
 })
+
+// Why (first-user test): app servers already over their limit were repeated under "Losing one unit of" the balancer, the cache and the database,
+// which blamed the wrong parts. An overload that is there with nothing lost is said once, as that
+test('unit_down: an overload that is there without any loss is named once, not under every other part', () => {
+  const unitDown = require('../judge2/hld/tests/kinds/unitDown')
+  const end = { key: 'GET /a', served: true, errorRate: 0, p99Ms: 5, targetMs: 100, withinTarget: true }
+  const at = (busy) => ({ parts: Object.entries(busy).map(([id, b]) => ({ id, busy: b, limit: 'requests_per_second', role: id })), endpoints: [end] })
+  // the app servers are over with everything in place; losing the database also overloads it
+  const loaded = { lb: 0.2, app: 1.2, db: 0.6 }
+  const ctx = {
+    loadedParts: () => Object.keys(loaded).map((id) => ({ id, units: 2 })),
+    isManagedOne: () => false,
+    steady: ({ removed = {} }) => at({ ...loaded, ...(removed.db && { db: 1.4 }), ...(removed.app && { app: 2.4 }) }),
+  }
+  const out = unitDown.run(ctx, { checks: ['under_busy', 'within_target'], max_busy: 1, p99_within_target: true, max_error_rate: 0 })
+  assert.strictEqual(out.status, 'fail')
+  // losing 1 of the 2 app servers doubles the load on the other, which is that loss's own doing
+  assert.deepStrictEqual(out.data.weak.map((w) => w.line.split(':')[0]), ['Already without any loss', 'Losing one unit of app', 'Losing one unit of db'])
+  assert.match(out.data.weak[0].line, /app is 120 % busy/)
+  assert.doesNotMatch(out.data.weak[2].line, /app/)
+  assert.match(out.safe, /^Already without any loss: .*app.*\. Weak parts: app, db$/)
+  // the hidden-safe sentence keeps the measured figure out
+  assert.doesNotMatch(out.safe, /120|240/)
+  // a loss that makes the old overload much worse still says so, under the part lost
+  const worse = unitDown.run({ ...ctx, steady: ({ removed = {} }) => at({ ...loaded, app: removed.lb ? 2.4 : 1.2 }) }, { checks: ['under_busy'], max_busy: 1, max_error_rate: 0 })
+  assert.match(worse.data.weak[1].line, /^Losing one unit of lb: app is 240 % busy/)
+})

@@ -3,6 +3,7 @@
 // Each write of a running row names its attempt, so a late answer or a second failure report changes nothing.
 const { LldSubmission, LldPassed } = require('./model')
 const { MAX_PER_PROBLEM } = require('./limits')
+const { briefOf } = require('./brief')
 
 const insert = (fields) => LldSubmission.create({ ...fields, status: 'queued', pending: true })
 // Why exists(): no field is needed to refuse a second press
@@ -32,7 +33,7 @@ const requeueCounted = async (row, maxBefore, expiredBefore) => {
 const finish = async (row, { verdict, passed, result, finishedAt }, expiredBefore) => {
   const filter = { ...mine(row), ...(expiredBefore && { leaseUntil: { $lt: expiredBefore } }) }
   const update = {
-    $set: { status: 'done', verdict, passed, result: JSON.stringify(result), finishedAt },
+    $set: { status: 'done', verdict, passed, result: JSON.stringify(result), brief: JSON.stringify(briefOf(result)), finishedAt },
     $unset: { pending: '', input: '', attempt: '', leaseUntil: '', handedBy: '' },
   }
   return (await LldSubmission.updateOne(filter, update)).modifiedCount === 1
@@ -60,6 +61,19 @@ const findLatest = (userId, problem) => LldSubmission.findOne({ userId, problem 
 // Why the reader and the problem are part of the filter: another reader's id answers like an id that does not exist
 const findOne = (userId, problem, id) => LldSubmission.findOne({ _id: id, userId, problem }, SHOWN).lean()
 
+// The Submissions list: the reader's own rows on one problem, newest first, served by the {userId, problem, createdAt} index, at most as many as
+// are kept, and only the fields a row shows (never the reader's code; the result is read only for rows older than `brief`, all of them in one query)
+async function list(userId, problem) {
+  const rows = await LldSubmission.find({ userId, problem }, { createdAt: 1, status: 1, verdict: 1, passed: 1, brief: 1 }).sort({ createdAt: -1 }).limit(MAX_PER_PROBLEM).lean()
+  const old = rows.filter((r) => !r.brief && r.status === 'done').map((r) => r._id)
+  const results = old.length ? await LldSubmission.find({ _id: { $in: old } }, { result: 1 }).lean() : []
+  const made = new Map(results.map((r) => [String(r._id), briefOf(JSON.parse(r.result))]))
+  return rows.map((r) => ({
+    id: String(r._id), createdAt: r.createdAt, status: r.status, verdict: r.verdict ?? null, passed: r.passed === true,
+    ...(r.brief ? JSON.parse(r.brief) : made.get(String(r._id))),
+  }))
+}
+
 const recordPassed = ({ userId, problem, testsVersion, passedAt }) => LldPassed.updateOne({ userId, problem }, { $set: { testsVersion, passedAt } }, { upsert: true })
 const hasSolved = async (userId, problem) => Boolean(await LldPassed.exists({ userId, problem }))
 
@@ -74,5 +88,5 @@ const deleteForUsers = (userIds) => Promise.all([
 
 module.exports = {
   insert, hasPending, countQueued, claim, requeue, requeueCounted, finish, isCurrent, findExpired, requeueEarlier,
-  findEarlier, trim, findLatest, findOne, recordPassed, hasSolved, passedProblems, deleteForUsers,
+  findEarlier, trim, findLatest, findOne, list, recordPassed, hasSolved, passedProblems, deleteForUsers,
 }
