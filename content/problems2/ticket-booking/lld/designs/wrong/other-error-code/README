@@ -1,0 +1,1 @@
+Wrong: a sold seat answers with the code already_booked instead of seat_taken. Must fail L-G02 and L-S-tb-02.

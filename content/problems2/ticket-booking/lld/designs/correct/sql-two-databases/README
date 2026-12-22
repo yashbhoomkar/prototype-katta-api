@@ -1,0 +1,3 @@
+Correct: the shows are split over two SQL databases; a seat is the primary key of its booking, written with INSERT ... ON CONFLICT DO NOTHING, so it is sold once. Seat maps are cache-aside and live 2 seconds.
+Drawing: fans -> lb -> booking_server -> bookings_1, bookings_2 and seat_cache.
+Sizes: drawing.yaml.

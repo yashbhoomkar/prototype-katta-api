@@ -221,6 +221,8 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         lat = env.latency
         self._publish_us = ms_to_us(lat["publish_ms"], "publish_ms")
         self._delivery_ms = lat["delivery_ms"]
+        # Why: a push is billed to the request that published it (parts/base.py, Cause)
+        self._cause = env.cause
         self._timeout_ms = lat["timeout_ms"]
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
         self._max_bytes = lat["message_max_bytes"]
@@ -397,7 +399,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                     "subscription": sub.index, "message_id": message_id, "message": message,
                     "subject": params.get("Subject"), "attributes": {k: dict(v) for k, v in attrs.items()},
                     "timestamp_ms": self._clock.epoch_ms, "due_ms": now + self._delivery_ms,
-                    "group_id": group, "sequence_number": seq,
+                    "group_id": group, "sequence_number": seq, "causes": self._cause.ids,
                     "dead_letter": None if sub.dlq is None else sub.dlq[1].s.name})
                 pushed.append(sub.push_target)
         self._stats["queue_deliveries"] += len(delivered)

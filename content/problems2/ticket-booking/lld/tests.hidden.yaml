@@ -1,0 +1,108 @@
+# Ticket booking's problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of rules the reader can read in problem.yaml; showing their inputs would let code
+# special-case them. The reader sees only the title of a hidden test that fails.
+
+# Why the behaviour model: either fan may win, but one gets 200 and the other 409.
+- id: L-S-tb-07
+  title: Two fans, one seat, same moment
+  why: problem.yaml says a seat is never sold twice, also when two fans press Book in the same moment.
+  kind: race
+  catches: [wrong/check-then-insert]
+  steps:
+    - at_once:
+        - send: POST /shows/ipl-final/bookings
+          body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+        - send: POST /shows/ipl-final/bookings
+          body: { seat_id: ipl-final-A12, fan_id: fan-2 }
+  check: matches_model
+
+# Why the same fan twice: the loser of the write must see that the seat is its own.
+- id: L-S-tb-08
+  title: A double press gets one booking
+  why: problem.yaml says a fan who asks again for their seat gets the same booking, also when both requests run at once.
+  kind: race
+  catches: [wrong/conflict-means-taken]
+  steps:
+    - at_once:
+        - send: POST /shows/ipl-final/bookings
+          body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+          expect: { status: 200 }
+        - send: POST /shows/ipl-final/bookings
+          body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+          expect: { status: 200 }
+  check: matches_model
+
+# Why: an id worked out by reading the last one and adding one is given twice.
+- id: L-S-tb-09
+  title: Two seats at once get two ids
+  why: problem.yaml says no two bookings ever share an id.
+  kind: race
+  catches: [wrong/booking-id-read-then-write, wrong/booking-id-per-copy]
+  steps:
+    - at_once:
+        - send: POST /shows/ipl-final/bookings
+          body: { seat_id: ipl-final-A1, fan_id: fan-1 }
+          expect: { status: 200 }
+        - send: POST /shows/ipl-final/bookings
+          body: { seat_id: ipl-final-A2, fan_id: fan-2 }
+          expect: { status: 200 }
+  check: matches_model
+
+# Why 2 days: a hold or a time to live meant for a short copy would have ended by then.
+- id: L-S-tb-10
+  title: A sold seat stays sold for days
+  why: problem.yaml says a confirmed booking is never lost and never ends on its own.
+  kind: example
+  catches: [wrong/booking-expires, wrong/trusts-the-hold]
+  steps:
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+    - advance: 2d
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-2 }
+      expect: { status: 409, body: { error: seat_taken } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+    - send: GET /bookings/$b
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+    - send: GET /shows/ipl-final/seats
+      expect: { status: 200, body: { show_id: ipl-final, booked: [ipl-final-A12] } }
+
+# Why the map first: it fills any copy of the map just before the sale.
+- id: L-S-tb-11
+  title: The map shows a sale within 2 seconds
+  why: problem.yaml says a booked seat shows in the map within 2 seconds, also when the map was just read.
+  kind: example
+  catches: [wrong/map-cached-too-long]
+  steps:
+    - send: GET /shows/ipl-final/seats
+      expect: { status: 200, body: { show_id: ipl-final, booked: [] } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+    - advance: 2s
+    - send: GET /shows/ipl-final/seats
+      expect: { status: 200, body: { show_id: ipl-final, booked: [ipl-final-A12] } }
+
+# Why two shows: the final and a semi final are sold at the same time.
+- id: L-S-tb-12
+  title: Each show has its own seat map
+  why: problem.yaml says the map lists the sold seats of the show that was asked for.
+  kind: example
+  catches: [wrong/map-shows-every-show, wrong/map-walks-every-seat]
+  steps:
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A1, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$a", show_id: ipl-final, seat_id: ipl-final-A1, fan_id: fan-1 } }
+    - send: POST /shows/ipl-semi/bookings
+      body: { seat_id: ipl-semi-B1, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-semi, seat_id: ipl-semi-B1, fan_id: fan-1 } }
+    - advance: 3s
+    - send: GET /shows/ipl-final/seats
+      expect: { status: 200, body: { show_id: ipl-final, booked: [ipl-final-A1] } }
+    - send: GET /shows/ipl-semi/seats
+      expect: { status: 200, body: { show_id: ipl-semi, booked: [ipl-semi-B1] } }
+    - send: GET /bookings/$b
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-semi, seat_id: ipl-semi-B1, fan_id: fan-1 } }

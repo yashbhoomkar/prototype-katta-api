@@ -35,6 +35,8 @@ from .trace import Trace
 STEP_MS = 100
 # Why 10 s: far above any test's short wait and far below a day; stepping a shorter gap costs at most 100 steps.
 SKIP_GAP_MS = 10_000
+# Why 1 s: how often a drain looks whether work is left; a queued write is done within a step or two
+DRAIN_STEP_MS = 1_000
 # Why 60 s then 120 s and three attempts in all: Lambda retries a failed asynchronous invocation twice, waiting about
 # one minute and then two (24 12.2 [S163] gives "two retries"; the waits are unverified). Decided by Claude, owner to
 # confirm the waits.
@@ -237,6 +239,25 @@ class Timeline:
             if clock.now_ms >= end:
                 return
 
+    def pending(self):
+        """Whether any queued, delayed or published work is still to be done (not a schedule, which never ends)."""
+        if self._pushes or any(self._world.part(name).pending_push_deliveries() for name in self._push_sources):
+            return True
+        now = self._clock.now_ms
+        return (any(part.has_work() for part in self._workers) or
+                any(next_message_ms(source, client.queue_name, now) != float("inf")
+                    for _, client, _, source in self._mappings))
+
+    def drain(self, max_ms):
+        """Advance until no queued work is left, at most `max_ms`; return the time that passed. Why for the meter: the
+        work a sample request queued must be done, and counted, before the run ends, however late it is."""
+        waited = 0
+        while waited < max_ms and self.pending():
+            step = min(DRAIN_STEP_MS, max_ms - waited)
+            self.advance(step)
+            waited += step
+        return waited
+
     def _next_work_ms(self):
         """The earliest time a step can do anything: now = step the grid, infinity = nothing is coming.
 
@@ -281,7 +302,8 @@ class Timeline:
     def _keep(self, trace):
         self._count += 1
         trace.request_id = f"d{self._count}"
-        if len(self.traces) < MAX_DELIVERY_TRACES:
+        # Why no cap for the meter: work it does not see is work the design is not charged for
+        if len(self.traces) < MAX_DELIVERY_TRACES or self._world.meter:
             self.traces.append(trace.to_dict())
         else:
             self.truncated = True
@@ -372,7 +394,7 @@ class Timeline:
             self._pushes.append(entry)
             return
         scope = self._delivery(None)
-        with scope as trace:
+        with world.cause.of(d.get("causes")), scope as trace:
             res = world.live_call(target, "PUSH", (d,), {})
             outcome = res["outcome"]
             trace.response = {"outcome": outcome, "attempt": attempt, "message_id": d["message_id"],
@@ -419,13 +441,15 @@ class Timeline:
                 if not messages:
                     return
                 self._stats["batches"] += 1
-                res = world.live_call(fname, "QUEUE_BATCH", (client.queue_name, messages), {})
-                trace.response = {"outcome": res["outcome"], "messages": len(messages), "error": res.get("error")}
-                for handle in res["delete"]:
-                    try:
-                        client.delete_message(ReceiptHandle=handle)
-                    except Exception:  # noqa: BLE001  (a late delete: the message simply comes back)
-                        pass
+                # Why one entry per message: a run for a batch is shared by the requests that queued it
+                with world.cause.of([c for m in messages for c in source.cause_of(m["MessageId"])]):
+                    res = world.live_call(fname, "QUEUE_BATCH", (client.queue_name, messages), {})
+                    trace.response = {"outcome": res["outcome"], "messages": len(messages), "error": res.get("error")}
+                    for handle in res["delete"]:
+                        try:
+                            client.delete_message(ReceiptHandle=handle)
+                        except Exception:  # noqa: BLE001  (a late delete: the message simply comes back)
+                            pass
 
     @staticmethod
     def _visible(source, qname):

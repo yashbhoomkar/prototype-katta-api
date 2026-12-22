@@ -4,6 +4,7 @@
 'use strict'
 
 const { summarize, perRequest, callsIn, mix, consumerCalls } = require('./costs')
+const { SETTLE_MS } = require('./workload')
 const { hitRatio } = require('./hitRatio')
 const { queries, tableRows } = require('./queryPlans')
 const { settingsFor } = require('../load/genericTests')
@@ -13,46 +14,70 @@ const { responseOf } = require('../tests/steps')
 const DROP = Object.freeze({ cache: 'flush', cdn: 'purge' })
 // Why these: the kinds whose reads can go through a whole table (L-G14)
 const TABLE_KINDS = new Set(['sql-database', 'document-database', 'key-value-store'])
-// Why: the root hop of a delivery that a timer started, not a request
-const TIMER_KIND = 'scheduler'
-// The workload's steps for one design: `drop` and `sizes` become actions on the parts it has.
+// Why this order: a CDN is always in front of the servers that read a cache (stepsFor)
+const FRONT_FIRST = Object.freeze({ cdn: 0, cache: 1 })
+// The workload's steps for one design: `drop`, `sizes` and `relevel` become actions and sends for the parts it has.
 function stepsFor(workload, parts) {
-  const act = (pick) => ({ actions: parts.map(pick).filter(Boolean) })
-  const drop = act((p) => DROP[p.kind] && { part: p.name, action: DROP[p.kind] })
-  const sizes = act((p) => TABLE_KINDS.has(p.kind) && { part: p.name, action: 'sizes' })
-  return workload.steps.map((s) => (s.drop ? drop : s.sizes ? sizes : s))
+  const act = (list, pick) => ({ actions: list.map(pick).filter(Boolean) })
+  const dropOf = (list) => act(list, (p) => DROP[p.kind] && { part: p.name, action: DROP[p.kind] })
+  const drop = dropOf(parts)
+  const sizes = act(parts, (p) => TABLE_KINDS.has(p.kind) && { part: p.name, action: 'sizes' })
+  const caching = parts.filter((p) => DROP[p.kind]).sort((a, b) => FRONT_FIRST[a.kind] - FRONT_FIRST[b.kind])
+  // Why: with two caches, a send after dropping all and one after it never shows the second one hitting; dropping each
+  // alone (and the front ones together) does, so every cache is priced by its own hits. One cache needs none of this.
+  const colder = caching.length < 2 ? [] : [...caching.map((p) => [p]), ...caching.slice(2).map((_, i) => caching.slice(0, i + 2))]
+  return workload.steps.flatMap((s) => {
+    if (s.relevel) return colder.flatMap((list) => [dropOf(list), s.relevel, { advance_ms: SETTLE_MS }])
+    return [s.drop ? drop : s.sizes ? sizes : s]
+  })
 }
 
 // A hop's cache facts when it was a read of a cache, else null. Why optional: a hop the timeline opened has none.
 const cacheRead = (hop) => (hop.detail?.meter?.cache?.read ? hop.detail.meter.cache : null)
 
-// The results of the run, sorted out: the measured requests by endpoint (each with the work done after its answer),
-// the timer's work, every trace, and the two table counts.
-function collect(steps, results, kinds) {
+// One delivery's calls, split by the request that caused each (`hop.detail.meter.causes`, one per message): a Map from
+// that request's sample, or null for a timer, to its share of the hops. Why by cause and not by time: queued work is
+// often done after later requests were sent, and the warm-up's work is nobody's.
+function billed(delivery, byRequest) {
+  const shares = new Map()
+  for (const hop of delivery.hops) {
+    const causes = hop.detail?.meter?.causes || [null]
+    for (const cause of causes) {
+      const owner = cause === null ? null : byRequest.get(cause)
+      // Why skipped: a request that is not measured (the warm-up) pays for its own later work
+      if (owner === undefined) continue
+      if (!shares.has(owner)) shares.set(owner, [])
+      shares.get(owner).push(causes.length === 1 ? hop : { ...hop, weight: 1 / causes.length })
+    }
+  }
+  return shares
+}
+
+// The results of the run, sorted out: the measured requests by endpoint (each with the work it caused after its
+// answer), the timer's work, every trace, and the two table counts.
+function collect(steps, results) {
   const samples = new Map()
+  const byRequest = new Map()
   const traces = []
   const background = []
   const deliveries = []
   const counts = []
-  let current = null
   let elapsed = 0
   results.forEach((result, i) => {
     const step = steps[i]
     if (result.trace) {
       traces.push(result.trace)
-      current = step.mark ? { trace: result.trace, after: [] } : null
-      if (current) {
-        if (!samples.has(step.mark.endpoint)) samples.set(step.mark.endpoint, [])
-        samples.get(step.mark.endpoint).push(current)
-      }
+      if (!step.mark) return
+      const sample = { trace: result.trace, after: [] }
+      if (!samples.has(step.mark.endpoint)) samples.set(step.mark.endpoint, [])
+      samples.get(step.mark.endpoint).push(sample)
+      byRequest.set(result.trace.request_id, sample)
     } else if (result.deliveries) {
       elapsed += result.advance_ms
       for (const d of result.deliveries) {
         traces.push(d)
         deliveries.push(d)
-        // Why all of the last window: no request is running, so whatever happens then was started by a timer
-        if (step.timers || kinds[d.hops[0].part] === TIMER_KIND) background.push(d)
-        else if (current) current.after.push(d)
+        for (const [sample, hops] of billed(d, byRequest)) (sample ? sample.after : background).push({ hops })
       }
     } else if (result.results && step.actions.some((action) => action.action === 'sizes')) {
       counts.push(Object.fromEntries(step.actions.map((action, k) => [action.part, result.results[k]])))
@@ -87,22 +112,26 @@ function fillsOf(sample, part) {
   }).filter(Boolean)
 }
 
-// Why the first cache a request reads: the model prices one level of caching. A second level behind it is counted as
-// it was on the sample's miss (all empty), which overstates the store's load. Claude's choice, owner to confirm.
-function cacheOf(samples) {
-  for (const s of samples) {
-    const hop = s.trace.hops.find(cacheRead)
-    if (hop) return hop.part
-  }
-  return null
+// The caches an endpoint's requests read, in the order the one that reads most (a miss all the way) reads them.
+function cachesOf(samples) {
+  const reads = samples.map((s) => [...new Set(s.trace.hops.filter(cacheRead).map((h) => h.part))])
+  return [...new Set(reads.sort((a, b) => b.length - a.length).flat())]
+}
+
+// The caches in front of `part` for one endpoint: a request they answered never read it (a CDN before a cache).
+function inFrontOf(endpoint, part) {
+  return endpoint.caches.filter((other) => {
+    const hits = endpoint.samples.filter((s) => hitOf(s, other) === true)
+    return other !== part && hits.length > 0 && hits.every((s) => hitOf(s, part) === null)
+  })
 }
 
 // One cache's numbers from the traces and the design: what it was told, what an entry weighs, how often it is read.
-function cacheFacts(part, spec, endpoints, workload, nodeBytes) {
+function cacheFacts(part, spec, endpoints, workload, nodeBytes, ratios) {
   const hops = callsIn(endpoints.flatMap((e) => e.samples).flatMap((s) => [s.trace, ...s.after])).filter((h) => h.part === part)
   const facts = hops.map((h) => h.detail?.meter?.cache).filter(Boolean)
   // Why only fills of a miss path: an entry nothing writes after a miss is not there to hit
-  const misses = endpoints.filter((e) => e.cache === part).map((e) => ({ ...e, missed: e.samples.filter((s) => hitOf(s, part) === false) }))
+  const misses = endpoints.filter((e) => e.caches.includes(part)).map((e) => ({ ...e, missed: e.samples.filter((s) => hitOf(s, part) === false) }))
   const fills = misses.flatMap((e) => e.missed).flatMap((s) => fillsOf(s, part))
   const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null)
   const entryBytes = mean(fills.map((f) => f.entry_bytes).filter((v) => v !== null))
@@ -113,7 +142,9 @@ function cacheFacts(part, spec, endpoints, workload, nodeBytes) {
   const memoryBytes = settings.node_bound ? Math.min(settings.max_bytes || Infinity, nodeBytes) * (sizes.shards || sizes.nodes || 1) : null
   const readsPerSecond = misses.reduce((sum, e) => {
     const reads = callsIn(e.missed.map((s) => s.trace)).filter((h) => h.part === part && cacheRead(h)).length
-    return sum + workload.peakRps * e.share * (e.missed.length ? reads / e.missed.length : 1)
+    // Why: only what the caches in front of it missed reaches this one
+    const reach = inFrontOf(e, part).reduce((share, other) => share * (1 - (ratios[other] || 0)), 1)
+    return sum + workload.peakRps * e.share * reach * (e.missed.length ? reads / e.missed.length : 1)
   }, 0)
   const ratio = fills.length
     ? hitRatio({
@@ -135,22 +166,43 @@ function cacheFacts(part, spec, endpoints, workload, nodeBytes) {
   }
 }
 
-// One endpoint's costs: with a cache, the hit and the miss apart and mixed by its hit ratio.
-function endpointCosts(e, caches, kinds) {
-  const base = { endpoint: e.name, share: e.share, samples: e.samples.length, failed: e.samples.filter((s) => responseOf(s.trace).status >= 500).length }
-  const cache = caches.find((c) => c.part === e.cache)
-  if (!cache) return { ...base, ...summarize(e.samples, kinds), cache: null }
-  const miss = summarize(e.samples.filter((s) => hitOf(s, e.cache) !== true), kinds)
-  const hits = e.samples.filter((s) => hitOf(s, e.cache) === true)
-  // Why the miss when nothing hit: the cache held nothing, so there is no other cost to give
-  const hit = hits.length ? summarize(hits, kinds) : miss
+// Each cache's numbers, the front ones first. Why in that order: a cache behind another is judged on what gets to it.
+function allCacheFacts(endpoints, specs, workload, nodeBytes) {
+  const depth = (part) => Math.max(0, ...endpoints.filter((e) => e.caches.includes(part)).map((e) => inFrontOf(e, part).length))
+  const parts = [...new Set(endpoints.flatMap((e) => e.caches))].sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : 1))
+  const ratios = {}
+  return parts.map((part) => {
+    const facts = cacheFacts(part, specs[part], endpoints, workload, nodeBytes, ratios)
+    ratios[part] = facts.hitRatio
+    return facts
+  }).sort((a, b) => (a.part < b.part ? -1 : 1))
+}
+
+// What requests cost: the calls, and when a cache was read its ratio and both sides apart, each side the same again for
+// the next cache. `order`: the endpoint's caches not yet split on.
+function sideOf(samples, order, caches, kinds) {
+  const part = order.find((p) => samples.some((s) => hitOf(s, p) !== null))
+  if (!part) return summarize(samples, kinds)
+  const cache = caches.find((c) => c.part === part)
+  const rest = order.filter((p) => p !== part)
+  const hits = samples.filter((s) => hitOf(s, part) === true)
+  const misses = samples.filter((s) => hitOf(s, part) !== true)
+  // Why each falls back on the other: with no hit (the cache held nothing) or no miss seen (a value the warm-up left
+  // there) there is no other cost to give, and no cost at all would be a free pass
+  const miss = sideOf(misses.length ? misses : hits, rest, caches, kinds)
+  const hit = hits.length ? sideOf(hits, rest, caches, kinds) : miss
   const ratio = hits.length ? cache.hitRatio : 0
   return {
-    ...base,
     calls: mix(hit.calls, miss.calls, ratio),
     after: mix(hit.after, miss.after, ratio),
-    cache: { part: e.cache, hitRatio: ratio, hit, miss },
+    cache: { part, hitRatio: ratio, hit, miss },
   }
+}
+
+// One endpoint's costs: with caches, the hits and the misses apart and mixed by each cache's hit ratio.
+function endpointCosts(e, caches, kinds) {
+  const base = { endpoint: e.name, share: e.share, samples: e.samples.length, failed: e.samples.filter((s) => responseOf(s.trace).status >= 500).length }
+  return { ...base, cache: null, ...sideOf(e.samples, e.caches, caches, kinds) }
 }
 
 // What went wrong with one trace, as the judge reads it: the reader's error, or what the delivery answered
@@ -194,15 +246,14 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
     return { ok: false, reason: (out.stopped && out.stopped.message) || ((out.violations[0] || {}).message) || out.error || 'the design could not run' }
   }
   const kinds = Object.fromEntries(setup.parts.map((p) => [p.name, p.kind]))
-  const run = collect(steps, out.steps, kinds)
+  const run = collect(steps, out.steps)
   const endpoints = workload.endpoints.map((e) => {
     const samples = run.samples.get(e.name) || []
-    return { ...e, samples, cache: cacheOf(samples) }
+    return { ...e, samples, caches: cachesOf(samples) }
   }).filter((e) => e.samples.length)
   const specs = Object.fromEntries(setup.parts.map((p) => [p.name, p]))
   const nodeBytes = (setup.latency.cache || {}).node_usable_bytes
-  const caches = [...new Set(endpoints.map((e) => e.cache).filter(Boolean))].sort()
-    .map((part) => cacheFacts(part, specs[part], endpoints, workload, nodeBytes))
+  const caches = allCacheFacts(endpoints, specs, workload, nodeBytes)
   const [before = {}, after = before] = run.counts
   const costs = {
     version: 2,

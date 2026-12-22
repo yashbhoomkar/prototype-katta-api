@@ -1,0 +1,7 @@
+# seats_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  seats:
+    # Why the show as partition key and the seat as sort key: one query reads a show's sold seats in seat_id order, and
+    # a conditional put on the pair sells each seat once.
+    partition_key: {name: show_id, type: S}
+    sort_key: {name: seat_id, type: S}

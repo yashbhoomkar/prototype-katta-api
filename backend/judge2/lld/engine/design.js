@@ -24,7 +24,29 @@ function detectSeconds(specs, server) {
   return (group.interval_seconds || CHECK_INTERVAL_S) * (group.unhealthy_threshold || UNHEALTHY_AFTER)
 }
 
-// specs: build/canvas.js partSpecs -> { parts: Map(name -> part), timeouts: { balancer } }
+// The server parts each load balancer rule spreads its requests over (a `forward_to` list, parts/lb.py).
+function spreadsOf(specs) {
+  return specs.filter((s) => s.kind === 'load-balancer')
+    .flatMap((s) => (block(s.config).rules || []).map((r) => r && r.forward_to))
+    .filter((to) => Array.isArray(to) && to.length > 1)
+}
+
+// Why these kinds: they keep keys, so two of one kind with the same file may be one store split by key
+const KEYED_KINDS = new Set(['sql-database', 'document-database', 'key-value-store', 'wide-column-database', 'cache', 'object-storage', 'search-engine'])
+// A part's file without what does not change what it does (comments are already gone from parsed data)
+const contentOf = (spec) => JSON.stringify([spec.kind, spec.statements && spec.statements.map((s) => s.text.replace(/\s+/g, ' ')), spec.config ?? null])
+
+// Stores of one kind with the same schema or settings (two shards of the reader's own making).
+function twinsOf(specs) {
+  const sets = new Map()
+  for (const spec of specs.filter((s) => KEYED_KINDS.has(s.kind))) {
+    if (!sets.has(contentOf(spec))) sets.set(contentOf(spec), [])
+    sets.get(contentOf(spec)).push(spec.name)
+  }
+  return [...sets.values()].filter((set) => set.length > 1)
+}
+
+// specs: build/canvas.js partSpecs -> { parts: Map(name -> part), spreads, twins, spreadOf, timeouts: { balancer } }
 function engineDesign(specs) {
   const parts = new Map()
   for (const spec of specs) {
@@ -46,7 +68,11 @@ function engineDesign(specs) {
     })
   }
   const balancer = specs.find((s) => s.kind === 'load-balancer')
-  return { parts, balancerTimeoutS: (balancer && block(balancer.config).timeout_seconds) || LB_TIMEOUT_S }
+  const spreads = spreadsOf(specs)
+  // Why the first name as the set's: it only has to be the same for every server of the set
+  const twins = twinsOf(specs)
+  const spreadOf = new Map([...spreads, ...twins].flatMap((set) => set.map((name) => [name, `spread ${set[0]}`])))
+  return { parts, spreads, twins, spreadOf, balancerTimeoutS: (balancer && block(balancer.config).timeout_seconds) || LB_TIMEOUT_S }
 }
 
 module.exports = { engineDesign }

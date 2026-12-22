@@ -23,7 +23,7 @@ import uuid
 
 from ..errors import (CommitFailedError, IllegalStateError, KafkaTimeoutError, MessageSizeTooLargeError,
                       NoOffsetForPartitionError)
-from .base import Failable, Part, PartConfigError, Stateful, WorkSource, ms_to_us
+from .base import CLOCK, Failable, Part, PartConfigError, Stateful, WorkSource, ms_to_us
 from .registry import register
 from .stream_log import Record, partition_for_key
 from .stream_schema import HOUR_MS, RETENTION_DEFAULT_H, Group, StreamTopic, parse_stream
@@ -68,6 +68,8 @@ class StreamPart(Part, Failable, Stateful, WorkSource):
     def __init__(self, name, spec, env):
         self.name = name
         self._clock = env.clock
+        # Why by (topic, partition, offset): a consumer's record is billed to the request that produced it
+        self._cause, self._causes = env.cause, {}
         lat = env.latency
         self._append_us = ms_to_us(lat["append_ms"], "append_ms")
         self._fetch_us = ms_to_us(lat["fetch_ms"], "fetch_ms")
@@ -171,6 +173,7 @@ class StreamPart(Part, Failable, Stateful, WorkSource):
         rec = topic.logs[partition].append(lambda off: Record(off, key, value, params.get("key_codec"),
                                                               params.get("value_codec"), timestamp, now,
                                                               now + self._propagation_ms, params.get("headers") or []))
+        self._causes[(topic.name, partition, rec.offset)] = self._cause.ids
         self._stats["produced"] += 1
         self._stats["bytes_in"] += size
         ctx.detail = {"topic": topic.name, "partition": partition, "offset": rec.offset, "bytes": size}
@@ -178,6 +181,10 @@ class StreamPart(Part, Failable, Stateful, WorkSource):
                 "log_start_offset": topic.logs[partition].start,
                 "serialized_key_size": -1 if key is None else len(key),
                 "serialized_value_size": -1 if value is None else len(value)}
+
+    # Why public: the worker runs the reader's code on a record and bills it to who produced it
+    def cause_of(self, topic, partition, offset):
+        return self._causes.get((topic, partition, offset), CLOCK)
 
     # ---- groups -------------------------------------------------------------------------------------------------
     def _group(self, topic, gid):
@@ -323,6 +330,7 @@ class StreamPart(Part, Failable, Stateful, WorkSource):
                 m.positions[p] = recs[-1].offset + 1
         m.last_poll_ms = at
         ctx.latency_us += (at - now) * 1000
+        ctx.causes = tuple(c for p, recs in batch for r in recs for c in self.cause_of(topic.name, p, r.offset))
         count = sum(len(r) for _, r in batch)
         self._stats["polls"] += 1
         self._stats["records_polled"] += count

@@ -1,0 +1,5 @@
+# seat_cache.yaml  -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 1gb a node: a few thousand shows' maps fit many times over.
+maxmemory: 1gb
+# Why noeviction: nothing may be dropped, the writer hopes.
+maxmemory-policy: noeviction

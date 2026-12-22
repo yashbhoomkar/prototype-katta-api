@@ -1,0 +1,100 @@
+# Ticket booking's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule or an error the reader can read in problem.yaml, so Run in the browser shows the
+# request, the expected and the actual response. Requests alternate between server copies (L-G03 is always on).
+
+# Why first: the main path, book and then open.
+- id: L-S-tb-01
+  title: A booked seat has a booking that opens
+  why: problem.yaml says a booking creates a booking id and the id opens the booking.
+  kind: example
+  catches: [wrong/bookings-in-memory, wrong/created-201]
+  steps:
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+    - send: GET /bookings/$b
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+
+# Why the lookup at the end: a refusal that still overwrites the seat would pass the first two steps.
+- id: L-S-tb-02
+  title: A sold seat gives 409 seat_taken
+  why: problem.yaml says a seat is never sold twice and lists 409 seat_taken; the first fan keeps the booking.
+  kind: example
+  catches: [wrong/second-fan-takes-the-seat, wrong/other-error-code]
+  steps:
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-2 }
+      expect: { status: 409, body: { error: seat_taken } }
+    - send: GET /bookings/$b
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+
+# Why: the app sends the booking again when the first answer is lost.
+- id: L-S-tb-03
+  title: The same fan asking again gets the same booking
+  why: problem.yaml says a fan who asks again for the seat they already hold gets the same booking.
+  kind: example
+  catches: [wrong/retry-refused, wrong/new-id-on-retry]
+  steps:
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A12, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+
+# Why A2, A10, A1 in this order: it tells seat_id order as text from booking order and from number order.
+# Why 3 s: past the 2 seconds a map may be old.
+- id: L-S-tb-04
+  title: The seat map lists sold seats in order
+  why: problem.yaml says the map lists the sold seats of this show, sorted by seat_id as text, and is empty when nothing is sold.
+  kind: example
+  catches: [wrong/map-in-booking-order, wrong/map-shows-every-show]
+  steps:
+    - send: GET /shows/ipl-semi/seats
+      expect: { status: 200, body: { show_id: ipl-semi, booked: [] } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A2, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$a", show_id: ipl-final, seat_id: ipl-final-A2, fan_id: fan-1 } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A10, fan_id: fan-2 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A10, fan_id: fan-2 } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A1, fan_id: fan-3 }
+      expect: { status: 200, body: { booking_id: "$c", show_id: ipl-final, seat_id: ipl-final-A1, fan_id: fan-3 } }
+    - advance: 3s
+    - send: GET /shows/ipl-final/seats
+      expect: { status: 200, body: { show_id: ipl-final, booked: [ipl-final-A1, ipl-final-A10, ipl-final-A2] } }
+    - send: GET /shows/ipl-semi/seats
+      expect: { status: 200, body: { show_id: ipl-semi, booked: [] } }
+
+# Why: a missing row or item must not be read as if it were there.
+- id: L-S-tb-05
+  title: An unknown booking id gives 404 not_found
+  why: problem.yaml lists 404 not_found for an id that no booking has.
+  kind: example
+  catches: [wrong/missing-booking-crash]
+  steps:
+    - send: GET /bookings/nothing
+      expect: { status: 404, body: { error: not_found } }
+
+# Why: a key of show and fan would refuse the second seat.
+- id: L-S-tb-06
+  title: One fan can book two seats
+  why: problem.yaml says each booking takes one seat and a fan may book more than one.
+  kind: invariant
+  catches: [wrong/one-seat-per-fan]
+  steps:
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A1, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$a", show_id: ipl-final, seat_id: ipl-final-A1, fan_id: fan-1 } }
+    - send: POST /shows/ipl-final/bookings
+      body: { seat_id: ipl-final-A2, fan_id: fan-1 }
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A2, fan_id: fan-1 } }
+    - send: GET /bookings/$a
+      expect: { status: 200, body: { booking_id: "$a", show_id: ipl-final, seat_id: ipl-final-A1, fan_id: fan-1 } }
+    - send: GET /bookings/$b
+      expect: { status: 200, body: { booking_id: "$b", show_id: ipl-final, seat_id: ipl-final-A2, fan_id: fan-1 } }
+  check: { name: distinct, params: { values: ["$a", "$b"] } }

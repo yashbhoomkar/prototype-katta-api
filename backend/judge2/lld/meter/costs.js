@@ -8,8 +8,9 @@ const NOT_A_PART = 'main.py'
 const HTTP_OPERATION = /^([A-Z]+) \/.*$/
 // Why these kinds: they run the reader's code for a message that waited
 const HANDLER_KINDS = new Set(['worker', 'function'])
-// Why by name: the calls a queue reader makes to its queue around each message (SQS names, as the traces have them)
-const QUEUE_CALL = /^(ReceiveMessage|DeleteMessage|ChangeMessageVisibility)/
+// Why by name: the calls a queue reader makes to its source around each message (SQS and Kafka names, as the traces
+// have them). A stream's Poll and Commit too: left in, they were charged on top of the reader's fixed source calls.
+const QUEUE_CALL = /^(ReceiveMessage|DeleteMessage|ChangeMessageVisibility|Poll|Commit)/
 
 // The hops of a list of traces that are calls to parts.
 const callsIn = (traces) => traces.flatMap((t) => t.hops.filter((h) => h.part !== NOT_A_PART))
@@ -25,8 +26,10 @@ function perRequest(hops, requests, kinds) {
     const key = keyOf({ part: hop.part, operation })
     if (!rows.has(key)) rows.set(key, { part: hop.part, kind: kinds[hop.part], operation, calls: 0, size: 0 })
     const row = rows.get(key)
-    row.calls++
-    row.size += (hop.detail && hop.detail.meter && hop.detail.meter.bytes) || 0
+    // Why a weight: a call made for a batch of messages is shared by the requests that queued them (meter.js billed)
+    const weight = hop.weight ?? 1
+    row.calls += weight
+    row.size += weight * ((hop.detail && hop.detail.meter && hop.detail.meter.bytes) || 0)
   }
   return [...rows.keys()].sort().map((key) => {
     const { calls, size, ...row } = rows.get(key)

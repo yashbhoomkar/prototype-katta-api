@@ -1,0 +1,1 @@
+Wrong: a booking is written like a hold that ends after 10 minutes, and the seat is then sold again. Must fail L-S-tb-10.
