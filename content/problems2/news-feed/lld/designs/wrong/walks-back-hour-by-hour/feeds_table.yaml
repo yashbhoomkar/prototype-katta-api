@@ -1,0 +1,6 @@
+# feeds_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  posts:
+    # Why user and post id: one query reads one user's posts in the order of their ids, newest first.
+    partition_key: {name: bucket, type: S}
+    sort_key: {name: post_id, type: S}

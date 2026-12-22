@@ -4,8 +4,9 @@
 # Source: the old statement content/problems/news-feed.json (story, requirements and figures are kept from it).
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
-# Why 1: the first version of this problem here; a judge records which description it judged against.
-version: 1
+# Why 2: the LLD judge needs three things the reader must also see: what "newest" means, that every post has its own id
+# and that a text comes back as sent. Raised on every change, so a judge records which description it judged against.
+version: 2
 slug: news-feed
 title: Design a news feed
 # Why medium: the old statement's level.
@@ -112,6 +113,12 @@ endpoints:
     safe_to_retry: false
     rules:
       - A feed keeps only the newest 20 posts, so the oldest fall off the end.
+      # Why: "newest first" needs an order that a caller can see; two posts sent at the same moment may come either way.
+      - "Newest means last accepted: a post sent after another one was answered comes before it in the feed."
+      # Why: the id names one post, so two posts never share one, even two with the same words.
+      - Every accepted post gets its own id, also when the same text is sent again.
+      # Why: the reader must not guess whether spaces or other scripts may be changed.
+      - A post's text comes back in the feed exactly as it was sent.
       - A post that was accepted is never lost, not when a machine or a zone is lost and not when a copy kept for speed is emptied.
     work_per_request:
       - Put the post into the user's feed, which is about 4 KB.

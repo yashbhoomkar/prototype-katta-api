@@ -1,0 +1,1 @@
+Wrong: the worker makes the order key, so a message delivered twice lists the post twice. Must fail L-G07.

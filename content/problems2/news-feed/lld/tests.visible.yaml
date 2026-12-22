@@ -1,0 +1,166 @@
+# The news feed's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule the reader can read in problem.yaml, so Run in the browser shows the request, the
+# expected and the actual response, and the path through the design.
+# Every test has an id that is never reused, a reason (why), and the wrong designs in designs/wrong/ that must fail it
+# (catches). Why the 31 s moves: a feed may be 30 seconds old, so only after that must a post be there.
+# Schema: backend/judge2/lld/schema/tests.schema.json.
+# Wording of titles: Claude's choice, the owner approves it (21 section 13, row 19).
+
+# Why first: the main promise of the service.
+- id: L-S-nf-01
+  title: "A post shows in the feed"
+  why: problem.yaml says a post goes into the feed it was sent to and shows there within 30 seconds.
+  kind: example
+  catches: [wrong/feeds-in-memory]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Udupi Corner has masala dosa back on the menu" }
+      expect: { status: 200, body: { id: "$a" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+
+# Why its own test: an empty feed is a success, and a missing row is easy to turn into an error.
+- id: L-S-nf-02
+  title: "A user nobody has posted to has an empty feed"
+  why: problem.yaml says a user nobody has posted to gets 200 with an empty list, not an error.
+  kind: example
+  catches: [wrong/empty-feed-404]
+  steps:
+    - send: GET /feeds/user-1003
+      expect: { status: 200, body: { user_id: user-1003, posts: [] } }
+
+# Why two posts: one post cannot show an order.
+- id: L-S-nf-03
+  title: "The newest post comes first"
+  why: problem.yaml says the feed lists posts newest first, and newest means last accepted.
+  kind: example
+  catches: [wrong/oldest-first]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Udupi Corner has masala dosa back on the menu" }
+      expect: { status: 200, body: { id: "$a" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Chai Point opens a new counter near the metro" }
+      expect: { status: 200, body: { id: "$b" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$b", text: "Chai Point opens a new counter near the metro" }, { id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+
+# Why 22 posts: two more than a feed keeps, so both the limit and which end falls off are seen.
+- id: L-S-nf-04
+  title: "A feed holds only the newest 20 posts"
+  why: problem.yaml says a feed keeps only the newest 20 posts, so the oldest fall off the end.
+  kind: example
+  catches: [wrong/no-limit, wrong/oldest-twenty-kept, wrong/ordered-by-text-id, wrong/ordered-by-random-id]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 1" }
+      expect: { status: 200, body: { id: "$p1" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 2" }
+      expect: { status: 200, body: { id: "$p2" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 3" }
+      expect: { status: 200, body: { id: "$p3" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 4" }
+      expect: { status: 200, body: { id: "$p4" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 5" }
+      expect: { status: 200, body: { id: "$p5" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 6" }
+      expect: { status: 200, body: { id: "$p6" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 7" }
+      expect: { status: 200, body: { id: "$p7" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 8" }
+      expect: { status: 200, body: { id: "$p8" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 9" }
+      expect: { status: 200, body: { id: "$p9" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 10" }
+      expect: { status: 200, body: { id: "$p10" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 11" }
+      expect: { status: 200, body: { id: "$p11" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 12" }
+      expect: { status: 200, body: { id: "$p12" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 13" }
+      expect: { status: 200, body: { id: "$p13" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 14" }
+      expect: { status: 200, body: { id: "$p14" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 15" }
+      expect: { status: 200, body: { id: "$p15" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 16" }
+      expect: { status: 200, body: { id: "$p16" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 17" }
+      expect: { status: 200, body: { id: "$p17" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 18" }
+      expect: { status: 200, body: { id: "$p18" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 19" }
+      expect: { status: 200, body: { id: "$p19" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 20" }
+      expect: { status: 200, body: { id: "$p20" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 21" }
+      expect: { status: 200, body: { id: "$p21" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Offer 22" }
+      expect: { status: 200, body: { id: "$p22" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$p22", text: "Offer 22" }, { id: "$p21", text: "Offer 21" }, { id: "$p20", text: "Offer 20" }, { id: "$p19", text: "Offer 19" }, { id: "$p18", text: "Offer 18" }, { id: "$p17", text: "Offer 17" }, { id: "$p16", text: "Offer 16" }, { id: "$p15", text: "Offer 15" }, { id: "$p14", text: "Offer 14" }, { id: "$p13", text: "Offer 13" }, { id: "$p12", text: "Offer 12" }, { id: "$p11", text: "Offer 11" }, { id: "$p10", text: "Offer 10" }, { id: "$p9", text: "Offer 9" }, { id: "$p8", text: "Offer 8" }, { id: "$p7", text: "Offer 7" }, { id: "$p6", text: "Offer 6" }, { id: "$p5", text: "Offer 5" }, { id: "$p4", text: "Offer 4" }, { id: "$p3", text: "Offer 3" }] } }
+
+# Why two opens before the second post: they fill any cache, which must not then hide the new post for long.
+- id: L-S-nf-05
+  title: "A new post reaches a feed that was just opened"
+  why: problem.yaml says an accepted post shows in the feed within 30 seconds, also when the feed was read a moment ago.
+  kind: example
+  catches: [wrong/cache-never-cleared]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Udupi Corner has masala dosa back on the menu" }
+      expect: { status: 200, body: { id: "$a" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Chai Point opens a new counter near the metro" }
+      expect: { status: 200, body: { id: "$b" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$b", text: "Chai Point opens a new counter near the metro" }, { id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+
+# Why two users: one feed alone cannot show a post that lands in the wrong one.
+- id: L-S-nf-06
+  title: "A post goes only into the feed it was sent to"
+  why: problem.yaml says one post is one write to one feed.
+  kind: example
+  catches: [wrong/one-cache-for-all-feeds]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Udupi Corner has masala dosa back on the menu" }
+      expect: { status: 200, body: { id: "$a" } }
+    - send: POST /feeds/user-1002/posts
+      body: { text: "Chai Point opens a new counter near the metro" }
+      expect: { status: 200, body: { id: "$b" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+    - send: GET /feeds/user-1002
+      expect: { status: 200, body: { user_id: user-1002, posts: [{ id: "$b", text: "Chai Point opens a new counter near the metro" }] } }

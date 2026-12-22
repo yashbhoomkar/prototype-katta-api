@@ -1,0 +1,1 @@
+Wrong: no index on the user, so every open reads the whole table. Must fail L-G14.

@@ -1,0 +1,1 @@
+Wrong: each server copy numbers its own posts, so two copies give the same id. Must fail L-G11.

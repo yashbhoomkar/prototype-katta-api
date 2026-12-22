@@ -1,0 +1,1 @@
+Wrong: posts are split into one partition for each user and hour, and an open first lists every hour back to 1970. Must fail L-G13: too many statements in one request.

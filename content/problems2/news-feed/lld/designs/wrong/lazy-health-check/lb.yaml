@@ -1,0 +1,14 @@
+# lb.yaml -- the load balancer's rules. Why three groups: one group has at most 64 copies (problem.yaml).
+load_balancer:
+  rules:
+    - forward_to: [api_a, api_b, api_c]
+  target_groups:
+    api_a:
+      # Wrong: two failed checks 60 s apart are 2 minutes.
+      health_check: { interval_seconds: 60 }
+    api_b:
+      # Wrong: two failed checks 60 s apart are 2 minutes.
+      health_check: { interval_seconds: 60 }
+    api_c:
+      # Wrong: two failed checks 60 s apart are 2 minutes.
+      health_check: { interval_seconds: 60 }
