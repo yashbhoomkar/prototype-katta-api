@@ -354,7 +354,7 @@ const queueProblem = (limit) => (p, h) => {
   p.endpoints[1].traffic_share = 0.2
   p.caps.copies = 30
   p.targets.queue_drain_within_s = limit
-  h.costs['POST /items'].push({ role: 'queue', op: 'send', count: 1 }, { role: 'worker', op: 'process', count: 1 })
+  h.costs['POST /items'].push({ role: 'queue', op: 'send', count: 1 }, { role: 'worker', op: 'process', count: 1, later: true })
 }
 const withQueue = () => ({
   parts: [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('s1', 8, BOTH, 'zone-a'), server('s2', 8, BOTH, 'zone-b'), part('db', 'sql-database', { replicas: 2 }), part('q', 'queue'), part('w', 'worker', { copies: 8 })],

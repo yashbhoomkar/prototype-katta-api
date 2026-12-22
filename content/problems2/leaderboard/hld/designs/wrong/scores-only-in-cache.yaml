@@ -1,0 +1,72 @@
+# Wrong design: the scores are kept only in the cache.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
+# database, an object store).
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Correct design A except that there is no database: the scores and the lists live in the cache, which the problem
+  forbids.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G03]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of the top list.
+  - id: viewer
+    kind: client
+    name: "Game screen: the top list"
+    caller: viewer_app
+  # The caller that submits a score.
+  - id: player
+    kind: client
+    name: "Game screen: submitting a score"
+    caller: player_app
+  # One node takes 10,000 requests a second and the busiest minute is 25,200, so three nodes (30,000); two still hold
+  # the peak of 8,400.
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes: { nodes: 3 }
+  # 56 copies in zone a. 168 copies in all take 33,600 requests a second against 25,200 at the busiest minute; with
+  # one zone lost, 112 copies take 22,400 against the peak of 8,400.
+  - id: api_a
+    kind: server
+    name: API servers (zone a)
+    zone: zone-a
+    sizes: { copies: 56 }
+    serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
+  # 56 copies in zone b. 168 copies in all take 33,600 requests a second against 25,200 at the busiest minute; with
+  # one zone lost, 112 copies take 22,400 against the peak of 8,400.
+  - id: api_b
+    kind: server
+    name: API servers (zone b)
+    zone: zone-b
+    sizes: { copies: 56 }
+    serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
+  # 56 copies in zone c. 168 copies in all take 33,600 requests a second against 25,200 at the busiest minute; with
+  # one zone lost, 112 copies take 22,400 against the peak of 8,400.
+  - id: api_c
+    kind: server
+    name: API servers (zone c)
+    zone: zone-c
+    sizes: { copies: 56 }
+    serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
+  # The scores live only here, so nothing rebuilds the lists after a restart. The flaw.
+  - id: cache
+    kind: cache
+    name: Top-list cache
+    zone: null
+    sizes: { nodes: 3 }
+# Why: the arrows of the correct drawing it copies, changed only where the flaw needs it.
+arrows:
+  - { from: viewer, to: lb }
+  - { from: player, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_b, to: cache }
+  - { from: api_c, to: cache }

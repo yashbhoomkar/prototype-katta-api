@@ -1,0 +1,51 @@
+# The HLD judge's own file for ticket booking (22-HLD-JUDGE-PLAN.md sections 2, 3 and 7).
+# Why this file exists: it holds what only the HLD judge needs (the work per request as counts, the hidden numbers and
+# the tests version). The reader never sees it and the LLD judge never reads it (D14).
+# Written by us and reviewed with the owner; never measured from a reference solution (21 section 6.3).
+# Claude's choice, owner to confirm: every count and hidden number below.
+
+# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
+tests_version: 1
+# Why: the problem.yaml version these counts were written against, so a later check can warn when the text moved on.
+problem_version: 1
+
+# Why by 'METHOD path': the key is the endpoint's identity in problem.yaml, so counts cannot drift to another endpoint.
+costs:
+  # Why these rows: "find which seats of this show are sold" (problem.yaml), as counts.
+  # The rows of a role apply only when the drawing has a part of that role on the path.
+  "GET /shows/{show_id}/seats":
+    # Why 1: every request is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: the built map is kept by show id, for a drawing that has a cache.
+    - { role: cache, op: get, count: 1 }
+    # Why x(1 - hit ratio): only a miss reads the sold seats from the store.
+    # Why bytes 16384: a sold-out stadium of about 1,00,000 seats is about 12.5 KB at one bit a seat, and the ids of a
+    # half-sold map shrink well too, so about 16 KB; a key-value or wide-column partition spends 4 read units on it.
+    - { role: db, op: read, count: { factor: cache_hit_ratio, complement: true }, bytes: 16384, note: the sold seats of the show on a cache miss }
+    # Why the same share: a miss fills the cache for the readers of the next 2 seconds.
+    - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep the map for up to 2 seconds }
+  "POST /shows/{show_id}/bookings":
+    # Why 1: every booking is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why 1 write: one transaction that claims the seat only if it is free. The booking is stored as the seat itself
+    # (SQL: one insert, unique on show and seat; key-value or wide-column: one conditional put of the item for that
+    # show and seat), and the booking id names the show and seat, so no second record or index write is needed. A
+    # refused or repeated booking costs the same one conditional write. About 200 bytes. No cache row: the map may be
+    # 2 seconds old, so a booking need not clear it.
+    - { role: db, op: write, count: 1, note: "one conditional insert of the seat's booking" }
+  "GET /bookings/{booking_id}":
+    # Why 1: every lookup is handled once.
+    - { role: server, op: handle, count: 1 }
+    # Why: one read of the booking by its id; 7 a second, so no cache is worth it.
+    - { role: db, op: read, count: 1, note: a lookup of the booking by id }
+
+# Why hidden: the reader sees only the work in words; the ratio decides how hard the store is read.
+hidden:
+  cache_hit_ratio:
+    value: 0.95
+    unit: share of seat-map reads
+    why: A map may be kept 2 seconds, so each show that is being watched is rebuilt once every 2 seconds; with about 270 shows watched that is about 133 of 2,660 reads a second, 5 %. The final's map is asked for thousands of times between rebuilds.
+
+# Why no 'generic:' block: every generic test applies as it is. H-G17 (backlog drains) has nothing to check because this
+# problem has no queue. Bookings are writes and cannot be cached: 10 am brings 1,200 a second, more than one SQL primary
+# takes (1,000, capacity.yaml), so a design splits the bookings over primaries or partitions.

@@ -1,0 +1,126 @@
+# Correct design C: one server fleet for each app, SQL with read replicas and no cache.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Courier servers make the changes and put them on the queue; customer servers only read and place orders. At the
+  peak: customer servers 960 of 4,800 (20 %, the tightest part), courier servers 40 of 1,200, database 980 of 15,000
+  reads and 60 of 1,000 writes, queue 40 of about 300, workers 40 of 400.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # Places orders and reads their status and history.
+  - id: customer
+    kind: client
+    name: "Customer app"
+    caller: customer_app
+  # Moves an order to its next status.
+  - id: courier
+    kind: client
+    name: "Courier app"
+    caller: courier_app
+  # The one entry; 3 nodes (10,000 requests a second each), so losing one changes nothing.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 8 servers in zone a; 24 in all do 4,800 requests a second.
+  - id: cust_a
+    kind: server
+    name: "Customer servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 8 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders"]
+  # 8 servers in zone b; 24 in all do 4,800 requests a second.
+  - id: cust_b
+    kind: server
+    name: "Customer servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 8 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders"]
+  # 8 servers in zone c; 24 in all do 4,800 requests a second.
+  - id: cust_c
+    kind: server
+    name: "Customer servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 8 }
+    serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders"]
+  # 2 servers in zone a; 6 in all do 1,200 requests a second.
+  - id: cour_a
+    kind: server
+    name: "Courier servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 2 }
+    serves: ["PUT /orders/{order_id}/status"]
+  # 2 servers in zone b; 6 in all do 1,200 requests a second.
+  - id: cour_b
+    kind: server
+    name: "Courier servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 2 }
+    serves: ["PUT /orders/{order_id}/status"]
+  # 2 servers in zone c; 6 in all do 1,200 requests a second.
+  - id: cour_c
+    kind: server
+    name: "Courier servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 2 }
+    serves: ["PUT /orders/{order_id}/status"]
+  # One primary and 2 read replicas (15,000 reads a second) with copies in every zone; every status is read here.
+  - id: db
+    kind: sql-database
+    name: "Orders database"
+    zone: null
+    sizes: { replicas: 2 }
+  # Holds each change until a worker has pushed it, and hands it out again if the worker dies.
+  - id: changes
+    kind: queue
+    name: "Changes queue"
+    zone: null
+  # 2 worker(s) in zone a; 4 in all handle 400 changes a second, so losing one leaves enough for the 40 at the
+  # peak.
+  - id: w_a
+    kind: worker
+    name: "Push workers (zone a)"
+    zone: zone-a
+    sizes: { copies: 2 }
+  # 2 worker(s) in zone b; 4 in all handle 400 changes a second, so losing one leaves enough for the 40 at the
+  # peak.
+  - id: w_b
+    kind: worker
+    name: "Push workers (zone b)"
+    zone: zone-b
+    sizes: { copies: 2 }
+  # The outside service that shows the push on the phone; only what reads the queue calls it.
+  - id: push
+    kind: external-service
+    name: "Push service"
+    zone: null
+# Customer app and courier app to the load balancer, then to their own servers; all servers to the database,
+# courier servers to the queue; workers push.
+arrows:
+  - { from: customer, to: lb }
+  - { from: courier, to: lb }
+  - { from: lb, to: cust_a }
+  - { from: lb, to: cust_b }
+  - { from: lb, to: cust_c }
+  - { from: lb, to: cour_a }
+  - { from: lb, to: cour_b }
+  - { from: lb, to: cour_c }
+  - { from: cust_a, to: db }
+  - { from: cust_b, to: db }
+  - { from: cust_c, to: db }
+  - { from: cour_a, to: db }
+  - { from: cour_b, to: db }
+  - { from: cour_c, to: db }
+  - { from: cour_a, to: changes }
+  - { from: cour_b, to: changes }
+  - { from: cour_c, to: changes }
+  - { from: changes, to: w_a }
+  - { from: changes, to: w_b }
+  - { from: w_a, to: push }
+  - { from: w_b, to: push }

@@ -1,0 +1,74 @@
+# Wrong design: the posting app has no arrow.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: the posting app reaches nothing.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G02]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller reader_app.
+  - id: reader
+    kind: client
+    name: "Community app, reading"
+    caller: reader_app
+  # The caller poster_app.
+  - id: poster
+    kind: client
+    name: "Community app, posting"
+    caller: poster_app
+  # The one entry; 4 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 4 }
+  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 56 }
+    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
+  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 56 }
+    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
+  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 56 }
+    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
+  # Six nodes are 27 GB usable, so all 20 GB of feeds fit, even with one node lost.
+  - id: cache
+    kind: cache
+    name: "Feed cache"
+    zone: null
+    sizes: { nodes: 6 }
+  # Posts spend 3,200 write units a second (800 x 4); 20 partitions take 20,000, so 48 % at rush hour and 80 % when 5 x slower.
+  - id: feeds
+    kind: key-value-store
+    name: "Feeds table"
+    zone: null
+    sizes: { shards: 20 }
+# The arrows of the drawing it copies, with the one change.
+arrows:
+  - { from: reader, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: feeds }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: feeds }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: feeds }

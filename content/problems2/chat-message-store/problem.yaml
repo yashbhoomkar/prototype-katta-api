@@ -1,0 +1,205 @@
+# The chat message store, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it (decision of 2026-12-20).
+# Source: the old statement content/problems/chat-message-store.json (story, requirements, fields, errors and figures).
+# The old statement had no HTTP paths, so the three paths are new. Claude's choice, owner to confirm.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: chat-message-store
+title: Design a chat message store
+# Why medium: the old statement's level.
+difficulty: hard
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  **Uber Eats** delivery partners chat with customers while an order is on its way. Each chat is short, but there are
+  **crores of them**, up to 500 crore messages in all. (The numbers and the design here are our own estimates, not
+  Uber's.)
+
+  Design the **message store**. A **send** saves one message; opening a chat **reads** its recent messages. Each
+  message belongs to one chat and has an id of its own. Messages pour in at dinner time. You must see your own message
+  at once, and an acknowledged message is never lost.
+
+# Why the old id: canvases that readers saved already carry it (content/judges/chat-message-store.json).
+callers:
+  - id: chat_app
+    name: "Chat app (courier and customer)"
+    description: Sends messages, opens chats and opens a single message.
+
+# Why all three in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is the most traffic and the reason the problem exists.
+  - title: Send a message
+    method: POST
+    path: /chats/{chat_id}/messages
+    called_by: [chat_app]
+    # Why 0.5445: about 3,993 of the 7,333 requests a second.
+    traffic_share: 0.5445
+    # Why 150 ms: the old statement's message latency.
+    target: { p99_ms: 150 }
+    request:
+      path_params:
+        chat_id: { type: string, description: The chat }
+      body:
+        type: object
+        fields:
+          sender_id: { type: string, description: Who is sending }
+          body: { type: string, description: The text of the message }
+          client_msg_id: { type: string, description: An id the app makes up for this send; a retry sends the same one }
+    response:
+      # Why 200: every success in the old statement is status 200.
+      status: 200
+      body:
+        type: object
+        fields:
+          message_id: { type: string, description: The id of the message; ids never repeat across all chats }
+          chat_id: { type: string, description: The chat }
+          sender_id: { type: string, description: Who sent it }
+          body: { type: string, description: The text }
+          sent_at: { type: number, description: "When it was sent, in seconds" }
+    # Why none: the old statement lists no error for a send.
+    errors: []
+    examples:
+      - name: a first message
+        request: { path: { chat_id: chat-1 }, body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 } }
+        response: { status: 200, body: { message_id: m-81, chat_id: chat-1, sender_id: courier-7, body: "I am outside", sent_at: 1735000000 } }
+    # Why true: the same sender and client id give the same message again.
+    safe_to_retry: true
+    rules:
+      - The same sender sending again with the same client id gets the same message, not a second one. Two senders may pick the same client id.
+      - An acknowledged message is never lost, even when a storage node or a whole zone is lost, or a copy kept for speed is emptied.
+    work_per_request:
+      - Keep the message once, even when the app sends it again.
+
+  - title: Open a chat
+    method: GET
+    path: /chats/{chat_id}/messages
+    called_by: [chat_app]
+    # Why 0.4545: about 3,333 of the 7,333 requests a second.
+    traffic_share: 0.4545
+    target: { p99_ms: 150 }
+    request:
+      path_params:
+        chat_id: { type: string, description: The chat }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          chat_id: { type: string, description: The chat }
+          messages:
+            type: list
+            description: "The latest 20 messages, oldest first, in the order they were sent"
+            items:
+              type: object
+              fields:
+                message_id: { type: string, description: The id of the message }
+                chat_id: { type: string, description: The chat }
+                sender_id: { type: string, description: Who sent it }
+                body: { type: string, description: The text }
+                sent_at: { type: number, description: "When it was sent, in seconds" }
+    # Why none: a chat nobody has written in has an empty list, not an error (old statement).
+    errors: []
+    examples:
+      - name: one message
+        request: { path: { chat_id: chat-1 } }
+        response: { status: 200, body: { chat_id: chat-1, messages: [ { message_id: m-81, chat_id: chat-1, sender_id: courier-7, body: "I am outside", sent_at: 1735000000 } ] } }
+      - name: a chat nobody has written in
+        request: { path: { chat_id: chat-9 } }
+        response: { status: 200, body: { chat_id: chat-9, messages: [] } }
+    safe_to_retry: true
+    rules:
+      - After sending, you see your own message at once when the chat reloads.
+      - A chat lists only its own messages.
+    work_per_request:
+      - Find the latest 20 messages of this chat.
+
+  - title: Get a message
+    method: GET
+    path: /messages/{message_id}
+    called_by: [chat_app]
+    # Why 0.001: a few lookups a second.
+    traffic_share: 0.001
+    target: { p99_ms: 150 }
+    request:
+      path_params:
+        message_id: { type: string, description: The id that the send gave back }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          message_id: { type: string, description: The id that was asked for }
+          chat_id: { type: string, description: The chat }
+          sender_id: { type: string, description: Who sent it }
+          body: { type: string, description: The text }
+          sent_at: { type: number, description: "When it was sent, in seconds" }
+    errors:
+      - { status: 404, code: not_found, when: no message has this id }
+    examples:
+      - name: a message that exists
+        request: { path: { message_id: m-81 } }
+        response: { status: 200, body: { message_id: m-81, chat_id: chat-1, sender_id: courier-7, body: "I am outside", sent_at: 1735000000 } }
+      - name: an id that was never made
+        request: { path: { message_id: no-such-message } }
+        response: { status: 404, body: { error: not_found } }
+    safe_to_retry: true
+    rules:
+      - A message id opens the message.
+    work_per_request:
+      - One lookup of the message by its id.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom); each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Why 7,333: about 4,000 sends, 3,333 chat opens and a few lookups a second (old statement). At 3 x, the dinner rush,
+  # that is the 12,000 sends and 10,000 opens.
+  peak_rps: 7333
+  note: A busy evening. At the dinner rush it is about 3 times this.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: message
+      # Why 500: a short text with its ids and time. Claude's choice, owner to confirm.
+      record_bytes: 500
+      # Why 400 crore now and 9 lakh a day: they come to about the old statement's "up to 500 crore messages" after
+      # 3 years. Claude's choice, owner to confirm.
+      initial_records: 4000000000
+      growth_per_day: 900000
+      note: One message of one chat.
+
+# Why: the hot-key tests need to know how uneven the reads are.
+key_skew:
+  # Why these numbers: the chats of orders on the way take most opens. The judge reads top_fraction as a share of the
+  # records (1 lakh of 400 crore), which stands for about 1 lakh chats in use. Claude's choice, owner to confirm.
+  top_fraction: 0.000025
+  top_share: 0.9
+  note: Chats of orders that are on the way take most of the opens. No one chat is very busy.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+caps:
+  # Why 64: one server copy does about 200 requests a second (capacity.yaml) and the dinner rush is about 22,000, so
+  # about 110 copies in all; at least two server parts.
+  copies: 64
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 16
+  # Why 32: a partitioned store needs about 12 partitions for the rush's writes (12,000 / 1,000) and about 20 to
+  # ride out the slow-storage test (4,000 writes / 200).
+  shards: 32
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - You see your own message at once when the chat reloads, so a copy of a chat kept for speed must not be out of date after a send.
+  - An acknowledged message is never lost, so messages are kept in a database, not only in a cache or in a server's memory.
+  - Sending and opening a chat keep working when one storage node or a whole zone is lost.

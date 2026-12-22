@@ -1,0 +1,4 @@
+# The notification sender's hidden problem-specific tests (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why empty: the reader is told the one unusual traffic shape (the spike), and the generic hidden tests (rush hour, a lost
+# zone, a slow database) already cover what the statement does not give in numbers.
+[]

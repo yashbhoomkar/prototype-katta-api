@@ -1,0 +1,12 @@
+# Image serving's problem-specific test that stays on the server (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why hidden: a traffic shape the reader is not told about in numbers.
+
+- id: H-S-is-03
+  title: The famous biryani
+  why: One dish photo is shared everywhere and takes half of all views while views are 3 x the peak; one cache node cannot carry that alone, so the edge must answer it.
+  kind: hot_key
+  # Why these numbers: 3 x 60,000 views x 0.5 is 90,000 a second on one name, above the 80,000 operations one cache
+  # node does (capacity.yaml). Claude's choice, owner to confirm.
+  load: { endpoint: "GET /images/{image_id}", share: 0.5, multiplier: 3, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  catches: [wrong/no-cdn-small-cache]

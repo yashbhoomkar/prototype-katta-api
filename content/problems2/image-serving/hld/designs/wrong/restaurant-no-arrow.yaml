@@ -1,0 +1,71 @@
+# Wrong design: the restaurant app has no arrow.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones.
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: the restaurant app reaches nothing.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-G02]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller customer_app.
+  - id: customer
+    kind: client
+    name: "Customer's app"
+    caller: customer_app
+  # The caller restaurant_app.
+  - id: restaurant
+    kind: client
+    name: "Restaurant's app"
+    caller: restaurant_app
+  # Answers 99 % of the 60,000 views at the edge; three copies take 3 lakh a second, so rush hour is 60 %.
+  - id: cdn
+    kind: cdn
+    name: "CDN for reads"
+    zone: null
+    sizes: { copies: 3 }
+  # The one entry; 3 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 24 servers in three zones: 600 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 8 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 24 servers in three zones: 600 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 8 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # 24 servers in three zones: 600 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 8 }
+    serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
+  # The one store: 600 misses a second of 5,000 and 200 uploads of 1,000, so rush hour is 60 % and 5 x slower is just full.
+  - id: photos
+    kind: object-storage
+    name: "Photos bucket"
+    zone: null
+# The arrows of the drawing it copies, with the one change.
+arrows:
+  - { from: customer, to: cdn }
+  - { from: cdn, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: photos }
+  - { from: api_b, to: photos }
+  - { from: api_c, to: photos }

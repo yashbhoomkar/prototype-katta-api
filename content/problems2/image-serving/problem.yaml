@@ -1,0 +1,168 @@
+# Image upload and serving, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it (decision of 2026-12-20).
+# Source: the old statement content/problems/image-serving.json (story, endpoints, errors, limits and data are kept).
+# Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
+
+# Why 1: the first version of this problem here; a judge records which description it judged against.
+version: 1
+slug: image-serving
+title: Design image upload and serving
+# Why medium: the old statement's level.
+difficulty: medium
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  Every restaurant on **Uber Eats** has photos: dishes, menus, the shop front. Restaurants **upload** photos now and
+  then, and customers **view** them all the time: each menu page shows a dozen. (The numbers and the design here are
+  our own estimates, not Uber's.)
+
+  Design the service that stores and serves the photos. A photo is about **200 KB** and **never changes** after upload
+  (a new photo gets a new name). A few photos (the famous biryani) take most of the views, and they come from all over
+  India. Here the upload call carries the photo as a text of at most 10,000 characters that stands for the picture;
+  count each photo as about 200 KB.
+
+# Why these ids: saved canvases already carry them (content/judges/image-serving.json clients).
+callers:
+  - id: customer_app
+    name: Customer's app
+    description: Views photos on menu pages.
+  - id: restaurant_app
+    name: Restaurant's app
+    description: Uploads a new photo.
+
+# Why both endpoints in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is 98 % of the traffic, so it decides most of the design.
+  - title: View a photo
+    method: GET
+    path: /images/{image_id}
+    called_by: [customer_app]
+    # Why 0.996678: 60,000 of the 60,200 requests a second at the peak.
+    traffic_share: 0.996678
+    # Why 160 ms: the old statement's figure for a view.
+    target: { p99_ms: 160 }
+    request:
+      path_params:
+        image_id: { type: string, description: The name that the upload gave back }
+    response:
+      # Why 200: every success is status 200.
+      status: 200
+      body:
+        type: object
+        fields:
+          id: { type: string, description: The name that was asked for }
+          restaurant_id: { type: string, description: The restaurant the photo belongs to }
+          photo: { type: string, description: "The photo, exactly as it was uploaded" }
+    errors:
+      - { status: 404, code: not_found, when: no photo was ever given this name }
+    examples:
+      - name: a photo that exists
+        request: { path: { image_id: img-7Kq2 } }
+        response: { status: 200, body: { id: img-7Kq2, restaurant_id: r1, photo: "JPEG:biryani-front-view:0123456789abcdef" } }
+      - name: a name that was never made
+        request: { path: { image_id: nowhere } }
+        response: { status: 404, body: { error: not_found } }
+    safe_to_retry: true
+    rules:
+      - The photo comes back exactly as it was uploaded, even a large one.
+      - A view may be as old as 1 day, because a photo never changes.
+      - If a copy kept for speed cannot answer, the photo must still view.
+    # Why words only: the HLD judge turns these into counts in its own file.
+    work_per_request:
+      - Get the photo by its name.
+
+  - title: Upload a photo
+    method: POST
+    path: /restaurants/{restaurant_id}/images
+    called_by: [restaurant_app]
+    # Why 0.003322: 200 of the 60,200 requests a second at the peak.
+    traffic_share: 0.003322
+    # Why 110 ms: the old statement's figure for an upload.
+    target: { p99_ms: 110 }
+    request:
+      path_params:
+        # Why any text: there is no list of restaurants to look it up in (old statement).
+        restaurant_id: { type: string, description: The restaurant the photo belongs to }
+      body:
+        type: object
+        fields:
+          # Why 1 to 10,000: the old statement's limits.
+          photo: { type: string, min_length: 1, max_length: 10000, description: "The photo, as text" }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          id: { type: string, description: The name of the new photo; no two photos ever get the same name }
+          restaurant_id: { type: string, description: The restaurant the photo belongs to }
+    errors:
+      - { status: 400, code: empty_photo, when: the photo is the empty string; nothing is stored }
+      - { status: 413, code: too_large, when: "the photo is longer than 10,000 characters; nothing is stored (exactly 10,000 is saved)" }
+    examples:
+      - name: a new photo
+        request: { path: { restaurant_id: r1 }, body: { photo: "JPEG:biryani-front-view:0123456789abcdef" } }
+        response: { status: 200, body: { id: img-7Kq2, restaurant_id: r1 } }
+    # Why false: a retried upload makes a second photo with a new name; the old statement makes no retry promise.
+    safe_to_retry: false
+    rules:
+      - No name is ever given to two photos, not even two of one restaurant uploaded at the same moment.
+      - A photo is kept, not only cached, so it is still there after a cache is emptied, a restart or the loss of a zone, and it never expires.
+    work_per_request:
+      - Check the size of the photo before anything is kept.
+      - Give the photo a name that no other photo has.
+      - Keep the photo so that it survives the loss of any one machine or zone.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Why 60,200: the old statement's real peak of 60,000 views a second, with 200 uploads a second. The old statement's
+  # "up to 1,250" uploads cannot be graded: the HLD judge lets one object store take 1,000 writes a second, and a slow
+  # store test leaves a fifth of that. Claude's choice, owner to confirm.
+  peak_rps: 60200
+  note: About 60,000 photo views and 200 uploads a second.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: photo
+      # Why 200,000: about 200 KB each (old statement).
+      record_bytes: 200000
+      # Why 20 crore: the old statement's photos in total, about 40 TB.
+      initial_records: 200000000
+      # Claude's choice, owner to confirm: 1 lakh new photos a day on average; the old statement gave no growth.
+      growth_per_day: 100000
+      note: A photo never changes.
+
+# Why: the hot-key tests need to know how uneven the views are.
+key_skew:
+  # Why these numbers: the old statement's 10 lakh hot photos out of 20 crore (0.5 %) take most views, written as 90 %.
+  # Claude's choice, owner to confirm.
+  top_fraction: 0.005
+  top_share: 0.9
+  note: The famous dishes are seen again and again.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm.
+caps:
+  # Why 40: with 16 parts it keeps servers alone far below 60,000 views a second, however they are split.
+  copies: 40
+  replicas: 5
+  # Why 64: enough cache nodes to hold all 200 GB of hot photos (45 of them), and enough load balancer nodes.
+  nodes: 64
+  shards: 24
+  # Why 16: the biggest correct drawing uses 10; more parts would let servers alone carry the views.
+  parts: 16
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A photo never changes after upload; a new photo gets a new name.
+  - Any copy kept for speed may keep a photo for at most 1 day.
+  - The design must keep working when any one part fails, and when a whole zone is lost.

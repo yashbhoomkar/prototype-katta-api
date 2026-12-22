@@ -1,0 +1,104 @@
+# Wrong design: a stream too small for the spike.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a wrong drawing must fail the tests in must_fail.
+expect: wrong
+# Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
+why: >-
+  Same as correct design A except for the one flaw: the stream has 4 partitions, so two thirds of the sends in the
+  spike are refused.
+# Why: the other half of each test's `catches`; the calibrate command checks the two agree.
+must_fail: [H-S-ns-02]
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of both endpoints.
+  - id: sender
+    kind: client
+    name: "Match and offer systems"
+    caller: sender_app
+  # The one entry; 3 nodes (10,000 requests a second each), so losing one still carries the spike of about 12,000.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 22 servers in zone a; 66 in all do 13,200 requests a second.
+  - id: api_a
+    kind: server
+    name: "API servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 22 }
+    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+  # 22 servers in zone b; 66 in all do 13,200 requests a second.
+  - id: api_b
+    kind: server
+    name: "API servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 22 }
+    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+  # 22 servers in zone c; 66 in all do 13,200 requests a second.
+  - id: api_c
+    kind: server
+    name: "API servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 22 }
+    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+  # The flaw: only 4 partitions, 4,000 sends a second.
+  - id: stream
+    kind: event-stream
+    name: "Send stream"
+    zone: null
+    sizes: { shards: 4 }
+  # 18 workers in zone a; 54 in all take 5,400 notifications a second off the stream.
+  - id: w_a
+    kind: worker
+    name: "Delivery workers (zone a)"
+    zone: zone-a
+    sizes: { copies: 18 }
+  # 18 workers in zone b; 54 in all take 5,400 notifications a second off the stream.
+  - id: w_b
+    kind: worker
+    name: "Delivery workers (zone b)"
+    zone: zone-b
+    sizes: { copies: 18 }
+  # 18 workers in zone c; 54 in all take 5,400 notifications a second off the stream.
+  - id: w_c
+    kind: worker
+    name: "Delivery workers (zone c)"
+    zone: zone-c
+    sizes: { copies: 18 }
+  # One record per idempotency key, written only if it is new; 8 partitions take 8,000 writes a second (500 bytes
+  # is one write unit), more than the workers ask.
+  - id: store
+    kind: key-value-store
+    name: "Notifications table"
+    zone: null
+    sizes: { shards: 8 }
+  # The outside service that shows the push on the phone; the workers call it, never the servers.
+  - id: push
+    kind: external-service
+    name: "Push service"
+    zone: null
+# Design A with its one flaw.
+arrows:
+  - { from: sender, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: stream }
+  - { from: api_b, to: stream }
+  - { from: api_c, to: stream }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }
+  - { from: api_c, to: store }
+  - { from: stream, to: w_a }
+  - { from: stream, to: w_b }
+  - { from: stream, to: w_c }
+  - { from: w_a, to: store }
+  - { from: w_b, to: store }
+  - { from: w_c, to: store }
+  - { from: w_a, to: push }
+  - { from: w_b, to: push }
+  - { from: w_c, to: push }

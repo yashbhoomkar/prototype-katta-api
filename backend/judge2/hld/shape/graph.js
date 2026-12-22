@@ -105,7 +105,7 @@ function arrowsFrom(design) {
 // with no later work has no split, so both are the path's own calls and its results do not move.
 function servingSplit(design, spec, paths, endpointKey, crosses) {
   const served = servingWithCalls(design, paths, endpointKey)
-  if (served.length === 0 || !hasLaterWork(spec)) return served.map(({ part, calls }) => ({ part, direct: calls, all: calls }))
+  if (served.length === 0 || !splitsAtQueue(spec, design)) return served.map(({ part, calls }) => ({ part, direct: calls, all: calls }))
   const byId = new Map(design.parts.map((p) => [p.id, p]))
   const out = arrowsFrom(design)
   const pathParts = new Set(pathFor(paths, endpointKey).nodes.map((n) => n.part))
@@ -116,4 +116,8 @@ function servingSplit(design, spec, paths, endpointKey, crosses) {
   })
 }
 
-module.exports = { servingWithCalls, servingSplit, endpointsFor, hasReader, splitAtQueues, arrowsFrom, QUEUE_ROLES, READER_ROLES, REDELIVERING_KINDS }
+// Why a drawing's own queue turns the split on too, and not only a problem with later work: server -> queue -> worker -> database answers before
+// the write happens, so a problem that needs the write IN the request (a seat, a message) must not count that database as reached.
+const splitsAtQueue = (spec, design) => hasLaterWork(spec) || design.parts.some((p) => QUEUE_ROLES.has(p.role))
+
+module.exports = { splitsAtQueue, servingWithCalls, servingSplit, endpointsFor, hasReader, splitAtQueues, arrowsFrom, QUEUE_ROLES, READER_ROLES, REDELIVERING_KINDS }

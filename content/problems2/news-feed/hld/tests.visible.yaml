@@ -1,0 +1,13 @@
+# The news feed's problem-specific test that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: "an accepted post is never lost" is a requirement written in problem.yaml.
+
+- id: H-S-nf-01
+  title: An accepted post survives the loss of a zone
+  why: The post rule says an accepted post is never lost, even if a machine or a zone is lost or a cache is emptied; a post must reach a store with a copy in another zone.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /feeds/{user_id}/posts" }
+  expect: { rule_holds: true }
+  # Why not_fault_tolerant: the drawing is fine until a zone dies.
+  on_fail: not_fault_tolerant
+  # Why two witnesses: one keeps feeds only in a cache, the other keeps the database in one zone.
+  catches: [wrong/no-durable-store, wrong/db-single-zone]

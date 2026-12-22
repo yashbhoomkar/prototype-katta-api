@@ -1,0 +1,4 @@
+# Restaurant search's hidden problem-specific tests (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why empty: the generic hidden tests (rush hour, an emptied cache, a lost zone, a slow database) are the traffic shapes and
+# failures this problem has; no single search or restaurant is hot enough for a test of its own.
+[]

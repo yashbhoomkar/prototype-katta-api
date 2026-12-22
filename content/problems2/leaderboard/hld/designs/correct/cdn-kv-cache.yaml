@@ -1,0 +1,87 @@
+# Correct design B: a CDN for the lists, a cache behind it and a key-value table.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
+# database, an object store).
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  List reads go through a CDN that keeps them about 2 seconds; submits go to the load balancer. 72 servers in three
+  zones, a two-node cache and a key-value table of 8 partitions. Passes every test.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of the top list.
+  - id: viewer
+    kind: client
+    name: "Game screen: the top list"
+    caller: viewer_app
+  # The caller that submits a score.
+  - id: player
+    kind: client
+    name: "Game screen: submitting a score"
+    caller: player_app
+  # Keeps each list for about 2 seconds at the edge and answers about 75 % of reads there; one copy takes 100,000
+  # requests a second against 24,000, and the second is there so that losing one leaves a path.
+  - id: cdn
+    kind: cdn
+    name: CDN for top lists
+    zone: null
+    sizes: { copies: 2 }
+  # The CDN passes on a quarter of the reads, so the busiest minute is 7,200 requests a second here; three nodes.
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes: { nodes: 3 }
+  # 24 copies in zone a. 72 copies in all take 14,400 requests a second against 7,200 at the busiest minute (6,000
+  # reads the CDN misses and 1,200 submits).
+  - id: api_a
+    kind: server
+    name: API servers (zone a)
+    zone: zone-a
+    sizes: { copies: 24 }
+    serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
+  # 24 copies in zone b. 72 copies in all take 14,400 requests a second against 7,200 at the busiest minute (6,000
+  # reads the CDN misses and 1,200 submits).
+  - id: api_b
+    kind: server
+    name: API servers (zone b)
+    zone: zone-b
+    sizes: { copies: 24 }
+    serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
+  # 24 copies in zone c. 72 copies in all take 14,400 requests a second against 7,200 at the busiest minute (6,000
+  # reads the CDN misses and 1,200 submits).
+  - id: api_c
+    kind: server
+    name: API servers (zone c)
+    zone: zone-c
+    sizes: { copies: 24 }
+    serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
+  # Built lists for the reads the CDN misses; two nodes so that one may be lost.
+  - id: cache
+    kind: cache
+    name: Top-list cache
+    zone: null
+    sizes: { nodes: 2 }
+  # Keyed by player, with an index by game in score order. A partition takes 1,000 writes a second, so 8 take 8,000
+  # against 1,200, and even 5 times slower 1,600 against 400 at the peak.
+  - id: scores
+    kind: key-value-store
+    name: Scores table
+    zone: null
+    sizes: { shards: 8 }
+# Why: each arrow is a call one part makes to the next; a server reaches every part its work needs.
+arrows:
+  - { from: viewer, to: cdn }
+  - { from: cdn, to: lb }
+  - { from: player, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: scores }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: scores }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: scores }

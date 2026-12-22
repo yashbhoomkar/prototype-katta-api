@@ -1,0 +1,205 @@
+# Ticket booking, as the reader sees it (21-JUDGE-REWRITE.md section 3).
+# Why this file exists: it is the one description that the page, main.py, the HLD judge and the LLD judge all read.
+# It states what the service must do and how much, and never how to build it (decision of 2026-12-20).
+# Source: the old statement content/problems/ticket-booking.json (story, requirements, fields, error codes and figures).
+# The old statement had no HTTP paths, so the three paths are new. Claude's choice, owner to confirm.
+
+# Why: a judge records which description it judged against, so raise this on every change a reader could notice.
+version: 1
+slug: ticket-booking
+title: Design a ticket booking service
+# Why medium: the old statement's level.
+difficulty: hard
+
+# Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.
+story: |
+  **Uber Eats** sells tickets for the **IPL final**. At 10 am sharp, lakhs of fans open the **seat map** and try to
+  **book**. Each booking takes one seat and creates a booking id. (The numbers and the design here are our own
+  estimates, not Uber's.)
+
+  Each seat of each show has its own `seat_id`. The seat map is read far more than seats are booked, and a few shows
+  (the final above all) take almost all the traffic. The seat map is only a guide: the booking itself decides who gets
+  the seat.
+
+# Why the old ids: canvases that readers saved already carry them (content/judges/ticket-booking.json).
+callers:
+  - id: map_app
+    name: "Fan app: the seat map"
+    description: Opens the seat map of a show and keeps it fresh.
+  - id: buy_app
+    name: "Fan app: booking"
+    description: Books a seat and opens the booking.
+
+# Why all three in full: main.py is built from them and the LLD judge checks responses against them.
+endpoints:
+  # Why this one first: it is most of the traffic.
+  - title: Get the seat map of a show
+    method: GET
+    path: /shows/{show_id}/seats
+    called_by: [map_app]
+    # Why 0.8673: 2,660 of the 3,067 requests a second.
+    traffic_share: 0.8673
+    # Why 150 ms: the old statement's seat-map latency.
+    target: { p99_ms: 150 }
+    request:
+      path_params:
+        show_id: { type: string, description: The show }
+    response:
+      # Why 200: every success in the old statement is status 200.
+      status: 200
+      body:
+        type: object
+        fields:
+          show_id: { type: string, description: The show that was asked for }
+          booked:
+            type: list
+            description: "The seats that are sold, in seat order; every seat not listed is free"
+            items: { type: string }
+    # Why none: a show nobody has booked is an empty list, not an error (old statement).
+    errors: []
+    examples:
+      - name: two seats sold
+        request: { path: { show_id: ipl-final } }
+        response: { status: 200, body: { show_id: ipl-final, booked: [ipl-final-A1, ipl-final-A3] } }
+      - name: nothing sold yet
+        request: { path: { show_id: ipl-semi } }
+        response: { status: 200, body: { show_id: ipl-semi, booked: [] } }
+    # Why true: reading a map changes nothing.
+    safe_to_retry: true
+    rules:
+      - A seat map may be at most 2 seconds old, so a seat that has been booked shows in the map within 2 seconds.
+    work_per_request:
+      - Find which seats of this show are sold.
+
+  - title: Book a seat
+    method: POST
+    path: /shows/{show_id}/bookings
+    called_by: [buy_app]
+    # Why 0.1304: 400 of the 3,067 requests a second.
+    traffic_share: 0.1304
+    # Why 250 ms: the old statement's booking latency.
+    target: { p99_ms: 250 }
+    request:
+      path_params:
+        show_id: { type: string, description: The show }
+      body:
+        type: object
+        fields:
+          seat_id: { type: string, description: The seat of that show }
+          fan_id: { type: string, description: The fan who is booking }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          booking_id: { type: string, description: The id of this booking; no two bookings ever share one }
+          show_id: { type: string, description: The show }
+          seat_id: { type: string, description: The seat }
+          fan_id: { type: string, description: The fan }
+    errors:
+      - { status: 409, code: seat_taken, when: another fan already holds the seat }
+    examples:
+      - name: a free seat
+        request: { path: { show_id: ipl-final }, body: { seat_id: ipl-final-A12, fan_id: fan-1 } }
+        response: { status: 200, body: { booking_id: b-7f3a, show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+      - name: a seat that is taken
+        request: { path: { show_id: ipl-final }, body: { seat_id: ipl-final-A12, fan_id: fan-2 } }
+        response: { status: 409, body: { error: seat_taken } }
+    # Why true: a fan who asks again for the seat they hold gets the same booking.
+    safe_to_retry: true
+    rules:
+      - A seat is never sold twice, even when the fan's seat map is a second old.
+      - A fan who asks again for the seat they already hold (their answer was lost) gets the same booking.
+      - A confirmed booking is never lost, even if one machine or one whole zone is lost, or a copy kept for speed is emptied.
+    work_per_request:
+      - Give the seat to this fan only if it is free, and keep the booking.
+
+  - title: Get a booking
+    method: GET
+    path: /bookings/{booking_id}
+    called_by: [buy_app]
+    # Why 0.0023: 7 of the 3,067 requests a second, a few lookups.
+    traffic_share: 0.0023
+    # Why 250 ms: the old statement gives a lookup the booking's figure.
+    target: { p99_ms: 250 }
+    request:
+      path_params:
+        booking_id: { type: string, description: The id that the booking gave back }
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          booking_id: { type: string, description: The id that was asked for }
+          show_id: { type: string, description: The show }
+          seat_id: { type: string, description: The seat }
+          fan_id: { type: string, description: The fan }
+    errors:
+      - { status: 404, code: not_found, when: no booking has this id }
+    examples:
+      - name: a booking that exists
+        request: { path: { booking_id: b-7f3a } }
+        response: { status: 200, body: { booking_id: b-7f3a, show_id: ipl-final, seat_id: ipl-final-A12, fan_id: fan-1 } }
+      - name: an id that was never made
+        request: { path: { booking_id: nothing } }
+        response: { status: 404, body: { error: not_found } }
+    safe_to_retry: true
+    rules:
+      - A booking id opens the booking.
+    work_per_request:
+      - One lookup of the booking by its id.
+
+# Why one peak: both judges scale it themselves (rush hour, headroom); each endpoint gets peak_rps x traffic_share.
+traffic:
+  # Why 3,067: about 2,660 seat maps, 400 bookings and a few lookups a second (old statement). At 3 x, the usual rush,
+  # that is the 8,000 seat maps and 1,200 bookings of 10 am.
+  peak_rps: 3067
+  note: Sales are open. At 10 am sharp it is about 3 times this.
+
+# Why per entity: the HLD judge checks the data after the horizon still fits the stores (H-G11).
+data:
+  # Why 3 years: the same planning span as the other problems. Claude's choice, owner to confirm.
+  horizon_days: 1095
+  entities:
+    - name: booking
+      # Why 200: four short ids, with room for an index entry. Claude's choice, owner to confirm.
+      record_bytes: 200
+      # Why 40 crore now and 1 lakh a day: they come to about the old statement's "up to 50 crore bookings" after 3 years.
+      initial_records: 400000000
+      growth_per_day: 100000
+      note: One row for each seat that was sold.
+
+# Why: the hot-key tests need to know how uneven the reads are.
+key_skew:
+  # Why these numbers: "a few shows take almost all the traffic". The judge reads top_fraction as a share of the records
+  # (400 of 40 crore), which stands for a few hundred shows out of 5,000. Claude's choice, owner to confirm.
+  top_fraction: 0.000001
+  top_share: 0.9
+  note: The final and a few other shows take almost all the reads.
+
+# Why: the limits that failure tests compare against.
+targets:
+  # Claude's choice, owner to confirm: 1 % errors while a part is down, gone within 30 seconds.
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+caps:
+  # Why 64: one server copy does about 200 requests a second (capacity.yaml) and 10 am is about 9,200, so about 46
+  # copies in all; 64 a part is plenty.
+  copies: 64
+  # Why 5: most read replicas one SQL primary may have (capacity.yaml).
+  replicas: 5
+  nodes: 16
+  # Why 24: a key-value table that answers every map itself needs 11 partitions at 10 am (about 8,000 maps x 4 read
+  # units / 3,000).
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written here where the reader can see it.
+rules:
+  - A seat is never sold twice.
+  - A confirmed booking is never lost.
+  # Why written: it says how old a cached copy of the map may be.
+  - A seat map may be at most 2 seconds old, so any copy kept for speed may be up to 2 seconds old.
+  - The design must keep working when any one part or a whole zone is lost.

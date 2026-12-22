@@ -1,0 +1,30 @@
+# Restaurant search's problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why visible: each is a requirement the reader can read in problem.yaml.
+
+- id: H-S-rs-01
+  title: A listing survives the loss of a zone
+  why: The rules say an accepted listing is never lost, even if a whole zone is lost; the index is only a copy.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /restaurants/{restaurant_id}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [wrong/one-zone-database]
+
+# Why a rule: a change must reach the search within a minute, so it must wait where a dead worker cannot lose it.
+- id: H-S-rs-02
+  title: A menu change reaches the search
+  why: The rules say a change is searchable within a minute; it must wait in a queue or stream that hands it out again.
+  kind: durable_async
+  rule: { name: durable_async, endpoint: "PUT /restaurants/{restaurant_id}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [wrong/index-in-request, wrong/topic-no-redelivery]
+
+- id: H-S-rs-03
+  title: An opening or closing reaches the search
+  why: The same rule for open and close; a closed restaurant must not stay in the results.
+  kind: durable_async
+  rule: { name: durable_async, endpoint: "PUT /restaurants/{restaurant_id}/open" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [wrong/index-in-request, wrong/topic-no-redelivery]

@@ -1,0 +1,21 @@
+# Image serving's problem-specific tests that the reader sees (22-HLD-JUDGE-PLAN.md section 6.2).
+# Why a visible file: both are requirements written in problem.yaml.
+
+- id: H-S-is-01
+  title: An uploaded photo survives the loss of a zone
+  why: The upload rule says a photo is kept, not only cached; an upload must reach a durable store with a copy in another zone.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /restaurants/{restaurant_id}/images" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  # Why one witness: it keeps photos only in a cache.
+  catches: [wrong/photos-only-in-cache]
+
+- id: H-S-is-02
+  title: A name is given to one photo only
+  why: The upload rule says no name is ever given to two photos, even at the same moment; that needs a store with a create-only or conditional write on the upload path.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /restaurants/{restaurant_id}/images" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [wrong/photos-only-in-cache]

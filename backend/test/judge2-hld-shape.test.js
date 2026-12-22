@@ -139,6 +139,18 @@ test('H-G03: a drawing with a database and no cache passes (a cache is an improv
   assert.deepStrictEqual(check('H-G03', d), [])
 })
 
+// Intent: a booking or a message must be written before the answer. A database only a worker reaches is written after it, so no rule may count it,
+// even in a problem whose costs name no later work (the drawing brought the queue)
+test('H-G03 and atomic_write: a database behind a queue and worker does not do the request\'s own work', () => {
+  const parts = [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', 'queue'), part('w', 'worker'), part('db', 'sql-database')]
+  const wires = [['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'q'], ['q', 'w'], ['w', 'db']]
+  const behind = design(parts, arrows(...wires))
+  assert.deepStrictEqual(check('H-G03', behind).map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
+  assert.strictEqual(check('atomic_write', behind, { params: { endpoint: POST } })[0].code, 'no_atomic_store')
+  const direct = design(parts, arrows(...wires, ['s', 'db']))
+  assert.deepStrictEqual([...check('H-G03', direct), ...check('atomic_write', direct, { params: { endpoint: POST } })], [])
+})
+
 // ---------- H-G04 queues have readers ----------
 
 // Intent: a queue with nothing reading it is named; a worker it points to, or a worker that points at it, is a reader
