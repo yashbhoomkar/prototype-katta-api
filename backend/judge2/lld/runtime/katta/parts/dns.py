@@ -22,7 +22,7 @@ The file is `dns.yaml` (24 section 19.5):
 
 import re
 
-from .base import Failable, Part, PartConfigError, config_line, ms_to_us
+from .base import Failable, NotWiredError, Part, PartConfigError, config_line, ms_to_us
 from .front import Cfg, HealthChecks
 from .http_types import NameNotFound
 from .registry import register
@@ -167,7 +167,7 @@ class DnsPart(Part, Failable):
         # Why: a record may only name a part the canvas connects to the zone
         def check_target(target, at):
             if arrows is not None and target not in arrows:
-                raise PartConfigError(f"{target!r} is not connected to {name}; draw an arrow to it",
+                raise NotWiredError(f"{target!r} is not connected to {name}; draw an arrow to it",
                                       config_line(lines, *at))
 
         defaults = {"interval_s": lat["health_interval_s"], "failure_threshold": lat["failure_threshold"]}
@@ -232,6 +232,17 @@ class DnsPart(Part, Failable):
         self._stats["answers"][target] = self._stats["answers"].get(target, 0) + 1
         ctx.detail = {"name": fqdn, "target": target, "cached": False}
         return {"name": fqdn, "target": target, "ttl": ttl, "cached": False}
+
+    def answer_targets(self):
+        """Every part a lookup can answer with, in record order (what _answer can return). Why: the world checks at
+        build that each is a part that answers HTTP before main.py sends a request to it (code review of PR 167)."""
+        out = []
+        for rec in self._records.values():
+            if rec.type == "CNAME" and _fqdn(rec.target, self.zone) in self._names:
+                continue  # Why skipped: a CNAME inside the zone is followed, never an answer itself
+            if rec.target not in out:
+                out.append(rec.target)
+        return out
 
     def _answer(self, fqdn):
         """(target part, TTL) for a name, following CNAMEs. Why the smallest TTL: each record in the chain is cached

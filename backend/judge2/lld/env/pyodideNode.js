@@ -36,9 +36,12 @@ class PythonRuntime {
   // Runs the reader's code in a fresh World: { seed, files: {path: text}, parts: [{name, kind, ...file contents}],
   // latency: {kind: {ms numbers}} (from capacity.yaml, loaded by the host), calls: [{module, function, args, kwargs,
   // advance_ms, request_id, actions: [{part, action, args}]}] } -> { ok, violations, clock_ms, traces,
-  // action_results, part_stats }.
-  runInWorld({ seed, files = {}, parts = [], latency = null, calls = [] }) {
-    return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls })))
+  // action_results, part_stats }. L6: optional `frontdoor` { endpoints, callers, caller_names } builds main.py, and a
+  // call may be { send: { method, path, query, headers, body | raw, caller, client_ip } } through it. L6 part 2:
+  // `advance_ms` runs the timeline (katta/timeline.py) and `deliver: true` one step; the answer adds `deliveries`
+  // (a trace per worker step, fire, push or function batch) and `timeline` (its counters).
+  runInWorld({ seed, files = {}, parts = [], latency = null, calls = [], frontdoor = null }) {
+    return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls, frontdoor })))
   }
 
   // Runs requests "at the same time" under every schedule of a race (L5, katta/race.py): run_world's input plus
@@ -46,6 +49,32 @@ class PythonRuntime {
   // -> { ok, violations, error, counts, schedules: [{ label, order, responses, traces, tables, ..., matches_serial }] }.
   runRace(request) {
     return JSON.parse(this._entry.run_race(JSON.stringify(request)))
+  }
+
+  // One test's steps in a fresh world (L8, katta/testrun.py): run_world's setup plus { steps: [{ send, captures } |
+  // { advance_ms } | { at_once: [sends] }] } -> { ok, violations, steps, bindings, stopped }. Why one call per test:
+  // captures feed later steps, so the steps run where the world is; the judging stays here in JavaScript.
+  runTest(request) {
+    return JSON.parse(this._entry.run_test(JSON.stringify(request)))
+  }
+
+  // "Send a request" (D8, L6): one request through main.py into a world kept between sends. run_world's setup
+  // { seed, files, parts, latency, frontdoor: { endpoints, callers, caller_names } } plus { session, reset?, send?,
+  // advance_ms?, actions? } -> { ok, violations, rebuilt, main_py, clock_ms, trace, action_results, part_stats }.
+  // The world is rebuilt when the setup changes or `reset` is true, so a stale world never answers for a new design.
+  sendRequest(request) {
+    return JSON.parse(this._entry.send_request(JSON.stringify(request)))
+  }
+
+  // The read-only main.py for { endpoints, callers, caller_names } -> { ok, text, error } (the editor shows it).
+  mainPy(request) {
+    return JSON.parse(this._entry.main_py(JSON.stringify(request)))
+  }
+
+  // Stages 1 and 2 (L7, katta/entry.py check_design): run_world's setup plus { arrows: [{from, to}] } -> { build:
+  // [violations], wiring: [violations] }; wiring is empty while build is not. One world is built for both.
+  checkDesign(request) {
+    return JSON.parse(this._entry.check_design(JSON.stringify(request)))
   }
 
   // Parses and rule-checks many .py files in one call: { path: text } -> { path: { ok, syntax, violations } }.

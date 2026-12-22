@@ -9,11 +9,23 @@ mixins (interface segregation): a cache can be killed and flushed, a load balanc
 class PartConfigError(Exception):
     """A part's file (schema, YAML settings) broke a rule; the world reports it like a static-check violation."""
 
+    # Why a rule on the class (L7): the judge's stages sort part errors by it; a broken setting is a build finding
+    # (Compile Error), and only NotWiredError below is a wiring one.
+    rule = "part"
+
     # Why a line number: the reader's file is shown with the error, so it says where to look.
     def __init__(self, message, line=1):
         super().__init__(message)
         self.message = message
         self.line = line
+
+
+class NotWiredError(PartConfigError):
+    """A part's file names a part the canvas does not connect it to (a routing rule, a DNS record, a firewall's one
+    target). Why its own class (L7): 21 section 7.1 makes this stage 2, Wiring Error, not stage 1's Compile Error, and
+    the part that finds it should not need to know about stages."""
+
+    rule = "wiring"
 
 
 def config_line(lines, *path):

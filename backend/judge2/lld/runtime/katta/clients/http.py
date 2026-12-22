@@ -11,8 +11,10 @@ refuses gives `httpx.ConnectError`, a part slower than the timeout gives `httpx.
 happens), a connection that breaks gives `httpx.RemoteProtocolError`. No retries: neither httpx nor requests retries
 by default, so a reader who wants them writes the loop (24 section 14.4).
 
-Why a part name as the host: parts have no addresses (Decision C12); `http("payments")` is `http://payments`. Which
-arrows a call may use, and resolving through a DNS part, belong to the world's wiring (L6).
+Why a part name as the host: parts have no addresses (Decision C12); `http("payments")` is `http://payments`. A host
+that is no part's name is looked up in the DNS zone whose name it ends with (`http("api.example.test")`, L6), and the
+call goes to the part the zone answers, so a failover record moves the reader's own calls too (24 section 19).
+Which arrows a call may use belongs to the wiring check (L7).
 """
 
 import datetime as _dt
@@ -177,13 +179,25 @@ def _redirect_method(status, method):
     return method
 
 
+def _names_only(names):
+    """A resolver that knows only these part names. Why: without a DNS zone a host is a part's name or nothing."""
+    # Why NameNotFound: the client turns it into httpx.ConnectError, as for any name nobody answers
+    def resolve(host):
+        if host in names:
+            return host
+        raise NameNotFound(f"{host}: no part answers this name")
+    return resolve
+
+
 class Client:
     """httpx.Client bound to one part as its base URL."""
 
     # Why the world is held privately: the reader's object exposes only httpx's methods.
-    def __init__(self, call, known, host, timeout, headers, follow_redirects):
+    # Why `resolve`: a host is a part's name or a DNS name; the world's resolver says which part answers it.
+    def __init__(self, call, resolve, host, timeout, headers, follow_redirects):
         self._call = call
-        self._known = known
+        # Why a set is still taken: a client built over a fixed set of part names (the part tests) resolves only those.
+        self._resolve = resolve if callable(resolve) else _names_only(frozenset(resolve))
         self._host = host
         self.timeout = timeout if isinstance(timeout, Timeout) else Timeout(timeout)
         _timeout_ms(timeout)
@@ -306,11 +320,10 @@ class Client:
         req = HttpRequest(method, path, query, headers, body)
         url = f"http://{host}{req.url}"
         info = Request(method, url, headers.copy(), body)
-        if host not in self._known:
-            # Why ConnectError: an unknown host fails name resolution, which httpx reports this way (24 19.4).
-            raise ConnectError("[Errno -2] Name or service not known", request=info)
         try:
-            resp, elapsed_ms = self._call(host, req, t_ms)
+            # Why ConnectError for an unknown host: it fails name resolution, which httpx reports this way (24 19.4).
+            target = self._resolve(host)
+            resp, elapsed_ms = self._call(target, req, t_ms)
         except ConnectRefused:
             raise ConnectError("[Errno 111] Connection refused", request=info) from None
         except NameNotFound:
@@ -334,12 +347,27 @@ def make_http_client(world):
         resp = world.call_part(host, "HTTP", (req,), {"timeout_ms": t_ms})
         return resp, clock.now_ms - start
 
+    # Why the zones are read once: the parts of a world never change; a name is matched to the zone it ends in.
+    zones = [(part.zone, name) for name, part in world.parts_of_kind("dns")]
+
+    def resolve(host):
+        """The part that answers `host`: itself when it is a part, else the answer of its DNS zone (L6)."""
+        if host in known:
+            return host
+        low = host.lower().rstrip(".")
+        for zone, dns in zones:
+            if low == zone or low.endswith("." + zone):
+                answer = world.call_part(dns, "RESOLVE", (low,), {"client": world.caller})
+                if answer["target"] in known:
+                    return answer["target"]
+        raise NameNotFound(f"{host}: no part or DNS record answers this name")
+
     # Why httpx.Client's keyword names: `http("x", timeout=2.0, headers={...}, follow_redirects=True)`.
     def http(name, timeout=DEFAULT_TIMEOUT_S, headers=None, follow_redirects=False):
         if not isinstance(name, str) or not name:
             raise TypeError(f"http() takes the name of a part on the canvas, got {name!r}")
         if type(follow_redirects) is not bool:
             raise TypeError("follow_redirects must be True or False")
-        return Client(call, known, name, timeout, headers, follow_redirects)
+        return Client(call, resolve, name, timeout, headers, follow_redirects)
 
     return http

@@ -13,6 +13,8 @@ const RUNTIME_FILES = [
   'katta/trace.py',
   'katta/errors.py',
   'katta/world.py',
+  // L6 part 2: the World's timeline (100 ms steps; workers, schedules, pushes, queue-triggered functions)
+  'katta/timeline.py',
   'katta/parts/__init__.py',
   'katta/parts/base.py',
   'katta/parts/registry.py',
@@ -68,9 +70,13 @@ const RUNTIME_FILES = [
   'katta/clients/pubsub.py',
   'katta/clients/stream.py',
   'katta/entry.py',
+  // L7: stage 2, the calls in the code and the names in the files follow arrows of the canvas
+  'katta/wiring.py',
   // L5: the race runner (two requests at once, by deterministic replay) and its memory snapshot
   'katta/race_memory.py',
   'katta/race.py',
+  // L8: one test's steps (sends with captures, clock moves, one at_once) in one fresh world
+  'katta/testrun.py',
   // L4d: the front parts, their HTTP types and the outbound http client
   'katta/http_errors.py',
   'katta/parts/http_types.py',
@@ -86,6 +92,13 @@ const RUNTIME_FILES = [
   // L4c part 2: the function part and its event shapes
   'katta/parts/function_events.py',
   'katta/parts/function.py',
+  // L6: the front door (main.py, the FastAPI subset, typed parameters, loading each part's handlers)
+  'katta/frontdoor/__init__.py',
+  'katta/frontdoor/validate.py',
+  'katta/frontdoor/api.py',
+  'katta/frontdoor/handlers.py',
+  'katta/frontdoor/mainpy.py',
+  'katta/frontdoor/door.py',
   'katta/sandbox/__init__.py',
   'katta/sandbox/limits.py',
   'katta/sandbox/errors.py',

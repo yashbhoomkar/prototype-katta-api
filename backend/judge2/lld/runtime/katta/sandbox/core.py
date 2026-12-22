@@ -14,6 +14,7 @@ catastrophic regular expression, `10 ** 10 ** 10`, or `sorted()` of an enormous 
 neither the statement budget nor the memory check can interrupt it.
 """
 
+import contextlib
 import types
 
 from . import imports as _imports
@@ -21,7 +22,7 @@ import ast
 from . import owned
 from .astcheck import check_source
 from .rewrite import rewrite_attribute_stores
-from .errors import RaceSignal, SandboxLimitError, SandboxViolation
+from .errors import RaceSignal, ReaderError, SandboxLimitError, SandboxViolation
 from .guard import RequestGuard, checked_response
 from .limits import Limits
 from .rules import PUBLIC_NAMES
@@ -69,6 +70,9 @@ class Sandbox:
         self._log_sink = log_sink or (lambda text: None)
         self._builtins = make_builtins(self._import, lambda text: self._log_sink(text))
         self.allowed_modules = frozenset(self._facades)
+        # Why cached (L6): the world checks the files before it imports any handler, and run_world and the race runner
+        # read the same result again; the files never change inside one world.
+        self._violations = None
 
     # --- the katta door -------------------------------------------------------------------------------------
     def bind_public(self, name, value):
@@ -92,10 +96,16 @@ class Sandbox:
     # --- static check --------------------------------------------------------------------------------------
     def check_all(self):
         """Run the static check on every .py file; return all violations (empty when clean)."""
-        violations = []
-        for path in sorted(self._sources):
-            violations.extend(check_source(self._sources[path], path, self.allowed_modules, self._local))
-        return violations
+        if self._violations is None:
+            violations = []
+            for path in sorted(self._sources):
+                violations.extend(check_source(self._sources[path], path, self.allowed_modules, self._local))
+            self._violations = violations
+        return list(self._violations)
+
+    def has_module(self, name):
+        """Whether `name` is one of the reader's modules. Why: a part loads its handlers only when its file exists."""
+        return name in self._local
 
     # --- loading -------------------------------------------------------------------------------------------
     def _import(self, name, globals=None, locals=None, fromlist=(), level=0):
@@ -166,6 +176,54 @@ class Sandbox:
         with RequestGuard(self._traced_files, _LoadTrace(), self._limits.MAX_STATEMENTS_PER_LOAD, self._limits):
             return self._load_local(name)
 
+    # --- module instances (L6): one import of the reader's files per server copy ------------------------------
+    @contextlib.contextmanager
+    def modules(self, table):
+        """Use `table` as the table of loaded modules inside the block (the copy's own process memory).
+
+        Why a swap and not a second Sandbox: the facades, the builtins and the clients are the world's and are shared,
+        while each copy of a server must import the reader's files on its own, as a separate process does; an import
+        inside a handler (a lazy `import helpers`) must find that copy's modules too.
+        """
+        previous = self._loaded
+        self._loaded = table
+        try:
+            yield table
+        finally:
+            self._loaded = previous
+
+    def load_into(self, table, name):
+        """Import module `name` into `table` under the load budget; return the module, or raise ReaderError with
+        the reader's file and line when its top-level code fails."""
+        with self.modules(table):
+            try:
+                return self.load(name)
+            except BaseException as err:  # noqa: BLE001 - the reader's import error becomes a ReaderError
+                if isinstance(err, (KeyboardInterrupt, SystemExit, GeneratorExit, RaceSignal)):
+                    raise
+                raise ReaderError(self.describe(err)) from None
+
+    def run_in(self, table, trace, thunk, passthrough=()):
+        """Run `thunk()` (trusted code that calls the reader's) with `table` as the loaded modules, under one
+        request's limits, recording lines in `trace` (None: counted but not recorded).
+
+        Errors of type `passthrough` (an HTTPException for a server) go up unchanged; any other error of the reader's,
+        a limit included, becomes a ReaderError whose record names the reader's file and line. Why the race signals go
+        up untouched: as in call(), a paused request is not a reader error.
+        """
+        with self.modules(table):
+            try:
+                with RequestGuard(self._traced_files, trace if trace is not None else _LoadTrace(), None, self._limits):
+                    return thunk()
+            except passthrough:
+                raise
+            except ReaderError:
+                raise
+            except BaseException as err:  # noqa: BLE001 - see the docstring
+                if isinstance(err, (KeyboardInterrupt, SystemExit, GeneratorExit, RaceSignal)):
+                    raise
+                raise ReaderError(self.describe(err)) from None
+
     # --- the race runner's view of process memory (race_memory.py) -----------------------------------------
     def loaded_modules(self):
         """The reader's modules loaded so far, by name (a copy of the table).
@@ -227,10 +285,10 @@ class Sandbox:
             # race runner (race.py) catches them and decides what the request does next.
             if isinstance(err, RaceSignal):
                 raise
-            trace.error = self._describe(err)
+            trace.error = self.describe(err)
             return False, None
 
-    def _describe(self, err):
+    def describe(self, err):
         """One error record for the trace: kind, message, and the reader's file and line when there is one."""
         if isinstance(err, SandboxViolation):
             record = err.to_dict()

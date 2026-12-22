@@ -61,3 +61,18 @@ class RaceSignal(BaseException):
     the sandbox (core.py) knows only this base so it can hand it back to the race runner instead of turning it into a
     trace error.
     """
+
+
+class ReaderError(Exception):
+    """The reader's code raised (or hit a limit) while a part ran it: `record` is the trace's error entry
+    {kind, message, file, line}.
+
+    Why one wrapper and why an Exception: a part catches `Exception` to turn a failed handler into its own answer (a
+    server's 500, a function error, a worker's kept message); a limit is a BaseException and would otherwise escape the
+    part, and the part must not need to know the sandbox's error types to report the reader's file and line.
+    """
+
+    # Why the record is built before wrapping: the traceback that locates the reader's line is read only once.
+    def __init__(self, record):
+        super().__init__(record.get("message", ""))
+        self.record = record
