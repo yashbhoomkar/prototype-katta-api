@@ -1,0 +1,1 @@
+Wrong: sends are remembered in the cache for one hour, so a later retry makes a second message. Must fail L-S-cm-08.

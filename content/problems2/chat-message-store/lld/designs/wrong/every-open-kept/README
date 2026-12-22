@@ -1,0 +1,1 @@
+Wrong: every open keeps a copy of the list it showed, and never removes it. Must fail L-G15f: the data outgrows the cluster.

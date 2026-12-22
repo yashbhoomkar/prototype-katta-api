@@ -1,0 +1,1 @@
+Wrong: a cache that is down makes sends and opens fail. Must fail L-G09.

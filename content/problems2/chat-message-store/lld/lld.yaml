@@ -1,0 +1,72 @@
+# The LLD judge's own settings for the chat message store (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-cm-NN); the checker refuses an id with any other prefix.
+short: cm
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 1
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a send, an open that hits or
+  # misses a cache, a lookup), so a few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 200: the sample spreads them over 10 chats, so each open reads a full page of 20 messages.
+  warm_records: 200
+  record:
+    send: POST /chats/{chat_id}/messages
+    # Why {pad}: the text fills the message to its 500 bytes. Why {n}: every sample send is a new message.
+    body: { sender_id: "courier-{n}", body: "{pad}", client_msg_id: "c-{n}" }
+    keep: [message_id, chat_id]
+  endpoints:
+    "POST /chats/{chat_id}/messages":
+      - body: { sender_id: "courier-{n}", body: "{pad}", client_msg_id: "c-{n}" }
+    "GET /chats/{chat_id}/messages": [{}]
+    "GET /messages/{message_id}": [{}]
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences mix sends, retries, opens and lookups over few chats, senders
+    # and client ids, and 20 seeds stay within the Submit time budget (23 section 12).
+    # Why these clock moves: a message is never lost and a retry is the same message however late it comes.
+    L-G11:
+      reason: A message and the memory of its send never end, so the sequences move the clock by hours and days.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["1s", "2h", "2d"]
+  skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/created-201]
+    L-G02: [wrong/other-error-code]
+    L-G03: [wrong/messages-in-memory]
+    L-G04: [wrong/messages-in-memory]
+    L-G05: [wrong/messages-only-in-cache]
+    L-G06: [wrong/retry-stores-twice]
+    L-G07: [wrong/queued-send-stored-twice]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/check-then-insert]
+    L-G11: [wrong/message-id-per-copy]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/empty-chat-minutes-from-1970]
+    L-G14: [wrong/no-index-on-chat]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    L-G15a: [wrong/reads-messages-one-by-one]
+    L-G15b: [wrong/send-waits-for-push]
+    L-G15c: [wrong/too-few-copies]
+    L-G15d: [wrong/too-few-copies]
+    L-G15e: [wrong/read-receipt-on-the-chat]
+    L-G15f: [wrong/every-open-kept]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/too-few-shards]
+    L-G15k: [wrong/read-log-too-slow]
+    L-G15l: [wrong/read-log-too-slow]

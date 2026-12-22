@@ -1,0 +1,3 @@
+Correct: a wide-column cluster with one table per question. A lightweight transaction on (chat, sender, client id) decides each message once; the message is then written into its chat, clustered by send time, and into a table by message id.
+Drawing: chat app -> lb -> chat_server, chat_server_b -> messages_wc.
+Sizes: drawing.yaml.

@@ -1,0 +1,7 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why shards and nodes: the HLD judge sizes a wide-column store by partitions (shards: 24, its calibrated size) and the
+# LLD judge by nodes. Why 6 nodes: the rush writes 36,000 rows a second (3 a send) and one node takes 14,000.
+lb: { nodes: 3 }
+chat_server: { copies: 64 }
+chat_server_b: { copies: 64 }
+messages_wc: { shards: 24, nodes: 6 }
