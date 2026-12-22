@@ -23,7 +23,7 @@ module.exports = {
       for (const { part, all } of servingSplit(design, spec, derived.paths, ep.key)) {
         if (!all.some((c) => PUSH_KINDS.has(c.capKind))) {
           const within = params?.seconds ? ` within ${params.seconds} s` : ''
-          findings.push({ code: 'no_push_path', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.id} reaches no real-time gateway, topic or stream, so viewers cannot be told${within}.` })
+          findings.push({ code: 'no_push_path', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.name} reaches no real-time gateway, topic or stream, so viewers cannot be told${within}.` })
         }
       }
     }

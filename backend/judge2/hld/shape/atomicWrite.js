@@ -24,7 +24,7 @@ module.exports = {
       // Why `direct`: a worker's conditional write comes after the answer, too late to tell the caller who won
       for (const { part, direct } of servingSplit(design, spec, derived.paths, ep.key)) {
         if (!direct.some((c) => ATOMIC_KINDS.has(c.capKind))) {
-          findings.push({ code: 'no_atomic_store', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.id} reaches no store with atomic conditional writes (SQL, a key-value, document or wide-column store, or an object store).` })
+          findings.push({ code: 'no_atomic_store', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.name} reaches no store with atomic conditional writes (SQL, a key-value, document or wide-column store, or an object store).` })
         }
       }
     }

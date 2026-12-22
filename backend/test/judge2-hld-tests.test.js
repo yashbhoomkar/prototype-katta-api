@@ -610,3 +610,23 @@ test('chaos: busiest_db falls back to the object store for a slow-down, and skip
   const db = judgeDesign(await prep(), roomy())
   assert.deepStrictEqual(['H-G14', 'H-G15'].map((id) => byId(db, id).status === 'skip'), [false, false])
 })
+
+// Intent: the screen lists the weak parts one per line, so each has a sentence of its own in the details
+test('unit_down: every weak part has its own line', async () => {
+  const r = judgeDesign(await prep(), roomy({ store: part('db', 'sql-database', {}) }))
+  const t = byId(r, 'H-G12')
+  assert.deepStrictEqual(t.details.data.weak.map((w) => w.line.split(':')[0]), ['Losing all of db'])
+  assert.strictEqual(t.details.text, t.details.data.weak.map((w) => w.line).join(' '))
+  assert.match(t.details.data.weak[0].line, /Nothing is left to do the work of db/)
+  assert.doesNotMatch(t.details.text, /100000 %/)
+})
+
+// Intent: a message names a part by what the reader called it, never by the drawing's id beside it
+test('shape messages name a part by its label alone', async () => {
+  const d = roomy()
+  d.parts.push({ id: 'n9', kind: 'cache', name: 'Spare cache', sizes: { nodes: 99 } })
+  const r = judgeDesign(await prep(), d)
+  const said = [...r.designErrors, ...r.warnings].map((e) => e.message)
+  assert.ok(said.some((m) => m.startsWith('Spare cache has 99 nodes')), said.join('\n'))
+  assert.ok(said.includes('Spare cache is not used by any request.'), said.join('\n'))
+})

@@ -11,6 +11,6 @@ module.exports = {
   check(design) {
     return design.parts
       .filter((p) => QUEUE_ROLES.has(p.role) && !hasReader(design, p))
-      .map((p) => ({ code: 'queue_unread', part: p.id, message: `${p.name} (${p.id}) has no worker or function reading it.` }))
+      .map((p) => ({ code: 'queue_unread', part: p.id, message: `${p.name} has no worker or function reading it.` }))
   },
 }

@@ -31,6 +31,8 @@ module.exports = {
     const byId = new Map(design.parts.map((p) => [p.id, p]))
     // Why the same split as costs/: a database behind a worker does not serve the request, and the other way round
     const out = splitsAtQueue(spec, design) ? arrowsFrom(design) : null
+    // parts are named by their label in messages; `parts` keeps the ids, for the screen to link to
+    const labels = (ids) => ids.map((id) => byId.get(id).name).join(', ')
     const words = (choices) => choices.map((r) => ROLE_WORDS[r] ?? r).join(' or ')
     const does = (ids) => (ids.length === 1 ? 'does' : 'do')
     for (const ep of spec.endpoints) {
@@ -57,11 +59,11 @@ module.exports = {
         const lacking = serving.filter(lacks)
         if (lacking.length === 0) continue
         const parts = lacking.map((s) => s.id)
-        let message = `${ep.key} needs ${words(choices)}, but ${parts.join(', ')} ${does(parts)} not reach one.`
-        if (reader) message = `${ep.key} needs ${words(choices)} behind ${parts.join(', ')}: one that reads a queue, topic or stream it writes to, and there is none.`
+        let message = `${ep.key} needs ${words(choices)}, but ${labels(parts)} ${does(parts)} not reach one.`
+        if (reader) message = `${ep.key} needs ${words(choices)} behind ${labels(parts)}: one that reads a queue, topic or stream it writes to, and there is none.`
         else if (later) {
           const kinds = [...new Set(lacking.flatMap((s) => s.readers.map((id) => byId.get(id).role)))]
-          message = `${ep.key}: the ${kinds.join(' and ')} behind ${parts.join(', ')} ${does(kinds)} not reach ${words(choices)}.`
+          message = `${ep.key}: the ${kinds.join(' and ')} behind ${labels(parts)} ${does(kinds)} not reach ${words(choices)}.`
         }
         findings.push({ code: 'role_missing', endpoint: ep.key, role, parts, message })
       }

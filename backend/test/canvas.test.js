@@ -554,7 +554,7 @@ test('every size in the HLD calibration drawings can be set on the canvas', () =
   const blocks = blocksFromComponents(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'content', 'components.json'), 'utf8')))
   const PROP_OF = {
     server: { copies: 'instances' }, worker: { copies: 'instances' }, function: { copies: 'copies' }, cdn: { copies: 'copies' }, 'load-balancer': { nodes: 'nodes' },
-    'realtime-gateway': { nodes: 'instances' }, 'sql-database': { replicas: 'replicas' }, 'document-database': { replicas: 'replicas' }, 'key-value-store': { shards: 'partitions' },
+    'realtime-gateway': { nodes: 'instances' }, 'sql-database': { shards: 'shards', replicas: 'replicas' }, 'document-database': { shards: 'shards', replicas: 'replicas' }, 'key-value-store': { shards: 'partitions' },
     'wide-column-database': { shards: 'nodes' }, 'event-stream': { shards: 'partitions' }, 'search-engine': { shards: 'nodes', replicas: 'replicas' }, cache: { nodes: 'nodes' },
   }
   const root = path.join(__dirname, '..', '..', 'content', 'problems2')

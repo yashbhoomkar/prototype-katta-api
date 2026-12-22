@@ -8,9 +8,9 @@ const { problemList } = require('./errors')
 const { deepFreeze } = require('./freeze')
 
 // Why closed lists: a typo in capacity.yaml ("scops: unit") must fail the load, not make a limit silently scale by the default.
-const SCOPES = ['unit', 'part', 'account', 'namespace', 'pop']
+const SCOPES = ['unit', 'shard', 'part', 'account', 'namespace', 'pop']
 const ROUTES = ['front', 'code', 'callee']
-const UNITS_FROM = ['one', 'copies', 'nodes', 'shards', 'one_plus_replicas', 'search_units']
+const UNITS_FROM = ['one', 'copies', 'nodes', 'shards', 'shards_with_replicas', 'search_units']
 const SCALES_WITH = ['units', 'replicas', 'partitions']
 // Why the same list as hld.schema.json: a role in capacity.yaml must be a name hld.yaml's rows can use, or nothing maps to it
 const ROLES = ['server', 'cache', 'db', 'queue', 'topic', 'stream', 'object_store', 'search', 'worker', 'function', 'external', 'cdn']
@@ -153,8 +153,9 @@ function unitsFor(capacity, kindId, sizes, scalesWith = null) {
       return nodes
     case 'shards':
       return shards
-    case 'one_plus_replicas':
-      return 1 + replicas
+    // every shard is a primary with its own replicas, so the nodes multiply
+    case 'shards_with_replicas':
+      return shards * (1 + replicas)
     // an Azure search unit is one replica x one partition
     case 'search_units':
       return (1 + replicas) * shards
@@ -163,8 +164,15 @@ function unitsFor(capacity, kindId, sizes, scalesWith = null) {
   }
 }
 
+// Why a function: the engines treat a part split into shards as that many small databases, and only a kind with primaries and
+// replicas is split that way (a key-value table's partitions are its units and already behave so).
+function shardsOf(capacity, kindId, sizes) {
+  return capacity.kinds[kindId]?.unitsFrom === 'shards_with_replicas' ? (sizes.shards ?? 1) : 1
+}
+
 // Why this is the one place that applies `scope`: demand is compared with what the part can do, and "can do" differs by scope.
 //   unit       -> value x units (units from scales_with or the kind)
+//   shard      -> value x shards: a ceiling of one primary, and every shard has its own (1 shard: the same as `part`)
 //   part, pop  -> value, a fixed ceiling that adding units does not raise
 //   account, namespace -> value (or the lowest of its pool budget), one budget shared by every part with the same `shareKey`;
 //                         the engine adds up the demand of all parts with that key before comparing
@@ -179,6 +187,7 @@ function capacityOf(capacity, kindId, limitName, sizes) {
     const units = unitsFor(capacity, kindId, sizes, l.scalesWith)
     return { ...base, units, total: l.value * units, shareKey: null }
   }
+  if (l.scope === 'shard') return { ...base, units: null, total: l.value * shardsOf(capacity, kindId, sizes), shareKey: null }
   if (l.scope === 'part' || l.scope === 'pop') return { ...base, units: null, total: l.value, shareKey: null }
   // account or namespace: one budget for the whole drawing (a drawing is one account, one Region, one namespace)
   if (l.sharedPool !== null) {
@@ -188,4 +197,4 @@ function capacityOf(capacity, kindId, limitName, sizes) {
   return { ...base, units: null, total: l.value, shareKey: `${l.scope}:${kindId}.${l.name}` }
 }
 
-module.exports = { buildCapacity, capacityKindOf, unitsFor, capacityOf, ROLES }
+module.exports = { buildCapacity, capacityKindOf, unitsFor, shardsOf, capacityOf, ROLES }

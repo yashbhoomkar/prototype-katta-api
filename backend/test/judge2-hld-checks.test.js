@@ -154,3 +154,14 @@ test('drains_within: a report with no queue-like part passes with nothing checke
   const r = CHECKS.drains_within.check({ stepMs: 100, parts: [{ id: 's', role: 'server', queue: [0] }] }, { within_s: 1, from_s: 0 })
   assert.deepStrictEqual([r.pass, r.checked], [true, 0])
 })
+
+// Intent: a part with nothing left is not "100000 % busy" (the engine's cap): the reader is told nothing is left to do its work
+test('under_busy says a lost part has nothing left to do its work, with no percentage', () => {
+  const { runSteady } = require('../judge2/hld/engine')
+  const { CHECKS } = require('../judge2/hld/checks')
+  const { inputOf, tinySpec } = require('./judge2-hld-kit')
+  const d = design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer', { nodes: 2 }), server('s', 8), part('db', 'sql-database')], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'db']))
+  const got = CHECKS.under_busy.check(runSteady(inputOf(tinySpec(), d), { removed: { db: 1 } }))
+  assert.strictEqual(got.reason, 'Nothing is left to do the work of db.')
+  assert.strictEqual(got.safe, 'Nothing is left to do the work of db')
+})

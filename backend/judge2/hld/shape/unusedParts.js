@@ -29,9 +29,9 @@ module.exports = {
     for (const p of design.parts) {
       if (p.route === 'source') {
         // a caller the problem does not have is as pointless as an unused part
-        if (!callerIds.has(p.caller)) findings.push({ code: 'unknown_caller', part: p.id, message: `${p.name} (${p.id}) stands for "${p.caller}", which is not a caller of this problem.` })
+        if (!callerIds.has(p.caller)) findings.push({ code: 'unknown_caller', part: p.id, message: `${p.name} stands for "${p.caller}", which is not a caller of this problem.` })
       } else if (!used.has(p.id)) {
-        findings.push({ code: 'unused_part', part: p.id, message: `${p.name} (${p.id}) is not used by any request.` })
+        findings.push({ code: 'unused_part', part: p.id, message: `${p.name} is not used by any request.` })
       }
     }
     return findings

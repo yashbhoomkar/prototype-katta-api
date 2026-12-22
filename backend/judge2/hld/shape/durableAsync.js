@@ -18,10 +18,10 @@ module.exports = {
       for (const { part, calls } of servingWithCalls(design, derived.paths, ep.key)) {
         const queues = calls.filter((c) => REDELIVERING_KINDS.has(c.capKind))
         if (queues.length === 0) {
-          findings.push({ code: 'no_redelivery', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.id} reaches no queue or stream that hands work out again, so accepted work is lost when a worker dies.` })
+          findings.push({ code: 'no_redelivery', endpoint: ep.key, part: part.id, message: `${ep.key}: ${part.name} reaches no queue or stream that hands work out again, so accepted work is lost when a worker dies.` })
         } else if (!queues.some((q) => hasReader(design, q))) {
           // a queue nobody reads keeps the message, but it is never done: H-G04 reports the part, this says what it costs the endpoint
-          findings.push({ code: 'queue_not_read', endpoint: ep.key, part: part.id, message: `${ep.key}: the queue behind ${part.id} has no reader, so accepted work is never done.` })
+          findings.push({ code: 'queue_not_read', endpoint: ep.key, part: part.id, message: `${ep.key}: the queue behind ${part.name} has no reader, so accepted work is never done.` })
         }
       }
     }
