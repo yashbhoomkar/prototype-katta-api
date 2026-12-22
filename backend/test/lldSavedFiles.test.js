@@ -17,13 +17,13 @@ const d = require('./fixtures/ordersDesign')
 const servers = useDatabase()
 const SLUG = 'order-status-updates'
 
-// what the code screen saves: a live file of each kind, and a removed part's
+// what the code screen saves: a file of each kind, an empty one too
 const LLD = {
   'lld/n2/link_server.py': 'x = 1\n',
   'lld/n3/links_db.sql': 'CREATE TABLE links (code TEXT PRIMARY KEY);\n',
   'lld/n4/link_cache.yaml': 'ttl_s: 60\n',
   'lld/n5/clicks.cql': 'CREATE TABLE t (id uuid PRIMARY KEY);\n',
-  'lld/old_n5_1/gone.yaml': '',
+  'lld/n6/empty.yaml': '',
 }
 const doc = (files) => ({ language: 'python', files })
 const check = (files) => validateFiles(doc(files), { lld: true })
@@ -41,7 +41,7 @@ test('hostile and odd names in the new folder are refused', () => {
     '../lld/n1/a.yaml', 'lld/../a.yaml', 'lld/n1/../a.yaml', 'lld/./a.yaml', '/lld/n1/a.yaml', 'lld//a.yaml', 'lld/n1//a.yaml', 'lld\\n1\\a.yaml',
     'lld/n1/.env', 'lld/n1/.a.yaml', 'lld/.hidden/a.yaml', '.lld/n1/a.yaml', 'lld/n1/x/a.yaml', 'x/lld/n1/a.yaml', 'lld/n1/a..yaml', 'lld/n1/a.yaml.sh',
     'lld/n1/a.sh', 'lld/n1/a.yml', 'lld/n1/a', 'lld/n1/', 'lld/n1/A.yaml', 'lld/N1/a.yaml', 'lld/n_1/a.yaml', `lld/${'n'.repeat(15)}/a.yaml`,
-    `lld/n1/${'a'.repeat(42)}.yaml`, 'lld/n1/a.yaml\n', 'lld/n1/a.yaml\u0000', 'lld/old_n1_1/x/a.yaml', 'lld/old_n1/a.yaml', 'other/n1/a.yaml',
+    `lld/n1/${'a'.repeat(42)}.yaml`, 'lld/n1/a.yaml\n', 'lld/n1/a.yaml\u0000', 'lld/old_n1_1/a.yaml', 'other/n1/a.yaml',
     'lld/a.yaml', 'a.yaml', 'a.sql', 'lib/a.yaml',
   ]
   for (const name of bad) assert.match(check({ [name]: 'x' }).error ?? '', /files\.files has the path/, JSON.stringify(name))

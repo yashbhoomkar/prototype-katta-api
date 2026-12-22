@@ -103,3 +103,51 @@ test('main.py of a design sends each endpoint where the arrows go', () => {
   assert.match(made.text, /@app\.get\("\/links\/\{code\}"/)
   assert.match(made.text, /enter\("lb"/)
 })
+
+// A design drawn by hand for the "not written" rule alone: parts [id, kind, file] and arrows [from, to], one caller "c"
+const drawn = (parts, arrows) => ({
+  parts: [{ id: 'c', kind: 'client', caller: 'customer' }, ...parts.map(([id, kind, file]) => ({ id, kind, file }))],
+  arrows: arrows.map(([from, to]) => ({ from, to })),
+})
+const unwritten = (canvas, files) => browser.notWritten(runtime, data.problem, canvas, files)
+const BOTH = ['GET /links/{code}', 'POST /links']
+
+// Why: FastAPI code often splits routes over routers with a prefix; an empty one is still work not done
+test('an empty route under a router prefix or an included router is "not written"', () => {
+  const server = drawn([['s', 'server', 's.py']], [['c', 's']])
+  const text = [
+    'from katta import APIRouter',
+    'BASE = "/links"',
+    'reads = APIRouter(prefix=BASE)',
+    '@reads.get("/{c}")',
+    'def open_link(c: str):',
+    '    pass',
+    'router = APIRouter()',
+    'router.include_router(reads)',
+    'make = APIRouter()',
+    '@make.post("/links")',
+    'def create_link(body: dict):',
+    '    ...',
+    'router.include_router(make, prefix="")',
+    '',
+  ].join('\n')
+  assert.deepStrictEqual(unwritten(server, { 's.py': text }), BOTH)
+  const under = 'from katta import APIRouter\nr = APIRouter()\n@r.get("/{c}")\ndef a(c: str):\n    pass\nrouter = APIRouter()\nrouter.include_router(r, prefix="/links")\n'
+  assert.deepStrictEqual(unwritten(server, { 's.py': under }), ['GET /links/{code}'])
+  // a written one under a prefix is not "not written", and a router that is never included serves nothing
+  assert.deepStrictEqual(unwritten(server, { 's.py': under.replace('    pass', '    return {}') }), [])
+  assert.deepStrictEqual(unwritten(server, { 's.py': under.replace('router.include_router(r, prefix="/links")\n', '') }), [])
+})
+
+// Why: a scheduled or queue-fed function, a worker and a server's own `handler` answer no endpoint, so their empty
+// bodies must not turn a deleted route into "not written"
+test('only an empty function a request can reach makes an undeclared endpoint "not written"', () => {
+  const empty = 'def handler(event, context=None):\n    pass\n'
+  const server = 'from katta import APIRouter\nrouter = APIRouter()\n' + empty
+  const behind = drawn([['s', 'server', 's.py'], ['q', 'queue', 'q.yaml'], ['f', 'function', 'f.py'], ['t', 'scheduler', 't.yaml'], ['g', 'function', 'g.py'], ['w', 'worker', 'w.py']],
+    [['c', 's'], ['s', 'q'], ['q', 'f'], ['t', 'g'], ['q', 'w'], ['s', 'g']])
+  assert.deepStrictEqual(unwritten(behind, { 's.py': server, 'f.py': empty, 'g.py': empty, 'w.py': empty }), [])
+  const front = drawn([['gw', 'api-gateway', 'gw.yaml'], ['f', 'function', 'f.py']], [['c', 'gw'], ['gw', 'f']])
+  assert.deepStrictEqual(unwritten(front, { 'f.py': empty }), BOTH)
+  assert.deepStrictEqual(unwritten(front, { 'f.py': empty.replace('pass', 'return {}') }), [])
+})
