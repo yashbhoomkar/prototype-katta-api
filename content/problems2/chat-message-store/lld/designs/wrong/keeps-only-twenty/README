@@ -1,0 +1,1 @@
+Wrong: a send deletes all but the latest 20 messages of the chat. Must fail L-S-cm-07: an old message is lost.

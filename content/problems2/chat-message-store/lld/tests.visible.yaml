@@ -1,0 +1,232 @@
+# The chat message store's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule or an error the reader can read in problem.yaml, so Run in the browser shows the
+# request, the expected and the actual response. Requests alternate between server copies (L-G03 is always on).
+
+# Why first: the main path, send, open the chat and open the message.
+- id: L-S-cm-01
+  title: A sent message shows in its chat and opens by id
+  why: problem.yaml says you see your own message when the chat reloads, and a message id opens the message.
+  kind: example
+  catches: [wrong/messages-in-memory, wrong/created-201]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" }
+    - send: GET /messages/$m
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+
+# Why client ids c-3, c-1, c-2 and two senders: order by any key other than the send time shows.
+- id: L-S-cm-02
+  title: A chat shows its messages oldest first
+  why: problem.yaml says the messages are oldest first, in the order they were sent.
+  kind: example
+  catches: [wrong/newest-first, wrong/ordered-by-random-id]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Picked up your order", client_msg_id: c-3 }
+      expect: { status: 200, body: { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "Picked up your order" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Please ring the bell", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Please ring the bell" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Two minutes away", client_msg_id: c-2 }
+      expect: { status: 200, body: { message_id: "$d", chat_id: chat-1, sender_id: courier-7, body: "Two minutes away" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "Picked up your order" }
+            - { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Please ring the bell" }
+            - { message_id: "$d", chat_id: chat-1, sender_id: courier-7, body: "Two minutes away" }
+
+- id: L-S-cm-03
+  title: A chat lists only its own messages
+  why: problem.yaml says a chat lists only its own messages, and a chat nobody has written in has an empty list.
+  kind: example
+  catches: [wrong/open-lists-every-chat]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "At the gate", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "At the gate" } }
+    - send: POST /chats/chat-2/messages
+      body: { sender_id: courier-9, body: "On the way", client_msg_id: c-2 }
+      expect: { status: 200, body: { message_id: "$b", chat_id: chat-2, sender_id: courier-9, body: "On the way" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "At the gate" }
+    - send: GET /chats/chat-2/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-2
+          messages:
+            - { message_id: "$b", chat_id: chat-2, sender_id: courier-9, body: "On the way" }
+    - send: GET /chats/chat-9/messages
+      expect: { status: 200, body: { chat_id: chat-9, messages: [] } }
+
+# Why: the app sends again when the first answer is lost.
+- id: L-S-cm-04
+  title: A retried send is the same message, once
+  why: problem.yaml says the same sender sending again with the same client id gets the same message, not a second one.
+  kind: example
+  catches: [wrong/retry-stores-twice]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" }
+
+- id: L-S-cm-05
+  title: Two senders may use the same client id
+  why: problem.yaml says two senders may pick the same client id, so both messages are kept.
+  kind: invariant
+  catches: [wrong/client-id-alone]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Coming down", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Coming down" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "I am outside" }
+            - { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Coming down" }
+  check: { name: distinct, params: { values: ["$a", "$b"] } }
+
+- id: L-S-cm-06
+  title: An unknown message id gives 404 not_found
+  why: problem.yaml lists 404 not_found for an id that no message has.
+  kind: example
+  catches: [wrong/missing-message-crash]
+  steps:
+    - send: GET /messages/no-such-message
+      expect: { status: 404, body: { error: not_found } }
+
+# Why 22: two more than a page. Why the lookup at the end: an old message is off the page, not gone.
+- id: L-S-cm-07
+  title: A busy chat shows only its latest 20 messages
+  why: problem.yaml says an open gives the latest 20, oldest first, and an acknowledged message is never lost.
+  kind: example
+  catches: [wrong/oldest-twenty, wrong/keeps-only-twenty]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 1", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$m1", chat_id: chat-1, sender_id: courier-7, body: "Update 1" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 2", client_msg_id: c-2 }
+      expect: { status: 200, body: { message_id: "$m2", chat_id: chat-1, sender_id: customer-3, body: "Update 2" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 3", client_msg_id: c-3 }
+      expect: { status: 200, body: { message_id: "$m3", chat_id: chat-1, sender_id: courier-7, body: "Update 3" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 4", client_msg_id: c-4 }
+      expect: { status: 200, body: { message_id: "$m4", chat_id: chat-1, sender_id: customer-3, body: "Update 4" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 5", client_msg_id: c-5 }
+      expect: { status: 200, body: { message_id: "$m5", chat_id: chat-1, sender_id: courier-7, body: "Update 5" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 6", client_msg_id: c-6 }
+      expect: { status: 200, body: { message_id: "$m6", chat_id: chat-1, sender_id: customer-3, body: "Update 6" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 7", client_msg_id: c-7 }
+      expect: { status: 200, body: { message_id: "$m7", chat_id: chat-1, sender_id: courier-7, body: "Update 7" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 8", client_msg_id: c-8 }
+      expect: { status: 200, body: { message_id: "$m8", chat_id: chat-1, sender_id: customer-3, body: "Update 8" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 9", client_msg_id: c-9 }
+      expect: { status: 200, body: { message_id: "$m9", chat_id: chat-1, sender_id: courier-7, body: "Update 9" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 10", client_msg_id: c-10 }
+      expect: { status: 200, body: { message_id: "$m10", chat_id: chat-1, sender_id: customer-3, body: "Update 10" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 11", client_msg_id: c-11 }
+      expect: { status: 200, body: { message_id: "$m11", chat_id: chat-1, sender_id: courier-7, body: "Update 11" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 12", client_msg_id: c-12 }
+      expect: { status: 200, body: { message_id: "$m12", chat_id: chat-1, sender_id: customer-3, body: "Update 12" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 13", client_msg_id: c-13 }
+      expect: { status: 200, body: { message_id: "$m13", chat_id: chat-1, sender_id: courier-7, body: "Update 13" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 14", client_msg_id: c-14 }
+      expect: { status: 200, body: { message_id: "$m14", chat_id: chat-1, sender_id: customer-3, body: "Update 14" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 15", client_msg_id: c-15 }
+      expect: { status: 200, body: { message_id: "$m15", chat_id: chat-1, sender_id: courier-7, body: "Update 15" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 16", client_msg_id: c-16 }
+      expect: { status: 200, body: { message_id: "$m16", chat_id: chat-1, sender_id: customer-3, body: "Update 16" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 17", client_msg_id: c-17 }
+      expect: { status: 200, body: { message_id: "$m17", chat_id: chat-1, sender_id: courier-7, body: "Update 17" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 18", client_msg_id: c-18 }
+      expect: { status: 200, body: { message_id: "$m18", chat_id: chat-1, sender_id: customer-3, body: "Update 18" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 19", client_msg_id: c-19 }
+      expect: { status: 200, body: { message_id: "$m19", chat_id: chat-1, sender_id: courier-7, body: "Update 19" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 20", client_msg_id: c-20 }
+      expect: { status: 200, body: { message_id: "$m20", chat_id: chat-1, sender_id: customer-3, body: "Update 20" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Update 21", client_msg_id: c-21 }
+      expect: { status: 200, body: { message_id: "$m21", chat_id: chat-1, sender_id: courier-7, body: "Update 21" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Update 22", client_msg_id: c-22 }
+      expect: { status: 200, body: { message_id: "$m22", chat_id: chat-1, sender_id: customer-3, body: "Update 22" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$m3", chat_id: chat-1, sender_id: courier-7, body: "Update 3" }
+            - { message_id: "$m4", chat_id: chat-1, sender_id: customer-3, body: "Update 4" }
+            - { message_id: "$m5", chat_id: chat-1, sender_id: courier-7, body: "Update 5" }
+            - { message_id: "$m6", chat_id: chat-1, sender_id: customer-3, body: "Update 6" }
+            - { message_id: "$m7", chat_id: chat-1, sender_id: courier-7, body: "Update 7" }
+            - { message_id: "$m8", chat_id: chat-1, sender_id: customer-3, body: "Update 8" }
+            - { message_id: "$m9", chat_id: chat-1, sender_id: courier-7, body: "Update 9" }
+            - { message_id: "$m10", chat_id: chat-1, sender_id: customer-3, body: "Update 10" }
+            - { message_id: "$m11", chat_id: chat-1, sender_id: courier-7, body: "Update 11" }
+            - { message_id: "$m12", chat_id: chat-1, sender_id: customer-3, body: "Update 12" }
+            - { message_id: "$m13", chat_id: chat-1, sender_id: courier-7, body: "Update 13" }
+            - { message_id: "$m14", chat_id: chat-1, sender_id: customer-3, body: "Update 14" }
+            - { message_id: "$m15", chat_id: chat-1, sender_id: courier-7, body: "Update 15" }
+            - { message_id: "$m16", chat_id: chat-1, sender_id: customer-3, body: "Update 16" }
+            - { message_id: "$m17", chat_id: chat-1, sender_id: courier-7, body: "Update 17" }
+            - { message_id: "$m18", chat_id: chat-1, sender_id: customer-3, body: "Update 18" }
+            - { message_id: "$m19", chat_id: chat-1, sender_id: courier-7, body: "Update 19" }
+            - { message_id: "$m20", chat_id: chat-1, sender_id: customer-3, body: "Update 20" }
+            - { message_id: "$m21", chat_id: chat-1, sender_id: courier-7, body: "Update 21" }
+            - { message_id: "$m22", chat_id: chat-1, sender_id: customer-3, body: "Update 22" }
+    - send: GET /messages/$m1
+      expect: { status: 200, body: { message_id: "$m1", chat_id: chat-1, sender_id: courier-7, body: "Update 1" } }

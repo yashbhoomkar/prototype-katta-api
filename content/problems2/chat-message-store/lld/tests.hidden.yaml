@@ -1,0 +1,151 @@
+# The chat message store's problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of rules the reader can read in problem.yaml; showing their inputs would let code
+# special-case them. The reader sees only the title of a hidden test that fails.
+
+# Why 2 days: longer than a key kept for retries usually lives.
+- id: L-S-cm-08
+  title: A retry days later is still the same message
+  why: problem.yaml says the same client id gives the same message, with no time limit.
+  kind: example
+  catches: [wrong/retry-forgotten-after-an-hour]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - advance: 2d
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" }
+
+- id: L-S-cm-09
+  title: A retry does not move the message
+  why: problem.yaml says messages are listed in the order they were sent, and a retry is not a new message.
+  kind: example
+  catches: [wrong/retry-moves-the-message]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Picked up your order", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "Picked up your order" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Thank you", client_msg_id: c-2 }
+      expect: { status: 200, body: { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Thank you" } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "Picked up your order", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "Picked up your order" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "Picked up your order" }
+            - { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Thank you" }
+
+# Why the open after: both answers may look right while the chat holds two messages.
+- id: L-S-cm-10
+  title: A send and its retry at the same moment
+  why: problem.yaml says a retry gets the same message, also when both requests run at once.
+  kind: race
+  catches: [wrong/check-then-insert]
+  steps:
+    - at_once:
+        - send: POST /chats/chat-1/messages
+          body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+          expect: { status: 200 }
+        - send: POST /chats/chat-1/messages
+          body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+          expect: { status: 200 }
+    - send: GET /chats/chat-1/messages
+  check: matches_model
+
+# Why one client id for both: it is allowed, and a key without the sender would lose one.
+- id: L-S-cm-11
+  title: Two people send at the same moment
+  why: problem.yaml says an acknowledged message is never lost, so both are in the chat.
+  kind: race
+  catches: [wrong/next-number-read-then-write]
+  steps:
+    - at_once:
+        - send: POST /chats/chat-1/messages
+          body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+          expect: { status: 200 }
+        - send: POST /chats/chat-1/messages
+          body: { sender_id: customer-3, body: "Coming down", client_msg_id: c-1 }
+          expect: { status: 200 }
+    - send: GET /chats/chat-1/messages
+  check: matches_model
+
+# Why: an open that started before the send can put its old list into a cache after the send cleared it.
+- id: L-S-cm-12
+  title: A chat opened while a message is sent
+  why: problem.yaml says a copy of a chat kept for speed must not be out of date after a send.
+  kind: race
+  catches: [wrong/cache-delete-after-send]
+  steps:
+    - at_once:
+        - send: POST /chats/chat-1/messages
+          body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+          expect: { status: 200 }
+        - send: GET /chats/chat-1/messages
+          expect: { status: 200 }
+    - send: GET /chats/chat-1/messages
+  check: matches_model
+
+# Why an open before each send: it fills any copy of the chat just before it changes.
+- id: L-S-cm-13
+  title: A chat read just before a send shows it at once
+  why: problem.yaml says you see your own message at once when the chat reloads.
+  kind: example
+  catches: [wrong/cache-never-cleared]
+  steps:
+    - send: GET /chats/chat-1/messages
+      expect: { status: 200, body: { chat_id: chat-1, messages: [] } }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "I am outside" }
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: customer-3, body: "Coming down", client_msg_id: c-2 }
+      expect: { status: 200, body: { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Coming down" } }
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$a", chat_id: chat-1, sender_id: courier-7, body: "I am outside" }
+            - { message_id: "$b", chat_id: chat-1, sender_id: customer-3, body: "Coming down" }
+
+# Why 40 days: past a time to live of a day, a week or a month set because chats are short.
+- id: L-S-cm-14
+  title: Messages are still there weeks later
+  why: problem.yaml says an acknowledged message is never lost.
+  kind: example
+  catches: [wrong/messages-expire]
+  steps:
+    - send: POST /chats/chat-1/messages
+      body: { sender_id: courier-7, body: "I am outside", client_msg_id: c-1 }
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }
+    - advance: 40d
+    - send: GET /chats/chat-1/messages
+      expect:
+        status: 200
+        body:
+          chat_id: chat-1
+          messages:
+            - { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" }
+    - send: GET /messages/$m
+      expect: { status: 200, body: { message_id: "$m", chat_id: chat-1, sender_id: courier-7, body: "I am outside" } }

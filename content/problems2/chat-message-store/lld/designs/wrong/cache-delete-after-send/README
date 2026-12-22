@@ -1,0 +1,1 @@
+Wrong: a send deletes the cached chat; an open that was already reading puts the old list back. Must fail L-S-cm-12.

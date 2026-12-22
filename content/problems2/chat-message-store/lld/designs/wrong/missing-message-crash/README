@@ -1,0 +1,1 @@
+Wrong: a lookup of an unknown id reads a row that is not there. Must fail L-S-cm-06.

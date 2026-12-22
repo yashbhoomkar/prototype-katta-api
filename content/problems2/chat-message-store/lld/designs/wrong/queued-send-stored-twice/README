@@ -1,0 +1,1 @@
+Wrong: a send is queued and a worker inserts it, not safely to run twice. Must fail L-G07: a job delivered twice is two messages.
