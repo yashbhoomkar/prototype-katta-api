@@ -21,7 +21,7 @@ story: |
   Design the **feed read** and the **post write**. Opening the app reads one feed; a post goes into the feed it belongs
   to. One thing this problem leaves out is **fan-out**: here one post is one write to one user's feed.
 
-# Why these ids: saved canvases already carry them (content/judges/news-feed.json clients).
+# Why these ids: saved canvases already carry them.
 callers:
   - id: reader_app
     name: Community app, reading

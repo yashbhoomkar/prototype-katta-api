@@ -1,7 +1,6 @@
 'use strict'
-// Why this file exists: hands queued Submits to the judge-runner instances and writes what comes back (the method of
-// services/judgeQueue.js, copied for the LLD judge's own rows). The rows are the queue, so a deploy or a crash loses
-// nothing. The API process never runs reader code: it sends the job over the runner's socket.
+// Why this file exists: hands queued Submits to the judge-runner instances and writes what comes back. The rows are
+// the queue, so a deploy or a crash loses nothing. The API process never runs reader code: it sends the job over the runner's socket.
 const crypto = require('node:crypto')
 const repo = require('./repo')
 const { outcomeOf, judgeError } = require('./outcome')

@@ -21,7 +21,7 @@ story: |
   score may be at most **5 seconds** old: fans watching on TV notice anything slower. The spike is extreme and the
   origin must survive it, including when its cache restarts mid-over. No score update may be lost.
 
-# Why these ids: saved canvases already carry them (content/judges/ind-vs-pak-live-score.json clients).
+# Why these ids: saved canvases already carry them.
 callers:
   - id: fan_app
     name: Fan's app

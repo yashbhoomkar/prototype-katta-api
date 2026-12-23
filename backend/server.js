@@ -8,7 +8,6 @@ const { loadArticles } = require('./services/articleStore')
 const { loadProblems } = require('./services/problemStore')
 const { loadSite } = require('./services/siteStore')
 const { loadComponents } = require('./services/componentStore')
-const { loadJudges } = require('./services/judgeStore')
 const { loadSolutions } = require('./services/solutionStore')
 const { checkCrossRefs } = require('./services/crossRefs')
 const User = require('./models/User')
@@ -21,7 +20,6 @@ const ProblemStat = require('./models/ProblemStat')
 const UserActivity = require('./models/UserActivity')
 const { readProblemStats, readProblemStat } = require('./services/finalStats')
 const { retryPendingDeletions, onAccountDeleted } = require('./services/accountDeletion')
-const { createJudgeQueue } = require('./services/judgeQueue')
 const { createHldSubmit } = require('./judge2/hld/submit')
 const { createNodeStore } = require('./judge2/hld/load/nodeStore')
 const { loadHldPrices } = require('./services/hldPriceStore')
@@ -78,10 +76,6 @@ const start = async () => {
   const componentsFile = process.env.COMPONENTS_FILE || path.join(__dirname, '..', 'content', 'components.json')
   const componentStore = loadComponents(componentsFile)
   console.log(`Loaded ${componentStore.lookup.size} components`)
-  // judge files are content too (one per problem, JUDGE.md 8); a bad one stops the start, naming the file and the field; they need the problems to exist
-  const judgesDir = process.env.JUDGES_DIR || path.join(__dirname, '..', 'content', 'judges')
-  const judgeStore = loadJudges(judgesDir, problemStore)
-  console.log(`Loaded ${judgeStore.list.length} judges`)
   // solutions are content too, read once here and cached in memory; a bad file stops the start naming the file and the field
   const solutionsDir = process.env.SOLUTIONS_DIR || path.join(__dirname, '..', 'content', 'solutions')
   const solutionStore = loadSolutions(solutionsDir, problemStore, componentStore.lookup)
@@ -123,26 +117,17 @@ const start = async () => {
   await retryDeletions(0)
   setInterval(() => retryDeletions(), 60 * 60 * 1000).unref()
 
-  // The judge queue (JUDGE.md 6.1): the submissions rows are the queue, and this hands them to the judge-runner instances (one Unix socket each). Started after the
-  // indexes (the one-pending rule rests on one) and before traffic: its startup pass puts the `running` rows of the previous process back in the queue.
+  // The judge-runner instances (one Unix socket each): the LLD judge's Submit hands its jobs to them and /health probes them.
   // JUDGE_WORKERS is how many instances run (default 1 on a single-CPU VPS, at most 2); JUDGE_SOCKET_DIR is where systemd makes their sockets.
   const workers = Math.min(2, Math.max(1, parseInt(process.env.JUDGE_WORKERS, 10) || 1))
   const socketDir = process.env.JUDGE_SOCKET_DIR || '/run/judge-runner'
   const sockets = Array.from({ length: workers }, (_, i) => path.join(socketDir, String(i + 1), 'sock'))
-  const submissionQueue = createJudgeQueue({
-    instances: sockets,
-    judgeStore,
-    lookup: componentStore.lookup,
-  })
-  // an account deletion frees the runner of that reader's run at once (JUDGE.md 9.2)
-  onAccountDeleted((userId) => submissionQueue.cancelUser(userId))
-  await submissionQueue.start()
 
   // Submit for HLD (21 section 11): the HLD judge's own route, queue and storage. Its ProblemStore reads the problems folder with the hidden tests, so it lives on the server only;
   // PROBLEMS2_DIR points elsewhere for previews and tests (the same habit as PROBLEMS_DIR), unset it reads content/problems2 next to the code; the vendor-to-block map comes from COMPONENTS_FILE (or content/components.json)
   const hldSubmit = createHldSubmit({ store: createNodeStore(process.env.PROBLEMS2_DIR || undefined, { componentsFile: process.env.COMPONENTS_FILE || undefined }), now: Date.now })
 
-  // Submit for LLD: the LLD judge's own route, queue and storage. It runs on the same judge-runner instances (a busy one answers `busy` and the job waits);
+  // Submit for LLD: the LLD judge's own route, queue and storage. It runs on the judge-runner instances (a busy one answers `busy` and the job waits);
   // its problem files (hidden tests included) are read on the server from the same folder as the HLD judge's
   const lldSubmit = createLldSubmit({ instances: sockets, root: process.env.PROBLEMS2_DIR || undefined, now: Date.now, blockOf: (kind) => componentStore.lookup.get(kind)?.block })
   onAccountDeleted((userId) => lldSubmit.queue.cancelUser(userId))
@@ -165,9 +150,8 @@ const start = async () => {
     problemStore,
     siteStore,
     componentStore,
-    judgeStore,
     solutionStore,
-    submissionQueue,
+    judgeSockets: sockets,
     hldSubmit,
     lldSubmit,
     hldPrices,

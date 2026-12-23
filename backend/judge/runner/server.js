@@ -1,6 +1,6 @@
 'use strict'
-// Why this file exists: JUDGE.md 6.1 "The API sends an idle instance { canvas, files, judge } over its Unix socket ...
-// an instance that is busy refuses new work with `busy`". A socket on a path is the one thing that crosses
+// Why this file exists: JUDGE.md 6.1: the API sends an idle instance a job over its Unix socket, and
+// an instance that is busy refuses new work with `busy`. A socket on a path is the one thing that crosses
 // PrivateNetwork=yes, and it lets the API (a different user, in a shared group) reach this instance and nothing else.
 const fs = require('node:fs')
 const net = require('node:net')
@@ -13,7 +13,8 @@ const { frame, createFrameReader, MAX_FRAME } = require('./frame')
 const GONE_CHECK_MS = 200
 
 // The runner is the judge of whether it is idle, not the API's memory (JUDGE.md 6.1): `busy` is this flag.
-const createRunnerServer = ({ socketPath, pool, backstopMs, log = () => {} }) => {
+// run: the job runner, injectable so the server's own rules are tested without Python
+const createRunnerServer = ({ socketPath, backstopMs, run = runJob, log = () => {} }) => {
   let busy = false
   // allowHalfOpen: a caller may send its frame and then shut down its writing side (sock.end()) while it waits for the
   // answer; without this flag Node closes our side too at that moment and the done frame could never be sent
@@ -61,7 +62,7 @@ const createRunnerServer = ({ socketPath, pool, backstopMs, log = () => {} }) =>
     }
     busy = true
     try {
-      const result = await runJob(pool, request.job || request, { backstopMs, signal })
+      const result = await run(request.job || request, { backstopMs, signal })
       // the attempt id is echoed untouched: the API writes a result only if it matches the row's current attempt (JUDGE.md 6.1)
       if (!sock.destroyed) sock.end(frame({ status: 'done', attempt: request.attempt ?? null, result }))
     } catch (e) {

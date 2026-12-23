@@ -1,6 +1,6 @@
 // tests: the reference solutions (content/solutions/*.json) and GET /v1/problems/:slug/solution
 // Why they exist: a solution is the one file of a problem that readers are shown on purpose, so these tests keep three promises: only a signed-in reader gets it, what is served is
-// what the judge calibration proves is Accepted, and a bad file stops the start instead of reaching a reader
+// what is in the file, and a bad file stops the start instead of reaching a reader
 const { test, after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
