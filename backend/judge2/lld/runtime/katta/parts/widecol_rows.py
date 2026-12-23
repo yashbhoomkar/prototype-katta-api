@@ -114,7 +114,7 @@ class Partition:
 class Table:
     """A table's schema (from the .cql file) and its partitions."""
 
-    __slots__ = ("name", "columns", "partition", "clustering", "desc", "default_ttl", "star", "data", "rows")
+    __slots__ = ("name", "columns", "partition", "clustering", "desc", "default_ttl", "families", "star", "data", "rows")
 
     # Why `star` is computed once: SELECT * returns partition keys, clustering columns, then the rest alphabetically.
     def __init__(self, spec):
@@ -124,6 +124,7 @@ class Table:
         self.clustering = spec["clustering"]
         self.desc = spec["desc"]
         self.default_ttl = spec["default_ttl"]
+        self.families = spec.get("families")  # column family -> garbage collection rule, as Bigtable reads them
         keys = self.partition + self.clustering
         self.star = keys + sorted(c for c in spec["order"] if c not in keys)
         self.data = {}

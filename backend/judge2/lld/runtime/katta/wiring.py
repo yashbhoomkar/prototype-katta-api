@@ -301,7 +301,8 @@ def _imports(tree, local_modules):
     aliases, clouds, stars, imports = {}, {}, set(), set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in CLOUD_MODULES:
-            names = clouds.setdefault(node.module.rpartition(".")[2], {})
+            # Why the second name: `katta.gcp.data` is a module of the `gcp` library
+            names = clouds.setdefault(node.module.split(".")[1], {})
             for a in node.names:
                 if a.name == "*":
                     stars.add(node.module)
@@ -342,7 +343,7 @@ def _calls(tree, aliases, clouds, stars):
         # Why only the names the module writes: `*` brings in every class, and which are used says what is meant
         used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
         for module in stars:
-            cloud = module.rpartition(".")[2]
+            cloud = module.split(".")[1]
             clouds = {**clouds, cloud: {**{n: n for n in CLOUD_MODULES[module] & used}, **clouds.get(cloud, {})}}
     calls = []
     for node in ast.walk(tree):

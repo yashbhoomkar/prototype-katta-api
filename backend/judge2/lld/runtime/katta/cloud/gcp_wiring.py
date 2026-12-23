@@ -19,7 +19,10 @@ _METHODS = {"bucket": ("blob", 0, "bucket_name", True), "lookup_bucket": ("blob"
             "queue_path": ("queue", 2, "queue", True), "task_path": ("queue", 2, "queue", True),
             "job_path": ("job", 2, "job", True), "channel_path": ("topic", 2, "channel", True),
             "message_bus_path": ("topic", 2, "message_bus", True),
-            "channel_connection_path": ("topic", 2, "channel_connection", True)}
+            "channel_connection_path": ("topic", 2, "channel_connection", True),
+            "table": ("table", 0, "table_id", True), "get_table": ("table", 1, "table_id", True)}
+# Why: what a file that uses Bigtable imports; `table(...)` is too plain a word to be read without it
+_BIGTABLE = frozenset(("bigtable", "data", "BigtableDataClient"))
 # Why: `storage.Bucket(client, "name")` names a bucket too
 _CLASSES = {"Bucket": ("blob", 1, "name", True)}
 # Why: these take a "gs://bucket/object" URL; an object in its place was checked where it was made
@@ -83,6 +86,8 @@ def call(node, names, consts):
     # a file that imports `storage`, and never as a method of the reader's own class (`self.bucket(key)`)
     own = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls")
     if client == "blob" and (own or "storage" not in names.values()):
+        return None
+    if client == "table" and (own or not _BIGTABLE & set(names.values())):
         return None
     arg = node.args[at] if len(node.args) > at else next((k.value for k in node.keywords if k.arg == keyword), None)
     if arg is None:
@@ -169,9 +174,10 @@ def _jobs(world, name):
 
 
 NOUNS = {"blob": "bucket", "topic": "topic", "subscription": "subscription", "queue": "queue", "job": "job",
-         "database": "database"}
+         "database": "database", "table": "table"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "topic": _of("pubsub", "topics"), "subscription": _subscriptions,
-          "queue": _of("queue", "queues"), "job": _jobs, "database": _databases}
+          "queue": _of("queue", "queues"), "job": _jobs, "database": _databases,
+          "table": _of("wide-column-database", "tables")}
 # Why: the generic client a wrong-provider message names; a scheduler has none
 GENERIC = {"blob": "blob", "topic": "topic", "subscription": "topic", "queue": "queue", "job": None,
-           "database": "docs"}
+           "database": "docs", "table": "cql"}

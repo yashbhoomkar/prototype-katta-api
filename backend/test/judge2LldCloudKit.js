@@ -44,7 +44,7 @@ for service, operations in services.items():
                 wrong.append(op["name"] + " did not refuse")
             except ERROR as e:
                 # where it is set instead: a part's file (a function part's is its code)
-                if "management operation" not in str(e) or not (".yaml" in str(e) or ".py" in str(e)):
+                if "management operation" not in str(e) or not (".yaml" in str(e) or ".py" in str(e) or ".cql" in str(e)):
                     wrong.append(op["name"] + ": " + str(e))
 declared = CLOUD_MODULES[${JSON.stringify(library)}]
 [wrong, counts, sorted(declared ^ {n for n in names if not n.startswith("__")})]

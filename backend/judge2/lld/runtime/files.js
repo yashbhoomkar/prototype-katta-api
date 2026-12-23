@@ -70,6 +70,7 @@ const RUNTIME_FILES = [
   'katta/cloud/gcp/common.py',
   'katta/cloud/gcp/storage.py',
   'katta/cloud/gcp/firestore.py',
+  'katta/cloud/gcp/bigtable.py',
   'katta/cloud/gcp/pubsub.py',
   'katta/cloud/gcp/worker.py',
   'katta/cloud/gcp/tasks.py',
@@ -104,6 +105,7 @@ const RUNTIME_FILES = [
   'katta/parts/cosmos_sql.py',
   'katta/parts/docs_native.py',
   'katta/parts/docs_gcp.py',
+  'katta/parts/widecol_bigtable.py',
   // L16: Azure AI Search's query languages and operations on the search part
   'katta/parts/search_syntax.py',
   'katta/parts/search_native.py',

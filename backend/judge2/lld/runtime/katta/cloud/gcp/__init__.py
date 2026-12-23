@@ -8,12 +8,12 @@ The names are the modules the docs import (`storage`, `pubsub_v1`, ...), so `sto
 from ...clients.http import HTTP_KINDS, make_http_client
 from ...parts.queue import find_queues
 from .. import common as shared
-from . import common, errors, eventarc, firestore, functions, functions_host, pubsub, scheduler, storage, tasks
+from . import bigtable, common, errors, eventarc, firestore, functions, functions_host, pubsub, scheduler, storage, tasks
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/gcp.json) to the
 # modules below; a service is added when its library is done
 FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-scheduler", "gcp.eventarc",
-            "gcp.cloud-run-functions", "gcp.firestore")
+            "gcp.cloud-run-functions", "gcp.firestore", "gcp.bigtable")
 
 
 def build(world):
@@ -38,6 +38,7 @@ def build(world):
     names.update(eventarc.build(*common.road(world, "pubsub", "topic", "topic", shared.holding("topics"))))
     names.update(functions.build(world.rand.uuid4))
     names.update(firestore.modules(world, _databases(world), common.namespace, now_ms, sleep, new_datetime))
+    names.update(bigtable.modules(world, _tables(world), common.namespace, common.refusal, now_ms))
     # Why here: a function part whose file marks a function is run by this host; Azure's, built before, stays in line
     world.function_host = functions_host.Host(world, names["CloudEvent"], to_datetime, world.function_host)
     # Why: the docs' functions write their messages with `logging`
@@ -52,6 +53,17 @@ def _databases(world):
         return [(n, name) for n, _ in parts if name in (n, n.replace("_", "-"))]
 
     return common.road(world, "document-database", "database", "docs", databases)
+
+
+def _tables(world):
+    """The road to the wide-column parts, by "instance/table". Why both: the part that holds the table, and among
+    several the one the instance names."""
+    def tables(parts, key):
+        instance, _, table = key.partition("/")
+        found = [(n, table) for n, part in parts if table in part.tables]
+        return [f for f in found if instance in (f[0], f[0].replace("_", "-"))] or found
+
+    return common.road(world, "wide-column-database", "table", "cql", tables)
 
 
 def _tasks(world, when):
