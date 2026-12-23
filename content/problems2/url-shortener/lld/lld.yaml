@@ -63,7 +63,7 @@ generic:
     L-G15a: [wrong/open-reads-field-by-field]
     L-G15b: [wrong/create-waits-for-url-check]
     L-G15c: [wrong/cache-life-too-short]
-    L-G15d: [wrong/too-few-copies]
+    L-G15d: [wrong/too-few-copies, wrong/click-row-per-message]
     L-G15e: [wrong/click-count-on-the-link]
     L-G15f: [wrong/cache-sized-for-today]
     L-G15g: [wrong/one-database]

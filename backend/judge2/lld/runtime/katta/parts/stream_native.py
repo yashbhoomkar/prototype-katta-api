@@ -66,6 +66,9 @@ class StreamNative:
                 self.turn[topic.name] = partition + 1
         elif not 0 <= partition < count:
             raise self.fail(ctx, "InvalidPartition", f"there is no partition {partition}; the hub has {count}", 400)
+        # Why: as in the part's own send (stream.py), for the meter's batch run
+        if self.p.one_partition:
+            partition = 0
         epoch, log, size = self.p._clock.epoch_ms, topic.logs[partition], 0
         for event_key, value, codec, headers, extra in events:
             rec = log.append(lambda off: Record(off, event_key, value, "str" if event_key is not None else None, codec,

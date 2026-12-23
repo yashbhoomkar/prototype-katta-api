@@ -175,10 +175,10 @@ function consumersOf(costs, endpoints) {
       if (HANDLERS.has(row.kind)) arriving.set(row.part, (arriving.get(row.part) || 0) + e.rps * row.count)
     }
   }
-  return [...arriving.keys()].sort().map((part) => ({
-    part, perSecond: arriving.get(part),
-    calls: (costs.consumers.find((c) => c.part === part) || { calls: [] }).calls,
-  }))
+  return [...arriving.keys()].sort().map((part) => {
+    const { calls = [], batch } = costs.consumers.find((c) => c.part === part) || {}
+    return { part, perSecond: arriving.get(part), calls, ...(batch ? { batch } : {}) }
+  })
 }
 
 module.exports = { endpointsAt, spread, consumersOf, ratioOf }
