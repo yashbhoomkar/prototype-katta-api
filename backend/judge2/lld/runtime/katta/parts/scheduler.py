@@ -80,7 +80,7 @@ class _Attempt:
 class _State:
     """One schedule's runtime state: its next fire, its outstanding attempt and its counters."""
 
-    __slots__ = ("s", "index", "next_ms", "runs", "open", "busy", "counts")
+    __slots__ = ("s", "index", "next_ms", "runs", "open", "busy", "counts", "paused", "last_ms")
 
     # Why counters per schedule: the meter and the result screen show each schedule's own fires and failures. Why
     # `open` and `busy` apart: open holds every unsettled attempt (fire_id -> _Attempt, oldest first), busy counts the
@@ -93,6 +93,9 @@ class _State:
         self.open = {}
         self.busy = 0
         self.counts = dict.fromkeys(_COUNTERS, 0)
+        # Why: only a cloud library pauses a job (parts/scheduler_jobs.py); the last fire is what a job reports
+        self.paused = False
+        self.last_ms = None
 
 
 # Why: one simulated scheduler holding the schedules of its file; FireSource is how the world drains it
@@ -120,6 +123,7 @@ class SchedulerPart(Part, FireSource):
         self._out = []           # produced items not yet taken, in the order they happened
         self._by_id = {}         # unsettled fire_id -> _Attempt, so a report never scans the schedules
         self._ignored = 0
+        self.deleted = set()     # schedules a cloud library deleted: they fire no more
         start = env.clock.now_ms
         for st in self._states:
             # Why strictly after the start: the schedule exists when the world starts, and its first fire is the next
@@ -129,6 +133,10 @@ class SchedulerPart(Part, FireSource):
 
     # ---- the Part contract --------------------------------------------------------------------------------------
     def handle(self, request, ctx):
+        # Why apart: only Google's Cloud Scheduler library calls a scheduler from code (parts/scheduler_jobs.py)
+        if request.op.startswith("gcp."):
+            from .scheduler_jobs import handle
+            return handle(self, request, ctx)
         # Why refused: 13.3, a scheduler has no reader-code calls; reaching here is a bug in the world or a test.
         raise ValueError(f"the scheduler {self.name!r} has no operations; it fires on the clock (tick, take_fires)")
 
@@ -206,6 +214,9 @@ class SchedulerPart(Part, FireSource):
         """
         st.next_ms = self._next_fire(st, due)
         self._push(st.next_ms, _FIRE, st.index, None)
+        if st.paused:
+            return
+        st.last_ms = due
         if st.busy:
             st.counts["skipped"] += 1
             return

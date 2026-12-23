@@ -179,6 +179,28 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
     "SearchItemPaged "
 ).split())}
+# Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
+CLOUD_MODULES["katta.gcp"] = frozenset((
+    "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework "
+    "flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account "
+    "compute_engine "
+).split())
+# Why a module of its own: `from google.api_core.exceptions import NotFound` is how much code takes one error
+CLOUD_MODULES["katta.gcp.exceptions"] = frozenset((
+    "GoogleAPIError GoogleAPICallError RetryError Redirection MovedPermanently NotModified TemporaryRedirect "
+    "ResumeIncomplete ClientError BadRequest InvalidArgument FailedPrecondition OutOfRange Unauthorized "
+    "Unauthenticated Forbidden PermissionDenied NotFound MethodNotAllowed Conflict AlreadyExists Aborted "
+    "LengthRequired PreconditionFailed RequestRangeNotSatisfiable TooManyRequests ResourceExhausted Cancelled "
+    "ServerError InternalServerError Unknown DataLoss MethodNotImplemented BadGateway ServiceUnavailable "
+    "GatewayTimeout DeadlineExceeded "
+).split())
+# Why a message of its own: copied code starts with the real imports
+BLOCKED_MODULES["google"] = ("is the real Google SDK; write `from katta.gcp import ...` instead (the same module "
+                             "names, and no credentials)")
+# Why: what a Cloud Run functions file imports beside the SDKs
+for _module, _words in (("functions_framework", "functions_framework"), ("flask", "flask")):
+    BLOCKED_MODULES[_module] = f"is the real library; write `from katta.gcp import {_words}` instead"
+BLOCKED_MODULES["cloudevents"] = "is the real library; write `from katta.gcp import CloudEvent` instead"
 # Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs
 BLOCKED_MODULES["azure.functions"] = ("is the real Azure SDK; write `from katta.azure import functions as func` "
                                       "instead")

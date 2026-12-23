@@ -21,6 +21,11 @@ One subscription setting exists for Azure Event Grid's pull delivery, where the 
           - pull: billing              # a subscription the topic holds; EventGridConsumerClient receives from it
             lock_seconds: 60           # how long a received event is locked
             max_delivery_count: 10     # then it goes to dead_letter, or is dropped
+
+For Google Pub/Sub a `pull:` subscription (lock_seconds is its ack deadline) may also say:
+            message_ordering: true     # messages of one ordering key arrive in order
+            retain_acked_messages: true    # seek can bring acknowledged messages back
+            dead_letter: {topic: failed}   # a dead-letter topic of this part, instead of a queue
 """
 
 import hashlib
@@ -34,7 +39,7 @@ from .base import Failable, Linked, Part, PartConfigError, PushSource, Stateful,
 from .queue import find_queues
 from .queue_schema import (DEDUP_WINDOW_MS, ID_CHARS, OK_META, RECEIVE_COUNT_MAX, SEQ_BASE, SERVICE_BUS_MAX_DELIVERY,
                            QueueSettings)
-from .queue_store import Msg, QueueState
+from .queue_store import Extra, Msg, QueueState
 from .registry import register
 
 # Why the endpoint text: botocore's connection and timeout errors name the URL the client was talking to.
@@ -46,6 +51,10 @@ _TOPIC_NAME = re.compile(r"^(?=.{1,256}$)[A-Za-z0-9_-]+(\.fifo)?$")
 # Why: the fields 24 section 9.5 defines for a topic and a subscription; any other is a typo to report.
 _TOPIC_FIELDS = frozenset({"type", "subscriptions"})
 _SUB_FIELDS = frozenset({"to", "filter", "dead_letter", "pull", "lock_seconds", "max_delivery_count"})
+# Why apart: settings only Google's Pub/Sub has, allowed on parts drawn as Google Cloud (or not told)
+_GCP_SUB_FIELDS = frozenset({"message_ordering", "retain_acked_messages"})
+# Why: Pub/Sub keeps unacknowledged messages for 7 days and takes ack deadlines up to 600 s
+_GCP_RETENTION_MS, _GCP_LOCK_MAX_S = 7 * 86_400_000, 600
 # Why Event Grid namespace's numbers: a 60 s lock unless set (60 to 300 allowed), events kept one day
 _PULL_LOCK_S = (60, 1, 300)
 _PULL_RETENTION_MS = 86_400_000
@@ -83,7 +92,8 @@ def _invalid_value(message):
 class Subscription:
     """One subscription: its target name and filter from the file; the resolved target after linking."""
 
-    __slots__ = ("index", "to", "policy", "dlq_name", "to_line", "dlq_line", "queue", "push_target", "dlq", "store")
+    __slots__ = ("index", "to", "policy", "dlq_name", "to_line", "dlq_line", "queue", "push_target", "dlq", "store",
+                 "lock_s", "max_given", "retain_acked", "dead_topic_name", "dead_topic")
 
     # Why the lines are kept: a bad target is only known at link time and must still name its line.
     def __init__(self, index, to, policy, dlq_name, to_line, dlq_line):
@@ -97,6 +107,9 @@ class Subscription:
         self.push_target = None        # the part name for a push subscription
         self.dlq = None
         self.store = None              # the QueueState of a pull subscription
+        self.lock_s = self.max_given = None   # what the file says, for a cloud whose defaults differ
+        self.retain_acked = False
+        self.dead_topic_name = self.dead_topic = None
 
     def matches(self, attributes):
         """SNS's attribute filter: every key of the policy must be a String attribute with one of its values [S132].
@@ -148,7 +161,7 @@ def _policy(value, tname, lines, at):
 
 
 # Why: each subscription is checked at its own line; targets are resolved later, at link time
-def _subscriptions(value, tname, lines, at):
+def _subscriptions(value, tname, lines, at, gcp=False):
     if value is None:
         return []
     if not isinstance(value, list):
@@ -159,7 +172,7 @@ def _subscriptions(value, tname, lines, at):
         if not isinstance(sub, dict):
             raise PartConfigError(f"topic {tname!r}: each subscription is {{to, filter, dead_letter}}",
                                   config_line(lines, *sat))
-        unknown = sorted(set(sub) - _SUB_FIELDS)
+        unknown = sorted(set(sub) - _SUB_FIELDS - (_GCP_SUB_FIELDS if gcp and sub.get("pull") else frozenset()))
         if unknown:
             raise PartConfigError(f"topic {tname!r}: unknown subscription setting {unknown[0]!r}; known: dead_letter, "
                                   "filter, to", config_line(lines, *sat, unknown[0]))
@@ -169,8 +182,10 @@ def _subscriptions(value, tname, lines, at):
             raise PartConfigError(f"topic {tname!r}: a subscription needs `to:` naming a queue or a function",
                                   config_line(lines, *sat, "to"))
         policy = None if sub.get("filter") is None else _policy(sub["filter"], tname, lines, sat + ("filter",))
-        dlq_name, dlq_line = None, None
+        dlq_name, dlq_line, dead_topic = None, None, None
         dl = sub.get("dead_letter")
+        if gcp and pull is not None and isinstance(dl, dict) and set(dl) == {"topic"} and isinstance(dl["topic"], str):
+            dead_topic, dlq_line, dl = dl["topic"], config_line(lines, *sat, "dead_letter", "topic"), None
         if dl is not None:
             dlq_line = config_line(lines, *sat, "dead_letter")
             if not isinstance(dl, dict) or set(dl) != {"queue"} or not isinstance(dl["queue"], str):
@@ -179,7 +194,13 @@ def _subscriptions(value, tname, lines, at):
             dlq_line = config_line(lines, *sat, "dead_letter", "queue")
         entry = Subscription(i, to, policy, dlq_name, config_line(lines, *sat, "to"), dlq_line)
         if pull is not None:
-            entry.store = _pull_store(sub, f"{tname}/{to}", lines, sat)
+            for key in _GCP_SUB_FIELDS & set(sub):
+                if type(sub[key]) is not bool:
+                    raise PartConfigError(f"topic {tname!r}: {key} must be true or false", config_line(lines, *sat, key))
+            entry.store = _pull_store(sub, f"{tname}/{to}", lines, sat, gcp)
+            entry.lock_s, entry.max_given = sub.get("lock_seconds"), sub.get("max_delivery_count")
+            entry.retain_acked = sub.get("retain_acked_messages", False)
+            entry.dead_topic_name = dead_topic
         elif "lock_seconds" in sub or "max_delivery_count" in sub:
             raise PartConfigError(f"topic {tname!r}: lock_seconds and max_delivery_count are settings of a `pull:` "
                                   "subscription", config_line(lines, *sat))
@@ -188,18 +209,21 @@ def _subscriptions(value, tname, lines, at):
 
 
 # Why: a pull subscription needs locks and counts, which a queue's structures already do
-def _pull_store(sub, name, lines, at):
+def _pull_store(sub, name, lines, at, gcp=False):
     """A pull subscription's events, held as a queue holds messages: locked, counted and kept for a day."""
     default, low, high = _PULL_LOCK_S
+    if gcp:
+        high = _GCP_LOCK_MAX_S
     lock, most = sub.get("lock_seconds", default), sub.get("max_delivery_count", SERVICE_BUS_MAX_DELIVERY)
     for key, value, lo, hi in (("lock_seconds", lock, low, high), ("max_delivery_count", most, 1, RECEIVE_COUNT_MAX)):
         if type(value) is not int or not lo <= value <= hi:
             raise PartConfigError(f"{name}: {key} must be a whole number from {lo} to {hi}",
                                   config_line(lines, *at, key))
-    return QueueState(QueueSettings(name, False, lock * 1000, 0, _PULL_RETENTION_MS, 0, None, most, False, None))
+    return QueueState(QueueSettings(name, False, lock * 1000, 0, _GCP_RETENTION_MS if gcp else _PULL_RETENTION_MS, 0,
+                                    None, most, False, None, sessions=sub.get("message_ordering", False)))
 
 
-def parse_topics(config, lines, part_name):
+def parse_topics(config, lines, part_name, gcp=False):
     """The topics of `<name>.yaml`; with none declared, one standard topic named after the part with no
     subscriptions (24 9.5's default)."""
     if config is None or (isinstance(config, dict) and config.get("topics") is None and not set(config) - {"topics"}):
@@ -229,7 +253,7 @@ def parse_topics(config, lines, part_name):
         if kind not in ("standard", "fifo"):
             raise PartConfigError(f"topic {tname!r}: type must be standard or fifo", config_line(lines, *at, "type"))
         out[tname] = Topic(tname, kind == "fifo", _subscriptions(t.get("subscriptions"), tname, lines,
-                                                                  at + ("subscriptions",)))
+                                                                  at + ("subscriptions",), gcp))
     return out
 
 
@@ -257,13 +281,17 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         self._timeout_ms = lat["timeout_ms"]
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
         self._max_bytes = lat["message_max_bytes"]
-        self.topics = parse_topics(spec.get("config"), spec.get("lines"), name)
+        # Why the drawn component: Google's own subscription settings and retention belong to parts drawn as Google Cloud
+        self.component = str(spec.get("component") or "")
+        self.topics = parse_topics(spec.get("config"), spec.get("lines"), name,
+                                   not self.component or self.component.startswith("gcp."))
         self._rng = env.rand.stream(f"pubsub:{name}")
         self._push = deque()   # pending push deliveries, in publish order
         # Why its own counter and causes: events held for pull consumers are told apart and billed to their publisher
         self._next_iid, self._causes = 0, {}
         # Why None until a cloud library calls: publishing a batch and pull delivery live in pubsub_native.py
-        self._native = None
+        # (Event Grid) and pubsub_gcp.py (Google Pub/Sub)
+        self._native = self._gcp = None
         self._stats = {"publishes": 0, "queue_deliveries": 0, "push_deliveries": 0, "filtered_out": 0,
                        "deduplicated": 0, "errors": 0}
 
@@ -296,6 +324,11 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                         raise PartConfigError(f"{what}: no queue or function called {sub.to!r} on the canvas",
                                               sub.to_line)
                     sub.push_target = sub.to
+                if sub.dead_topic_name is not None:
+                    sub.dead_topic = self.topics.get(sub.dead_topic_name)
+                    if sub.dead_topic is None or sub.dead_topic is topic:
+                        raise PartConfigError(f"{what}: the dead-letter topic must be another topic of this file",
+                                              sub.dlq_line)
                 if sub.dlq_name is not None:
                     dlq = _one_queue(queue_parts, sub.dlq_name, what, sub.dlq_line)
                     if dlq is None:
@@ -310,7 +343,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
-        if op != "Publish" and not op.startswith("az."):
+        if op != "Publish" and not op.startswith(("az.", "gcp.")):
             raise ValueError(f"the pub/sub part has no operation {op!r}")
         if self.down:
             ctx.latency_us = self._refused_us
@@ -318,12 +351,15 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
             raise EndpointConnectionError(_ENDPOINT)
         params = request.kwargs
         handler = self._publish
-        if op != "Publish":
+        if op.startswith("gcp."):
+            handler = self.gcp().table()[op]
+        elif op != "Publish":
             if self._native is None:
                 from .pubsub_native import PubSubNative
                 self._native = PubSubNative(self)
             handler = self._native.table()[op]
-        topic = self.topics[params["TopicName"]]   # the client resolved the name
+        # Why get(): the client resolved the name; a call on a subscription or a snapshot names no topic
+        topic = self.topics.get(params.get("TopicName"))
         total_us = self._publish_us + self.extra_latency_ms * 1000
         if total_us > self._timeout_ms * 1000:
             ctx.latency_us = self._timeout_ms * 1000
@@ -335,6 +371,13 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         except ClientError:
             self._stats["errors"] += 1
             raise
+
+    def gcp(self):
+        """Google Pub/Sub's operations, loaded on the first use."""
+        if self._gcp is None:
+            from .pubsub_gcp import PubSubGcp
+            self._gcp = PubSubGcp(self)
+        return self._gcp
 
     # Why per topic: the meter prices fan-out by how many copies each publish made.
     def stats(self):
@@ -442,7 +485,15 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                 # Why no delivery delay: a pull consumer asks when it likes
                 sub.store.process(now)
                 self._next_iid += 1
-                sub.store.store(Msg(self._next_iid, message_id, message, md5, now, None, None), now, 0)
+                # Why a group of its own without an ordering key: an ordered subscription holds back only one key
+                ordered = sub.store.s.sessions
+                extra = params.get("Extra")
+                msg = Msg(self._next_iid, message_id, message, md5, now,
+                          (extra["ordering_key"] or message_id) if ordered and extra else
+                          (message_id if ordered else None), self._next_iid if ordered else None)
+                if extra is not None:
+                    msg.extra = Extra(extra)
+                sub.store.store(msg, now, 0)
                 self._causes[message_id] = self._cause.ids
                 delivered.append(sub.store.s.name)
             elif sub.queue is not None:
@@ -463,7 +514,8 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                     "subject": params.get("Subject"), "attributes": {k: dict(v) for k, v in attrs.items()},
                     "timestamp_ms": self._clock.epoch_ms, "due_ms": now + self._delivery_ms,
                     "group_id": group, "sequence_number": seq, "causes": self._cause.ids,
-                    "dead_letter": None if sub.dlq is None else sub.dlq[1].s.name})
+                    "dead_letter": None if sub.dlq is None else sub.dlq[1].s.name,
+                    **({"gcp": params["Extra"]} if "Extra" in params else {})})
                 pushed.append(sub.push_target)
         self._stats["queue_deliveries"] += len(delivered)
         self._stats["push_deliveries"] += len(pushed)
@@ -503,6 +555,8 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
     def flush(self):
         """Drop pending pushes and FIFO deduplication windows; topics and subscriptions stay."""
         self._push.clear()
+        if self._gcp is not None:
+            self._gcp.clear()
         for t in self.topics.values():
             t.dedup.clear()
             t.dedup_times.clear()

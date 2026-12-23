@@ -7,7 +7,7 @@ import datetime as _dt
 
 from ...errors import ClientError, EndpointConnectionError, ReadTimeoutError
 from ...parts.queue import find_queues
-from .. import wrong_provider
+from .. import common as shared
 from . import errors
 
 # Why here: the two Azure services the queue kind simulates; a client of one cannot talk to the other at work
@@ -21,54 +21,28 @@ def queues(parts, name):
     return [(part.name, state.s.name) for part, state in find_queues(parts, name)]
 
 
-def holding(attr):
-    """Who holds `name` among a part's `attr` (topics, bus_topics). Why one maker: they differ in the attribute only."""
-    return lambda parts, name: [(n, name) for n, part in parts if name in getattr(part, attr)]
+holding = shared.holding
 
 
 def road(world, kind, noun, generic, holders, translate, service=None):
-    """(find, parts, call) of one client family: like common.gateway, plus the refusal of the other Azure service.
+    """(find, parts, call) of one client family: the shared road plus the refusal of the other Azure service."""
 
-    Why closures: nothing reachable from a client may lead to the world or a part.
-    """
-    every = world.parts_of_kind(kind)
-    mine = [n for n, _ in every if world.provider_of(n) in (None, "azure")]
+    # Why: a client of Queue Storage cannot talk to Service Bus at work, and the other way round
+    def check(found, name):
+        other = world.component_of(found[0])
+        if service is not None and other in _SERVICES and other != service:
+            words, client = _SERVICES[other]
+            raise errors.HttpResponseError(f"{noun} {name!r} is in {found[0]}, {words}: use {client}")
 
-    # Why the same rules as the generic clients, plus the provider and the service: one name means one part
-    def find(name):
-        held = holders(every, name) if isinstance(name, str) else []
-        found = [h for h in held if h[0] in mine]
-        if len(found) > 1:
-            raise errors.HttpResponseError(f"{noun} {name!r} is declared in two parts "
-                                           f"({', '.join(p for p, _ in found)}); rename one")
-        if found:
-            other = world.component_of(found[0][0])
-            if service is not None and other in _SERVICES and other != service:
-                words, client = _SERVICES[other]
-                raise errors.HttpResponseError(f"{noun} {name!r} is in {found[0][0]}, {words}: use {client}")
-            return found[0]
-        if held:
-            raise errors.HttpResponseError(wrong_provider("azure", f"{noun} {name!r}", held[0][0],
-                                                          world.provider_of(held[0][0]), generic))
-        return None
+    find, parts, call = shared.road(world, "azure", kind, noun, generic, holders,
+                                    lambda why, message: errors.HttpResponseError(message), translate,
+                                    catch=(ClientError, ReadTimeoutError, EndpointConnectionError), check=check)
 
-    # Why for calls that name no queue (account facts): they go to the account
-    def parts():
-        if not mine:
-            raise errors.HttpResponseError(f"there is no Azure part for {noun}s on the canvas")
-        return tuple(mine)
+    # Why the parameters last: these parts take keyword requests only
+    def send(part, op, params):
+        return call(part, op, (), params)
 
-    # Why: the one place a part's error becomes the SDK's
-    def call(part, op, params):
-        # Why checked again here: the closure sits on the client, so the reader can call it with any part's name
-        if part not in mine:
-            raise errors.HttpResponseError(f"{part!r} is not an Azure {noun} part")
-        try:
-            return world.call_part(part, op, (), params)
-        except (ClientError, ReadTimeoutError, EndpointConnectionError) as err:
-            raise translate(err) from None
-
-    return find, parts, call
+    return find, parts, send
 
 
 # ---- the parts' errors as each SDK raises them ----------------------------------------------------------------------
