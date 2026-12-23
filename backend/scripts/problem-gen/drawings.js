@@ -13,12 +13,14 @@ const up = (n, by) => Math.max(1, Math.ceil(n * by - 1e-9))
 // The most requests a second any test sends: rush hour is 3 x the peak, a burst raises one endpoint
 function highest(source) {
   const bursts = [...source.hld.visible, ...source.hld.hidden].map((t) => (t.load && t.load.multiplier) || 1)
-  const share = (t) => (source.endpoints.find((e) => t.load && e.key === t.load.endpoint) || { share: 1 }).share
+  // Why 1 for a hot key: that test raises all traffic, only a share of it goes to the one key
+  const share = (t) => t.kind === 'hot_key' ? 1 : (source.endpoints.find((e) => t.load && e.key === t.load.endpoint) || { share: 1 }).share
   return source.peak * Math.max(3, ...[...source.hld.visible, ...source.hld.hidden].map((t, i) => 1 + (bursts[i] - 1) * share(t)))
 }
 const lbNodes = (source) => Math.max(3, Math.ceil(highest(source) / LB_NODE) + 1)
 
-// One drawing. `d` is a design of source.js, with: zone (the database sits in one zone), noStore (only a cache)
+// One drawing. `d` is a design of source.js, with: zone (the database sits in one zone), noStore (only a cache),
+// viaJobs (the servers only hand the work on)
 function draw(source, spec, d) {
   const zones = ['a', 'b', 'c'].slice(0, d.zones)
   const serves = source.endpoints.map((e) => e.key)
@@ -33,12 +35,15 @@ function draw(source, spec, d) {
     ...(d.workers ? [{ id: 'jobs', kind: d.stream ? 'event-stream' : 'queue', name: d.stream ? 'Event stream' : 'Queue', zone: null, ...(d.stream ? { sizes: { shards: d.streamShards || d.shards } } : {}) },
       ...zones.map((z) => ({ id: `worker_${z}`, kind: 'worker', name: `Workers (zone ${z})`, zone: `zone-${z}`, sizes: { copies: d.workers } }))] : []),
   ]
+  // Why after the workers: work that calls another company leaves the drawing there, and the judge asks that whoever does it can reach it
+  const outside = Object.values(source.work).flat().some((r) => r.role === 'external')
+  if (outside) parts.push({ id: 'outside', kind: 'external-service', name: 'The other company', zone: null })
   const stores = [...(d.cache ? ['cache'] : []), ...(d.noStore ? [] : ['store'])]
   const arrows = [
     ...Object.keys(spec.callers).map((id) => ({ from: id, to: d.cdn ? 'cdn' : 'lb' })), ...(d.cdn ? [{ from: 'cdn', to: 'lb' }] : []),
     ...zones.map((z) => ({ from: 'lb', to: `api_${z}` })),
-    ...zones.flatMap((z) => [...stores, ...(d.workers ? ['jobs'] : [])].map((to) => ({ from: `api_${z}`, to }))),
-    ...(d.workers ? zones.flatMap((z) => [{ from: 'jobs', to: `worker_${z}` }, ...stores.map((to) => ({ from: `worker_${z}`, to }))]) : []),
+    ...zones.flatMap((z) => [...stores.filter((s) => !d.viaJobs || s === 'cache'), ...(d.workers ? ['jobs'] : [])].map((to) => ({ from: `api_${z}`, to }))),
+    ...(d.workers ? zones.flatMap((z) => [{ from: 'jobs', to: `worker_${z}` }, ...[...stores, ...(outside ? ['outside'] : [])].map((to) => ({ from: `worker_${z}`, to }))]) : []),
   ]
   return { parts, arrows }
 }
@@ -63,7 +68,7 @@ function drawingYaml(source, spec, d, { expect, why, mustFail }) {
 // Why steps: the sizes in the context repo were tried on an older judge, and a flaw that is not noticed shows nothing.
 const HARSHER = [1, 0.7, 0.5, 0.3, 0.15, 0.05]
 const FLAWS = {
-  'only-in-cache': { from: (d) => d.cache > 0, change: (d) => ({ ...d, noStore: true }) },
+  'only-in-cache': { from: () => true, change: (d) => ({ ...d, cache: d.cache || 2, noStore: true }) },
   'one-zone-database': { from: () => true, change: (d, h) => ({ ...d, shards: up(d.shards, 0.5 * h), replicas: 0, zone: 'zone-a' }) },
   'half-the-servers': { from: () => true, change: (d, h) => ({ ...d, servers: up(d.servers, 0.45 * h) }) },
   'far-too-few-partitions': { from: () => true, change: (d, h) => ({ ...d, shards: up(d.shards, 0.25 * h) }) },
@@ -71,6 +76,12 @@ const FLAWS = {
   'small-store-behind-cache': { from: (d) => d.cache > 0, change: (d, h) => ({ ...d, shards: up(d.shards, 0.3 * h) }) },
   'one-cache-node-small-store': { from: (d) => d.cache > 0, change: (d, h) => ({ ...d, cache: 1, shards: up(d.shards, 0.3 * h) }) },
   'few-sql-shards': { from: (d) => d.store === 'sql', change: (d, h) => ({ ...d, shards: up(d.shards, 0.33 * h) }) },
+  'no-cache': { from: (d) => d.cache > 0, change: (d) => ({ ...d, cache: 0 }) },
+  'too-few-workers': { from: (d) => d.workers > 0, change: (d, h) => ({ ...d, workers: up(d.workers, 0.45 * h) }) },
+  'plain-queue': { from: (d) => d.stream, change: (d) => ({ ...d, stream: false }) },
+  // Why both: the same mistake in two stories, the answer is given before anything is decided
+  'assign-later': { from: () => true, change: (d) => ({ ...d, workers: d.workers || d.servers, stream: true, viaJobs: true }) },
+  'count-later': { from: () => true, change: (d) => ({ ...d, workers: d.workers || d.servers, stream: true, viaJobs: true }) },
   'one-cache-node': { from: (d) => d.cache > 0, change: (d) => ({ ...d, cache: 1 }) },
 }
 const nameOf = (d) => [d.store, d.cache ? 'cache' : 'no-cache', ...(d.cdn ? ['cdn'] : []), ...(d.workers ? [d.stream ? 'stream' : 'queue'] : []), `${d.zones === 3 ? 'three' : 'two'}-zones`].join('-')

@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert')
 const YAML = require('yaml')
-const { readStatement, readTests, readDesign, readWork } = require('../scripts/problem-gen/source')
+const { readStatement, readFirst, readTests, readDesign, readWork } = require('../scripts/problem-gen/source')
 const { object } = require('../scripts/problem-gen/shapes')
 const { problemYaml, testsYaml, hldYaml } = require('../scripts/problem-gen/write')
 const { capsFor } = require('../scripts/problem-gen')
@@ -120,4 +120,65 @@ test('the caps leave room for our own largest drawing, with all zones in one par
   s.designs[0].servers = 5000
   const caps = capsFor(s)
   assert.ok(caps.nodes >= lbNodes(s) && caps.copies >= 1.5 * 15_000 && caps.shards >= 1.5 * 1200)
+})
+
+// Why a second layout: the first 12 new problems (13 to 24) stand in a file that was written before the others
+const FIRST = `## 1. Design a tally (\`tally\`, tests \`ta\`)
+
+**Seen on:** our own. **Level:** easy. **Teaches:** adding.
+
+| Endpoint | Body | Success | Errors | Share | p99 | Safe to retry |
+|---|---|---|---|---|---|---|
+| **Add marks**<br>\`POST /tallies/{tally_id}/marks\`<br>called by \`app\` | \`count\`: number | 201<br>\`total\`: number | 400 \`invalid_count\`: not 1 to 20 | 1.0 | 300 ms | no |
+
+- Add marks: They add up.
+- Whole service: No mark is lost.
+
+**Numbers:** peak 2,000 requests a second (Noon).
+
+### HLD
+
+\`hld/hld.yaml\`:
+
+\`\`\`yaml
+costs:
+  "POST /tallies/{tally_id}/marks":
+    - {role: stream, op: write, count: 1}
+    - {role: worker, op: handle, count: 1, later: true}
+hidden: {writes: {value: 0.1, unit: writes, why: w}}
+\`\`\`
+
+\`hld/tests.visible.yaml\`:
+
+${block('H-S-ta-01')}
+| Sample with a known flaw | The flaw | Test that must notice it |
+|---|---|---|
+| \`too-few-workers\` | Four workers. | H-S-ta-01 |
+
+### LLD
+
+\`lld/tests.visible.yaml\`:
+
+${block('L-S-ta-01')}
+\`lld/tests.hidden.yaml\`:
+
+${block('L-S-ta-02')}
+| \`lost\` | Writes nothing. | L-S-ta-01, L-S-ta-02 |
+
+## 2. Design another one (\`other\`, tests \`ot\`)
+`
+test('a problem in the older layout is read into the same shape', () => {
+  const s = readFirst(FIRST, 13)
+  assert.deepStrictEqual([s.slug, s.title, s.difficulty, s.peak, s.rules], ['tally', 'Design a tally', 'easy', 2000, 'No mark is lost.'])
+  assert.deepStrictEqual([s.endpoints.length, s.endpoints[0].status, s.endpoints[0].errors[0].code, s.endpoints[0].share], [1, 201, 'invalid_count', 1])
+  assert.deepStrictEqual([s.hld.visible[0].id, s.hld.hidden, s.lld.hidden[0].id, s.hidden.writes.value], ['H-S-ta-01', [], 'L-S-ta-02', 0.1])
+  assert.deepStrictEqual(s.flaws, [{ judge: 'hld', name: 'too-few-workers', flaw: 'Four workers.', tests: ['H-S-ta-01'] }, { judge: 'lld', name: 'lost', flaw: 'Writes nothing.', tests: ['L-S-ta-01', 'L-S-ta-02'] }])
+  // Why three: the work is done later, so every start needs workers, and the checker wants three good designs
+  assert.deepStrictEqual(s.designs.map((d) => [d.store, d.workers > 0]), [['kv', true], ['sql', true], ['wide', true]])
+})
+
+test('the load balancer is sized for a hot-key test, which raises all traffic', () => {
+  // Why 4 x 60,000 with a node for 10,000: one node more than the 24 that carry it
+  const s = { peak: 60000, endpoints: [{ key: 'GET /a', share: 0.1 }], hld: { visible: [], hidden: [{ kind: 'hot_key', load: { endpoint: 'GET /a', multiplier: 4 } }] } }
+  assert.strictEqual(lbNodes(s), 25)
 })

@@ -10,7 +10,8 @@ const { draw, drawingYaml, FLAWS, HARSHER, nameOf, up } = require('./drawings')
 
 const failsOf = (r) => r.tests.filter((t) => t.status === 'fail')
 // Why these steps: small enough to stay near the size that is needed
-const LARGER = [1, 1.25, 1.5, 2, 3, 4]
+// (the large ones are for the first 12 problems, whose sizes are not in the context repo)
+const LARGER = [1, 1.25, 1.5, 2, 3, 4, 6, 9, 13]
 
 // The smallest step up from `d` that `accepted` says yes to, or null
 function grow(d, accepted) {
@@ -18,6 +19,19 @@ function grow(d, accepted) {
     const bigger = { ...d, shards: up(d.shards, by), servers: up(d.servers, Math.min(by, 1.5)), cache: d.cache && Math.max(2, up(d.cache, by)), workers: d.workers && up(d.workers, by) }
     if (accepted(bigger)) return bigger
   }
+  return null
+}
+
+// The same sizes without the cache (or with one), with another number of zones, or with another store
+const othersOf = (d) => [
+  { ...d, cache: d.cache ? 0 : 2 },
+  { ...d, zones: d.zones === 3 ? 2 : 3, servers: up(d.servers * d.zones, d.zones === 3 ? 1 / 2 : 1 / 3) },
+  ...['sql', 'docs', 'kv', 'wide'].filter((k) => k !== d.store).map((store) => ({ ...d, store, replicas: store === 'sql' || store === 'docs' ? Math.max(1, d.replicas) : 0 })),
+]
+
+// The first design, made worse by `change` step by step, that `noticed` says yes to: { x: the good one, d: the flawed one }
+function firstNoticed(designs, change, noticed) {
+  for (const x of designs) for (const h of HARSHER) { const d = change(x.d, h); if (noticed(d)) return { x, d } }
   return null
 }
 
@@ -30,10 +44,15 @@ async function writeHld(root, source, spec) {
   const judge = (d) => judgeDesign(prepared, draw(source, spec, d))
   const notes = [], designs = []
   // Why at most three or four: enough to show that the tests force no single answer
-  for (const given of spec.hld_designs || source.designs) {
+  const listed = spec.hld_designs || source.designs, tries = [...listed]
+  for (const given of tries) {
+    if (!listed.includes(given) && designs.length >= 3) break
     const d = grow(given, (x) => judge(x).verdict === 'design_accepted')
+    // Why others are tried: the checker needs three good designs, and a judge that changed since may refuse one of the given ones
+    if (given === listed.at(-1) && designs.length + (d ? 1 : 0) < 3) tries.push(...othersOf(d || (designs[0] || {}).d || given))
+    if (!d && !listed.includes(given)) continue
     if (!d) {
-      notes.push(`HLD ${nameOf(given)} (${given.text}): not accepted: ${failsOf(judge(given)).map((t) => `${t.id} ${t.text || t.safe}`).join('; ')}`)
+      notes.push(`HLD ${nameOf(given)} (${given.text}): not accepted: ${failsOf(judge(given)).map((t) => `${t.id} ${t.summary}`).join('; ')}`)
       continue
     }
     let name = nameOf(d)
@@ -48,8 +67,11 @@ async function writeHld(root, source, spec) {
     const { from, change } = FLAWS[flaw.name] || {}
     if (!change) { notes.push(`HLD flaw ${flaw.name}: no drawing known`); continue }
     // Why every good design is tried: a flaw may be hidden by a large cache in one and show in another
-    const found = designs.filter((x) => from(x.d)).flatMap((x) => HARSHER.map((h) => ({ x, d: change(x.d, h) })))
-      .map((t) => ({ ...t, failed: failsOf(judge(t.d)).map((r) => r.id) })).find((t) => flaw.tests.every((id) => t.failed.includes(id)))
+    // and why the loop stops at the first hit: one run in the judge takes up to a second
+    const found = firstNoticed(designs.filter((x) => from(x.d)), change, (d) => {
+      const failed = failsOf(judge(d)).map((r) => r.id)
+      return flaw.tests.every((id) => failed.includes(id))
+    })
     if (!found) { notes.push(`HLD flaw ${flaw.name}: never fails ${flaw.tests.join(', ')}`); continue }
     fs.writeFileSync(path.join(dir, 'wrong', `${flaw.name}.yaml`), drawingYaml(source, spec, found.d, { expect: 'wrong', mustFail: flaw.tests, why: `${flaw.flaw} Otherwise as correct/${found.x.name}:` }))
     flaw.made = true

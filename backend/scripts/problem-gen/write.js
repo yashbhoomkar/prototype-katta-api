@@ -72,7 +72,7 @@ function hldYaml(source, spec) {
     if (!rows) throw new Error(`no work for ${e.key}`)
     return [e.key, [{ role: 'server', op: 'handle', count: 1 }, ...rows]]
   }))
-  const hidden = { ...(source.hitRatio === null ? {} : { cache_hit_ratio: { value: source.hitRatio, unit: 'share of reads', why: spec.hit_why || 'Our estimate of the reads that ask for something read a moment ago.' } }), ...(spec.hidden || {}) }
+  const hidden = { ...(source.hitRatio === null ? {} : { cache_hit_ratio: { value: source.hitRatio, unit: 'share of reads', why: spec.hit_why || 'Our estimate of the reads that ask for something read a moment ago.' } }), ...(source.hidden || {}), ...(spec.hidden || {}) }
   return [
     `# The HLD judge's own file for ${source.slug}: the work of one request as counts. The reader never sees it, the LLD judge never reads it.`,
     `# Why these versions: raise tests_version on every change to a test, a count or a hidden number.\n${yaml({ tests_version: 1, problem_version: 1 })}`,
