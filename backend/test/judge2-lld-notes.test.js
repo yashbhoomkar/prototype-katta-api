@@ -27,6 +27,7 @@ const FIXTURES = {
   queue: (n) => K.queuePart(n, `queues:\n  ${n}: {}\n`),
   pubsub: (n) => K.topicPart(n, `topics:\n  ${n}:\n    subscriptions: []\n`),
   'event-stream': (n) => K.streamPart(n, `topics:\n  ${n}:\n    retention_hours: 24\n`, 3),
+  'identity': (n) => K.identityPart(n),
 }
 const NAME = 'store_one'
 // what a call names inside the part: a bucket cannot hold `_` (templates.js innerName)
@@ -281,7 +282,7 @@ test('an HTTP call to a function is handed what the note says, and its answer go
 
 // ---- what a settings or schema file may say: every block of example lines is a file that builds ------------------------------------------------------------
 
-const YAML_KINDS = ['realtime-gateway', 'notification', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'workflow', 'cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
+const YAML_KINDS = ['identity', 'realtime-gateway', 'notification', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'workflow', 'cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
 const EXT = { 'sql-database': 'sql', 'wide-column-database': 'cql' }
 const TARGET = { workflow: 'function', pubsub: 'queue', scheduler: 'function', 'load-balancer': 'server', 'api-gateway': 'server', cdn: 'server', dns: 'server' }
 

@@ -13,6 +13,7 @@ const KIND = Object.freeze({
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
   'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
+  'identity': 'user pool (sign in)',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -189,6 +190,22 @@ const CLIENTS = Object.freeze({
     call: 'stream',
     rows: (v) => [[`${v}.send(key="a1", value="hello").get()`, 'one key stays in one partition, in order; get() waits until stored']],
     down: ['KafkaTimeoutError'], slow: ['KafkaTimeoutError'],
+  },
+  identity: {
+    call: 'identity',
+    rows: (v) => [
+      [`${v}.sign_up(Username="asha", Password="sample-password")["UserConfirmed"]`, 'True; UsernameExistsException if the name is taken'],
+      [`${v}.initiate_auth(AuthFlow="USER_PASSWORD_AUTH", AuthParameters={"USERNAME": "asha", "PASSWORD": "sample-password"})["AuthenticationResult"]`, 'AccessToken, RefreshToken, ExpiresIn'],
+    ],
+    // Why apart from `rows`: each line needs the tokens of the first
+    block: (v) => [
+      `t = ${v}.initiate_auth(AuthFlow="USER_PASSWORD_AUTH", AuthParameters={"USERNAME": "asha", "PASSWORD": "sample-password"})["AuthenticationResult"]`,
+      `${v}.get_user(AccessToken=t["AccessToken"])["Username"]   # checks it: NotAuthorizedException if expired or revoked`,
+      `${v}.initiate_auth(AuthFlow="REFRESH_TOKEN_AUTH", AuthParameters={"REFRESH_TOKEN": t["RefreshToken"]})   # a new access token`,
+      `${v}.revoke_token(Token=t["RefreshToken"])   # also global_sign_out(AccessToken=...)`,
+    ],
+    tip: () => 'Every get_user is a request to the pool, which has a quota.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
 })
 
@@ -588,6 +605,10 @@ const FILES = Object.freeze({
   dns: (self, targets) => ({
     does: 'names that point to parts.',
     lines: ['dns:', '  zone: example.test', ...(targets[0] ? ['  records:', '    - name: api', '      type: ALIAS', `      target: ${targets[0].stem}`, '      ttl_seconds: 60'] : ['  records: []'])],
+  }),
+  identity: () => ({
+    does: 'how long tokens last.',
+    lines: ['access_token_seconds: 3600   # default', 'refresh_token_days: 30       # default'],
   }),
 })
 

@@ -249,6 +249,7 @@ MANAGED['graph-database'] = (data) => ({ read_ms: leaf(data, 'graph-database', '
 
 // L16b: file-storage
 MANAGED['file-storage'] = (data) => ({ read_ms: leaf(data, 'file-storage', 'latency', 'read_ms'), write_ms: leaf(data, 'file-storage', 'latency', 'write_ms'), name_max_bytes: leaf(data, 'file-storage', 'limits', 'name_max_bytes'), locks_max: leaf(data, 'file-storage', 'limits', 'locks_max') })
+MANAGED.identity = (data) => ({ call_ms: leaf(data, 'identity', 'latency', 'call_ms'), password_min: leaf(data, 'identity', 'limits', 'password_min') })
 
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null

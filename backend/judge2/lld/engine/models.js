@@ -67,6 +67,8 @@ const sql = () => ({
 // Why send_batch counts as push: the call does not say its channels, and push is what is sent in bulk
 const NOTIFY_POOL = { send_email: 'email', send_sms: 'sms' }
 
+const IDENTITY_POOL = { sign_up: 'signup', initiate_auth: 'auth', get_user: 'read' }
+
 const MODELS = Object.freeze({
   server: {
     layout: stateless('copies', 2), pool: one,
@@ -206,6 +208,8 @@ const MODELS = Object.freeze({
     nouns: split('reads', 'writes'),
   },
   'file-storage': { ...managed('file-storage', 'reads_per_s', num('file-storage', 'read_ms')), pool: readsAre(/^(open|read|listdir|stat|flock|close)/), rate: split(num('file-storage', 'reads_per_s'), num('file-storage', 'writes_per_s')), typical: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), p99: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), nouns: split('reads', 'writes') },
+  // Why a pool per operation: Cognito has a quota for each category of call
+  identity: { ...managed('identity', 'sign_ins_per_s', num('identity', 'call_ms')), pool: (operation) => IDENTITY_POOL[operation] || 'token', rate: { signup: num('identity', 'sign_ups_per_s'), auth: num('identity', 'sign_ins_per_s'), read: num('identity', 'user_reads_per_s'), token: num('identity', 'token_calls_per_s'), all: num('identity', 'token_calls_per_s') }, nouns: same('requests') },
 })
 
 module.exports = { MODELS, timeOf }
