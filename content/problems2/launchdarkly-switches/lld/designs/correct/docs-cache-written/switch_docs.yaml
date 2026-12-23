@@ -1,0 +1,4 @@
+# switch_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the name is the document's _id.
+  switches: {}

@@ -1,0 +1,46 @@
+# The LLD judge's own settings for instagram-stories. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: igs
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /people/{writer_id}/stories
+    body:
+      photo_url: https://pics.example/{n}.jpg
+    keep:
+      - story_id
+      - writer_id
+  endpoints:
+    POST /people/{writer_id}/stories:
+      - body:
+          photo_url: https://pics.example/{n}.jpg
+    POST /stories/{story_id}/views:
+      - body:
+          person_id: p-{n}
+    GET /people/{writer_id}/stories/for/{viewer}:
+      - paths:
+          viewer: ana
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A day moves past the 24 hours a story lives.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: A view needs a story posted before it, and a description cannot say which request posts it. The visible tests check the same answers.

@@ -1,0 +1,186 @@
+# The LLD judge's own settings for amazon-warehouses. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: awh
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: PUT /warehouses/{warehouse_id}/stock/{product}
+    body:
+      count: 1000000
+    keep:
+      - warehouse_id
+      - product
+  endpoints:
+    PUT /warehouses/{warehouse_id}/stock/{product}:
+      - body:
+          count: 1000000
+    POST /reservations:
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-0
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-1
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-2
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-3
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-4
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-5
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-6
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-7
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-8
+              count: 1
+      - body:
+          order_key: k-{n}
+          needs:
+            - product: product-9
+              count: 1
+    DELETE /reservations/{reservation_id}:
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-0
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-1
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-2
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-3
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-4
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-5
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-6
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-7
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-8
+                  count: 1
+            keep:
+              - reservation_id
+      - before:
+          - send: POST /reservations
+            body:
+              order_key: d-{n}
+              needs:
+                - product: product-9
+                  count: 1
+            keep:
+              - reservation_id
+    GET /warehouses/{warehouse_id}/stock/{product}:
+      - {}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G02
+      reason: The errors need stock and reservations made before them, which a description cannot say. The test of the listed errors checks them.
+    - test: L-G01
+      reason: A reservation needs stock saved before it, and a description cannot say which request saves it. The visible tests check the same answers.

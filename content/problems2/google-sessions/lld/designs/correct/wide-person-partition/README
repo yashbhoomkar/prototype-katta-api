@@ -1,0 +1,1 @@
+Correct: the token names the person; all sessions of a person lie in one partition and are removed when signed out.

@@ -1,0 +1,1 @@
+Correct: one document for each switch; setting it also writes the shared cache, which the shop's requests read.

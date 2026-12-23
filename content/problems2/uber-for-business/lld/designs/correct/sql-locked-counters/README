@@ -1,0 +1,1 @@
+Correct: the transaction first locks the two counters, reads them, decides in the server and then writes.

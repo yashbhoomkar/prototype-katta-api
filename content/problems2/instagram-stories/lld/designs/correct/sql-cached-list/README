@@ -1,0 +1,1 @@
+Correct: the list of a writer's stories is kept in a cache and removed when the writer posts; the viewer's marks are read from the database.

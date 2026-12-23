@@ -1,0 +1,73 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-wpv-01
+  title: What is published is what customers see
+  why: The draft alone changes nothing for them.
+  kind: example
+  catches: [ wrong/draft-is-live, wrong/one-draft-for-all ]
+  steps:
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ hello ], based_on: 0 }, expect: { status: 200, body: { draft_version: $d } } }
+    - { send: GET /sites/s-1/page, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /sites/s-1/publish, body: { draft_version: $d }, expect: { status: 201, body: { page_version: $p } } }
+    - { advance: 61s }
+    - { send: GET /sites/s-1/page, expect: { status: 200, body: { page_version: $p, blocks: [ hello ] } } }
+
+- id: L-S-wpv-02
+  title: An editor with an old draft is refused
+  why: The endpoint lists 409 draft_changed; the first change stays.
+  kind: example
+  catches: [ wrong/last-one-wins, wrong/one-draft-for-all ]
+  steps:
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ one ], based_on: 0 }, expect: { status: 200, body: { draft_version: $a } } }
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ two ], based_on: $a }, expect: { status: 200, body: { draft_version: $b } } }
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ three ], based_on: $a }, expect: { status: 409, body: { error: draft_changed } } }
+    - { send: POST /sites/s-1/publish, body: { draft_version: $b }, expect: { status: 201 } }
+    - { advance: 61s }
+    - { send: GET /sites/s-1/page, expect: { status: 200, body: { blocks: [ two ] } } }
+
+- id: L-S-wpv-03
+  title: Publishing an old draft is refused
+  why: Someone changed the draft after this editor looked at it.
+  kind: example
+  catches: [ wrong/publish-anything ]
+  steps:
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ one ], based_on: 0 }, expect: { status: 200, body: { draft_version: $a } } }
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ two ], based_on: $a }, expect: { status: 200 } }
+    - { send: POST /sites/s-1/publish, body: { draft_version: $a }, expect: { status: 409, body: { error: draft_changed } } }
+
+- id: L-S-wpv-04
+  title: An old version comes back as a new one
+  why: Restoring adds a version and changes none.
+  kind: invariant
+  catches: [ wrong/draft-is-live, wrong/one-draft-for-all, wrong/restore-loses-blocks ]
+  steps:
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ one ], based_on: 0 }, expect: { status: 200, body: { draft_version: $a } } }
+    - { send: POST /sites/s-1/publish, body: { draft_version: $a }, expect: { status: 201, body: { page_version: $p } } }
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ two ], based_on: $a }, expect: { status: 200, body: { draft_version: $b } } }
+    - { send: POST /sites/s-1/publish, body: { draft_version: $b }, expect: { status: 201, body: { page_version: $q } } }
+    - { send: POST /sites/s-1/restore, body: { page_version: $p }, expect: { status: 201, body: { page_version: $r } } }
+    - { advance: 61s }
+    - { send: GET /sites/s-1/page, expect: { status: 200, body: { page_version: $r, blocks: [ one ] } } }
+  check: { name: distinct, params: { values: [ $p, $q, $r ] } }
+
+- id: L-S-wpv-05
+  title: Unknown sites and versions give 404
+  why: Three endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /sites/no-site/publish, body: { draft_version: 1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /sites/no-site/restore, body: { page_version: 1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /sites/no-site/page, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-wpv-07
+  title: Two sites do not mix
+  why: Each site has its own draft and its own page.
+  kind: example
+  catches: [ wrong/draft-is-live, wrong/one-draft-for-all ]
+  steps:
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ one ], based_on: 0 }, expect: { status: 200, body: { draft_version: $a } } }
+    - { send: PUT /sites/s-2/draft, body: { blocks: [ two ], based_on: 0 }, expect: { status: 200, body: { draft_version: $b } } }
+    - { send: POST /sites/s-1/publish, body: { draft_version: $a }, expect: { status: 201 } }
+    - { advance: 61s }
+    - { send: GET /sites/s-1/page, expect: { status: 200, body: { blocks: [ one ] } } }
+    - { send: GET /sites/s-2/page, expect: { status: 404, body: { error: not_found } } }

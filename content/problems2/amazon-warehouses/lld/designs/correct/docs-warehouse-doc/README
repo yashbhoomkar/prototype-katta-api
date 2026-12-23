@@ -1,0 +1,1 @@
+Correct: each warehouse is one document with all its counts; one conditional update takes every product at once.

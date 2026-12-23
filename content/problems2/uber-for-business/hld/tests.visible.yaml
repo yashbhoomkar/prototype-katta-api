@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ufb-01
+  title: Two rides and money for one
+  why: Both limits hold at every moment.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /companies/{company_id}/rides" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ufb-02
+  title: A ride survives the loss of a zone
+  why: A forgotten ride gives its money out twice.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /companies/{company_id}/rides" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

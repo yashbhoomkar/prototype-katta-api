@@ -1,0 +1,58 @@
+# The LLD judge's own settings for google-news. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: gnw
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: POST /articles
+    body:
+      source: s-1
+      url: https://news.example/a/{n}
+      title: title {n}
+      topic: tech
+      published_at: 100
+    keep:
+      - article_id
+  endpoints:
+    POST /articles:
+      - body:
+          source: s-1
+          url: https://news.example/b/{n}
+          title: title {n}
+          topic: sport
+          published_at: 200
+    GET /news/{topic}:
+      - paths:
+          topic: all
+        query:
+          after: start
+      - paths:
+          topic: tech
+        query:
+          after: start
+      - paths:
+          topic: sport
+        query:
+          after: start
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A day is far past the 60 seconds a new article may take to show.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

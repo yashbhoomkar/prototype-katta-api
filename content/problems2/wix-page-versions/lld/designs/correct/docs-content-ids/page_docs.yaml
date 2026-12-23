@@ -1,0 +1,6 @@
+# page_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the site is the document's _id.
+  sites: {}
+  # Why no index: a published page is found by its own id.
+  contents: {}

@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-views-table
+title: A row for each story and each view, read with one join
+summary: >-
+  Keep stories and views in a SQL database. The list of a viewer is one query that joins the writer's stories of the
+  last 24 hours with that viewer's views.
+how:
+  - >-
+    A new story is one row with the time it was posted. The database gives it its number.
+  - >-
+    A view reads the story, refuses it if it is 24 hours old, and inserts one row whose key is the story and the person.
+    A second look finds the key taken and changes nothing.
+  - >-
+    The list takes the writer's 100 newest stories of the last 24 hours and joins them with the viewer's rows. The
+    server puts the unseen ones first.
+why:
+  - >-
+    The age is checked in every request, so an ended story is never shown, not even one second late.
+  - >-
+    Two people who look at the same moment insert two different rows, so neither mark is lost.
+tradeoffs:
+  - >-
+    Ended stories stay in the table, so that they can answer ended. A real service would move old rows elsewhere.
+  - >-
+    Views are by far the most rows and writes, so the database has to be split over many shards.

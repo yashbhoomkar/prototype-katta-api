@@ -1,0 +1,12 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-igs-06
+  title: Two people look at the same moment
+  why: Both have seen it.
+  kind: race
+  catches: [ wrong/one-list, wrong/seen-list-write ]
+  steps:
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/1.jpg }, expect: { status: 201, body: { story_id: $s } } }
+    - { at_once: [ { send: POST /stories/$s/views, body: { person_id: ana } }, { send: POST /stories/$s/views, body: { person_id: ben } } ] }
+    - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [ { seen: $x } ] } } }
+    - { send: GET /people/zoe/stories/for/ben, expect: { status: 200, body: { stories: [ { seen: $y } ] } } }
+  check: { name: equals, params: { values: [ $x, $y, true ] } }
