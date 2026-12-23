@@ -5,9 +5,10 @@ learn.microsoft.com/python/api/azure-servicebus, read 2026-12-23), so the docs' 
 changed. A queue is declared under `queues:` in a queue part's file, a topic and its subscriptions under `topics:`
 (parts/queue_schema.py). Each method is one call to the part (parts/queue_native.py).
 
-Receiving, as in the SDK: `receive_messages` and `for msg in receiver` wait up to `max_wait_time` on the simulated
-clock and then end. With no time limit and nothing left to come they would not return at work, so they raise
-WouldWaitForever instead of hanging. A worker's `on_message(msg)` needs no loop: the runtime receives for it.
+Receiving, as in the SDK: `receive_messages` waits up to its own `max_wait_time`, else the receiver's, else 60 seconds,
+on the simulated clock. `for msg in receiver` and `next(receiver)` wait up to the receiver's and then end; with no time
+limit and nothing left to come they would not return at work, so they raise WouldWaitForever instead of hanging. A
+worker's `on_message(msg)` needs no loop: the runtime receives for it.
 """
 
 import base64
@@ -22,6 +23,9 @@ from .messaging import Closing, WouldWaitForever, plain, seconds
 
 # Why 256 KiB: a Standard namespace's message and batch limit
 _MAX_BYTES = 256 * 1024
+# Why 60: what the SDK's receive_messages waits when neither the call nor the receiver gives a time
+# (DEFAULT_RECEIVE_WAIT_TIME_SECS); iterating a receiver has no such limit
+_RECEIVE_WAIT_S = 60
 # Why named: the part's own word for "whichever session is free"
 _NEXT = "\x00next"
 # Why the whole advice in the message: it is the only place a reader learns how to receive here
@@ -396,6 +400,8 @@ class ServiceBusReceiver(_Link):
             raise ValueError("The max_wait_time must be greater than 0.")
         if max_message_count is not None and max_message_count <= 0:
             raise ValueError("The max_message_count must be greater than 0.")
+        if max_wait_time is None:
+            max_wait_time = _RECEIVE_WAIT_S if self._wait is None else self._wait
         return self._receive(max_message_count or 1, max_wait_time)
 
     # Why one message a step: the loop body settles it before the next is locked

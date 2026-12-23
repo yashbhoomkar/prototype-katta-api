@@ -7,9 +7,11 @@ string or a credential is accepted and ignored. Each method is one call to the p
 """
 
 import base64
+import csv
 import enum
 import hashlib
 import hmac
+import io
 import json
 import sqlite3
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -358,18 +360,40 @@ class BlobQueryReader:
         return len(data)
 
 
+def _csv_format(dialect):
+    """csv's arguments for a DelimitedTextDialect, the SDK's defaults where it says nothing. Why refused: csv knows
+    only line ends as record separators, and another one would read as one long record."""
+    ends = None if dialect is None else dialect.lineterminator
+    if ends not in (None, "", "\n", "\r\n"):
+        raise error(400, "InvalidQueryExpression", "Only a line end can be the record separator here")
+    said = {} if dialect is None else {"delimiter": dialect.delimiter, "quotechar": dialect.quotechar,
+                                       "escapechar": dialect.escapechar}
+    return {"delimiter": ",", "quotechar": '"', **{k: v for k, v in said.items() if v}}
+
+
+def _csv_record(values, form):
+    """One output record. Why csv here too: a value holding the delimiter or a quote must stay one value."""
+    out = io.StringIO()
+    csv.writer(out, lineterminator="", **form).writerow("" if v is None else v for v in values)
+    return out.getvalue().encode()
+
+
 def _query(data, expression, input_dialect, output_dialect):
     """Query Blob Contents: the SQL subset over one CSV or JSON-lines blob. Why SQLite in memory: the runtime already
     uses it, and it reads the same SELECT ... FROM BlobStorage. Only reading is allowed, and no recursion."""
-    rows = data.decode("utf-8").splitlines()
+    text = data.decode("utf-8")
     as_json = isinstance(input_dialect, DelimitedJsonDialect)
     if as_json:
-        records = [json.loads(line) for line in rows if line.strip()]
+        records = [json.loads(line) for line in text.splitlines() if line.strip()]
         columns = list(dict.fromkeys(k for r in records for k in r))
         values = [[r.get(c) for c in columns] for r in records]
     else:
-        separator = (input_dialect.delimiter if input_dialect is not None else None) or ","
-        values = [line.split(separator) for line in rows if line]
+        form = _csv_format(input_dialect)
+        # Why newline="": the reader itself finds the record ends, so a line end inside quotes stays in its field
+        try:
+            values = [row for row in csv.reader(io.StringIO(text, newline=""), **form) if row]
+        except (csv.Error, TypeError) as err:
+            raise error(400, "InvalidQueryExpression", f"The blob could not be read as CSV: {err}") from None
         header = input_dialect is not None and input_dialect.has_header and values
         width = max(map(len, values), default=1)
         columns = values.pop(0) if header else [f"_{i + 1}" for i in range(width)]
@@ -390,8 +414,9 @@ def _query(data, expression, input_dialect, output_dialect):
         if as_json_out:
             keys = [d[0] for d in found.description]
             return [json.dumps(dict(zip(keys, r))).encode() for r in out]
-        separator = (output_dialect.delimiter if output_dialect is not None else None) or ","
-        return [separator.join("" if v is None else str(v) for v in r).encode() for r in out]
+        # Why the input's layout by default: the service answers as the blob is written
+        form = _csv_format(input_dialect if output_dialect is None else output_dialect)
+        return [_csv_record(r, form) for r in out]
     finally:
         db.close()
 
@@ -570,17 +595,19 @@ class ContainerClient(_Client):
     def delete_blobs(self, *blobs, **kwargs):
         return self._batch(blobs, kwargs, lambda client, one: client.delete_blob(
             one.pop("delete_snapshots", kwargs.get("delete_snapshots")),
-            **{k: v for k, v in kwargs.items() if k in _COND.split()}, **one))
+            **{**{k: v for k, v in kwargs.items() if k in _COND.split()}, **one}))
 
     # Why: tiering jobs call it; the tier is recorded on each blob
     @options("if_tags_match_condition raise_on_any_failure rehydrate_priority")
     def set_standard_blob_tier_blobs(self, standard_blob_tier, *blobs, **kwargs):
-        return self._batch(blobs, kwargs, lambda client, one: client._tier(standard_blob_tier))
+        return self._batch(blobs, kwargs, lambda client, one: client._tier(
+            standard_blob_tier or one.get("blob_tier"), one.get("lease")))
 
     # Why: the same batch for premium disks
     @options("if_tags_match_condition raise_on_any_failure")
     def set_premium_page_blob_tier_blobs(self, premium_page_blob_tier, *blobs, **kwargs):
-        return self._batch(blobs, kwargs, lambda client, one: client._tier(premium_page_blob_tier))
+        return self._batch(blobs, kwargs, lambda client, one: client._tier(
+            premium_page_blob_tier or one.get("blob_tier"), one.get("lease")))
 
     def _batch(self, blobs, kwargs, act):
         """One operation per blob (a name, a dict or a BlobProperties); the answers, or PartialBatchErrorException."""
@@ -591,7 +618,10 @@ class ContainerClient(_Client):
         for blob in blobs:
             one = dict(blob) if isinstance(blob, dict) else {"name": getattr(blob, "name", blob)}
             client = self.get_blob_client(one.pop("name"), one.pop("snapshot", None))
-            one.pop("lease_id", None)
+            # Why renamed: the batch's dict says `lease_id` where the blob's own call says `lease`
+            lease = one.pop("lease_id", None)
+            if lease is not None:
+                one["lease"] = lease
             try:
                 act(client, one)
                 done.append(HttpResponse(202))
@@ -806,9 +836,9 @@ class BlobClient(_Client):
         return _written(self._send(self.container_name, "update", {
             "Key": self.blob_name, "Tags": dict(tags or {}), **_params(Cond=_conditions(kw))}))
 
-    # Why: the batch tier calls go through each blob
-    def _tier(self, tier):
-        self._call("update", Tier=getattr(tier, "value", tier))
+    # Why: the batch tier calls go through each blob, and a leased one is written only with its lease
+    def _tier(self, tier, lease=None):
+        self._call("update", Tier=getattr(tier, "value", tier), Cond=_params(lease=_lease_id(lease)))
 
     # Why: keeps the current content under a name that later writes leave alone
     @options(f"{_COND} {_CPK}")
@@ -825,16 +855,22 @@ class BlobClient(_Client):
         return self._io[2](part, "az.get", (), {"Bucket": container, "Key": blob, **_params(
             Snapshot=snapshot, Offset=offset, Length=length, Cond=cond)})
 
-    def _copy(self, url, metadata, tags, tier, cond, source_cond, content_settings=None):
-        """Within one part one request; from another part the bytes are read, then written."""
+    def _copy(self, url, metadata, tags, tier, cond, source_cond, content_settings=None, properties=True):
+        """Within one part one request; from another part the bytes are read, then written. `properties`: whether the
+        source's metadata and HTTP headers come along (Put Blob From URL, x-ms-copy-source-blob-properties)."""
         container, blob, snapshot = _from_url(url)
         if self._io[0](container) == self._container_part(self.container_name):
             reply = self._call("copy", SourceBucket=container, SourceKey=blob, SourceSnapshot=snapshot, Url=url,
-                               Metadata=metadata, Tags=tags, Tier=tier, Cond=cond, SourceCond=source_cond)
+                               Metadata=metadata, Tags=tags, Tier=tier, Cond=cond, SourceCond=source_cond,
+                               SourceProperties=None if properties else False)
         else:
             source = self._source(url, cond=source_cond)
-            reply = self._call("put", Body=source["Body"], ContentType=source["content_type"],
-                               Metadata=metadata or source["metadata"], Tags=tags, Cond=cond, Tier=tier)
+            if properties:
+                kept = {"ContentType": source["content_type"], "Settings": source["settings"],
+                        "Metadata": metadata or source["metadata"]}
+            else:
+                kept = {"ContentType": _DEFAULT_TYPE, "Metadata": metadata}
+            reply = self._call("put", Body=source["Body"], Tags=tags, Cond=cond, Tier=tier, **kept)
             reply.update(copy_id="copy-across-parts", copy_status="success")
         if content_settings is not None:
             content_type, settings = _settings(content_settings)
@@ -859,14 +895,14 @@ class BlobClient(_Client):
     # Why: the copy that answers when it is done
     @options(f"{_COND} {_SOURCE} {_CPK} overwrite include_source_blob_properties tags source_content_md5 "
              "destination_lease content_settings source_cpk standard_blob_tier source_authorization "
-             "source_token_intent")
+             "source_token_intent metadata")
     def upload_blob_from_url(self, source_url, **kw):
         cond = _conditions(kw, "destination_lease")
         if not kw.get("overwrite", False) and not cond.keys() - {"lease"}:
             cond["if_none_match"] = "*"
-        metadata = None if kw.get("include_source_blob_properties", True) else {}
-        reply = self._copy(source_url, metadata, kw.get("tags"), kw.get("standard_blob_tier"), cond,
-                           _source_conditions(kw), kw.get("content_settings"))
+        reply = self._copy(source_url, kw.get("metadata"), kw.get("tags"), kw.get("standard_blob_tier"), cond,
+                           _source_conditions(kw), kw.get("content_settings"),
+                           kw.get("include_source_blob_properties", True))
         return _written({k: reply[k] for k in ("etag", "last_modified")})
 
     # ---- block blobs ----------------------------------------------------------------------------------------------

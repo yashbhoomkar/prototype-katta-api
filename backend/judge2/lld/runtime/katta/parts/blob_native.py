@@ -517,8 +517,11 @@ class BlobNative:
                           "progress": f"{len(source.body)}/{len(source.body)}"}
         if params.get("Tier") is not None:
             native["tier"] = params["Tier"]
-        obj = self.save(bucket, key, source.body, source.content_type,
-                        params.get("Metadata") or source.metadata, native)
+        content_type, metadata = source.content_type, params.get("Metadata") or source.metadata
+        if not params.get("SourceProperties", True):
+            # Why: asked not to take the source's metadata and HTTP headers, so the blob gets only what was given
+            content_type, metadata, native["settings"] = "application/octet-stream", params.get("Metadata"), {}
+        obj = self.save(bucket, key, source.body, content_type, metadata, native)
         self.p._stats["bytes_written"] += len(source.body)
         return self.written(obj, copy_id=native["copy"]["id"], copy_status="success")
 

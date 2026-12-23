@@ -157,10 +157,13 @@ class QueueNative:
             if ttl is not None:
                 # Why: Queue Storage's time to live replaces the queue's; Service Bus's can only shorten it
                 ttl = (_FOREVER_MS if ttl < 0 else ttl) if storage else min(ttl, s.retention_ms)
+            delay = s.delay_ms if delay is None else delay
+            # Why: Service Bus counts time to live from the enqueue, which for a scheduled message is its scheduled
+            # time; Queue Storage counts from the send, a hidden message included (Put Message, messagettl)
+            enqueued = None if storage else now + max(delay, 0)
             before = p._next_iid
-            message_id, _ = p.store_message(target, body, now, s.delay_ms if delay is None else delay,
-                                            item["group"] if s.fifo or s.sessions else None,
-                                            None if topic is not None else dedup, md5, props, ttl)
+            message_id, _ = p.store_message(target, body, now, delay, item["group"] if s.fifo or s.sessions else None,
+                                            None if topic is not None else dedup, md5, props, ttl, enqueued)
             if first is None:
                 if p._next_iid == before:   # a duplicate: accepted, nothing stored
                     first = {"seq": before, "id": message_id, "sent": self._epoch(now, now), "expires": None,

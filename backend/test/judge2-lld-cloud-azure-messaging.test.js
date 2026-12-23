@@ -340,6 +340,55 @@ def handle():
   assert.deepStrictEqual(r, [1, [], ['later'], 1, 1, [1, 1], 0, [1, 1]])
 })
 
+// Why: a message scheduled further ahead than its time to live must still arrive: Service Bus counts from the
+// scheduled enqueue time, Queue Storage from the send
+test('time to live counts from the scheduled enqueue on Service Bus, from the send on Queue Storage', async () => {
+  const r = await respond(`
+def handle():
+    c = ServiceBusClient("ns", None)
+    s, q = c.get_queue_sender("jobs"), c.get_queue_receiver("jobs")
+    start = datetime.datetime.now(datetime.timezone.utc)
+    later = start + datetime.timedelta(hours=1)
+    s.schedule_messages(ServiceBusMessage("short", time_to_live=datetime.timedelta(minutes=10)), later)
+    s.send_messages(ServiceBusMessage("unset", scheduled_enqueue_time_utc=later))
+    out = [[[str(m), (m.enqueued_time_utc - start).total_seconds() // 60, m.time_to_live.total_seconds() // 60] for m in q.peek_messages(10)]]
+    sq = QueueClient("u", "poison")
+    sq.send_message("hidden", visibility_timeout=300, time_to_live=600)
+    for _ in range(61):
+        time.sleep(60)
+    out.append([str(m) for m in q.receive_messages(max_message_count=10, max_wait_time=1)])
+    out.append(sq.receive_message())
+    return out
+`)
+  const [[short, unset], received, stored] = r
+  assert.deepStrictEqual(short, ['short', 60, 10])
+  assert.deepStrictEqual(unset.slice(0, 2), ['unset', 60])
+  const plain = await respond(`
+def handle():
+    c = ServiceBusClient("ns", None)
+    c.get_queue_sender("jobs").send_messages(ServiceBusMessage("now"))
+    return c.get_queue_receiver("jobs").peek_messages()[0].time_to_live.total_seconds() // 60
+`)
+  assert.strictEqual(unset[2], plain, 'no time to live given: the whole retention, from the enqueue')
+  assert.deepStrictEqual([received, stored], [['short', 'unset'], null])
+})
+
+// Why: the SDK waits the call's time, else the receiver's, else a minute, and then answers with nothing
+test('receive_messages waits the receiver\'s max_wait_time when the call gives none', async () => {
+  const r = await respond(`
+def handle():
+    c = ServiceBusClient("ns", None)
+    out = []
+    for receiver, given in ((c.get_queue_receiver("jobs", max_wait_time=5), None),
+                            (c.get_queue_receiver("jobs", max_wait_time=5), 2), (c.get_queue_receiver("jobs"), None)):
+        before = time.time()
+        got = receiver.receive_messages(max_wait_time=given)
+        out.append([len(got), round(time.time() - before)])
+    return out
+`)
+  assert.deepStrictEqual(r, [[0, 5], [0, 2], [0, 60]])
+})
+
 // Why: a long-lived producer that sends once and never flushes still delivers at work, a moment later
 test('a buffered event is sent when time passes, with no further call', async () => {
   const code = `from katta.azure import EventHubProducerClient, EventData
@@ -393,7 +442,7 @@ def handle():
         q.complete_message(m)
         break
     out = []
-    for call in (lambda: list(q), q.receive_messages,
+    for call in (lambda: list(q), lambda: next(q),
                  lambda: EventHubConsumerClient("ns", "clicks", "g", None).receive(print)):
         try:
             call()
