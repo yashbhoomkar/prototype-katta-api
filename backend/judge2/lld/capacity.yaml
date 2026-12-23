@@ -2572,3 +2572,49 @@ kinds:
         estimate: true
         why: "How the judge counts tokens."
         reasoning: "A common rule of thumb for English text."
+
+  monitoring:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's Amazon CloudWatch metrics and logs in one region. It has no unit the reader sizes; its limits are request quotas."
+      size:
+        account:
+          value: 1
+          unit: "account"
+          source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      metric_calls_per_s:
+        value: 500
+        unit: "PutMetricData requests/s"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Requests that send metrics a second."
+      log_calls_per_s:
+        value: 5000
+        unit: "PutLogEvents requests/s"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Requests that send log lines a second."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call."
+        reasoning: "No published figure; taken as one managed API call in the region, as for Step Functions here."
+    limits:
+      log_lines_kept:
+        value: 1000
+        unit: "lines"
+        source: https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Log lines the judge keeps for a test to read."
+        reasoning: "A judge rule that keeps a run bounded; the service keeps them by retention."

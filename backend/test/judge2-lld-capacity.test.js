@@ -20,6 +20,7 @@ const KINDS = [
   'identity',
   'secrets',
   'ml-model',
+  'monitoring',
   'file-storage',
   'workflow',
   'notification',

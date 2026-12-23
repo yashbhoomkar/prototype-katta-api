@@ -479,6 +479,7 @@ def _resolvers(world):
         "identity": _by_part_name(world, "identity", "user pool"),
         "secrets_manager": _by_part_name(world, "secrets", "secret store"),
         "ml_model": _by_part_name(world, "ml-model", "model"),
+        "monitoring": _by_part_name(world, "monitoring", "monitoring service"),
     }
 
 

@@ -213,6 +213,8 @@ const MODELS = Object.freeze({
   secrets: { ...managed('secrets', 'reads_per_s', num('secrets', 'call_ms')), pool: readsAre(/^get/), rate: split(num('secrets', 'reads_per_s'), num('secrets', 'writes_per_s')), nouns: split('reads', 'writes') },
   // Why tokens: the quota is in tokens, and each call says how many it used (parts/mlmodel.py, ctx.units)
   'ml-model': { ...managed('ml-model', 'tokens_per_s', num('ml-model', 'typical_ms')), nouns: same('tokens') },
+  // Why two pools: metrics and log lines have a quota each
+  monitoring: { ...managed('monitoring', 'metric_calls_per_s', num('monitoring', 'call_ms')), pool: (operation) => (operation === 'log' ? 'log' : 'metric'), rate: { metric: num('monitoring', 'metric_calls_per_s'), log: num('monitoring', 'log_calls_per_s'), all: num('monitoring', 'metric_calls_per_s') }, nouns: same('requests') },
 })
 
 module.exports = { MODELS, timeOf }

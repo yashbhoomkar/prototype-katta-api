@@ -196,6 +196,8 @@ const RUNTIME_FILES = [
   'katta/clients/secrets.py',
   'katta/parts/mlmodel.py',
   'katta/clients/mlmodel.py',
+  'katta/parts/monitoring.py',
+  'katta/clients/monitoring.py',
 ]
 
 module.exports = { RUNTIME_DIR, RUNTIME_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }

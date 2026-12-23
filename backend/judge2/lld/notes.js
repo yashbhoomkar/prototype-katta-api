@@ -16,6 +16,7 @@ const KIND = Object.freeze({
   'identity': 'user pool (sign in)',
   'secrets': 'secret store',
   'ml-model': 'model endpoint',
+  'monitoring': 'monitoring (metrics, logs, alarms)',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -225,6 +226,16 @@ const CLIENTS = Object.freeze({
       [`${v}.predict([{"age": 30}])["predictions"]`, 'one score for each instance'],
     ],
     tip: () => 'A call takes seconds and the quota is in tokens: keep answers you already have.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  monitoring: {
+    call: 'monitoring',
+    rows: (v) => [
+      [`${v}.increment("orders")`, 'adds 1; also increment(name, n)'],
+      [`${v}.gauge("queue_depth", 12)`, 'a value now; timing(name, ms) for durations'],
+      [`${v}.log("order placed", level="INFO")`, 'one log line'],
+    ],
+    tip: () => 'Each call is a request. Guard it with try/except if a request must not fail because of monitoring.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
 })
@@ -637,6 +648,10 @@ const FILES = Object.freeze({
   'ml-model': () => ({
     does: 'the answers the model gives.',
     lines: ['answers:', '  - {contains: refund, text: Refunds take five days.}', 'default_answer: I do not know.', 'predictions:', '  - {input: {age: 30}, output: 0.2}', 'default_prediction: 0.5'],
+  }),
+  monitoring: () => ({
+    does: 'the alarms.',
+    lines: ['alarms:', '  too_many_errors: {metric: errors, stat: sum, above: 5, period_seconds: 60}   # or below; average, max, min, count'],
   }),
 })
 

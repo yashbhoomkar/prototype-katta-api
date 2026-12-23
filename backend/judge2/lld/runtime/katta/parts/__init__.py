@@ -19,3 +19,4 @@ from . import files  # noqa: F401,E402
 from . import identity  # noqa: F401,E402
 from . import secrets  # noqa: F401,E402
 from . import mlmodel  # noqa: F401,E402
+from . import monitoring  # noqa: F401,E402
