@@ -232,6 +232,9 @@ const MANAGED = {}
 // L16b: realtime-gateway
 MANAGED['realtime-gateway'] = (data) => ({ send_ms: leaf(data, 'realtime-gateway', 'latency', 'send_ms'), connections_per_unit: data.kinds['realtime-gateway'].unit.size.connections.value, messages_per_s: leaf(data, 'realtime-gateway', 'throughput', 'messages_per_s'), message_max_bytes: leaf(data, 'realtime-gateway', 'limits', 'message_max_kb') * 1024 })
 
+// L16b: notification
+MANAGED['notification'] = (data) => ({ send_ms: leaf(data, 'notification', 'latency', 'send_ms'), batch_max: leaf(data, 'notification', 'limits', 'batch_max'), per_s: { push: leaf(data, 'notification', 'throughput', 'push_per_s'), email: leaf(data, 'notification', 'throughput', 'email_per_s'), sms: leaf(data, 'notification', 'throughput', 'sms_per_s') } })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {

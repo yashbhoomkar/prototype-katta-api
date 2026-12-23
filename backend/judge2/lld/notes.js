@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -103,6 +103,17 @@ const CLIENTS = Object.freeze({
     ],
     tip: (name) => `A client gives you its connection id; realtime("${name}").add_connection_to_group("room1", id) puts it in a room (GoneException if it left).`,
     down: ['EndpointConnectionError', 'ClientError'], slow: ['ReadTimeoutError'],
+  },
+  notification: {
+    call: 'notify',
+    rows: (v) => [
+      [`${v}.send_email("asha@example.com", "Hello", "Your order left")`, '{"MessageId": ...}'],
+      [`${v}.send_sms("+919900000000", "Your code is 1234")`, 'the number starts with + and the country code'],
+      [`${v}.send_push("device-token", "New message", title="Chat")`, 'also data={...}'],
+      [`done = ${v}.send_batch([{"channel": "sms", "to": "+919900000000", "body": "hi"}])`, 'done["Successful"], done["Failed"]; up to 50'],
+    ],
+    tip: () => 'A bad or unreachable address raises ClientError; over the rate limit its code is Throttling.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
   queue: {
     call: 'queue',
@@ -452,6 +463,10 @@ const FILES = Object.freeze({
   'realtime-gateway': () => ({
     does: 'the gateway. Clients connect to it themselves; your code only sends.',
     lines: ['auto_join: []   # groups every new connection is put in'],
+  }),
+  notification: () => ({
+    does: 'the sending limits. A limit may only be lower than the provider allows.',
+    lines: ['rate_limit_per_s: {sms: 5}   # push, email, sms'],
   }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',

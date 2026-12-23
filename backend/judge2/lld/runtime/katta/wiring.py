@@ -470,6 +470,7 @@ def _resolvers(world):
         "topic": lambda n: _one(_owners(world, "pubsub", "topics", n), "topic", n),
         "docs": docs, "search": search, "queue": queue, "stream": stream, "http": http,
         "realtime": _by_part_name(world, "realtime-gateway", "realtime gateway"),
+        "notify": _by_part_name(world, "notification", "notification service"),
     }
 
 

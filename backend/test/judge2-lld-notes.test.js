@@ -18,6 +18,7 @@ const FIXTURES = {
   'object-storage': (n) => K.blobPart(n, `buckets:\n  ${n}:\n    versioning: false\n`),
   'search-engine': (n) => K.searchPart(n, `indexes:\n  ${n}:\n    fields:\n      name: {type: text}\n`),
   'realtime-gateway': (n) => K.realtimePart(n),
+  notification: (n) => K.notificationPart(n),
   queue: (n) => K.queuePart(n, `queues:\n  ${n}: {}\n`),
   pubsub: (n) => K.topicPart(n, `topics:\n  ${n}:\n    subscriptions: []\n`),
   'event-stream': (n) => K.streamPart(n, `topics:\n  ${n}:\n    retention_hours: 24\n`, 3),
@@ -275,7 +276,7 @@ test('an HTTP call to a function is handed what the note says, and its answer go
 
 // ---- what a settings or schema file may say: every block of example lines is a file that builds ------------------------------------------------------------
 
-const YAML_KINDS = ['realtime-gateway', 'cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
+const YAML_KINDS = ['realtime-gateway', 'notification', 'cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
 const EXT = { 'sql-database': 'sql', 'wide-column-database': 'cql' }
 const TARGET = { pubsub: 'queue', scheduler: 'function', 'load-balancer': 'server', 'api-gateway': 'server', cdn: 'server', dns: 'server' }
 
