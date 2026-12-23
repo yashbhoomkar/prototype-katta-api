@@ -10,8 +10,8 @@ import base64
 import json
 import re
 
+from ...parts import cosmos_sql
 from ...parts.base import PartConfigError
-from ...parts.docs_bson import encode
 from ...parts.queue import find_queues
 from ...sandbox.errors import ReaderError
 from .. import topic_of, wrong_provider
@@ -21,10 +21,6 @@ from . import functions_types as t
 _EXPR = re.compile(r"\{\{|\}\}|\{([^{}]*)\}")
 # Why: the .NET date format letters the docs' paths use, as their strftime forms
 _DATE_PARTS = (("yyyy", "%Y"), ("MM", "%m"), ("dd", "%d"), ("HH", "%H"), ("mm", "%M"), ("ss", "%S"))
-# Why only this query shape: it is what the docs' binding samples use; anything more needs the SDK
-_COSMOS_QUERY = re.compile(r"^\s*select\s+\*\s+from\s+(?:\w+\s+)?(?P<alias>\w+)(?:\s+where\s+(?P<where>.+?))?\s*$",
-                           re.I | re.S)
-_COSMOS_TERM = r"""(?:\{[^{}]+\}|'[^']*'|"[^"]*"|-?\d+(?:\.\d+)?|true|false)"""
 _BRACKET = re.compile(r"\[(\w+)\]")
 _PARAM = re.compile(r"@(\w+)")
 
@@ -129,12 +125,31 @@ class Bindings:
         return self.pick(declared, f"Kafka topic {name!r}", [(p, name) for p in owners], "stream", azure_only=False)
 
     def cosmos(self, declared, name):
-        """A container: the document part that declares it, else the only one (as the generic `docs`)."""
-        parts = self.world.parts_of_kind("document-database")
-        holders = [(n, name) for n, part in parts if name in part.collections]
-        if not holders and len(parts) == 1:
-            holders = [(parts[0][0], name)]
+        """A container. Why only a declared one: the client finds it by name, and Cosmos DB never makes one on a
+        write."""
+        holders = [(n, name) for n, part in self.world.parts_of_kind("document-database") if name in part.collections]
         return self.pick(declared, f"container {name!r}", holders, "docs")
+
+    def cosmos_input(self, declared):
+        """The settings of a Cosmos DB input that no canvas could make right."""
+        p = declared.params
+        query = p.get("sql_query")
+        if p.get("id") is not None:
+            if query is not None:
+                raise PartConfigError(f"{declared.decorator}: give id or sql_query, not both", declared.line)
+            # Why refused: the host would read with no partition key and find nothing, without a word
+            if p.get("partition_key") is None:
+                raise PartConfigError(f"{declared.decorator}: id needs partition_key too: one item is read by its id "
+                                      "and its partition key", declared.line)
+        if query is None:
+            return
+        try:
+            _, names = cosmos_sql.parse(_cosmos_query(query)[0])
+        except cosmos_sql.QueryError as err:
+            raise PartConfigError(f"{declared.decorator}: sql_query: {err}", declared.line) from None
+        if any(not n.startswith("@binding") for n in names):
+            raise PartConfigError(f"{declared.decorator}: sql_query takes values as binding expressions such as "
+                                  "{id}; there is no setting for @ parameters", declared.line)
 
     def event_grid(self, declared):
         """The topic an Event Grid output publishes to. Why guessed from what there is: the decorator names an app
@@ -191,9 +206,8 @@ class Bindings:
         if kind == "table":
             return self.holder(declared, "key-value-store", "tables", "table", literal(declared, "table_name"), "kv")
         if kind == "cosmos":
-            query = p.get("sql_query")
-            if query is not None:
-                self.cosmos_query(declared, query)
+            if declared.direction == "in":
+                self.cosmos_input(declared)
             return self.cosmos(declared, literal(declared, "container_name"))
         if kind == "sql":
             return self.resolve_sql(declared)
@@ -292,49 +306,27 @@ class Bindings:
         rows = next(iter(found.by_page()), ()) if take is not None else found
         return json.dumps([dict(e) for e in rows], default=_json_value)
 
-    def cosmos_query(self, declared, query):
-        """The (field, written value) pairs of a `SELECT * FROM c WHERE c.a = x AND ...`."""
-        found = _COSMOS_QUERY.match(query)
-        terms = []
-        if found and found.group("where"):
-            alias = re.escape(found.group("alias"))
-            one = re.compile(rf"\s*{alias}\.(\w+)\s*=\s*({_COSMOS_TERM})\s*(?:(\band\b)|$)", re.I)
-            rest, joined = found.group("where"), True
-            while rest.strip() and joined:
-                step = one.match(rest)
-                if step is None:
-                    break
-                terms.append((step.group(1), step.group(2)))
-                rest, joined = rest[step.end():], step.group(3) is not None
-            if rest.strip() or joined:
-                found = None
-        if not found:
-            raise PartConfigError(f"{declared.decorator}: only `SELECT * FROM c` with `WHERE c.field = value AND ...` "
-                                  "is available in sql_query; use the Cosmos client for other queries", declared.line)
-        return terms
+    # Why the library's own client: a binding then makes the calls, costs and errors the same code would with it
+    def _container(self, target):
+        client = self.names["CosmosClient"]("https://katta.documents.azure.com", None)
+        return client.get_database_client("katta").get_container_client(target.name)
 
-    # Why: the one road to the document part for both directions
-    def _docs(self, target, op, kwargs):
-        return self.world.call_part(target.part, op, (), {**kwargs, "collection": target.name})
-
-    # Why: by id, by the sample query shape, or the whole container
     def _read_cosmos(self, declared, target, data, annotation):
+        """One item by id and partition key, else every page of the query (of the whole container without one)."""
         p = declared.params
-        where = {}
-        if p.get("id") is not None:
-            where["_id"] = self.expand(p["id"], data)
-        elif p.get("sql_query") is not None:
-            for field, written in self.cosmos_query(declared, p["sql_query"]):
-                if written.startswith("{"):
-                    value = self.value(written[1:-1].strip(), data)
-                elif written[0] in "'\"":
-                    value = written[1:-1]
-                else:
-                    value = json.loads(written.lower())
-                where["_id" if field == "id" else field] = value
-        rows = self._docs(target, "find", {"filter": encode(where, self.datetime), "projection": None})
-        return t.DocumentList(t.Document({k: v for k, v in row.items() if k != "_id"} | {"id": row.get("_id")})
-                              for row in rows)
+        pk, item_id = (None if p.get(k) is None else self.expand(p[k], data) for k in ("partition_key", "id"))
+        box = self._container(target)
+        if item_id is not None:
+            try:
+                rows = [box.read_item(item_id, pk)]
+            except self.names["CosmosResourceNotFoundError"]:
+                rows = []
+        else:
+            text, used = _cosmos_query(p.get("sql_query") or "SELECT * FROM c")
+            values = [{"name": name, "value": self.value(expression, data)} for name, expression in used]
+            rows = box.query_items(text, parameters=values, partition_key=pk,
+                                   enable_cross_partition_query=pk is None)
+        return t.DocumentList(t.Document(row) for row in rows)
 
     # Why: the docs write T-SQL; brackets, dbo and @names are turned into what the SQL part takes
     def _read_sql(self, declared, target, data, annotation):
@@ -433,14 +425,12 @@ class Bindings:
     def _write_cosmos(self, declared, target, value, data):
         """One upsert per document; one without an id gets a new one, as the binding does."""
         if isinstance(value, (str, bytes)):
-            value = json.loads(value)
-            value = [t.Document(d) for d in _many(value)]
+            value = [t.Document(d) for d in _many(json.loads(value))]
+        box = self._container(target)
         for doc in _many(value):
             if not isinstance(doc, t.Document):
                 raise TypeError("a Cosmos DB output takes func.Document, func.DocumentList or JSON text")
-            doc = dict(doc)
-            doc["id"] = str(doc.get("id") or self.world.rand.uuid4())
-            self._docs(target, "az.upsert", {"document": encode({**doc, "_id": doc["id"]}, self.datetime)})
+            box.upsert_item({**doc, "id": doc.get("id") or self.world.rand.uuid4()})
 
     def _write_sql(self, declared, target, value, data):
         """One upsert by primary key per row, the SQL binding's way."""
@@ -485,6 +475,21 @@ def _body(item, message_class, declared):
     if message_class is not None and isinstance(item, message_class):
         return item.get_body()
     raise TypeError(f"{declared.decorator} takes text or bytes, not {type(item).__name__} (json.dumps a dict first)")
+
+
+def _cosmos_query(query):
+    """(query text, [(parameter name, binding expression)]). Why parameters: the host never splices a value into the
+    text, it sends each `{expression}` as a query parameter, so a value cannot change the query."""
+    used = []
+
+    # Why `{{`: a literal brace, as in every other setting
+    def name(match):
+        if match.group(1) is None:
+            return match.group(0)[0]
+        used.append((f"@binding{len(used)}", match.group(1).strip()))
+        return used[-1][0]
+
+    return _EXPR.sub(name, query), used
 
 
 # Why: `dbo.ToDo` and `[dbo].[ToDo]` both name the table todo

@@ -99,9 +99,7 @@ class DocsPart(Part, Failable, Stateful):
                      "update_one": (self._update, True), "update_many": (self._update, True),
                      "find_one_and_update": (self._find_one_and_update, True),
                      "delete_one": (self._delete, True), "delete_many": (self._delete, True),
-                     "create_index": (self._create_index, True),
-                     # Why: a cloud binding's "save this document", which replaces the whole of the one with its id
-                     "az.upsert": (self._az_upsert, True)}
+                     "create_index": (self._create_index, True)}
         # Why None until a cloud library calls: what only Cosmos DB does lives in parts/docs_native.py
         self._native = None
 
@@ -449,20 +447,6 @@ class DocsPart(Part, Failable, Stateful):
             upserted = self._upsert(col, kw)["_id"]
         ctx.detail["modified"] = modified
         return {"matched": len(hits), "modified": modified, "upserted_id": upserted}
-
-    def _az_upsert(self, col, kw, ctx, op):
-        """Cosmos DB's upsert: the document with this _id is replaced whole, or made. Why not update_one with $set:
-        that would keep fields the new document no longer has."""
-        ctx.operation = "update_one"
-        doc = kw["document"]
-        key = hkey(doc["_id"])
-        old = col.docs.get(key)
-        if old is None:
-            self._put_new(col, doc)
-        else:
-            self._replace(col, key, old, doc)
-        ctx.detail = {"collection": col.name, "modified": 1}
-        return doc["_id"]
 
     # Why: the atomic claim: find, change and return one document in one request
     def _find_one_and_update(self, col, kw, ctx, op):

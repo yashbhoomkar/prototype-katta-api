@@ -317,13 +317,15 @@ class _Api:
     def cosmos_db_input(self, arg_name, connection, database_name, container_name, partition_key=None, id=None,
                         sql_query=None, preferred_locations=None, data_type=None, **kwargs):
         return _binding(self, "cosmos", "in", arg_name, {
-            "container_name": container_name, "id": id, "sql_query": sql_query}, "cosmos_db_input")
+            "container_name": container_name, "id": id, "sql_query": sql_query, "partition_key": partition_key},
+                        "cosmos_db_input")
 
     # Why: the older spelling, which names a collection
     def cosmos_db_input_v3(self, arg_name, database_name, collection_name, connection_string_setting, id=None,
                            sql_query=None, partition_key=None, data_type=None, **kwargs):
         return _binding(self, "cosmos", "in", arg_name, {
-            "container_name": collection_name, "id": id, "sql_query": sql_query}, "cosmos_db_input_v3")
+            "container_name": collection_name, "id": id, "sql_query": sql_query, "partition_key": partition_key},
+                        "cosmos_db_input_v3")
 
     # Why: upserts documents after the run
     def cosmos_db_output(self, arg_name, connection, database_name, container_name, create_if_not_exists=None,

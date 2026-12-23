@@ -361,14 +361,14 @@ def save(req, doc: func.Out[func.Document], file: func.Out[bytes], row: func.Out
     return "saved"
 
 @app.route(route="load/{id}")
-@app.cosmos_db_input(arg_name="docs", connection="X", database_name="db", container_name="people", id="{id}")
+@app.cosmos_db_input(arg_name="docs", connection="X", database_name="db", container_name="people", id="{id}", partition_key="{id}")
 @app.cosmos_db_input(arg_name="same", connection="X", database_name="db", container_name="people", sql_query="SELECT * FROM c WHERE c.name = {Query.name}")
 @app.blob_input(arg_name="file", path="files/{id}.txt", connection="X")
 @app.sql_input(arg_name="rows", command_text="select [Id], [Title] from dbo.Notes where [Id] = @Id", parameters="@Id={id}", connection_string_setting="X")
 def load(req, docs: func.DocumentList, same, file: func.InputStream, rows: func.SqlRowList):
     return func.HttpResponse(json.dumps([docs[0]["name"], len(same), file.read().decode(), file.name, [r.to_dict() for r in rows]]))
 `
-  const parts = [az(K.docsPart('cosmos', 'collections:\n  people: {}\n'), 'azure.cosmos-db'), az(K.blobPart('disk', 'buckets:\n  files: {}\n'), 'azure.blob-storage'), K.sqlPart('db', 'CREATE TABLE notes (id text primary key, title text);')]
+  const parts = [az(K.docsPart('cosmos', 'collections:\n  people: {partition_key: /id}\n'), 'azure.cosmos-db'), az(K.blobPart('disk', 'buckets:\n  files: {}\n'), 'azure.blob-storage'), K.sqlPart('db', 'CREATE TABLE notes (id text primary key, title text);')]
   const { trace } = await world(fn, {
     parts,
     app: drive(`    web.get("/save/7?name=ann")
@@ -378,6 +378,147 @@ def load(req, docs: func.DocumentList, same, file: func.InputStream, rows: func.
   })
   assert.strictEqual(trace.error, null, JSON.stringify(trace))
   assert.deepStrictEqual(trace.response, ['bo', 1, 'hi', 'files/7.txt', [{ Id: '7', Title: 'bo' }]])
+})
+
+// Why: a Cosmos DB binding is the host using the service, so a container partitioned on another property than the id
+//   must behave, cost and page exactly as with the client
+test('Cosmos DB bindings leave the same state, calls and times as the client, with the real query language', async () => {
+  const people = () => az(K.docsPart('cosmos', 'collections:\n  people: {partition_key: /city, unique_keys: [[/email]]}\n'), 'azure.cosmos-db')
+  const bound = `
+app = func.FunctionApp()
+
+@app.route(route="save/{city}/{id}")
+@app.cosmos_db_output(arg_name="doc", connection="X", database_name="db", container_name="people")
+def save(req, doc: func.Out[func.DocumentList]):
+    who = req.route_params
+    doc.set(func.DocumentList([func.Document.from_dict({"id": who["id"], "city": who["city"], "email": req.params["m"]})]))
+    return "saved"
+
+@app.route(route="load/{city}/{id}")
+@app.cosmos_db_input(arg_name="one", connection="X", database_name="db", container_name="people", id="{id}", partition_key="{city}")
+@app.cosmos_db_input(arg_name="none", connection="X", database_name="db", container_name="people", id="{id}", partition_key="elsewhere")
+@app.cosmos_db_input(arg_name="near", connection="X", database_name="db", container_name="people", sql_query="SELECT TOP 5 c.id, UPPER(c.email) AS m FROM c WHERE c.city = {city} AND STARTSWITH(c.email, {Query.p}) ORDER BY c.id DESC")
+@app.cosmos_db_input(arg_name="town", connection="X", database_name="db", container_name="people", partition_key="{city}")
+def load(req, one: func.DocumentList, none: func.DocumentList, near: func.DocumentList, town: func.DocumentList):
+    return func.HttpResponse(json.dumps([one[0]["email"], sorted(k for k in one[0].keys() if k in ("id", "_etag")),
+                                         len(none), [d.to_dict() for d in near], [d["id"] for d in town]]))
+`
+  const clients = `
+from katta.azure import CosmosClient, exceptions
+app = func.FunctionApp()
+box = CosmosClient("https://acc.documents.azure.com", "key").get_database_client("db").get_container_client("people")
+
+@app.route(route="save/{city}/{id}")
+def save(req):
+    who = req.route_params
+    box.upsert_item({"id": who["id"], "city": who["city"], "email": req.params["m"]})
+    return "saved"
+
+@app.route(route="load/{city}/{id}")
+def load(req):
+    who = req.route_params
+    one = box.read_item(who["id"], who["city"])
+    try:
+        none = [box.read_item(who["id"], "elsewhere")]
+    except exceptions.CosmosResourceNotFoundError:
+        none = []
+    near = list(box.query_items("SELECT TOP 5 c.id, UPPER(c.email) AS m FROM c WHERE c.city = @c AND STARTSWITH(c.email, @p) ORDER BY c.id DESC",
+                                parameters=[{"name": "@c", "value": who["city"]}, {"name": "@p", "value": req.params["p"]}],
+                                enable_cross_partition_query=True))
+    town = [d["id"] for d in box.query_items("SELECT * FROM c", partition_key=who["city"])]
+    return func.HttpResponse(json.dumps([one["email"], ["_etag", "id"], len(none), near, town]))
+`
+  // Why the first save is the world's first Cosmos DB call: the client's upsert must not depend on an earlier one
+  const app = drive(`    web.get("/save/pune/1?m=ann@x")
+    web.get("/save/pune/2?m=abe@x")
+    web.get("/save/goa/3?m=amy@x")
+    web.get("/save/pune/1?m=ada@x")
+    clash = web.get("/save/pune/4?m=abe@x").status_code
+    return [clash, web.get("/load/pune/1?p=a").json()]
+`)
+  const run = async (code) => {
+    const { trace, result } = await world(code, { parts: [people()], app, calls: [go, snapshot('cosmos')] })
+    return {
+      response: trace.response,
+      calls: trace.hops.filter((h) => h.part === 'cosmos').map((h) => `${h.operation} ${h.end_ms - h.start_ms} ${h.detail && h.detail.plan}`),
+      state: result.action_results[0].result,
+    }
+  }
+  const got = await run(bound)
+  assert.deepStrictEqual(got.response, [500, ['ada@x', ['_etag', 'id'], 0, [{ id: '2', m: 'ABE@X' }, { id: '1', m: 'ADA@X' }], ['1', '2']]])
+  assert.deepStrictEqual(got, await run(clients))
+})
+
+// Why: the generic part once had its own `az.upsert` with other arguments, which broke whichever side called second
+test('a first upsert_item and a cosmos_db_output after other Cosmos DB calls both write', async () => {
+  const fn = `
+from katta.azure import CosmosClient
+app = func.FunctionApp()
+box = CosmosClient("https://acc.documents.azure.com", "key").get_database_client("db").get_container_client("people")
+
+@app.route(route="first")
+def first(req):
+    box.upsert_item({"id": "a"})
+    return box.read_item("a", "a")["id"]
+
+@app.route(route="then")
+@app.cosmos_db_output(arg_name="doc", connection="X", database_name="db", container_name="people")
+def then(req, doc: func.Out[func.Document]):
+    doc.set(func.Document.from_dict({"id": "b"}))
+    return "saved"
+`
+  const { trace } = await world(fn, {
+    parts: [az(K.docsPart('cosmos', 'collections:\n  people: {partition_key: /id}\n'), 'azure.cosmos-db')],
+    app: drive('    return [web.get("/first").text, web.get("/then").status_code]\n'),
+  })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  assert.deepStrictEqual(trace.response, ['a', 200])
+})
+
+// Why: one id may live in two partitions (two tenants), and a binding that ignores partition_key would leak one to the other
+test('a Cosmos DB input binding reads only the partition it names, in both spellings', async () => {
+  const fn = `
+from katta.azure import CosmosClient
+app = func.FunctionApp()
+
+@app.route(route="seed")
+def seed(req):
+    box = CosmosClient("u", "k").get_database_client("db").get_container_client("notes")
+    for tenant in ("acme", "globex"):
+        box.create_item({"id": "1", "tenant": tenant})
+    return "ok"
+
+@app.route(route="read/{tenant}")
+@app.cosmos_db_input(arg_name="one", connection="X", database_name="db", container_name="notes", id="1", partition_key="{tenant}")
+@app.cosmos_db_input(arg_name="every", connection="X", database_name="db", container_name="notes", partition_key="{tenant}")
+@app.cosmos_db_input_v3(arg_name="old", database_name="db", collection_name="notes", connection_string_setting="X", id="1", partition_key="{tenant}")
+def read(req, one, every, old):
+    return func.HttpResponse(json.dumps([[d["tenant"] for d in docs] for docs in (one, every, old)]))
+`
+  const { trace } = await world(fn, {
+    parts: [az(K.docsPart('cosmos', 'collections:\n  notes: {partition_key: /tenant}\n'), 'azure.cosmos-db')],
+    app: drive('    web.get("/seed")\n    return [web.get("/read/globex").json(), web.get("/read/acme").json()]\n'),
+  })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  assert.deepStrictEqual(trace.response, [[['globex'], ['globex'], ['globex']], [['acme'], ['acme'], ['acme']]])
+})
+
+// Why: a failed binding fails the run with the client's own error, naming the decorator
+test('a Cosmos DB binding fails as the client does', async () => {
+  const fn = `
+app = func.FunctionApp()
+
+@app.queue_trigger(arg_name="msg", queue_name="plain", connection="X")
+@app.cosmos_db_output(arg_name="doc", connection="X", database_name="db", container_name="people")
+def work(msg, doc: func.Out[str]):
+    doc.set(json.dumps({"id": "a/b"}))
+`
+  const { deliveries } = await world(fn, {
+    parts: [queue(), az(K.docsPart('cosmos', 'collections:\n  people: {partition_key: /id}\n'), 'azure.cosmos-db')],
+    app: drive('    queue("plain").send_message(MessageBody="aGk=")\n'),
+    calls: [go, { advance_ms: 1000 }],
+  })
+  assert.deepStrictEqual(deliveries[0].response.error, { errorType: 'ValueError', errorMessage: 'cosmos_db_output (doc): Id contains illegal chars.' })
 })
 
 // Why: the other outputs, and an output the function did not set writes nothing
@@ -463,6 +604,10 @@ const BROKEN = [
   ['unknown generic', T(`${Q}\n@app.generic_output_binding(arg_name="o", type="signalR")`, 'msg, o'), /'signalR' is not available/],
   ['blob trigger', T('@app.blob_trigger(arg_name="msg", path="files/{name}", connection="X")'), /sends no events/],
   ['cosmos trigger', T('@app.cosmos_db_trigger(arg_name="msg", connection="X", database_name="d", container_name="c")'), /no change feed/],
+  ['cosmos id alone', T('@app.route(route="a")\n@app.cosmos_db_input(arg_name="msg", connection="X", database_name="d", container_name="c", id="1")', 'req, msg'), /needs partition_key/],
+  ['cosmos id and query', T('@app.route(route="a")\n@app.cosmos_db_input(arg_name="msg", connection="X", database_name="d", container_name="c", id="1", partition_key="1", sql_query="SELECT * FROM c")', 'req, msg'), /not both/],
+  ['cosmos query syntax', T('@app.route(route="a")\n@app.cosmos_db_input(arg_name="msg", connection="X", database_name="d", container_name="c", sql_query="SELEC * FROM c")', 'req, msg'), /sql_query: Syntax error/],
+  ['cosmos own parameter', T('@app.route(route="a")\n@app.cosmos_db_input(arg_name="msg", connection="X", database_name="d", container_name="c", sql_query="SELECT * FROM c WHERE c.a = @a")', 'req, msg'), /binding expressions/],
   ['one route twice', `${APP}@app.route(route="a/{x}")\ndef f(req):\n    pass\n@app.route(route="a/{y}")\ndef g(req):\n    pass\n`, /answer the route/],
   ['one queue twice', `${APP}${Q}\ndef f(msg):\n    pass\n${Q}\ndef g(msg):\n    pass\n`, /triggered by the queue 'jobs'/],
   ['one name twice', `${APP}@app.route(route="a")\ndef f(req):\n    pass\n@app.function_name(name="f")\n@app.route(route="b")\ndef g(req):\n    pass\n`, /names must be unique/],
