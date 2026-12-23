@@ -67,7 +67,8 @@ const AWS_ROWS = Object.freeze({
       [`messages = ${v}.receive_messages(MaxNumberOfMessages=10, WaitTimeSeconds=5)`, 'a list, empty when nothing is waiting'],
     ],
     block: (v) => [`for message in ${v}.receive_messages(WaitTimeSeconds=5):`, '    message.body', '    message.delete()'],
-    down: ['ClientError'], slow: ['ReadTimeoutError'],
+    // Why another class for down: a queue that is down refuses the connection, as queue() does
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
 })
 
