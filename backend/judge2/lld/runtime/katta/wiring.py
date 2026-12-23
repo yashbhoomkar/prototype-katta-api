@@ -122,12 +122,18 @@ def _gcp():
     return gcp_wiring
 
 
+def _aws():
+    """Why imported on use: as for Google Cloud."""
+    from .cloud import aws_wiring
+    return aws_wiring
+
+
 def _tables(cloud):
     """(what a finding calls the thing, who holds it, the generic client a wrong-provider message names when that is
     not the client's own key) of one cloud's library."""
     if cloud == "azure":
         return _AZURE_TABLES
-    found = _gcp()
+    found = _aws() if cloud == "aws" else _gcp()
     return found.NOUNS, found.OWNERS, found.GENERIC
 
 
@@ -327,6 +333,8 @@ def _sdk_calls(node, clouds, consts, bound):
         if cloud == "gcp":
             sdk = _gcp().call(node, names, consts)
             found = [sdk] if sdk else []
+        elif cloud == "aws":
+            found = _aws().calls(node, names, consts)
         else:
             sdk = _cloud_call(node, names, consts, bound)
             found = [sdk] if sdk else _account_calls(node, names)

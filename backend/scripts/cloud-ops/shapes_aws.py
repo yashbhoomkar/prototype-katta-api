@@ -52,14 +52,11 @@ def compact(service_model, roots):
             return index[shape.name]
         at = index[shape.name] = len(table)
         table.append(None)
-        # WHY its own letter: DynamoDB's resource takes plain Python values where the client takes {"S": "x"}, so
-        # the check converts this one shape instead of walking it
-        if shape.name == 'AttributeValue':
-            table[at] = ['A']
-            return at
         kind, low = shape.type_name, shape.metadata.get('min')
         if kind == 'structure':
-            entry = ['{', list(shape.metadata.get('required', [])), {n: ref(m) for n, m in shape.members.items()}]
+            # WHY "u" apart: botocore refuses two members of a tagged union before sending
+            entry = ['u' if shape.is_tagged_union else '{', list(shape.metadata.get('required', [])),
+                     {n: ref(m) for n, m in shape.members.items()}]
         elif kind == 'list':
             entry = ['l', ref(shape.member), *([] if low is None else [low])]
         elif kind == 'map':
@@ -99,7 +96,11 @@ def build(session, api, extra, listed):
     out['pages'] = {xform_name(op): [c['input_token'], c['output_token'], c.get('limit_key'), c['result_key'],
                                      c.get('more_results')] for op, c in pages.items() if op in run}
     waiters = load(loader, api, 'waiters-2').get('waiters', {})
-    out['waiters'] = {xform_name(n): [c['delay'], c['maxAttempts']] for n, c in waiters.items()}
+    # WHY the acceptors too: a waiter's answer (keep polling, done, failed) is decided by them
+    out['waiters'] = {xform_name(n): [n, xform_name(c['operation']), c['delay'], c['maxAttempts'],
+                                      [[a['matcher'], a['expected'], a['state'], a.get('argument')]
+                                       for a in c['acceptors']]]
+                      for n, c in waiters.items() if c['operation'] in run}
     return json.dumps(out, separators=(',', ':'))
 
 

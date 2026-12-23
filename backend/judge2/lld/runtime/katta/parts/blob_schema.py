@@ -26,10 +26,11 @@ class Bucket:
     continuation token; a bisect into a sorted list makes a page O(log n + page) instead of a sort or a scan per call.
     """
 
-    __slots__ = ("name", "rules", "objects", "keys", "bytes")
+    __slots__ = ("name", "rules", "objects", "keys", "bytes", "versioned", "object_lock")
 
     # Why the byte count is kept: the meter and the result screen read how much a bucket holds without a walk.
-    def __init__(self, name, rules):
+    def __init__(self, name, rules, versioned=False, object_lock=False):
+        self.versioned, self.object_lock = versioned, object_lock
         self.name = name
         self.rules = rules        # [(prefix, days)] in file order
         self.objects = {}         # key -> StoredObject
@@ -72,8 +73,12 @@ def _rules(value, bname, lines, at):
     return out
 
 
-def parse_buckets(config, lines, part_name):
-    """The buckets of `<name>.yaml`; with none declared, one bucket named after the part (24 section 6.5 default)."""
+def parse_buckets(config, lines, part_name, aws=False):
+    """The buckets of `<name>.yaml`; with none declared, one bucket named after the part (24 section 6.5 default).
+
+    `aws`: the design's code uses `katta.aws` and this is not another cloud's part, so versions and object lock, which
+    only that library shows, can be turned on."""
+    fields = _BUCKET_FIELDS | {"object_lock"} if aws else _BUCKET_FIELDS
     if config is None:
         # Why the part's name: the table's default is "one bucket", and the canvas name is the only name there is.
         return {part_name: Bucket(part_name, [])}
@@ -96,14 +101,22 @@ def parse_buckets(config, lines, part_name):
         b = b if b is not None else {}
         if not isinstance(b, dict):
             raise PartConfigError(f"bucket {bname!r} must be a mapping (versioning, lifecycle)", config_line(lines, *at))
-        unknown = sorted(set(b) - _BUCKET_FIELDS)
+        unknown = sorted(set(b) - fields)
         if unknown:
-            raise PartConfigError(f"bucket {bname!r}: unknown field {unknown[0]!r}; known: {', '.join(sorted(_BUCKET_FIELDS))}",
+            raise PartConfigError(f"bucket {bname!r}: unknown field {unknown[0]!r}; known: {', '.join(sorted(fields))}",
                                   config_line(lines, *at, unknown[0]))
         versioning = b.get("versioning", False)
         if type(versioning) is not bool:
             raise PartConfigError(f"bucket {bname!r}: versioning must be true or false", config_line(lines, *at, "versioning"))
-        if versioning:
+        lock = b.get("object_lock", False)
+        if type(lock) is not bool:
+            raise PartConfigError(f"bucket {bname!r}: object_lock must be true or false",
+                                  config_line(lines, *at, "object_lock"))
+        # Why lock turns versioning on: S3 allows Object Lock only on a versioned bucket
+        if versioning or lock:
+            if aws:
+                out[bname] = Bucket(bname, _rules(b.get("lifecycle"), bname, lines, at + ("lifecycle",)), True, lock)
+                continue
             # Why refused (not ignored): 24 section 6.2 leaves versioning out of the first build; silently keeping one
             # version would teach the reader that an overwrite can be undone when here it cannot.
             raise PartConfigError(f"bucket {bname!r}: versioning is not available yet in the simulated object storage; "

@@ -64,6 +64,18 @@ const RUNTIME_FILES = [
   'katta/parts/scheduler.py',
   // Cloud libraries (plan section 13): loaded only by a design that imports one
   'katta/cloud/__init__.py',
+  // AWS: loaded only when a design imports katta.aws
+  'katta/cloud/aws_wiring.py',
+  'katta/cloud/aws/__init__.py',
+  'katta/cloud/aws/shapes.py',
+  'katta/cloud/aws/engine.py',
+  'katta/cloud/aws/errors.py',
+  'katta/cloud/aws/config.py',
+  'katta/cloud/aws/types.py',
+  'katta/cloud/aws/s3.py',
+  'katta/cloud/aws/s3_transfer.py',
+  'katta/cloud/aws/s3_resource.py',
+  'katta/parts/blob_s3.py',
   'katta/cloud/common.py',
   'katta/cloud/gcp_wiring.py',
   'katta/cloud/gcp/__init__.py',

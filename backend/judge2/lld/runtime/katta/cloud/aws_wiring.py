@@ -1,0 +1,79 @@
+"""Which calls of `katta.aws` name a part, for the arrow check and the wrong-cloud build error (wiring.py).
+
+Why its own file and not in cloud/aws/: the check before a run reads it and must load no library code.
+
+Why keywords first: boto3 names the resource on the call (`Bucket="x"`), whatever the client is called, so one table of
+keywords covers every operation; the positional forms are the resources and the managed transfers.
+
+A service is added by naming its keyword (and what the value is called) in _KEYWORDS, its resource factories and
+positional calls in _METHODS, and who holds the name in OWNERS.
+"""
+
+import ast
+
+# keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
+_KEYWORDS = {"Bucket": "blob"}
+# method -> (client, position of the name, its keyword, fewest positional arguments for that position to mean it). Why
+# the last: `client.upload_fileobj(f, "bucket", "key")` has the bucket second, `bucket.upload_fileobj(f, "key")` has not
+_METHODS = {"Bucket": ("blob", 0, "name", 1), "Object": ("blob", 0, "bucket_name", 2),
+            "ObjectSummary": ("blob", 0, "bucket_name", 2), "upload_file": ("blob", 1, "Bucket", 3),
+            "upload_fileobj": ("blob", 1, "Bucket", 3), "download_file": ("blob", 0, "Bucket", 3),
+            "download_fileobj": ("blob", 0, "Bucket", 3), "copy": ("blob", 1, "Bucket", 3),
+            "generate_presigned_post": ("blob", 0, "Bucket", 2)}
+
+
+def _text(node, consts):
+    """A name written out, or a module constant; None for one only known while running."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    return consts.get(node.id) if isinstance(node, ast.Name) else None
+
+
+def calls(node, names, consts):
+    """[(client, the name as text or None, the call as written)] of one call. `names`: local name -> what it imports
+    from katta.aws."""
+    func = node.func
+    how = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
+    if how is None:
+        return []
+    out, keywords = [], {k.arg: k.value for k in node.keywords}
+    for keyword, client in _KEYWORDS.items():
+        if keyword in keywords:
+            out.append((client, _text(keywords[keyword], consts), how))
+    # Why: presigned URLs name theirs inside Params
+    for where in (keywords.get("Params"), keywords.get("CopySource"),
+                  node.args[0] if how == "copy" and len(node.args) >= 3 else None):
+        if isinstance(where, ast.Dict):
+            for key, value in zip(where.keys, where.values):
+                if isinstance(key, ast.Constant) and key.value in _KEYWORDS:
+                    out.append((_KEYWORDS[key.value], _text(value, consts), how))
+        elif where is not None and where is keywords.get("CopySource"):
+            text = _text(where, consts)
+            if text is not None:
+                out.append(("blob", text.lstrip("/").partition("/")[0], how))
+    found = _METHODS.get(how)
+    # Why never on the reader's own objects: `self.copy(...)` or `self.Object(...)` is theirs
+    own = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls")
+    if found is None or own or "boto3" not in names.values():
+        return out
+    client, at, keyword, fewest = found
+    if keyword in _KEYWORDS:
+        arg = None   # already read above
+    else:
+        arg = keywords.get(keyword)
+    if arg is None and len(node.args) >= fewest:
+        arg = node.args[at]
+    if arg is not None:
+        out.append((client, _text(arg, consts), how))
+    return out
+
+
+# ---- who holds a name -------------------------------------------------------------------------------------------------
+def _of(kind, attr):
+    return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
+
+
+NOUNS = {"blob": "bucket"}
+OWNERS = {"blob": _of("object-storage", "buckets")}
+# Why empty: the generic client of each has the client's own key (`blob`)
+GENERIC = {}
