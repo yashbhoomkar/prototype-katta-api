@@ -7,7 +7,7 @@ const YAML = require('yaml')
 const { prepareProblem, judgeDesign } = require('../judge2/hld')
 const { computePaths } = require('../judge2/hld/route')
 const { computeCosts, costsFor } = require('../judge2/hld/costs')
-const { runSteady, breakingPoint } = require('../judge2/hld/engine')
+const { runSteady, runTimeline, breakingPoint } = require('../judge2/hld/engine')
 const { GENERIC_RULES, REQUIREMENT_RULES } = require('../judge2/hld/shape')
 const { tinyProblem, tinyHld, tinySpec, memoryStore, inputOf, client, server, part, arrows, design, BOTH } = require('./judge2-hld-kit')
 
@@ -197,4 +197,77 @@ test('the generic hot key never writes more than half a partition, and says so w
   const weak = hot(24)
   assert.strictEqual(weak.status, 'fail')
   assert.match(JSON.stringify(weak), /at most 500 a second/)
+})
+
+// Why: an internal service that a request calls only writes to the queue, so counting it as the reader would let work pile up
+test('a server that a serving part calls writes to a queue, it does not read it', () => {
+  const inner = server('i', 2, [])
+  const called = behindServer([inner, part('q', 'queue')], [['s', 'i'], ['i', 'q']])
+  assert.deepStrictEqual(codes(check('H-G04', called)), ['queue_unread'])
+  // honest: a server that no request reaches, drawn pointing at the queue, takes messages off it
+  assert.deepStrictEqual(check('H-G04', behindServer([inner, part('q', 'queue')], [['s', 'q'], ['i', 'q']])), [])
+})
+
+// Why: a part that holds other work is no second copy of this work
+test('only holders of the same work count as copies of accepted work', () => {
+  const spec = laterSpec()
+  const lost = (parts, wires) => codes(check('durable_async', behindServer([db(), push(), ...parts], wires), { spec, ...post }))
+  const worker = part('w', 'worker', { copies: 4 })
+  const done = [['q', 'w'], ['w', 'db'], ['w', 'ext']]
+  // weak: the queued work is in one zone; a regional database that another worker looks at holds none of it
+  const oneZone = part('q', 'queue', undefined, 'zone-a')
+  assert.deepStrictEqual(lost([oneZone, worker, part('d2', 'sql-database', { replicas: 1 }), part('w2', 'worker')], [['s', 'q'], ...done, ['s', 'd2'], ['w2', 'd2']]), ['single_zone'])
+  // weak: nor does a regional queue read by another worker
+  assert.deepStrictEqual(lost([oneZone, worker, part('q2', 'queue'), part('w2', 'worker')], [['s', 'q'], ...done, ['s', 'q2'], ['q2', 'w2']]), ['single_zone'])
+  // honest: queues in two zones that one worker reads
+  assert.deepStrictEqual(lost([oneZone, worker, part('q2', 'queue', undefined, 'zone-b')], [['s', 'q'], ...done, ['s', 'q2'], ['q2', 'w']]), [])
+})
+
+// Why: a winner that is forgotten can be won again, and a topic may drop the message before anything keeps it
+test('a cache decides only when what it decided is kept somewhere the message cannot be lost on the way to', () => {
+  const behind = (kind) => behindServer([db(), part('c', 'cache'), part('q', kind), part('w', 'worker')], [['s', 'c'], ['s', 'q'], ['q', 'w'], ['w', 'db']])
+  assert.deepStrictEqual(codes(check('atomic_write', behind('pubsub'), post)), ['no_atomic_store'])
+  assert.deepStrictEqual(check('atomic_write', behind('queue'), post), [])
+})
+
+// Why: workers that compete for a queue can handle two requests for one key at once
+test('a plain queue decides only through a store behind it that can decide', () => {
+  const via = (store) => behindServer([store, part('q', 'queue'), part('w', 'worker', { copies: 4 })], [['s', 'q'], ['q', 'w'], ['w', store.id]])
+  assert.deepStrictEqual(codes(check('atomic_write', via(part('log', 'event-stream')), post)), ['no_atomic_store'])
+  assert.deepStrictEqual(check('atomic_write', via(db()), post), [])
+})
+
+// Why: a word search looks in every shard, so shards add no searches a second; only copies do
+test('splitting a database into shards adds no word searches a second', () => {
+  const searching = (rps) => tinySpec((p, h) => {
+    p.traffic.peak_rps = rps
+    h.costs[GET] = [{ role: 'server', op: 'handle', count: 1 }, { role: 'search', op: 'query', or: ['db'], count: 1 }]
+  })
+  const d = behindServer([db({ replicas: 2, shards: 3 })], [['s', 'db']])
+  const ofDb = (report) => report.parts.find((p) => p.id === 'db').groups.find((g) => g.limit === 'search_queries_per_second')
+  // weak: 900 searches a second on shards that each carry 300 are three times too many
+  const steady = ofDb(runSteady(inputOf(searching(1000), d), { multiplier: 1 }))
+  assert.deepStrictEqual([steady.demand, steady.capacity, steady.dropped], [900, 300, 600])
+  const timed = runTimeline(inputOf(searching(1000), d), {}, { durationS: 3 })
+  assert.deepStrictEqual([ofDb(timed).capacity.at(-1), ofDb(timed).busy.at(-1) > 1], [300, true])
+  assert.ok(timed.endpoints.find((e) => e.key === GET).errorRate.at(-1) > 0.5)
+  // honest: 180 searches a second fit on every shard
+  const calm = runTimeline(inputOf(searching(200), d), {}, { durationS: 3 })
+  assert.deepStrictEqual([ofDb(calm).busy.at(-1), calm.endpoints.find((e) => e.key === GET).errorRate.at(-1)], [0.6, 0])
+})
+
+// Why: a server that waits for the reader still leaves the rest of the work for later, and that work has to load its parts
+test('work left for after the answer still loads its parts when the server waits for the reader', () => {
+  const spec = tinySpec((p, h) => {
+    h.costs[GET] = [{ role: 'server', op: 'handle', count: 1 }]
+    h.costs[POST] = [{ role: 'server', op: 'handle', count: 1 }, { role: 'db', op: 'write', count: 1 }, { role: 'worker', op: 'handle', count: 1, later: true }, { role: 'stream', op: 'write', count: 50, later: true }]
+  })
+  const d = behindServer([db(), part('log', 'event-stream'), part('q', 'queue'), part('w', 'worker', { copies: 4 })], [['s', 'q'], ['q', 'w'], ['w', 'db'], ['w', 'log']])
+  const r = runTimeline(inputOf(spec, d), {}, { durationS: 5 })
+  const log = r.parts.find((p) => p.id === 'log').groups.find((g) => g.limit === 'write_records_per_second')
+  // weak: 100 writes a second each leave 50 more for later, five times what one stream shard takes, so work piles up
+  assert.deepStrictEqual([log.demand.at(-1), log.busy.at(-1)], [1000, 1])
+  assert.ok(r.parts.find((p) => p.id === 'w').queue.at(-1) > 100)
+  // honest: the request itself waits for the row only, and stays inside its time
+  assert.ok(runSteady(inputOf(spec, d), { multiplier: 1 }).endpoints.find((e) => e.key === POST).p99Ms < 200)
 })

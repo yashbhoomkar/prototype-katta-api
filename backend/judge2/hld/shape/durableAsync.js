@@ -4,19 +4,35 @@
 // something picks it up again. Or nothing is left to do, because the server did it all before it answered. A queue or stream that
 // hands a message out again does the first two; so does a record in a store that a worker looks at. A part that only forwards
 // (a topic with no redelivery) or only remembers (a cache) does not.
-const { servingSplit, endpointsFor, hasReader, survivesZoneLoss, arrowsFrom, REDELIVERING_KINDS } = require('./graph')
+const { servingSplit, endpointsFor, readersOf, survivesZoneLoss, arrowsFrom, REDELIVERING_KINDS } = require('./graph')
 const { placeWork } = require('./placement')
 const { costRowsFor } = require('../load/problemSpec')
+
+// Why grouped: two holders are copies of each other only when they hold the same work, which the drawing shows as a shared
+// reader. A queue or store kept for other work, in another zone or regional, keeps nothing of this one.
+function byWork(holders) {
+  let groups = []
+  for (const { part, readers } of holders) {
+    const shares = (g) => readers.some((r) => g.readers.has(r))
+    const same = groups.filter(shares)
+    groups = [...groups.filter((g) => !shares(g)), { parts: [...same.flatMap((g) => g.parts), part], readers: new Set([...same.flatMap((g) => [...g.readers]), ...readers]) }]
+  }
+  return groups.map((g) => g.parts)
+}
 
 // Why a function: what is wrong with one serving part's handling of accepted work, or null when nothing is
 function lost(design, spec, derived, ep, served) {
   const { part, direct, split } = served
   const later = costRowsFor(spec, ep.key).some((r) => r.later)
-  const picked = new Set(split?.picked ?? [])
   const queues = direct.filter((c) => REDELIVERING_KINDS.has(c.capKind))
-  const holders = [...queues.filter((q) => hasReader(design, q)), ...direct.filter((c) => picked.has(c.id))]
+  // Why picked stores only without a queue: when a queue drives the work, a store that some other worker looks at holds none of it
+  const picked = new Set(split?.queued ? [] : split?.picked)
+  const lookers = (store) => design.arrows.flatMap((a) => (a.from === store ? [a.to] : a.to === store ? [a.from] : [])).filter((id) => split.pickers.includes(id))
+  const holders = split?.queued
+    ? queues.map((q) => ({ part: q, readers: readersOf(design, q) })).filter((h) => h.readers.length > 0)
+    : direct.filter((c) => picked.has(c.id)).map((c) => ({ part: c, readers: lookers(c.id) }))
   if (holders.length > 0) {
-    return survivesZoneLoss(holders) ? null : ['single_zone', `what ${part.name} accepts waits in one zone only, so losing that zone loses it.`]
+    return byWork(holders).every(survivesZoneLoss) ? null : ['single_zone', `what ${part.name} accepts waits in one zone only, so losing that zone loses it.`]
   }
   // nothing holds it: fine only if the server can do all of it before it answers (placement.js says so)
   if (later) {

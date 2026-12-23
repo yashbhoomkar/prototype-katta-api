@@ -157,7 +157,7 @@ function analyseLoad(input, scenario) {
         } else total = cap.total
         g = {
           limit: entry.limit, unit: cap.unit, scope: cap.scope, estimate: cap.estimate, perUnit: cap.perUnit, units, total,
-          shareKey: cap.shareKey, grows: cap.grows === true, ops: [], demand: 0, calls: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
+          shareKey: cap.shareKey, grows: cap.grows === true, everyShard: cap.everyShard === true, ops: [], demand: 0, calls: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
         }
         groups.set(entry.limit, g)
       }
@@ -228,10 +228,12 @@ const slicesFor = (demand, perSlice) => Math.max(1, Math.ceil(demand / perSlice 
 
 // Why its own function: a part split into shards is judged shard by shard. Each takes an equal share of the demand (rows are
 // split by key) and can only be served by its own nodes, so the busiest shard sets `busy` and every shard's excess is dropped.
+// A limit that only copies raise (`everyShard`, a word search) is different: each call is sent to every shard, so each takes all
+// of the demand, the part carries what its weakest shard carries, and no one shard is the home of a hot key.
 // Changes `g` and returns where a hot key would land: the weakest shard that is still there (the worst case).
 function shardGroup(g, alive, demand) {
-  const share = demand / alive.length
-  let total = 0
+  const share = g.everyShard ? demand : demand / alive.length
+  let total = g.everyShard ? Infinity : 0
   let dropped = 0
   let worst = 0
   // the queue of the busiest shard still there: a lost shard fails its requests, it does not make them wait in a queue
@@ -241,8 +243,10 @@ function shardGroup(g, alive, demand) {
     const capacity = shardCapacity(g.scope, g.perUnit, nodes)
     const servers = g.scope === 'unit' ? nodes : 1
     const busy = capacity > 0 ? share / capacity : share > 0 ? BUSY_CAP : 0
-    total += capacity
-    dropped += Math.max(0, share - capacity)
+    total = g.everyShard ? Math.min(total, capacity) : total + capacity
+    // a call that any shard refuses fails once, so with every shard asked the largest excess is the loss, not the sum
+    const excess = Math.max(0, share - capacity)
+    dropped = g.everyShard ? Math.max(dropped, excess) : dropped + excess
     worst = Math.max(worst, busy)
     if (capacity > 0 && busy >= queue.busy) queue = { busy, servers }
     if (capacity > 0 && (owner === null || capacity < owner.capacity)) owner = { capacity, servers, split: alive.length }
@@ -252,7 +256,7 @@ function shardGroup(g, alive, demand) {
   g.dropFraction = demand > 0 ? dropped / demand : 0
   g.queue = queue
   g.lost = alive.some((nodes) => nodes === 0)
-  return owner
+  return g.everyShard ? null : owner
 }
 
 // Why a function for the endpoint's own drop share in a group: a drop from overload falls on everyone alike, but the hot

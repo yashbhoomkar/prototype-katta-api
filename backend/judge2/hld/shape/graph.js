@@ -37,20 +37,42 @@ function endpointsFor(spec, params) {
   return params?.endpoint ? spec.endpoints.filter((e) => e.key === params.endpoint) : spec.endpoints
 }
 
-// Why its own test: an arrow from a code part INTO a queue usually means "writes to it". It means "reads from it" for a worker
-// (never a producer in this model) and for a server that serves no endpoint, which has no request to write a message for.
-const polls = (part) => part.role === 'worker' || (part.role === 'server' && part.serves.length === 0)
+// Why its own answer: an arrow from a code part INTO a queue usually means "writes to it". It means "reads from it" for a worker
+// (never a producer in this model) and for a server that serves no endpoint and that no request reaches. A server with no
+// Serves list that a serving part calls is an internal service working on a request, so what it points at, it writes to.
+// Why cached per drawing: every rule asks this, and the walk over the arrows is the same each time.
+const pollersCache = new WeakMap()
+function pollersOf(design) {
+  let pollers = pollersCache.get(design)
+  if (pollers) return pollers
+  const out = arrowsFrom(design)
+  const called = new Set(design.parts.filter((p) => p.serves?.length > 0).map((p) => p.id))
+  // a Set grows while it is walked, so this reaches everything forward of the serving parts, each part once
+  for (const id of called) for (const next of out.get(id)) called.add(next)
+  pollers = new Set(design.parts.filter((p) => p.role === 'worker' || (p.role === 'server' && !called.has(p.id))).map((p) => p.id))
+  pollersCache.set(design, pollers)
+  return pollers
+}
 
 // Why both directions: the canvas does not say which way the reader drew a queue's arrow. A part that runs code and that the
-// queue points to reads it; so does a part that only reads and points at the queue (`polls`).
+// queue points to reads it; so does a part that only reads and points at the queue (`pollersOf`).
 // A function pointing at a queue is NOT counted, because functions also write to queues.
-function hasReader(design, queue) {
+// Why the ids and not only yes or no: queues read by the same part hold the same work (durableAsync.js)
+function readersOf(design, queue) {
   const byId = new Map(design.parts.map((p) => [p.id, p]))
-  return design.arrows.some((a) => {
-    if (a.from === queue.id) return CODE_ROLES.has(byId.get(a.to).role)
-    if (a.to === queue.id) return polls(byId.get(a.from))
-    return false
+  const pollers = pollersOf(design)
+  return design.arrows.flatMap((a) => {
+    if (a.from === queue.id) return CODE_ROLES.has(byId.get(a.to).role) ? [a.to] : []
+    return a.to === queue.id && pollers.has(a.from) ? [a.from] : []
   })
+}
+const hasReader = (design, queue) => readersOf(design, queue).length > 0
+
+// Why one predicate: every rule that asks whether something behind a queue can be relied on must stop at the same queues, the
+// ones that drop a message before it is handled
+function keepsOf(design) {
+  const kindOf = new Map(design.parts.map((p) => [p.id, p.capKind]))
+  return (id) => REDELIVERING_KINDS.has(kindOf.get(id))
 }
 
 // Why one answer for costs, H-G03 and the unused-part warning: for a problem with later work, what a serving part calls splits in
@@ -87,6 +109,7 @@ function splitAtQueues(design, byId, out, serving, calls, pathParts, { crosses =
   const pollers = new Map()
   // parts that a queue drives: they are never taken to look at a store on their own
   const fed = new Set()
+  const polling = pollersOf(design)
   for (const a of design.arrows) {
     if (delivers(a.from, a.to)) {
       fed.add(a.to)
@@ -94,7 +117,7 @@ function splitAtQueues(design, byId, out, serving, calls, pathParts, { crosses =
         read.add(a.from)
         queueReaders.add(a.to)
       }
-    } else if (QUEUE_ROLES.has(roleOf(a.to)) && polls(byId.get(a.from))) {
+    } else if (QUEUE_ROLES.has(roleOf(a.to)) && polling.has(a.from)) {
       fed.add(a.from)
       if (!pollers.has(a.to)) pollers.set(a.to, [])
       pollers.get(a.to).push(a.from)
@@ -159,4 +182,4 @@ function servingSplit(design, spec, paths, endpointKey, crosses) {
 // writes the row after the queue, so the request only has it if the server waits for the worker's answer (placement.js)
 const splitsAtQueue = (spec, design) => hasLaterWork(spec) || design.parts.some((p) => QUEUE_ROLES.has(p.role))
 
-module.exports = { survivesZoneLoss, splitsAtQueue, servingWithCalls, servingSplit, endpointsFor, hasReader, splitAtQueues, arrowsFrom, QUEUE_ROLES, READER_ROLES, CODE_ROLES, STORE_ROLES, REDELIVERING_KINDS }
+module.exports = { survivesZoneLoss, splitsAtQueue, servingWithCalls, servingSplit, endpointsFor, hasReader, readersOf, keepsOf, splitAtQueues, arrowsFrom, QUEUE_ROLES, READER_ROLES, CODE_ROLES, STORE_ROLES, REDELIVERING_KINDS }

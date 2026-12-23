@@ -123,6 +123,9 @@ function placeWork(spec, endpointKey, idx, serving, calls, pathParts) {
     const extra = (op, ids) => extras.push({ op, count: ONCE, bytes: null, note: null, ids, later: false, reads: false })
     if (!handedOn) extra('write', kept.read)
     if (taken.length === 0) extra('handle', kept.readers)
+    // Why a reading row stays: work still done after the answer is loaded only as a reader takes messages (engine/timeline.js),
+    // so without one it would land nowhere. It counts the reader once more, on the cautious side
+    if ([...placed.values()].some((p) => p.later)) extras.push({ op: 'handle', count: ONCE, bytes: null, note: null, ids: split.readers, later: true, reads: true })
   }
 
   const after = reading ? [...split.behind, ...split.read, ...split.readers] : []

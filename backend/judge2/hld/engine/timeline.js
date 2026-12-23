@@ -179,7 +179,7 @@ function runTimeline(input, scenario, options) {
     for (const g of groups.values()) {
       const gs = {
         index: G.length, ps, limit: g.limit, unit: g.unit, unitScoped: g.scope === 'unit', units: g.units, total: g.total, shareKey: g.shareKey, grows: g.grows,
-        scope: g.scope, perUnit: g.perUnit,
+        scope: g.scope, perUnit: g.perUnit, everyShard: g.everyShard,
         // one queue per shard; `q` stays their sum
         shardQ: ps.shard === null ? null : new Array(ps.shard.length).fill(0),
         q: 0, demand: [], capacity: [], busy: [], queue: [], dropped: [],
@@ -513,7 +513,8 @@ function runTimeline(input, scenario, options) {
   // Why a function: capacity is asked for twice in a step when there is later work (what a reader can take, then the queues)
   const capacityNow = (g) => {
     const ps = g.ps
-    if (ps.shard) return ps.shard.reduce((sum, s) => sum + shardNow(g, s), 0)
+    // Why the least for `everyShard`: every call goes to every shard, so the slowest one sets the pace
+    if (ps.shard) return g.everyShard ? Math.min(...ps.shard.map((s) => shardNow(g, s))) : ps.shard.reduce((sum, s) => sum + shardNow(g, s), 0)
     const aliveN = ps.U - ps.dead
     const aliveFrac = ps.U > 0 ? aliveN / ps.U : 0
     // Why as good as unlimited: a store that grows never holds work back; the report shows the slices its load needs
@@ -525,7 +526,8 @@ function runTimeline(input, scenario, options) {
   // Why a queue per shard: a shard that is slow, failing over or gone cannot pass its calls to another, so what it cannot take
   // waits or is lost there while the other shards carry on
   const stepShards = (g, demand) => {
-    const share = demand / g.ps.shard.length
+    // the same rule as steady.js shardGroup: a limit only copies raise is asked of every shard in full
+    const share = g.everyShard ? demand : demand / g.ps.shard.length
     const out = { cap: 0, served: 0, qn: 0, ok: 0, shards: [] }
     let lost = 0
     let arrived = 0
@@ -547,11 +549,16 @@ function runTimeline(input, scenario, options) {
       out.qn += qn
       out.ok += arrivals * (1 - drop)
       // `free`: what this shard alone has left for work passed on by readers
-      out.shards.push({ cap, qn, free: Math.max(0, cap * dt * (1 - g.ps.cutShare) - served), live: share * shardReach(g, s), servers: g.unitScoped ? Math.max(1, g.ps.perShard - s.dead) : 1 })
+      out.shards.push({ cap, qn, served, ok: arrivals * (1 - drop), drop, free: Math.max(0, cap * dt * (1 - g.ps.cutShare) - served), live: share * shardReach(g, s), servers: g.unitScoped ? Math.max(1, g.ps.perShard - s.dead) : 1 })
       lost += gone
       arrived += arrivals
     })
     out.dropFrac = arrived > 0 ? Math.min(1, lost / arrived) : lost > 0 ? 1 : 0
+    // Why not the sums: the shards were each asked the same calls, so a call succeeds, waits and fails once, with the worst shard
+    if (g.everyShard) {
+      const of = (key) => out.shards.map((s) => s[key])
+      Object.assign(out, { cap: Math.min(...of('cap')), served: Math.min(...of('served')), qn: Math.max(...of('qn')), ok: Math.min(...of('ok')), dropFrac: Math.max(...of('drop')) })
+    }
     return out
   }
 

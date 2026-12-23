@@ -6,7 +6,7 @@
 // messages and is then the record itself. A stream in front of a database is only the way there: it holds messages for a few days,
 // not for good. What keeps the write survives the loss of a zone when it is regional (zone null: the provider keeps copies in every zone, 21 section 13 row 24)
 // or when the drawing holds copies of it in at least two zones.
-const { servingSplit, endpointsFor, survivesZoneLoss, STORE_ROLES, REDELIVERING_KINDS } = require('./graph')
+const { servingSplit, endpointsFor, survivesZoneLoss, STORE_ROLES, keepsOf } = require('./graph')
 
 // Why a function: what counts as the place that keeps a write, in one place
 function keepers(parts) {
@@ -25,8 +25,7 @@ module.exports = {
   check(design, spec, derived, params) {
     const findings = []
     // Why: a store behind a reader only counts if the message cannot be lost before the reader has stored it
-    const kindOf = new Map(design.parts.map((p) => [p.id, p.capKind]))
-    const keeps = (id) => REDELIVERING_KINDS.has(kindOf.get(id))
+    const keeps = keepsOf(design)
     for (const ep of endpointsFor(spec, params)) {
       // Why each serving part: a write one server keeps safely and another does not is still lost half the time
       for (const { part, all } of servingSplit(design, spec, derived.paths, ep.key, keeps)) {

@@ -188,7 +188,9 @@ function capacityOf(capacity, kindId, limitName, sizes) {
   const base = { kind: kindId, limit: l.name, unit: l.unit, scope: l.scope, estimate: l.estimate, perUnit: l.value, ...(l.grows && { grows: true }) }
   if (l.scope === 'unit') {
     const units = unitsFor(capacity, kindId, sizes, l.scalesWith)
-    return { ...base, units, total: l.value * units, shareKey: null }
+    // Why `everyShard`: a limit that only copies raise is spent on every shard by every call (a search looks in all of them),
+    // so both engines must not divide its demand by the shards
+    return { ...base, units, total: l.value * units, shareKey: null, ...(l.scalesWith === 'replicas' && { everyShard: true }) }
   }
   if (l.scope === 'shard') return { ...base, units: null, total: l.value * shardsOf(capacity, kindId, sizes), shareKey: null }
   if (l.scope === 'part' || l.scope === 'pop') return { ...base, units: null, total: l.value, shareKey: null }
