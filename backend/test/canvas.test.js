@@ -433,9 +433,9 @@ test('settings must have the right kind', () => {
 // Intent: a value outside the block's range is clamped to it (ends included), so a range narrowed later never locks out an old canvas; ints stay whole
 test('settings out of range are clamped, ends included', () => {
   const props = (component, p) => check(withProps(component, p)).doc.nodes[1].props
-  assert.deepStrictEqual(props('sql-database', { replicas: 16 }), { replicas: 15 })
+  assert.deepStrictEqual(props('sql-database', { replicas: 21 }), { replicas: 20 })
   assert.strictEqual(check(withProps('sql-database', { replicas: -1 })).doc.nodes[1].props, undefined)
-  assert.deepStrictEqual(props('sql-database', { replicas: 15 }), { replicas: 15 })
+  assert.deepStrictEqual(props('sql-database', { replicas: 20 }), { replicas: 20 })
   // 800 with a maximum of 500 is stored as 500
   assert.deepStrictEqual(props('client', { rps: 5000000 }), { rps: 1000000 })
   assert.deepStrictEqual(props('client', { rps: 0 }), { rps: 1 })
