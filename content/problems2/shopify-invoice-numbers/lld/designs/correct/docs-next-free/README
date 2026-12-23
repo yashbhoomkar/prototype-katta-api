@@ -1,0 +1,1 @@
+Correct: no counter; an invoice is inserted with the highest number plus one, and a unique index refuses a number that is taken.

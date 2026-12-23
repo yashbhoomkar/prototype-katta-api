@@ -1,0 +1,27 @@
+design: sql-index-seek
+title: One SQL table, and each page starts right after the last order shown
+summary: >-
+  Keep every order as one row, with an index on the customer and the time. A page is a short walk of that index
+  that begins after the last order of the page before.
+how:
+  - >-
+    A new order is inserted in `order_server.py`; if the customer already has this order id, nothing changes.
+  - >-
+    A page is one query of the index in `order_db.sql`, newest first, with one row more than a page to learn whether
+    an older order exists.
+  - >-
+    `next` holds the time and the order id of the last row shown, and the following query asks for rows older than
+    that pair.
+why:
+  - >-
+    The query reads only the rows of its page, so page 100 costs as little as page 1.
+  - >-
+    Starting after a given order, not after a given count, means a new order at the top moves nothing: no page
+    repeats or skips one.
+  - >-
+    The order id in the pair keeps two orders of the same second apart.
+tradeoffs:
+  - >-
+    A reader can only go on to the next page, not jump to a page by its number.
+  - >-
+    Billions of orders do not fit on one machine, so the table has to be split by customer.

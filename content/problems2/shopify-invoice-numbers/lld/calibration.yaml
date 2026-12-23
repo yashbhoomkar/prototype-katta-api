@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: checkout
+      kind: client
+      caller: checkout
+    - id: merchant
+      kind: client
+      caller: merchant
+    - id: lb
+      kind: load-balancer
+    - id: invoice_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - checkout
+      - lb
+    - - merchant
+      - lb
+    - - lb
+      - invoice_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: invoice_server
+        target_groups:
+          invoice_server: {}
+  optional:
+    - file: invoice_db.sql
+      part:
+        id: invoice_db
+        kind: sql-database
+      from:
+        - invoice_server
+        - invoice_worker
+    - file: invoice_table.yaml
+      part:
+        id: invoice_table
+        kind: key-value-store
+      from:
+        - invoice_server
+        - invoice_worker
+    - file: invoice_docs.yaml
+      part:
+        id: invoice_docs
+        kind: document-database
+      from:
+        - invoice_server
+        - invoice_worker
+    - file: invoice_rows.yaml
+      part:
+        id: invoice_rows
+        kind: wide-column-database
+      from:
+        - invoice_server
+        - invoice_worker
+    - file: invoice_cache.yaml
+      part:
+        id: invoice_cache
+        kind: cache
+      from:
+        - invoice_server
+        - invoice_worker
+    - file: invoice_jobs.yaml
+      part:
+        id: invoice_jobs
+        kind: queue
+      from:
+        - invoice_server
+        - invoice_worker
+    - file: invoice_worker.py
+      part:
+        id: invoice_worker
+        kind: worker
+        settings:
+          source: invoice_jobs
+      from:
+        - invoice_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/gap-after-refusal: { verdict: "Wrong Answer", fails: [L-S-sin-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/key-after-number: { verdict: "Wrong Answer", fails: [L-S-sin-02, L-S-sin-06, L-G04, L-G06, L-G10, L-G11, L-G12] }
+  wrong/no-amount-check: { verdict: "Wrong Response", fails: [L-G02, L-S-sin-03, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/number-per-request: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-sin-02, L-S-sin-04, L-S-sin-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/one-counter: { verdict: "Wrong Answer", fails: [L-S-sin-01, L-G04, L-G06, L-G10, L-G11, L-G12] }
+  wrong/random-number: { verdict: "Wrong Answer", fails: [L-S-sin-01, L-S-sin-02, L-S-sin-03, L-S-sin-05, L-S-sin-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-sin-05, L-S-sin-06, L-G10] }
+  wrong/repeat-overwrites: { verdict: "Wrong Response", fails: [L-G02, L-S-sin-04, L-G04, L-G06, L-G08, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-sin-04, L-G04, L-G06, L-G08, L-G11, L-G12] }

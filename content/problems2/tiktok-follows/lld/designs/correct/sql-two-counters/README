@@ -1,0 +1,1 @@
+Correct: one transaction locks the person's row, writes the follow and moves the person's and the creator's number.

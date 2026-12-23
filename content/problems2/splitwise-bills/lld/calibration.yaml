@@ -1,0 +1,89 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: member
+      kind: client
+      caller: member
+    - id: lb
+      kind: load-balancer
+    - id: bills_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - member
+      - lb
+    - - lb
+      - bills_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: bills_server
+        target_groups:
+          bills_server: {}
+  optional:
+    - file: bills_db.sql
+      part:
+        id: bills_db
+        kind: sql-database
+      from:
+        - bills_server
+        - bills_worker
+    - file: bills_table.yaml
+      part:
+        id: bills_table
+        kind: key-value-store
+      from:
+        - bills_server
+        - bills_worker
+    - file: bills_docs.yaml
+      part:
+        id: bills_docs
+        kind: document-database
+      from:
+        - bills_server
+        - bills_worker
+    - file: bills_rows.yaml
+      part:
+        id: bills_rows
+        kind: wide-column-database
+      from:
+        - bills_server
+        - bills_worker
+    - file: bills_cache.yaml
+      part:
+        id: bills_cache
+        kind: cache
+      from:
+        - bills_server
+        - bills_worker
+    - file: bills_jobs.yaml
+      part:
+        id: bills_jobs
+        kind: queue
+      from:
+        - bills_server
+        - bills_worker
+    - file: bills_worker.py
+      part:
+        id: bills_worker
+        kind: worker
+        settings:
+          source: bills_jobs
+      from:
+        - bills_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/balance-read-then-write: { verdict: "Wrong Answer", fails: [L-S-swb-07, L-G10] }
+  wrong/bill-twice: { verdict: "Wrong Answer", fails: [L-S-swb-04, L-S-swb-08, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/check-then-add: { verdict: "Wrong Answer", fails: [L-S-swb-08, L-G10] }
+  wrong/key-for-all-groups: { verdict: "Wrong Answer", fails: [L-S-swb-10, L-G04, L-G06, L-G08, L-G12, L-G14] }
+  wrong/last-takes-rest: { verdict: "Wrong Answer", fails: [L-S-swb-02, L-G04, L-G06, L-G12] }
+  wrong/limit-off-by-one: { verdict: "Wrong Answer", fails: [L-S-swb-09] }
+  wrong/newest-bill-only: { verdict: "Wrong Answer", fails: [L-S-swb-03, L-S-swb-07, L-G04, L-G06, L-G12] }
+  wrong/no-people-check: { verdict: "Wrong Response", fails: [L-G02, L-S-swb-05, L-S-swb-09, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/payer-not-counted: { verdict: "Wrong Answer", fails: [L-S-swb-01, L-S-swb-02, L-S-swb-03, L-S-swb-04, L-S-swb-10, L-S-swb-07, L-S-swb-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-swb-06, L-G04, L-G06, L-G08, L-G11, L-G12] }

@@ -1,0 +1,2 @@
+Wrong: Reads the balance first and writes later.
+Otherwise as correct/sql-lots-lock.

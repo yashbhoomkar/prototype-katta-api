@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-sin-05
+  title: Three orders at the same moment
+  why: The next number must be 4.
+  kind: race
+  catches: [ wrong/random-number, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 5 } }, { send: POST /shops/s-1/invoices, body: { order_id: o-2, cents: 5 } } ] }
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-4, cents: 5 }, expect: { status: 201, body: { number: $n } } }
+  check: { name: equals, params: { values: [ $n, 3 ] } }
+
+- id: L-S-sin-06
+  title: One order sent twice at the same moment
+  why: The next order gets 2.
+  kind: race
+  catches: [ wrong/key-after-number, wrong/number-per-request, wrong/random-number, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 5 } }, { send: POST /shops/s-1/invoices, body: { order_id: o-1, cents: 5 } } ] }
+    - { send: POST /shops/s-1/invoices, body: { order_id: o-2, cents: 5 }, expect: { status: 201, body: { number: $n } } }
+  check: { name: equals, params: { values: [ $n, 2 ] } }

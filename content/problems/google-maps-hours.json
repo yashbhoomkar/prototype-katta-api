@@ -1,0 +1,89 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/google-maps-hours/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "google-maps-hours",
+  "number": 56,
+  "title": "Design Google Maps opening hours",
+  "difficulty": "easy",
+  "topics": [
+    "databases",
+    "caching"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Google Maps** shows \"Open now\" for every place. It must also be right on a holiday and after midnight."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. Owners save the opening hours of a week and the dates on which they stay closed. Visitors ask whether a place is open at a date and a time."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Days of the week are 0 (Monday) to 6, and times are minutes of the day.",
+            "A place is open from the minute from up to, not including, the minute to.",
+            "A time with to below from is a night. It starts on its day and ends at to on the next date, so 18.00 to 02.00 is from 1080 and to 120.",
+            "A closed date removes the times that start on that date, with their nights. A night that started the date before still runs to its end. Other weeks are not touched.",
+            "A place without hours, also one that was never saved, is closed.",
+            "Times of one date that touch or overlap count as one opening, together with the night from the date before.",
+            "When the place is open, changes_at is the minute the opening ends. If it ends at or after midnight, it is that minute of the next date (0 for midnight). Times that start on the next date are not joined to it.",
+            "When the place is closed, changes_at is the next minute of the same date at which it opens, and is left out if it does not open again that date.",
+            "A change shows within 60 seconds."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "35,000 requests a second",
+              "note": "Saturday noon. Almost every request asks whether a place is open."
+            },
+            {
+              "label": "Save the hours of a week",
+              "value": "1 % of the requests",
+              "note": "`PUT /places/{place_id}/hours`"
+            },
+            {
+              "label": "Close on one date",
+              "value": "1 % of the requests",
+              "note": "`PUT /places/{place_id}/closed-days`"
+            },
+            {
+              "label": "Is it open",
+              "value": "98 % of the requests",
+              "note": "`GET /places/{place_id}/open`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

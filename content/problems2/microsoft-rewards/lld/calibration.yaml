@@ -1,0 +1,93 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: shop
+      kind: client
+      caller: shop
+    - id: customer
+      kind: client
+      caller: customer
+    - id: lb
+      kind: load-balancer
+    - id: points_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - shop
+      - lb
+    - - customer
+      - lb
+    - - lb
+      - points_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: points_server
+        target_groups:
+          points_server: {}
+  optional:
+    - file: points_db.sql
+      part:
+        id: points_db
+        kind: sql-database
+      from:
+        - points_server
+        - points_worker
+    - file: points_table.yaml
+      part:
+        id: points_table
+        kind: key-value-store
+      from:
+        - points_server
+        - points_worker
+    - file: points_docs.yaml
+      part:
+        id: points_docs
+        kind: document-database
+      from:
+        - points_server
+        - points_worker
+    - file: points_rows.yaml
+      part:
+        id: points_rows
+        kind: wide-column-database
+      from:
+        - points_server
+        - points_worker
+    - file: points_cache.yaml
+      part:
+        id: points_cache
+        kind: cache
+      from:
+        - points_server
+        - points_worker
+    - file: points_jobs.yaml
+      part:
+        id: points_jobs
+        kind: queue
+      from:
+        - points_server
+        - points_worker
+    - file: points_worker.py
+      part:
+        id: points_worker
+        kind: worker
+        settings:
+          source: points_jobs
+      from:
+        - points_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/last-only: { verdict: "Wrong Answer", fails: [L-S-msr-01, L-S-msr-04, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/never-ends: { verdict: "Wrong Response", fails: [L-G02, L-S-msr-03, L-S-msr-05, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/newest-first: { verdict: "Wrong Answer", fails: [L-S-msr-04, L-G04, L-G06, L-G12] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-msr-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/one-balance: { verdict: "Wrong Answer", fails: [L-S-msr-09, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/purchase-twice: { verdict: "Wrong Answer", fails: [L-S-msr-02, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-msr-08, L-G10] }
+  wrong/spend-twice: { verdict: "Wrong Answer", fails: [L-S-msr-06, L-G04, L-G06, L-G12] }
+  wrong/spends-ended: { verdict: "Wrong Response", fails: [L-G02, L-S-msr-05, L-G04, L-G06, L-G08, L-G10, L-G12] }

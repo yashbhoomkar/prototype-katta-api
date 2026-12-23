@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-swb-03
+  title: The evening of a holiday
+  why: Bills come at 6 times the peak.
+  kind: burst
+  load: { endpoint: "POST /groups/{group_id}/bills", multiplier: 6, duration_s: 300 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-swb-04
+  title: A store node is lost
+  why: Friends stand at the counter; errors stop within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-zone-database, wrong/half-the-servers ]

@@ -1,0 +1,2 @@
+Wrong: Skips the first 50 instead of starting after the last one.
+Otherwise as correct/sql-index-seek.

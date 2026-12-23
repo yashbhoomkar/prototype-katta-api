@@ -1,0 +1,65 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ude-01
+  title: A day is the sum of its trips
+  why: Shown within 10 seconds.
+  kind: example
+  catches: [ wrong/newest-trip-of-a-day ]
+  steps:
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 1200, day: 2026-12-07 }, expect: { status: 201, body: { trip_id: t-1 } } }
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-2, cents: 800, day: 2026-12-07 }, expect: { status: 201 } }
+    - { advance: 11s }
+    - { send: GET /drivers/d-1/days, query: { day: 2026-12-07 }, expect: { status: 200, body: { cents: 2000, trips: 2 } } }
+
+- id: L-S-ude-02
+  title: A trip is paid once
+  why: The trip service sends again when an answer is lost.
+  kind: example
+  catches: [ wrong/trip-twice ]
+  steps:
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 1200, day: 2026-12-07 }, expect: { status: 201 } }
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 1200, day: 2026-12-07 }, expect: { status: 201, body: { trip_id: t-1 } } }
+    - { advance: 11s }
+    - { send: GET /drivers/d-1/days, query: { day: 2026-12-07 }, expect: { status: 200, body: { cents: 1200, trips: 1 } } }
+
+- id: L-S-ude-03
+  title: The week is the sum of its days
+  why: Monday 7 to Sunday 13 December is week 50; the 14th is not in it.
+  kind: example
+  catches: [ wrong/week-from-sunday ]
+  steps:
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 100, day: 2026-12-07 }, expect: { status: 201 } }
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-2, cents: 200, day: 2026-12-13 }, expect: { status: 201 } }
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-3, cents: 400, day: 2026-12-14 }, expect: { status: 201 } }
+    - { advance: 11s }
+    - { send: GET /drivers/d-1/weeks, query: { week: 2026-W50 }, expect: { status: 200, body: { cents: 300, trips: 2 } } }
+
+- id: L-S-ude-04
+  title: A day without trips is zero
+  why: The app opens before the first trip.
+  kind: example
+  catches: [ wrong/empty-crash ]
+  steps:
+    - { send: GET /drivers/d-1/days, query: { day: 2026-12-07 }, expect: { status: 200, body: { cents: 0, trips: 0 } } }
+    - { send: GET /drivers/d-1/weeks, query: { week: 2026-W50 }, expect: { status: 200, body: { cents: 0, trips: 0 } } }
+
+- id: L-S-ude-05
+  title: Wrong amounts, days and weeks are refused
+  why: Three 400 answers are listed.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: -5, day: 2026-12-07 }, expect: { status: 400, body: { error: invalid_amount } } }
+    - { send: GET /drivers/d-1/days, query: { day: 2026-13-45 }, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: GET /drivers/d-1/weeks, query: { week: 2026-W77 }, expect: { status: 400, body: { error: invalid_week } } }
+
+- id: L-S-ude-08
+  title: Two drivers do not mix
+  why: Each driver sees their own money.
+  kind: example
+  catches: [ wrong/one-purse ]
+  steps:
+    - { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 500, day: 2026-12-08 }, expect: { status: 201 } }
+    - { send: POST /drivers/d-2/earnings, body: { trip_id: t-2, cents: 700, day: 2026-12-08 }, expect: { status: 201 } }
+    - { advance: 11s }
+    - { send: GET /drivers/d-1/days, query: { day: 2026-12-08 }, expect: { status: 200, body: { cents: 500, trips: 1 } } }
+    - { send: GET /drivers/d-2/weeks, query: { week: 2026-W50 }, expect: { status: 200, body: { cents: 700, trips: 1 } } }

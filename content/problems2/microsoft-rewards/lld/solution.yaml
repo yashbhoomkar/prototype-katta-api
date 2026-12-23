@@ -1,0 +1,31 @@
+design: sql-lots-lock
+title: A row for each purchase, and a lock while spending
+summary: >-
+  Keep what is left of every purchase in its own SQL row. A spending locks the customer, takes from the
+  purchases that end first and saves its key, all in one transaction.
+how:
+  - >-
+    A purchase locks the customer's row with `FOR UPDATE`, inserts its row under `purchase_id`, and adds up
+    the balance. A second copy of the purchase inserts nothing.
+  - >-
+    A spending takes the same lock, looks its `spend_key` up, and reads the purchases.
+  - >-
+    It takes from the purchases that can be spent on that day, the earliest first, and saves the new amounts and
+    the key together.
+  - >-
+    A look at a day reads the rows once and counts those earned in the 365 days before it, and on it.
+why:
+  - >-
+    Ending is worked out from the date when the rows are read, so nothing has to run to remove old points.
+  - >-
+    The lock makes the writes of one customer take turns, so the same points are not spent twice and each
+    answer shows the balance right after its own change.
+  - >-
+    The primary key on customer and `purchase_id` counts a purchase once.
+tradeoffs:
+  - >-
+    Every answer adds up all rows of the customer, which is cheap for a few dozen and grows with their number.
+  - >-
+    Spent and ended rows stay until something removes them.
+  - >-
+    All writes go to one primary for each part of the data, so more customers means splitting the database.

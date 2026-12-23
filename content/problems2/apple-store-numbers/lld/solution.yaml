@@ -1,0 +1,28 @@
+design: sql-counter-lock
+title: A counter row for each store and day, locked while it counts
+summary: >-
+  Keep one counter for each store and day in SQL. A visit locks it, looks whether it already has a number, and
+  otherwise takes the next one, all in one transaction.
+how:
+  - >-
+    The server makes the counter row if it is not there, then reads it with `FOR UPDATE`. Other visits to the
+    same store on the same day wait until the transaction ends.
+  - >-
+    With the lock held, it looks the `visit_id` up in `visits`. A visit that asks again gets its first number.
+  - >-
+    A new visit raises the counter by one and is saved with that number in the same transaction.
+  - >-
+    The screen reads the visit by store, day and number, which a unique index serves.
+why:
+  - >-
+    The counter and the visit are committed together or not at all, so a server that stops half way leaves no
+    gap.
+  - >-
+    The lock is on one row for one store and day, so different stores do not wait for each other.
+  - >-
+    The lock comes before the look-up, so the same visit sent twice at the same moment gets one number.
+tradeoffs:
+  - >-
+    Visits of one busy store are counted one after another, which limits how fast a single store can go.
+  - >-
+    The counter lives on one primary database. While that fails over, its stores get no new numbers.

@@ -1,0 +1,76 @@
+# A design with one flaw. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: wrong
+why: "One cache node. Otherwise as correct/kv-cache-three-zones: Key-value table with 40 partitions, a cache of 1 nodes, 185 servers in each of 3 zones."
+# Why: the other half of each test's `catches`.
+must_fail: [H-S-abr-02]
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: guest
+    kind: client
+    name: Guest's app
+    caller: guest
+  - id: visitor
+    kind: client
+    name: Visitor's browser
+    caller: visitor
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 11
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 185
+    serves:
+      - PUT /homes/{home_id}/reviews/{guest_id}
+      - GET /homes/{home_id}/rating
+      - GET /homes/{home_id}/reviews
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 185
+    serves:
+      - PUT /homes/{home_id}/reviews/{guest_id}
+      - GET /homes/{home_id}/rating
+      - GET /homes/{home_id}/reviews
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 185
+    serves:
+      - PUT /homes/{home_id}/reviews/{guest_id}
+      - GET /homes/{home_id}/rating
+      - GET /homes/{home_id}/reviews
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 1
+  - id: store
+    kind: key-value-store
+    name: Key-value table
+    zone: null
+    sizes:
+      shards: 40
+arrows:
+  - { from: guest, to: lb }
+  - { from: visitor, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

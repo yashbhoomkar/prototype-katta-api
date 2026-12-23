@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-asn-06
+  title: Two visits at the same moment
+  why: "After two at once, the next number must be 3: none was given twice and none was skipped."
+  kind: race
+  catches: [ wrong/random-number, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 } }, { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-2 } } ] }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-3 }, expect: { status: 201, body: { number: $n } } }
+  check: { name: equals, params: { values: [ $n, 3 ] } }
+
+- id: L-S-asn-07
+  title: One visit asked twice at the same moment
+  why: The visit has one number, so the next visit gets 2.
+  kind: race
+  catches: [ wrong/new-number-each-time, wrong/random-number ]
+  steps:
+    - { at_once: [ { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 } }, { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-1 } } ] }
+    - { send: POST /stores/s-1/days/numbers, query: { day: 2026-12-01 }, body: { visit_id: v-2 }, expect: { status: 201, body: { number: $n } } }
+  check: { name: equals, params: { values: [ $n, 2 ] } }

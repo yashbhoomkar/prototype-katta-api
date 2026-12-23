@@ -1,0 +1,9 @@
+# follow_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the person, or the creator, is the document's _id.
+  people: {}
+  creators: {}
+  followers:
+    indexes:
+      # Why: a page is 100 documents of one creator in time order.
+      - keys: {creator_id: 1, gone: 1, at: -1, person_id: -1}

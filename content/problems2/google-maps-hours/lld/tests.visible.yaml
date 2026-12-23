@@ -1,0 +1,79 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gmh-01
+  title: Open, closed and when it changes
+  why: Monday 7 December 2026, 9:00 to 17:00.
+  kind: example
+  catches: [ wrong/end-included ]
+  steps:
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 0, from: 540, to: 1020 } ] }, expect: { status: 200, body: { saved: true } } }
+    - { advance: 61s }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "540" }, expect: { status: 200, body: { open: true, changes_at: 1020 } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "1020" }, expect: { status: 200, body: { open: false } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "500" }, expect: { status: 200, body: { open: false, changes_at: 540 } } }
+
+- id: L-S-gmh-02
+  title: Open after midnight
+  why: 18:00 to 02:00 on Friday is still open on Saturday at 01:00, and Friday at 01:00 is closed.
+  kind: example
+  catches: [ wrong/end-included, wrong/night-lost ]
+  steps:
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 4, from: 1080, to: 120 } ] }, expect: { status: 200 } }
+    - { advance: 61s }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-11, minute: "1200" }, expect: { status: 200, body: { open: true } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-12, minute: "60" }, expect: { status: 200, body: { open: true } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-12, minute: "120" }, expect: { status: 200, body: { open: false } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-11, minute: "60" }, expect: { status: 200, body: { open: false } } }
+
+- id: L-S-gmh-03
+  title: A closed day wins
+  why: Only that day, not the next week.
+  kind: example
+  catches: [ wrong/closed-day-ignored ]
+  steps:
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 4, from: 540, to: 1020 } ] }, expect: { status: 200 } }
+    - { send: PUT /places/p-1/closed-days, query: { day: 2026-12-25 }, expect: { status: 200, body: { closed: true } } }
+    - { advance: 61s }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-25, minute: "600" }, expect: { status: 200, body: { open: false } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-18, minute: "600" }, expect: { status: 200, body: { open: true } } }
+
+- id: L-S-gmh-04
+  title: New hours replace the old ones
+  why: The whole week, not single days.
+  kind: example
+  catches: [ wrong/adds-to-old ]
+  steps:
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 0, from: 540, to: 1020 } ] }, expect: { status: 200 } }
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 1, from: 540, to: 1020 } ] }, expect: { status: 200 } }
+    - { advance: 61s }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "600" }, expect: { status: 200, body: { open: false } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-08, minute: "600" }, expect: { status: 200, body: { open: true } } }
+
+- id: L-S-gmh-05
+  title: A place without hours is closed
+  why: It has no error of its own.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: GET /places/no-place/open, query: { date: 2026-12-07, minute: "600" }, expect: { status: 200, body: { open: false } } }
+
+- id: L-S-gmh-06
+  title: Listed errors
+  why: A day 7, a day that does not exist and minute 1440.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 7, from: 540, to: 1020 } ] }, expect: { status: 400, body: { error: invalid_hours } } }
+    - { send: PUT /places/p-1/closed-days, query: { day: 2026-02-30 }, expect: { status: 400, body: { error: invalid_day } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "1440" }, expect: { status: 400, body: { error: invalid_time } } }
+
+- id: L-S-gmh-08
+  title: Closed between lunch and dinner
+  why: One day may have two times.
+  kind: example
+  catches: [ wrong/one-time-per-day ]
+  steps:
+    - { send: PUT /places/p-1/hours, body: { week: [ { day: 0, from: 660, to: 840 }, { day: 0, from: 1020, to: 1320 } ] }, expect: { status: 200 } }
+    - { advance: 61s }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "700" }, expect: { status: 200, body: { open: true, changes_at: 840 } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "900" }, expect: { status: 200, body: { open: false, changes_at: 1020 } } }
+    - { send: GET /places/p-1/open, query: { date: 2026-12-07, minute: "1100" }, expect: { status: 200, body: { open: true, changes_at: 1320 } } }

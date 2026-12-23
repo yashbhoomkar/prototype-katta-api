@@ -1,0 +1,87 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-abr-01
+  title: The average of two reviews
+  why: 5 and 4 stars are 45 tenths, shown within 10 seconds.
+  kind: example
+  catches: [ wrong/rounds-to-stars ]
+  steps:
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 5, text: lovely }, expect: { status: 200, body: { stars: 5 } } }
+    - { send: PUT /homes/h-1/reviews/g-2, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: 45, count: 2 } } }
+
+- id: L-S-abr-02
+  title: A new review replaces the guest's old one
+  why: Also in the average.
+  kind: example
+  catches: [ wrong/review-twice ]
+  steps:
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 1, text: cold }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 5, text: fixed }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: 50, count: 1 } } }
+    - { send: GET /homes/h-1/reviews, query: { after: start }, expect: { status: 200, body: { reviews: [ { guest_id: g-1, stars: 5, text: fixed } ] } } }
+
+- id: L-S-abr-03
+  title: A home without reviews
+  why: Zero, not an error.
+  kind: example
+  catches: [ wrong/empty-crash ]
+  steps:
+    - { send: GET /homes/h-9/rating, expect: { status: 200, body: { average_tenths: 0, count: 0 } } }
+    - { send: GET /homes/h-9/reviews, query: { after: start }, expect: { status: 200, body: { reviews: [], next: end } } }
+
+- id: L-S-abr-04
+  title: Stars outside 1 to 5 are refused
+  why: The endpoint lists 400 invalid_stars; the old review stays.
+  kind: example
+  catches: [ wrong/no-stars-check ]
+  steps:
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 5, text: ok }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 0, text: no }, expect: { status: 400, body: { error: invalid_stars } } }
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 6, text: wow }, expect: { status: 400, body: { error: invalid_stars } } }
+    - { advance: 11s }
+    - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: 50, count: 1 } } }
+
+- id: L-S-abr-05
+  title: Newest review first
+  why: The order a guest expects.
+  kind: example
+  catches: [ wrong/oldest-first ]
+  steps:
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 5, text: one }, expect: { status: 200 } }
+    - { advance: 1s }
+    - { send: PUT /homes/h-1/reviews/g-2, body: { stars: 4, text: two }, expect: { status: 200 } }
+    - { send: GET /homes/h-1/reviews, query: { after: start }, expect: { status: 200, body: { reviews: [ { guest_id: g-2 }, { guest_id: g-1 } ] } } }
+
+- id: L-S-abr-08
+  title: The 21st review is on the second page
+  why: A page has 20 reviews, and the average counts all of them.
+  kind: example
+  catches: [ wrong/no-pages ]
+  steps:
+    - { send: PUT /homes/h-1/reviews/g-1, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-2, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-3, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-4, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-5, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-6, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-7, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-8, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-9, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-10, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-11, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-12, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-13, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-14, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-15, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-16, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-17, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-18, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-19, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-20, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { send: PUT /homes/h-1/reviews/g-21, body: { stars: 4, text: good }, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: 40, count: 21 } } }
+    - { send: GET /homes/h-1/reviews, query: { after: start }, expect: { status: 200, body: { next: $n } } }
+    - { send: GET /homes/h-1/reviews, query: { after: $n }, expect: { status: 200, body: { reviews: [ { stars: 4 } ], next: end } } }

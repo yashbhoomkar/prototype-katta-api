@@ -22,7 +22,7 @@ maxmemory: 4gb
 # Why allkeys-lru: every entry is a copy of the database, so the least recently used can always go.
 maxmemory-policy: allkeys-lru
 `
-const FILE = { sql: '.sql', kv: '.yaml', docs: '.yaml', wide: '.yaml' }
+const FILE = { sql: '.sql', kv: '.yaml', docs: '.yaml', wide: '.cql' }
 
 // The canvas every sample is drawn on: a part appears when the sample has its file
 function calibrationYaml(spec, expected) {

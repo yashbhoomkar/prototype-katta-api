@@ -1,0 +1,7 @@
+# earning_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  earnings:
+    # Why the driver: a day and a week of one driver are read from one partition.
+    partition_key: {name: driver_id, type: S}
+    # Why: "trip#<trip>" claims a trip; "day#<day>#<trip>" holds its money where a range of days finds it.
+    sort_key: {name: sk, type: S}

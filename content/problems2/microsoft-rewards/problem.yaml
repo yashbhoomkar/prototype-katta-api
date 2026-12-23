@@ -1,0 +1,240 @@
+# Problem 46, microsoft-rewards, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 46 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: microsoft-rewards
+title: Design Microsoft Rewards points
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Purchases earn **Microsoft Rewards** points. Points end after 12 months, and the oldest are spent first.
+
+  Design the service behind the points. The shop adds the points of each purchase, customers spend them, and
+  the app shows how many there are on a day.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: shop
+    name: Shop's checkout
+    description: Adds the points of a purchase.
+  - id: customer
+    name: Customer's app
+    description: Spends points and looks at the balance.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Add the points of a purchase
+    method: POST
+    path: /customers/{customer_id}/points
+    called_by:
+      - shop
+    traffic_share: 0.25
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        customer_id:
+          type: string
+          description: The customer
+      body:
+        type: object
+        fields:
+          purchase_id:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The purchase; the shop sends the same one when it asks again
+          points:
+            type: integer
+            min: 1
+            max: 100000
+            description: How many points it earned, 1 to 100,000
+          earned_on:
+            type: string
+            description: The day they were earned, as YYYY-MM-DD
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          balance:
+            type: integer
+            description: The points that can be spent on earned_on
+    errors:
+      - status: 400
+        code: invalid_points
+        when: points is below 1 or above 100000; nothing changes
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            customer_id: c-1
+          body:
+            purchase_id: b-1
+            points: 100
+            earned_on: 2026-01-10
+        response:
+          status: 201
+          body:
+            balance: 100
+    safe_to_retry: true
+    work_per_request:
+      - Check the points.
+      - Save the purchase so that it survives the loss of any one machine or zone.
+      - Work out the balance.
+  - title: Spend points
+    method: POST
+    path: /customers/{customer_id}/spend
+    called_by:
+      - customer
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        customer_id:
+          type: string
+          description: The customer
+      body:
+        type: object
+        fields:
+          spend_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the app for one spending; it sends the same one when it asks again
+          points:
+            type: integer
+            min: 1
+            max: 100000
+            description: How many points to spend, at least 1
+          on:
+            type: string
+            description: The day of the spending, as YYYY-MM-DD
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          balance:
+            type: integer
+            description: The points that can still be spent on that day
+    errors:
+      - status: 409
+        code: not_enough
+        when: fewer than points can be spent on that day; nothing is taken
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            customer_id: c-1
+          body:
+            spend_key: s-1
+            points: 10
+            on: 2026-02-01
+        response:
+          status: 201
+          body:
+            balance: 90
+    safe_to_retry: true
+    work_per_request:
+      - Read the customer's points.
+      - Take the points that end first and save that in one step.
+  - title: Show the balance of a day
+    method: GET
+    path: /customers/{customer_id}/points
+    called_by:
+      - customer
+    traffic_share: 0.7
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        customer_id:
+          type: string
+          description: The customer
+      query:
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          balance:
+            type: integer
+            description: The points that can be spent on that day
+          ending_next:
+            type: integer
+            description: How many of them end first
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            customer_id: c-1
+          query:
+            day: 2026-03-01
+        response:
+          status: 200
+          body:
+            balance: 100
+            ending_next: 100
+    safe_to_retry: true
+    work_per_request:
+      - Read the customer's points.
+      - Work out the balance.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 5000
+  note: A sale weekend. Most requests look at the balance.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: customer
+      record_bytes: 4000
+      initial_records: 50000000
+      growth_per_day: 20000
+      note: About 40 purchases and spendings of one customer.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: Some customers buy and look far more often than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 48
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Points of a purchase can be spent on the day they were earned and on the 365 days after it. They are not counted before that day or after it ends.
+  - The balance of a day is what is left, after every spending so far, of the purchases that can be spent on that day.
+  - A spending takes from the purchases that can be spent on its day, the one earned first (and so ending first) before the others. Ended points are never spent.
+  - A purchase_id counts once for a customer. Sending it again changes nothing and answers the balance, as it is now, on the day of the first one.
+  - A spend_key spends once for a customer. Sending it again changes nothing and answers the balance, as it is now, on the day of the first one, also if not enough is left now.
+  - A spending that was refused is not remembered, so its spend_key may be used again.
+  - ending_next is the number of points in the balance that were earned on the earliest day, so they end first; it is 0 when the balance is 0.
+  - A customer with no purchases has balance 0.
+  - earned_on and on are real dates written as YYYY-MM-DD; anything else is refused with status 422.
+  - All balances of one customer are separate from every other customer, and a change is seen as soon as it is answered.

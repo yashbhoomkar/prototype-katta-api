@@ -1,0 +1,77 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/ebay-purchase-history/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "ebay-purchase-history",
+  "number": 31,
+  "title": "Design eBay purchase history",
+  "difficulty": "easy",
+  "topics": [
+    "databases",
+    "pagination"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You scroll back through years of **eBay** purchases, newest first, a page at a time."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that keeps each customer's orders and shows them page by page."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Pages never repeat or skip an order, even when a new one arrives between two pages.",
+            "A page has at most 50 orders."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "8,000 requests a second",
+              "note": "Everybody looks for old orders in the week of the tax return. Nine requests in ten show a page."
+            },
+            {
+              "label": "Keep a new order",
+              "value": "10 % of the requests",
+              "note": "`POST /customers/{customer_id}/orders`"
+            },
+            {
+              "label": "Show a page of orders",
+              "value": "90 % of the requests",
+              "note": "`GET /customers/{customer_id}/orders`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

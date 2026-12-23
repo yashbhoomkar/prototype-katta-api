@@ -1,0 +1,76 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-swb-01
+  title: One dinner for three
+  why: "Ana paid 900 for all: she gets 600 back."
+  kind: example
+  catches: [ wrong/payer-not-counted ]
+  steps:
+    - { send: POST /groups, body: { people: [ ana, ben, eva ] }, expect: { status: 201, body: { group_id: $g } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-1, paid_by: ana, cents: 900, shared_by: [ ana, ben, eva ] }, expect: { status: 201, body: { bill_id: $b } } }
+    - { send: GET /groups/$g/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: 600 }, { person: ben, cents: -300 }, { person: eva, cents: -300 } ] } } }
+
+- id: L-S-swb-02
+  title: Cents that do not divide
+  why: 100 for three is 34, 33 and 33; the first person in shared_by takes the extra cent.
+  kind: example
+  catches: [ wrong/last-takes-rest, wrong/payer-not-counted ]
+  steps:
+    - { send: POST /groups, body: { people: [ ana, ben, eva ] }, expect: { status: 201, body: { group_id: $g } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-1, paid_by: ana, cents: 100, shared_by: [ ben, ana, eva ] }, expect: { status: 201 } }
+    - { send: GET /groups/$g/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: 67 }, { person: ben, cents: -34 }, { person: eva, cents: -33 } ] } } }
+
+- id: L-S-swb-03
+  title: Two bills are added
+  why: Ben pays back in the next cafe.
+  kind: example
+  catches: [ wrong/newest-bill-only, wrong/payer-not-counted ]
+  steps:
+    - { send: POST /groups, body: { people: [ ana, ben ] }, expect: { status: 201, body: { group_id: $g } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-1, paid_by: ana, cents: 1000, shared_by: [ ana, ben ] }, expect: { status: 201 } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-2, paid_by: ben, cents: 600, shared_by: [ ana, ben ] }, expect: { status: 201 } }
+    - { send: GET /groups/$g/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: 200 }, { person: ben, cents: -200 } ] } } }
+
+- id: L-S-swb-04
+  title: One bill_key counts once
+  why: The phone sends again.
+  kind: example
+  catches: [ wrong/bill-twice, wrong/payer-not-counted ]
+  steps:
+    - { send: POST /groups, body: { people: [ ana, ben ] }, expect: { status: 201, body: { group_id: $g } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-1, paid_by: ana, cents: 1000, shared_by: [ ana, ben ] }, expect: { status: 201, body: { bill_id: $b } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-1, paid_by: ana, cents: 1000, shared_by: [ ana, ben ] }, expect: { status: 201, body: { bill_id: $b } } }
+    - { send: GET /groups/$g/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: 500 }, { person: ben, cents: -500 } ] } } }
+
+- id: L-S-swb-05
+  title: Strangers and lonely groups are refused
+  why: 400 invalid_people and 400 unknown_person are listed; a refused bill changes nothing.
+  kind: example
+  catches: [ wrong/no-people-check ]
+  steps:
+    - { send: POST /groups, body: { people: [ ana ] }, expect: { status: 400, body: { error: invalid_people } } }
+    - { send: POST /groups, body: { people: [ ana, ben ] }, expect: { status: 201, body: { group_id: $g } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-1, paid_by: zoe, cents: 100, shared_by: [ ana, ben ] }, expect: { status: 400, body: { error: unknown_person } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-2, paid_by: ana, cents: 100, shared_by: [ ana, zoe ] }, expect: { status: 400, body: { error: unknown_person } } }
+    - { send: GET /groups/$g/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: 0 }, { person: ben, cents: 0 } ] } } }
+
+- id: L-S-swb-06
+  title: An unknown group gives 404
+  why: Two endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /groups/no-group/bills, body: { bill_key: b-1, paid_by: ana, cents: 100, shared_by: [ ana ] }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /groups/no-group/balances, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-swb-10
+  title: Two groups do not mix
+  why: Two groups use the same bill_key by chance.
+  kind: example
+  catches: [ wrong/key-for-all-groups, wrong/payer-not-counted ]
+  steps:
+    - { send: POST /groups, body: { people: [ ana, ben ] }, expect: { status: 201, body: { group_id: $g } } }
+    - { send: POST /groups, body: { people: [ ana, eva ] }, expect: { status: 201, body: { group_id: $h } } }
+    - { send: POST /groups/$g/bills, body: { bill_key: b-1, paid_by: ana, cents: 100, shared_by: [ ana, ben ] }, expect: { status: 201 } }
+    - { send: POST /groups/$h/bills, body: { bill_key: b-1, paid_by: eva, cents: 300, shared_by: [ ana, eva ] }, expect: { status: 201 } }
+    - { send: GET /groups/$g/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: 50 }, { person: ben, cents: -50 } ] } } }
+    - { send: GET /groups/$h/balances, expect: { status: 200, body: { balances: [ { person: ana, cents: -150 }, { person: eva, cents: 150 } ] } } }

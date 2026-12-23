@@ -1,0 +1,22 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-abr-06
+  title: Two guests at the same moment
+  why: Both must be in the average.
+  kind: race
+  catches: [ wrong/sum-read-then-write ]
+  steps:
+    - { at_once: [ { send: PUT /homes/h-1/reviews/g-1, body: { stars: 5, text: a } }, { send: PUT /homes/h-1/reviews/g-2, body: { stars: 3, text: b } } ] }
+    - { advance: 11s }
+    - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: $a, count: $c } } }
+  check: { name: equals, params: { values: [ [ $a, $c ], [ 40, 2 ] ] } }
+
+- id: L-S-abr-07
+  title: One guest on two devices
+  why: One review is left, whichever came last.
+  kind: race
+  catches: [ wrong/review-twice, wrong/sum-read-then-write ]
+  steps:
+    - { at_once: [ { send: PUT /homes/h-1/reviews/g-1, body: { stars: 4, text: a } }, { send: PUT /homes/h-1/reviews/g-1, body: { stars: 4, text: b } } ] }
+    - { advance: 11s }
+    - { send: GET /homes/h-1/rating, expect: { status: 200, body: { average_tenths: $a, count: $c } } }
+  check: { name: equals, params: { values: [ [ $a, $c ], [ 40, 1 ] ] } }

@@ -1,0 +1,32 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ams-06
+  title: Two buyers and one piece
+  why: Exactly one buyer may get it.
+  kind: race
+  catches: [ wrong/not-counted, wrong/read-then-write ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 1 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /products/p-1/sales, body: { order_id: o-1, count: 1 } }, { send: POST /products/p-1/sales, body: { order_id: o-2, count: 1 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-ams-07
+  title: One order sent twice at the same moment
+  why: The order counts once, so 9 are left.
+  kind: race
+  catches: [ wrong/not-counted, wrong/one-stock, wrong/order-twice ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 10 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /products/p-1/sales, body: { order_id: o-1, count: 1 } }, { send: POST /products/p-1/sales, body: { order_id: o-1, count: 1 } } ] }
+    - { advance: 6s }
+    - { send: GET /products/p-1/stock, expect: { status: 200, body: { left: $n } } }
+  check: { name: equals, params: { values: [ $n, 9 ] } }
+
+- id: L-S-ams-08
+  title: The largest allowed values are fine
+  why: 10,000 pieces.
+  kind: example
+  catches: [ wrong/limit-off-by-one, wrong/no-count-check, wrong/one-stock ]
+  steps:
+    - { send: PUT /products/p-1/stock, body: { count: 10000 }, expect: { status: 200, body: { left: 10000 } } }
+    - { send: PUT /products/p-1/stock, body: { count: 10001 }, expect: { status: 400, body: { error: invalid_count } } }
+    - { send: GET /products/p-1/stock, expect: { status: 200, body: { left: 10000 } } }

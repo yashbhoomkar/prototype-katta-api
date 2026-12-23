@@ -1,0 +1,23 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ude-06
+  title: Two trips at the same moment
+  why: Both must be in the sum.
+  kind: race
+  catches: [ wrong/newest-trip-of-a-day, wrong/sum-read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 1200, day: 2026-12-07 } }, { send: POST /drivers/d-1/earnings, body: { trip_id: t-2, cents: 800, day: 2026-12-07 } } ] }
+    - { advance: 11s }
+    - { send: GET /drivers/d-1/days, query: { day: 2026-12-07 }, expect: { status: 200, body: { cents: $c } } }
+  check: { name: equals, params: { values: [ $c, 2000 ] } }
+
+- id: L-S-ude-07
+  title: One trip sent twice at the same moment
+  why: It is paid once in the day and in the week.
+  kind: race
+  catches: [ wrong/trip-twice ]
+  steps:
+    - { at_once: [ { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 1200, day: 2026-12-07 } }, { send: POST /drivers/d-1/earnings, body: { trip_id: t-1, cents: 1200, day: 2026-12-07 } } ] }
+    - { advance: 11s }
+    - { send: GET /drivers/d-1/days, query: { day: 2026-12-07 }, expect: { status: 200, body: { cents: $c } } }
+    - { send: GET /drivers/d-1/weeks, query: { week: 2026-W50 }, expect: { status: 200, body: { cents: $w } } }
+  check: { name: equals, params: { values: [ $c, $w, 1200 ] } }

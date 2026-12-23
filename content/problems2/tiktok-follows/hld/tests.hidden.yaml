@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-ttf-03
+  title: A creator is on television
+  why: Follows come at 8 times the peak for two minutes.
+  kind: burst
+  load: { endpoint: "PUT /people/{person_id}/follows/{creator_id}", multiplier: 8, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-ttf-04
+  title: The largest creator
+  why: One creator's list takes 30 % of the list reads.
+  kind: hot_key
+  load: { endpoint: "GET /creators/{creator_id}/followers", share: 0.3, multiplier: 3, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]

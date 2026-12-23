@@ -1,0 +1,5 @@
+# follow_jobs.yaml -- the queue of pairs whose creator side may be behind.
+queues:
+  follow_jobs:
+    # Why 5 s: a job takes milliseconds, and one that failed must be done again well within the 10 seconds.
+    visibility_timeout_seconds: 5
