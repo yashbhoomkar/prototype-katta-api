@@ -2112,3 +2112,101 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Largest input or output of a state or execution."
+
+  vector-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One node of a vector database, taken to do what one Amazon S3 Vectors index does. The canvas sizes the block by nodes."
+      size:
+        index:
+          value: 1
+          unit: "index per node"
+          source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+          read: "2026-12-23"
+          estimate: true
+          why: "The unit itself."
+          reasoning: "The canvas sizes a vector database by nodes; the rates published are per index."
+    throughput:
+      queries_per_s:
+        value: 100
+        unit: "queries/s per index"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Searches one unit answers a second."
+        reasoning: "The page says hundreds of requests a second per index; the low end is taken."
+      vectors_written_per_s:
+        value: 2500
+        unit: "vectors/s per index"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Vectors inserted or deleted a second."
+    latency:
+      query_ms:
+        value: 100
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one warm query."
+      read_ms:
+        value: 15
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of a fetch by id."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      write_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of an upsert or delete call."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      compare_ms:
+        value: 0.00078
+        unit: "ms per vector compared"
+        source: https://www.postgresql.org/docs/current/using-explain.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Exact search compares every vector, so a query grows with what it compares."
+        reasoning: "The sql-database cost_model's cpu_ms_per_row_scanned: one comparison per stored row. Vectors of many dimensions cost more."
+    limits:
+      dimension_max:
+        value: 4096
+        unit: "dimensions"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Longest vector."
+      upsert_max:
+        value: 500
+        unit: "vectors per call"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Vectors of one write call."
+      get_max:
+        value: 100
+        unit: "ids per call"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Ids of one fetch."
+      top_k_max:
+        value: 10000
+        unit: "results"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Most results of one query."
+      metadata_max_kb:
+        value: 40
+        unit: "KB per vector"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Metadata kept with a vector."

@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', workflow: 'workflow',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'vector-database': 'vector database', workflow: 'workflow',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -128,6 +128,17 @@ const CLIENTS = Object.freeze({
     },
     tip: () => 'Its tasks run when time passes, not inside start_execution.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  'vector-database': {
+    call: 'vector',
+    rows: (v) => [
+      [`${v}.Index("articles").upsert(vectors=[{"id": "a1", "values": [0.1, 0.2, 0.3], "metadata": {"lang": "en"}}])`, `adds or replaces; up to 500; a collection ${v}.yaml lists`],
+      [`found = ${v}.Index("articles").query(vector=[0.1, 0.2, 0.3], top_k=3, filter={"lang": {"$eq": "en"}}, include_metadata=True)`, 'found["matches"]: id, score, metadata'],
+      [`${v}.Index("articles").fetch(ids=["a1"])`, '{"vectors": {"a1": ...}}'],
+      [`${v}.Index("articles").delete(ids=["a1"])`, 'also delete_all=True or filter={...}'],
+    ],
+    tip: () => 'Search is exact: every vector of the namespace is compared, so a bigger collection answers more slowly.',
+    down: ['ServiceException'], slow: ['ServiceException'],
   },
   queue: {
     call: 'queue',
@@ -492,6 +503,10 @@ const FILES = Object.freeze({
         : ['StartAt: Pause   # draw an arrow to a function, a queue or a topic to add a Task', 'States:', '  Pause: {Type: Wait, Seconds: 60, Next: Done}', '  Done: {Type: Succeed}'],
     }
   },
+  'vector-database': () => ({
+    does: 'the collections.',
+    lines: ['collections:', '  articles: {dimension: 3, metric: cosine}   # cosine, dot or euclidean'],
+  }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',
     lines: ['indexes:', `  ${self.name}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],

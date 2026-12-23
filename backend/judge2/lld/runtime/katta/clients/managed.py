@@ -32,3 +32,13 @@ def factory(world, kind, client_name, make):
         return make(lambda op, *args: world.call_part(name, op, args))
 
     return open_client
+
+
+class Reply(dict):
+    """A reply read as `r["matches"]` or `r.matches`. Why: libraries with their own reply objects allow both."""
+
+    def __getattr__(self, key):
+        try:
+            return self[key]
+        except KeyError:
+            raise AttributeError(key) from None

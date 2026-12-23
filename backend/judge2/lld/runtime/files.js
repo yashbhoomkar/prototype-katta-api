@@ -181,6 +181,8 @@ const RUNTIME_FILES = [
   'katta/clients/notification.py',
   'katta/parts/workflow.py',
   'katta/clients/workflow.py',
+  'katta/parts/vector.py',
+  'katta/clients/vector.py',
 ]
 
 module.exports = { RUNTIME_DIR, RUNTIME_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }

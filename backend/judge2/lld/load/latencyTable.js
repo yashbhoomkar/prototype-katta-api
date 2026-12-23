@@ -238,6 +238,9 @@ MANAGED['notification'] = (data) => ({ send_ms: leaf(data, 'notification', 'late
 // L16b: workflow
 MANAGED['workflow'] = (data) => ({ call_ms: leaf(data, 'workflow', 'latency', 'call_ms'), starts_per_s: leaf(data, 'workflow', 'throughput', 'starts_per_s'), history_max: leaf(data, 'workflow', 'limits', 'history_max'), payload_max_bytes: leaf(data, 'workflow', 'limits', 'payload_max_kib') * 1024 })
 
+// L16b: vector-database
+MANAGED['vector-database'] = (data) => ({ query_ms: leaf(data, 'vector-database', 'latency', 'query_ms'), read_ms: leaf(data, 'vector-database', 'latency', 'read_ms'), write_ms: leaf(data, 'vector-database', 'latency', 'write_ms'), compare_ms: leaf(data, 'vector-database', 'latency', 'compare_ms'), dimension_max: leaf(data, 'vector-database', 'limits', 'dimension_max'), upsert_max: leaf(data, 'vector-database', 'limits', 'upsert_max'), get_max: leaf(data, 'vector-database', 'limits', 'get_max'), top_k_max: leaf(data, 'vector-database', 'limits', 'top_k_max'), metadata_max_bytes: leaf(data, 'vector-database', 'limits', 'metadata_max_kb') * 1024 })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {

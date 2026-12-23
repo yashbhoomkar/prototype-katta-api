@@ -12,3 +12,4 @@ from . import function  # noqa: F401,E402
 from . import scheduler  # noqa: F401,E402
 # L16b: the managed services (kinds that had no client)
 from . import realtime, notification, workflow  # noqa: F401,E402
+from . import vector  # noqa: F401,E402

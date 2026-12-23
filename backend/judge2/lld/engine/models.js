@@ -193,6 +193,8 @@ const MODELS = Object.freeze({
   // Why a pool per channel: each channel has its own provider quota
   notification: { ...managed('notification', 'push_per_s', num('notification', 'send_ms')), pool: (operation) => NOTIFY_POOL[operation] || 'push', rate: { push: num('notification', 'push_per_s'), email: num('notification', 'email_per_s'), sms: num('notification', 'sms_per_s'), all: num('notification', 'push_per_s') }, nouns: same('messages') },
   workflow: { ...managed('workflow', 'starts_per_s', num('workflow', 'call_ms')), nouns: same('executions') },
+  // Why by nodes: the canvas sizes it so; each node is taken as one index with its own query and write rates
+  'vector-database': { ...managed('vector-database', 'queries_per_s', num('vector-database', 'query_ms')), layout: stateless('nodes'), pool: readsAre(/^(query|fetch|describe)/), rate: split(num('vector-database', 'queries_per_s'), num('vector-database', 'vectors_written_per_s')), typical: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), p99: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), nouns: split('queries', 'vectors') },
 })
 
 module.exports = { MODELS, timeOf }
