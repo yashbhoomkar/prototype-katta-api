@@ -1,0 +1,34 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-minute-counter
+title: One key-value counter for each user and minute
+summary: >-
+  Count the calls of a user in one item for each clock minute, raised by a single atomic add. There is no cache
+  and no server keeps any count.
+how:
+  - >-
+    A check in `api_a.py` or `api_b.py` adds one to the item for the user and the current minute, and gets the
+    new count back.
+  - >-
+    The call is allowed while the count is at most 100. Refused calls are counted too.
+  - >-
+    The dashboard reads the same item. It shows 0 when there is none.
+  - >-
+    Old items are removed by the time to live set in `counters_table.yaml`. If the table cannot be reached, the
+    answer is 503.
+why:
+  - >-
+    One atomic add counts and reads in the same step, so calls made at the same moment are each counted once.
+  - >-
+    The counts must end in a database and a cache that is down must not stop a check, so leaving the cache out
+    removes a part that could only add trouble.
+  - >-
+    A new minute means a new item, so nothing has to reset the old count.
+tradeoffs:
+  - >-
+    A user can spend a full limit at the end of one minute and another at the start of the next. The problem
+    allows this; a sliding window would not.
+  - >-
+    All calls of one user go to the same partition, so one very busy partner cannot be spread out.
+  - >-
+    Every check is a database write, which costs more than counting in memory.

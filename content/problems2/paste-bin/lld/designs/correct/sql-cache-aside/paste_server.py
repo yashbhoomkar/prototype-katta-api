@@ -1,5 +1,5 @@
 # paste_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): a random id that is the table's primary key, and a cache-aside for the opens.
+# The design: a random id that is the table's primary key, and a cache-aside for the opens.
 import secrets
 
 from katta import APIRouter, BaseModel, HTTPException, UniqueViolation, redis, sql
@@ -8,18 +8,18 @@ from katta import ConnectionError, OperationalError
 router = APIRouter()
 db = sql("pastes_db")
 cache = redis("paste_cache")
-# Why 1 day: the longest problem.yaml lets a copy keep a paste; a paste is opened again and again in its first day.
+# Why 1 day: the longest the problem lets a copy keep a paste; a paste is opened again and again in its first day.
 CACHE_SECONDS = 24 * 60 * 60
-# Why problem.yaml's own limits: 400 and 413 must be given exactly at them.
+# Why the problem's own limits: 400 and 413 must be given exactly at them.
 ID_MAX = 32
 BODY_MAX = 10_000
-# Why 6 bytes: 8 letters and digits, about 2.8e14 ids, so a random pick almost never collides.
+# Why 6 bytes: 8 characters, about 2.8e14 ids, so a random pick almost never collides.
 ID_BYTES = 6
 # Why a few tries: a collision is rare; a loop without a bound would never end on a full table.
 MAX_TRIES = 5
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class CreatePaste(BaseModel):
     body: str
 
@@ -47,7 +47,7 @@ def keep(paste_id, text):
 
 @router.get("/pastes/{id}")
 def open_paste(id: str):
-    """Why: teammates open a paste (problem.yaml, GET /pastes/{id}); 200, 400 or 404."""
+    """Why: teammates open a paste (GET /pastes/{id}); 200, 400 or 404."""
     if len(id) > ID_MAX:
         fail(400, "invalid_id")
     hit = cached(id)
@@ -67,7 +67,7 @@ def open_paste(id: str):
 
 @router.post("/pastes")
 def create_paste(body: CreatePaste):
-    """Why: engineers save a text and get its id (problem.yaml, POST /pastes); 200, 400 or 413."""
+    """Why: engineers save a text and get its id (POST /pastes); 200, 400 or 413."""
     text = body.body
     # Why before anything is kept: a refused text must store nothing.
     if text == "":

@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-wc-01
+  title: Two phones and one free place
+  why: A cart holds at most 30 products, also when two phones fill the last place together.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "PUT /carts/{customer_id}/items/{product_id}" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-wc-02
+  title: A saved cart survives the loss of a zone
+  why: The rules say a saved cart survives the loss of any one part.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /carts/{customer_id}/items/{product_id}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

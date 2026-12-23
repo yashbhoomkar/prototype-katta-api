@@ -1,0 +1,1 @@
+Correct: one row for each product; a change locks the customer's row first, so the limit of 30 is checked by one request at a time.

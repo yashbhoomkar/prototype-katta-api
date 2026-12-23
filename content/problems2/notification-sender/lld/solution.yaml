@@ -1,0 +1,36 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: stream-kv-workers
+title: An event stream with workers and a key-value result table
+summary: >-
+  Accept a send by putting it on an event stream and answer at once. Workers push it later and record the
+  result.
+how:
+  - >-
+    `notify_server.py` checks the fields, makes the id from a hash of `idempotency_key`, puts the send on the
+    stream and answers 202 only after the stream has it.
+  - >-
+    `send_worker.py` takes each record and first looks for a result in `notes_table`. If there is one, it pushes
+    nothing.
+  - >-
+    Otherwise it calls the push service with the id as the idempotency key, up to 3 times, then records sent or
+    failed, only if nothing is recorded yet.
+  - >-
+    A check reads the table by id and answers queued when there is no result.
+why:
+  - >-
+    Sends jump to 12,000 a second for a minute. The stream holds that burst, so you can answer fast while the
+    workers catch up within 3 minutes.
+  - >-
+    Making the id from the key means a repeated send gets the same id with no lookup before answering.
+  - >-
+    Results are written and read only by id, which is what a key-value table does well.
+tradeoffs:
+  - >-
+    A record can be delivered twice, so one push for each notification depends on the push service honouring the
+    idempotency key.
+  - >-
+    The 3 tries follow one another with no pause, so a longer push service outage marks sends as failed for
+    good.
+  - >-
+    A slow push holds up the records behind it in the same partition.

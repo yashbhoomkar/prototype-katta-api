@@ -1,0 +1,87 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: shopper
+      kind: client
+      caller: shopper
+    - id: lb
+      kind: load-balancer
+    - id: cart_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - shopper
+      - lb
+    - - lb
+      - cart_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: cart_server
+        target_groups:
+          cart_server: {}
+  optional:
+    - file: cart_db.sql
+      part:
+        id: cart_db
+        kind: sql-database
+      from:
+        - cart_server
+        - cart_worker
+    - file: cart_table.yaml
+      part:
+        id: cart_table
+        kind: key-value-store
+      from:
+        - cart_server
+        - cart_worker
+    - file: cart_docs.yaml
+      part:
+        id: cart_docs
+        kind: document-database
+      from:
+        - cart_server
+        - cart_worker
+    - file: cart_rows.yaml
+      part:
+        id: cart_rows
+        kind: wide-column-database
+      from:
+        - cart_server
+        - cart_worker
+    - file: cart_cache.yaml
+      part:
+        id: cart_cache
+        kind: cache
+      from:
+        - cart_server
+        - cart_worker
+    - file: cart_jobs.yaml
+      part:
+        id: cart_jobs
+        kind: queue
+      from:
+        - cart_server
+        - cart_worker
+    - file: cart_worker.py
+      part:
+        id: cart_worker
+        kind: worker
+        settings:
+          source: cart_jobs
+      from:
+        - cart_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/adds-up: { verdict: "Wrong Answer", fails: [L-S-wc-02, L-G04, L-G06, L-G11, L-G12] }
+  wrong/count-then-write: { verdict: "Wrong Answer", fails: [L-S-wc-07] }
+  wrong/keeps-removed: { verdict: "Wrong Answer", fails: [L-S-wc-03, L-S-wc-09, L-S-wc-06, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/no-count-check: { verdict: "Wrong Response", fails: [L-G02, L-S-wc-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-wc-05, L-S-wc-07, L-G04, L-G06, L-G08, L-G12] }
+  wrong/not-saved: { verdict: "Wrong Response", fails: [L-G02, L-S-wc-01, L-S-wc-02, L-S-wc-05, L-S-wc-08, L-S-wc-06, L-S-wc-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/one-cart: { verdict: "Wrong Answer", fails: [L-S-wc-08, L-G04, L-G06, L-G12] }
+  wrong/whole-cart-write: { verdict: "Wrong Answer", fails: [L-S-wc-06, L-S-wc-07] }

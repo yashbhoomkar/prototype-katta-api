@@ -1,5 +1,5 @@
 # indexer.py -- the worker that puts changed restaurants into the search engine. Copies are set on the canvas.
-# Calibration design (correct): the message only names the restaurant; the worker writes what the database holds now, so a
+# The design: the message only names the restaurant; the worker writes what the database holds now, so a
 # message that comes twice or late still writes the newest listing.
 import json
 

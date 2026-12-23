@@ -1,5 +1,5 @@
 # score_server_a.py -- the server's handlers. Copies are set on the canvas. score_server_b.py is the same file.
-# Calibration design (correct): a CDN keeps a score 3 seconds, a cache-aside keeps it 2 seconds, SQL holds it.
+# The design: a CDN keeps a score 3 seconds, a cache-aside keeps it 2 seconds, SQL holds it.
 import json
 import time
 
@@ -9,7 +9,7 @@ from katta import ConnectionError, OperationalError
 router = APIRouter()
 db = sql("scores_db")
 cache = redis("score_cache")
-# Why 2: with the 3 seconds of cdn.yaml a copy is at most 5 seconds old on the way to the screen (problem.yaml).
+# Why 2: with the 3 seconds of cdn.yaml a copy is at most 5 seconds old on the way to the screen.
 CACHE_SECONDS = 2
 
 
@@ -47,7 +47,7 @@ def keep(out):
 
 @router.get("/matches/{match_id}/score")
 def get_score(match_id: str):
-    """Why: fans read the score (problem.yaml, GET); 200 or 404."""
+    """Why: fans read the score (GET); 200 or 404."""
     hit = cached(match_id)
     if hit is not None:
         return hit
@@ -66,7 +66,7 @@ def get_score(match_id: str):
 
 @router.put("/matches/{match_id}/score")
 def set_score(match_id: str, body: Update):
-    """Why: the scorer sets the score (problem.yaml, PUT); the answer is given only after the database has it."""
+    """Why: the scorer sets the score (PUT); the answer is given only after the database has it."""
     now = int(time.time())
     try:
         save(match_id, body.score, now)
