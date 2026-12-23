@@ -11,4 +11,4 @@ from . import function  # noqa: F401,E402
 # Why its own line (L4c part 2): the scheduler registers here; parallel phases each add a line so merges stay clean.
 from . import scheduler  # noqa: F401,E402
 # L16b: the managed services (kinds that had no client)
-from . import realtime, notification  # noqa: F401,E402
+from . import realtime, notification, workflow  # noqa: F401,E402

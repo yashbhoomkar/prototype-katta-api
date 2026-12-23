@@ -14,6 +14,7 @@ const KINDS = [
   'sql-database', 'cache', 'key-value-store', 'document-database', 'wide-column-database', 'object-storage',
   'search-engine', 'queue', 'pubsub', 'event-stream', 'worker', 'function', 'scheduler', 'server',
   'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'external-service',
+  'workflow',
   'notification',
   'realtime-gateway',
 ]

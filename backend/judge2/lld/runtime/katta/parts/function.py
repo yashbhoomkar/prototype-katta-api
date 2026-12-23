@@ -320,6 +320,8 @@ class FunctionPart(HttpPart):
             return self.run_push(request.args[0], ctx)
         if request.op == "SCHEDULE":
             return self.run_scheduled(request.args[0], ctx)
+        if request.op == "TASK":
+            return self.run_task(request.args[0], ctx)
         if request.op == "APP":
             return self.app.invoke(self, request.args[0], ctx)
         return super().handle(request, ctx)
@@ -361,6 +363,18 @@ class FunctionPart(HttpPart):
             return self.app.schedule(self, fire, ctx)
         ctx.operation = f"Scheduler {fire['schedule']}"
         return self._batch_result(self._run_event(lambda rid: copy.deepcopy(fire["payload"]), ctx), [])
+
+    def run_task(self, data, ctx):
+        """Run the handler for one workflow task: the event is the state's input and the return value its output, as
+        Step Functions invokes a Lambda function."""
+        ctx.operation = "Workflow task"
+        if self.app is not None:
+            return {"outcome": "refused", "value": None,
+                    "error": {"errorType": "States.TaskFailed", "errorMessage": "a workflow can only call a function "
+                              "with a plain handler"}}
+        run = self._run_event(lambda rid: copy.deepcopy(data), ctx)
+        return {"outcome": run.kind, "value": run.value,
+                "error": error_body(run.error) if run.kind == "error" else None}
 
     # Why a down function answers "unavailable" (not an exception): the poller keeps the work, as for a throttle.
     def _run_event(self, build, ctx):

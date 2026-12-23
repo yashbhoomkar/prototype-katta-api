@@ -191,6 +191,7 @@ const MODELS = Object.freeze({
   'realtime-gateway': { ...managed('realtime-gateway', 'messages_per_s', num('realtime-gateway', 'send_ms')), nouns: same('messages') },
   // Why a pool per channel: each channel has its own provider quota
   notification: { ...managed('notification', 'push_per_s', num('notification', 'send_ms')), pool: (operation) => NOTIFY_POOL[operation] || 'push', rate: { push: num('notification', 'push_per_s'), email: num('notification', 'email_per_s'), sms: num('notification', 'sms_per_s'), all: num('notification', 'push_per_s') }, nouns: same('messages') },
+  workflow: { ...managed('workflow', 'starts_per_s', num('workflow', 'call_ms')), nouns: same('executions') },
 })
 
 module.exports = { MODELS, timeOf }

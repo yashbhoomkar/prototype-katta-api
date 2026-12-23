@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', workflow: 'workflow',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -113,6 +113,20 @@ const CLIENTS = Object.freeze({
       [`done = ${v}.send_batch([{"channel": "sms", "to": "+919900000000", "body": "hi"}])`, 'done["Successful"], done["Failed"]; up to 50'],
     ],
     tip: () => 'A bad or unreachable address raises ClientError; over the rate limit its code is Throttling.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  workflow: {
+    call: 'workflow',
+    // Why the arn written out: each line must run on its own, also the ones after start_execution
+    rows: (v, name) => {
+      const arn = `"arn:aws:states:sim:000000000000:execution:${name}:order-1"`
+      return [
+        [`${v}.start_execution(name="order-1", input='{"id": 1}')["executionArn"]`, 'the same name and input again while it runs is the same run'],
+        [`${v}.describe_execution(executionArn=${arn})["status"]`, '"RUNNING", "SUCCEEDED" or "FAILED"; "output" is a JSON str'],
+        [`${v}.get_execution_history(executionArn=${arn})["events"]`, 'what happened, in order'],
+      ]
+    },
+    tip: () => 'Its tasks run when time passes, not inside start_execution.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
   queue: {
@@ -468,6 +482,16 @@ const FILES = Object.freeze({
     does: 'the sending limits. A limit may only be lower than the provider allows.',
     lines: ['rate_limit_per_s: {sms: 5}   # push, email, sms'],
   }),
+  workflow: (self, targets) => {
+    const to = targets.find((p) => ['function', 'queue', 'pubsub'].includes(p.block))
+    return {
+      does: 'the steps of the workflow, in Amazon States Language (Task, Wait, Pass, Succeed, Fail).',
+      lines: to
+        ? ['StartAt: Work', 'States:', '  Work:', '    Type: Task', `    Resource: ${targetName(to)}   # a server is written "name POST /path"`,
+          '    Retry: [{ErrorEquals: [States.ALL], IntervalSeconds: 1, MaxAttempts: 3, BackoffRate: 2}]', '    ResultPath: $.work', '    Next: Pause', '  Pause: {Type: Wait, Seconds: 60, Next: Done}', '  Done: {Type: Succeed}']
+        : ['StartAt: Pause   # draw an arrow to a function, a queue or a topic to add a Task', 'States:', '  Pause: {Type: Wait, Seconds: 60, Next: Done}', '  Done: {Type: Succeed}'],
+    }
+  },
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',
     lines: ['indexes:', `  ${self.name}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],

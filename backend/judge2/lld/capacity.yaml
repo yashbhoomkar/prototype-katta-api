@@ -2060,3 +2060,55 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Destinations of one bulk send."
+
+  workflow:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's Standard workflows in one region. It has no unit the reader sizes; its limits are quotas."
+      size:
+          account:
+            value: 1
+            unit: "account"
+            source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+            read: "2026-12-23"
+            estimate: false
+            why: "The unit itself."
+    throughput:
+      starts_per_s:
+        value: 300
+        unit: "StartExecution/s (us-east-1 refill rate)"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "New executions a second; more are throttled."
+      transitions_per_s:
+        value: 5000
+        unit: "state transitions/s"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Every state entered is one transition."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call: the canvas figure for this block (content/components.json)."
+        reasoning: "No published figure."
+    limits:
+      history_max:
+        value: 25000
+        unit: "events per execution"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "An execution that records more fails."
+      payload_max_kib:
+        value: 256
+        unit: "KiB"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest input or output of a state or execution."
