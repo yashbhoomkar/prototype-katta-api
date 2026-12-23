@@ -43,7 +43,7 @@ designs: {sql-card-row: one line on how it works, ...}
 ```
 
 - A field is `type limits = example | description`: `str 1..64`, `int 0..`, `num`, `bool`, `enum a,b`; `name?` may be missing;
-  `{list: {...} or "str = a | x", max: 50, about: ...}`; `{object: {...}, about: ...}`. The examples of one endpoint must agree with each other.
+  `{list: {...} or "str = a | x", max: 50, about: ...}` (`more: [b, c]` adds values to its example, for a list whose rules want two or more); `{object: {...}, about: ...}`. The examples of one endpoint must agree with each other.
 - `sample`: `{n}` is a number no other request has, `{field}` a field kept from a record; `keep` holds every path parameter of every
   endpoint. A kept field must be in the answer of `record.send`; its own path parameters are filled as `<name>-0` to `<name>-9`.
   Every request of the sample must succeed, also the second time for the same record. If that cannot be, the problem waits (issue #210).

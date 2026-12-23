@@ -4,6 +4,7 @@
 //   cents: "int 500..50000 = 5000 | The money put on the card, in cents"      name?: may be left out
 //   text:  "str 1..280 = Hello | The text"      state: "enum open,closed = open | ..."      done: "bool = true | ..."
 //   items: { list: { dish_id: "str = d-1 | ..." }, max: 50, about: "The dishes" }      (list: "str = a | ..." for plain values)
+//          `more: [b, c]`: further values of the example, for a list whose rules want more than one
 //   stop:  { object: { x: "int = 1 | ..." }, about: "..." }
 const LINE = /^(str|int|num|bool|enum)(?: ([^=|]*?))?(?: ?= (.*?))? \| (.+)$/s
 const TYPES = { str: 'string', enum: 'string', int: 'integer', num: 'number', bool: 'boolean' }
@@ -35,7 +36,7 @@ function field(spec, where) {
     const shape = { type: 'list', description: spec.about, items: items.shape }
     if (spec.min !== undefined) shape.min_items = spec.min
     if (spec.max !== undefined) shape.max_items = spec.max
-    return { shape, example: spec.empty ? [] : [items.example] }
+    return { shape, example: spec.empty ? [] : [items.example, ...(spec.more || [])] }
   }
   if (spec.object) {
     const o = object(spec.object, where)
