@@ -50,7 +50,7 @@ drawing:
       from:
         - invoice_server
         - invoice_worker
-    - file: invoice_rows.yaml
+    - file: invoice_rows.cql
       part:
         id: invoice_rows
         kind: wide-column-database

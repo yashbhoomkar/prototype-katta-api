@@ -91,7 +91,11 @@ def show_visit(store_id: str, number: int, day: str):
         if item is None:
             # Why the head too: its number is given, also if its copy was never written.
             head = get(place, "head")
-            item = head if head and int(head["last"]) == number else None
+            if head and int(head["last"]) == number:
+                item = head
+            elif head and int(head["last"]) > number:
+                # Why again: a newer visit came between the two reads, and ours was copied just before it.
+                item = get(place, "n#" + str(number))
         visit_id = item["visit_id"] if item else None
     except (ClientError, BotoCoreError):
         fail(503, "unavailable")

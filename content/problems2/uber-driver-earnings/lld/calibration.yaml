@@ -50,7 +50,7 @@ drawing:
       from:
         - earning_server
         - earning_worker
-    - file: earning_rows.yaml
+    - file: earning_rows.cql
       part:
         id: earning_rows
         kind: wide-column-database

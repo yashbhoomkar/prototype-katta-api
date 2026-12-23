@@ -50,7 +50,7 @@ drawing:
       from:
         - numbers_server
         - numbers_worker
-    - file: numbers_rows.yaml
+    - file: numbers_rows.cql
       part:
         id: numbers_rows
         kind: wide-column-database

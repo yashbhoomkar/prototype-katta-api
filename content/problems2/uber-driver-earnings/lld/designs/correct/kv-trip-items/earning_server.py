@@ -78,8 +78,8 @@ def add_earning(driver_id: str, body: Earning):
 
 
 def total(driver_id, first, last):
-    """Why "~" at the end: it sorts after every trip id of the last day."""
-    keys = Key("driver_id").eq(driver_id) & Key("sk").between(f"day#{first.isoformat()}#", f"day#{last.isoformat()}#~~~~")
+    """Why "$" at the end: it is the character right after "#", so it sorts after every trip of the last day."""
+    keys = Key("driver_id").eq(driver_id) & Key("sk").between(f"day#{first.isoformat()}#", f"day#{last.isoformat()}$")
     cents, trips, more = 0, 0, {}
     try:
         while True:

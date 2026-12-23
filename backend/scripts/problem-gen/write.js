@@ -29,6 +29,8 @@ function endpoint(row, spec) {
     if (!when) throw new Error(`${where}: errors needs a "when" for ${x.code}`)
     return { ...x, when }
   })
+  // Why refused: the page would leave it out in silence, and a right answer with this error would then be called a mistake
+  for (const code of Object.keys(e.errors || {})) if (!row.errors.some((x) => x.code === code)) throw new Error(`${where}: the statement has no error ${code}; add it to its table`)
   const has = (o) => Object.keys(o).length > 0
   return {
     title: e.title, method: row.method, path: row.path, called_by: [].concat(e.by), traffic_share: row.share,

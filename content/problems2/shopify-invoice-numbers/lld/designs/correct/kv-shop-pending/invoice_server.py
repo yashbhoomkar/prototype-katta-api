@@ -27,11 +27,10 @@ def get(shop_id, key):
     return table.get_item(Key={"shop_id": shop_id, "key": key}, ConsistentRead=True).get("Item")
 
 
-def put_new(item, condition="attribute_not_exists(shop_id)", values=None):
+def put_new(item, condition="attribute_not_exists(shop_id)", extra=None):
     """True if written. Why a condition on every write: nothing that is saved is ever replaced by older data."""
-    extra = {"ExpressionAttributeValues": values} if values else {}
     try:
-        table.put_item(Item=item, ConditionExpression=condition, **extra)
+        table.put_item(Item=item, ConditionExpression=condition, **(extra or {}))
         return True
     except ClientError as e:
         if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
@@ -61,7 +60,8 @@ def number_for(shop_id, order_id, cents):
         if head is None:
             saved = put_new(new)
         else:
-            saved = put_new(new, "last = :last", {":last": last})
+            # Why #last: DynamoDB keeps the word "last" for itself.
+            saved = put_new(new, "#last = :last", {"ExpressionAttributeNames": {"#last": "last"}, "ExpressionAttributeValues": {":last": last}})
         if saved:
             settle(new)
             return last + 1

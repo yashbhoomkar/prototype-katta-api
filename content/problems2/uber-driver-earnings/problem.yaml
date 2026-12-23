@@ -64,6 +64,9 @@ endpoints:
       - status: 400
         code: invalid_amount
         when: cents is below 1 or above 1000000; nothing is recorded
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as year-month-day; nothing is recorded
     examples:
       - name: a request that succeeds
         request:
