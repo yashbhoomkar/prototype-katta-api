@@ -17,6 +17,7 @@ const KIND = Object.freeze({
   'secrets': 'secret store',
   'ml-model': 'model endpoint',
   'monitoring': 'monitoring (metrics, logs, alarms)',
+  'data-warehouse': 'data warehouse',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -236,6 +237,15 @@ const CLIENTS = Object.freeze({
       [`${v}.log("order placed", level="INFO")`, 'one log line'],
     ],
     tip: () => 'Each call is a request. Guard it with try/except if a request must not fail because of monitoring.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  'data-warehouse': {
+    call: 'warehouse',
+    rows: (v) => [
+      [`${v}.load_rows("events", [{"name": "view", "user_id": "u1"}])`, 'a batch, all or nothing; one call for many rows'],
+      [`rows = ${v}.query("SELECT name, count(*) AS n FROM events GROUP BY name")`, 'dicts: rows[0]["n"]; rows.total_bytes_processed is what it read'],
+    ],
+    tip: () => 'For reports, not for request paths: a query takes seconds and the quota is small.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
 })
@@ -653,10 +663,14 @@ const FILES = Object.freeze({
     does: 'the alarms.',
     lines: ['alarms:', '  too_many_errors: {metric: errors, stat: sum, above: 5, period_seconds: 60}   # or below; average, max, min, count'],
   }),
+  'data-warehouse': () => ({
+    does: 'the tables. CREATE TABLE only; a warehouse enforces no keys.',
+    lines: ['CREATE TABLE events (', '    name    text,', '    user_id text,', '    at      timestamptz DEFAULT now()', ');'],
+  }),
 })
 
 // The file type of each kind; every other kind has a .yaml file
-const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'sql-database': 'sql', 'wide-column-database': 'cql' })
+const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'sql-database': 'sql', 'data-warehouse': 'sql', 'wide-column-database': 'cql' })
 
 // Who uses a part and under which name. `from`: the parts with an arrow to it
 const usedBy = (self, from) => from.map((p) => {

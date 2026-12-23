@@ -2618,3 +2618,64 @@ kinds:
         estimate: true
         why: "Log lines the judge keeps for a test to read."
         reasoning: "A judge rule that keeps a run bounded; the service keeps them by retention."
+
+  data-warehouse:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One Amazon Redshift warehouse called through the Data API. It has no unit the reader sizes; its limits are request quotas."
+      size:
+        warehouse:
+          value: 1
+          unit: "warehouse"
+          source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      queries_per_s:
+        value: 30
+        unit: "ExecuteStatement requests/s"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Queries started a second through the Data API."
+      loads_per_s:
+        value: 20
+        unit: "BatchExecuteStatement requests/s"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Batch loads a second through the Data API."
+    latency:
+      query_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of a small query, before what it reads."
+        reasoning: "No published figure; a warehouse query commonly takes about a second to plan and start."
+      load_ms:
+        value: 1000
+        unit: "ms"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one batch load."
+        reasoning: "No published figure; taken as a small query."
+      scan_bytes_per_s:
+        value: 1000000000
+        unit: "bytes/s"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "How fast a query reads the columns it names."
+        reasoning: "No published figure; about 1 GB a second for a small warehouse."
+    limits:
+      row_max_mib:
+        value: 64
+        unit: "MiB"
+        source: https://docs.aws.amazon.com/redshift/latest/mgmt/amazon-redshift-limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest row a load takes."

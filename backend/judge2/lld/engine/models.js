@@ -215,6 +215,7 @@ const MODELS = Object.freeze({
   'ml-model': { ...managed('ml-model', 'tokens_per_s', num('ml-model', 'typical_ms')), nouns: same('tokens') },
   // Why two pools: metrics and log lines have a quota each
   monitoring: { ...managed('monitoring', 'metric_calls_per_s', num('monitoring', 'call_ms')), pool: (operation) => (operation === 'log' ? 'log' : 'metric'), rate: { metric: num('monitoring', 'metric_calls_per_s'), log: num('monitoring', 'log_calls_per_s'), all: num('monitoring', 'metric_calls_per_s') }, nouns: same('requests') },
+  'data-warehouse': { ...managed('data-warehouse', 'queries_per_s', num('data-warehouse', 'query_ms')), pool: readsAre(/^query/), rate: split(num('data-warehouse', 'queries_per_s'), num('data-warehouse', 'loads_per_s')), typical: split(num('data-warehouse', 'query_ms'), num('data-warehouse', 'load_ms')), p99: split(num('data-warehouse', 'query_ms'), num('data-warehouse', 'load_ms')), store: true, nouns: split('queries', 'loads') },
 })
 
 module.exports = { MODELS, timeOf }

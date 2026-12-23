@@ -151,6 +151,8 @@ PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"ml_model"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"ml_model"}
 PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"monitoring"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"monitoring"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"warehouse"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"warehouse"}
 
 # Why appended (L6): the FastAPI subset a server file imports (24-FORMATS.md 14.1, 14.2): `from katta import APIRouter,
 # BaseModel, Field, HTTPException, Request, Response, JSONResponse, RedirectResponse`. They are classes, bound per world

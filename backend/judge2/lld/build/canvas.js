@@ -14,7 +14,7 @@ const CLIENT_KIND = 'client'
 // Why these kinds: their file is app code run for the part (21 section 4.1); every other kind is configuration.
 const CODE_KINDS = new Set(['server', 'function', 'worker'])
 // Why: a SQL schema is .sql and a wide-column one .cql (24-FORMATS.md Decision 6); every other configuration is YAML.
-const SCHEMA_EXTENSIONS = Object.freeze({ 'sql-database': '.sql', 'wide-column-database': '.cql' })
+const SCHEMA_EXTENSIONS = Object.freeze({ 'data-warehouse': '.sql', 'sql-database': '.sql', 'wide-column-database': '.cql' })
 
 // Why these sizes only: they are the ones the HLD gate's hash covers (gates/hldPassed.js SIZE_KEYS, listed here because
 // the browser bundle cannot load that module; a test compares the two), so capacity is what passed Submit for HLD.

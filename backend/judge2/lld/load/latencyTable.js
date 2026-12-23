@@ -253,6 +253,7 @@ MANAGED.identity = (data) => ({ call_ms: leaf(data, 'identity', 'latency', 'call
 MANAGED.secrets = (data) => ({ call_ms: leaf(data, 'secrets', 'latency', 'call_ms'), reads_per_s: leaf(data, 'secrets', 'throughput', 'reads_per_s'), value_max: leaf(data, 'secrets', 'limits', 'value_max_bytes'), versions_max: leaf(data, 'secrets', 'limits', 'versions_max') })
 MANAGED['ml-model'] = (data) => ({ first_token_ms: leaf(data, 'ml-model', 'latency', 'first_token_ms'), ms_per_output_token: leaf(data, 'ml-model', 'latency', 'ms_per_output_token'), tokens_per_min: leaf(data, 'ml-model', 'limits', 'tokens_per_min'), requests_per_min: leaf(data, 'ml-model', 'limits', 'requests_per_min'), chars_per_token: leaf(data, 'ml-model', 'limits', 'chars_per_token') })
 MANAGED.monitoring = (data) => ({ call_ms: leaf(data, 'monitoring', 'latency', 'call_ms'), log_lines_kept: leaf(data, 'monitoring', 'limits', 'log_lines_kept') })
+MANAGED['data-warehouse'] = (data) => ({ query_ms: leaf(data, 'data-warehouse', 'latency', 'query_ms'), load_ms: leaf(data, 'data-warehouse', 'latency', 'load_ms'), scan_bytes_per_s: leaf(data, 'data-warehouse', 'latency', 'scan_bytes_per_s') })
 
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null

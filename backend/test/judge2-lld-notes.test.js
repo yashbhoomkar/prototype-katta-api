@@ -31,6 +31,7 @@ const FIXTURES = {
   'secrets': (n) => K.secretsPart(n, 'secrets:\n  db_password: sample-password\n'),
   'ml-model': (n) => K.mlPart(n),
   'monitoring': (n) => K.monitoringPart(n),
+  'data-warehouse': (n) => K.warehousePart(n, 'CREATE TABLE events (name text, user_id text);'),
 }
 const NAME = 'store_one'
 // what a call names inside the part: a bucket cannot hold `_` (templates.js innerName)
@@ -285,8 +286,8 @@ test('an HTTP call to a function is handed what the note says, and its answer go
 
 // ---- what a settings or schema file may say: every block of example lines is a file that builds ------------------------------------------------------------
 
-const YAML_KINDS = ['monitoring', 'ml-model', 'secrets', 'identity', 'realtime-gateway', 'notification', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'workflow', 'cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
-const EXT = { 'sql-database': 'sql', 'wide-column-database': 'cql' }
+const YAML_KINDS = ['data-warehouse', 'monitoring', 'ml-model', 'secrets', 'identity', 'realtime-gateway', 'notification', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'workflow', 'cache', 'queue', 'pubsub', 'event-stream', 'key-value-store', 'document-database', 'object-storage', 'search-engine', 'scheduler', 'external-service', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'sql-database', 'wide-column-database']
+const EXT = { 'data-warehouse': 'sql', 'sql-database': 'sql', 'wide-column-database': 'cql' }
 const TARGET = { workflow: 'function', pubsub: 'queue', scheduler: 'function', 'load-balancer': 'server', 'api-gateway': 'server', cdn: 'server', dns: 'server' }
 
 // The example lines of one kind's note, as the file they make

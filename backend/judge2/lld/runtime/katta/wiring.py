@@ -480,6 +480,7 @@ def _resolvers(world):
         "secrets_manager": _by_part_name(world, "secrets", "secret store"),
         "ml_model": _by_part_name(world, "ml-model", "model"),
         "monitoring": _by_part_name(world, "monitoring", "monitoring service"),
+        "warehouse": _by_part_name(world, "data-warehouse", "data warehouse"),
     }
 
 
