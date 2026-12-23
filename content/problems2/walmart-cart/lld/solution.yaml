@@ -1,0 +1,32 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-cart-version
+title: One item per cart in a key-value table, saved with a version check
+summary: >-
+  Keep the whole cart of a customer as one item in a key-value table. Save it only if nobody else changed it since
+  you read it.
+how:
+  - >-
+    Showing the cart is one read by `customer_id`. The server sorts the products and returns them.
+  - >-
+    A change reads the cart with its version, edits the products and writes the cart back with the next version.
+  - >-
+    The write carries a condition: the version must still be the one that was read. If another device was faster,
+    the write is refused, and `cart_server.py` reads the new cart and tries again, up to 8 times.
+  - >-
+    The count and the limit of 30 products are checked on the cart that was just read, so the check and the write
+    always belong together.
+why:
+  - >-
+    More than half of the requests only show the cart, and each of them is one small read.
+  - >-
+    Two devices can change different products at the same moment and both changes stay. A plain write of the whole
+    cart would lose one of them.
+  - >-
+    Every read asks for the newest data, so the laptop shows what the phone just saved.
+tradeoffs:
+  - >-
+    Changing one product writes the whole cart again. That is fine for a small cart, but not for a very long list.
+  - >-
+    Many devices changing one cart at once would have to try again and again. A family cart with many people may
+    need a row for each product instead.
