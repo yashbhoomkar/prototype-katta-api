@@ -435,7 +435,7 @@ const CLOUDS = Object.freeze({ ...AZURE_ROWS, ...GOOGLE })
 const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
-    'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner',
+    'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
   // the methods the list names on Table that only the data client's table has

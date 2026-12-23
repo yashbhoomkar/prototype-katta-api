@@ -74,6 +74,7 @@ const RUNTIME_FILES = [
   'katta/cloud/gcp/bigtable.py',
   'katta/cloud/gcp/spanner.py',
   'katta/cloud/gcp/spanner_sql.py',
+  'katta/cloud/gcp/batch.py',
   'katta/cloud/gcp/pubsub.py',
   'katta/cloud/gcp/worker.py',
   'katta/cloud/gcp/tasks.py',

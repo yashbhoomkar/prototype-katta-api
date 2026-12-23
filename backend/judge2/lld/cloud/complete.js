@@ -47,8 +47,10 @@ module.exports = {
   }
  },
  "katta.gcp": {
-  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types",
+  "names": "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine firestore firestore_v1 base_query field_path vector base_vector_query bigtable data row_filters row_set column_family read_modify_write_rules spanner spanner_v1 param_types batch_v1",
   "methods": {
+   "batch_v1": "BatchServiceClient",
+   "batch_v1.BatchServiceClient": "cancel_job create_job delete_job get_job get_task list_jobs list_tasks",
    "scheduler_v1": "CloudSchedulerClient",
    "scheduler_v1.CloudSchedulerClient": "create_job delete_job get_job list_jobs pause_job resume_job run_job update_job",
    "spanner": "Batch Database Snapshot Transaction",
@@ -101,6 +103,7 @@ module.exports = {
    "bigtable.Instance.table": "bigtable.Table",
    "spanner.Client.instance": "spanner.Instance",
    "spanner.Instance.database": "spanner.Database",
+   "batch_v1.BatchServiceClient": "batch_v1.BatchServiceClient",
    "scheduler_v1.CloudSchedulerClient": "scheduler_v1.CloudSchedulerClient",
    "spanner.Batch": "spanner.Batch",
    "spanner.Database": "spanner.Database",
