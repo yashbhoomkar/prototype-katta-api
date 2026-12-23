@@ -24,7 +24,7 @@ class PubSubSns:
         self.p = part
 
     def table(self):
-        return {"sns.PublishBatch": self.publish_batch, "sns.Topic": self.topic, "sns.ListTopics": self.listing,
+        return {"sns.PublishBatch": self.publish_batch, "sns.PutEvents": self.put_events, "sns.Topic": self.topic, "sns.ListTopics": self.listing,
                 "sns.ListSubscriptions": self.listing, "sns.ListSubscriptionsByTopic": self.topic,
                 "sns.GetSubscriptionAttributes": self.topic}
 
@@ -53,6 +53,12 @@ class PubSubSns:
         ctx.detail = {"topic": topic.name, "messages": len(entries), "bytes": size, "queues": delivered,
                       "pushes": pushed}
         return _ok({"Results": results})
+
+    # Why the same publish: an EventBridge entry costs, filters and delivers as one published message does
+    def put_events(self, topic, params, ctx):
+        reply = self.publish_batch(topic, params, ctx)
+        ctx.operation = "PutEvents"
+        return reply
 
     def topic(self, topic, params, ctx):
         """One topic as the file declares it."""

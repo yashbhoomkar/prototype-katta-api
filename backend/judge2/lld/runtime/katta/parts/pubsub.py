@@ -525,7 +525,8 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                     "timestamp_ms": self._clock.epoch_ms, "due_ms": now + self._delivery_ms,
                     "group_id": group, "sequence_number": seq, "causes": self._cause.ids,
                     "dead_letter": None if sub.dlq is None else sub.dlq[1].s.name,
-                    **({"gcp": params["Extra"]} if "Extra" in params else {})})
+                    **({"gcp": params["Extra"]} if "Extra" in params else {}),
+                    **({"eventbridge": True} if params.get("EventBridge") else {})})
                 pushed.append(sub.push_target)
         self._stats["queue_deliveries"] += len(delivered)
         self._stats["push_deliveries"] += len(pushed)

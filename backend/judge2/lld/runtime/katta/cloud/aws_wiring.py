@@ -12,9 +12,12 @@ positional calls in _METHODS, and who holds the name in OWNERS.
 import ast
 
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
-_KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic"}
+_KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic",
+             "FunctionName": "function", "EventBusName": "topic"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
-_CUT = {"TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
+_CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
+        "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
+        "TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
         "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1]}
@@ -24,7 +27,7 @@ _LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": 
 # arrow is checked there
 _GIVEN = ("QueueUrl", "url")
 # Why: batches and transactions name their tables inside these
-_NESTED = ("RequestItems", "TransactItems")
+_NESTED = ("RequestItems", "TransactItems", "Entries")
 # method -> (client, position of the name, its keyword, fewest positional arguments for that position to mean it). Why
 # the last: `client.upload_fileobj(f, "bucket", "key")` has the bucket second, `bucket.upload_fileobj(f, "key")` has not
 _METHODS = {"Bucket": ("blob", 0, "name", 1), "Object": ("blob", 0, "bucket_name", 2),
@@ -58,8 +61,8 @@ def _inside(node, consts, how):
     for part in ast.walk(node):
         if isinstance(part, ast.Dict):
             for key, value in zip(part.keys, part.values):
-                if isinstance(key, ast.Constant) and key.value == "TableName":
-                    yield "kv", _named("TableName", value, consts), how
+                if isinstance(key, ast.Constant) and key.value in ("TableName", "EventBusName"):
+                    yield _KEYWORDS[key.value], _named(key.value, value, consts), how
 
 
 def calls(node, names, consts):
@@ -120,8 +123,10 @@ def _of(kind, attr):
     return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
 
 
-NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic"}
+NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
-          "topic": _of("pubsub", "topics")}
+          "topic": _of("pubsub", "topics"),
+          # Why by part name: a function's name is its part's
+          "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name]}
 # Why empty: the generic client of each has the client's own key (`blob`)
-GENERIC = {}
+GENERIC = {"function": None}

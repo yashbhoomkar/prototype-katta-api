@@ -133,6 +133,8 @@ class Timeline:
             except PartConfigError as err:
                 errors.append({"file": spec.get("file") or str(name), "line": err.line, "column": 0,
                                "rule": "wiring", "message": err.message})
+        if world.lambda_host is not None:
+            self._apps.append(world.lambda_host.queued())
         return errors
 
     def _resolve_source(self, owner, spec, worker_file=None):
@@ -189,6 +191,10 @@ class Timeline:
         """A function's event source mapping. Why a queue only: the stream trigger's event shape is unverified (24 12.2
         "optional second step"), so a stream arrow to a function is refused until it is read."""
         kind, source, inner = self._resolve_source(part.name, spec)
+        lambdas = self._world.lambda_host
+        if kind == "event-stream" and lambdas is not None and self._world.provider_of(part.name) in (None, "aws"):
+            self._apps.append(lambdas.stream(part.name, source, inner))
+            return
         if kind != "queue":
             raise PartConfigError(f"function {part.name!r}: a stream trigger is not available yet; read it with a "
                                   "worker, or put a queue between them")

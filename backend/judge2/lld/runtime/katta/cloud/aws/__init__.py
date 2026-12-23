@@ -10,18 +10,20 @@ operations in scripts/cloud-ops/shapes_aws.py and itself in FINISHED.
 from types import SimpleNamespace
 
 from ...parts.kv_conditions import Attr, Key
-from . import dynamodb, errors, s3, s3_transfer, sns, sqs
+from . import dynamodb, errors, events, lambda_api, lambda_host, s3, s3_transfer, sns, sqs
 from .config import Config
 from .types import TypeDeserializer, TypeSerializer
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/aws.json) to the clients
-FINISHED = ("aws.s3", "aws.dynamodb", "aws.sqs", "aws.sns")
+FINISHED = ("aws.s3", "aws.dynamodb", "aws.sqs", "aws.sns", "aws.lambda", "aws.eventbridge")
 # Why: boto3's service name -> what makes its answer for one world
-SERVICES = {"dynamodb": dynamodb.service, "dynamodbstreams": dynamodb.streams, "s3": s3.service, "sqs": sqs.service, "sns": sns.service}
+SERVICES = {"dynamodb": dynamodb.service, "dynamodbstreams": dynamodb.streams, "s3": s3.service, "sqs": sqs.service, "sns": sns.service,
+            "lambda": lambda_api.service, "events": events.service}
 
 
 def build(world):
     """{name: object} of `katta.aws` for this world."""
+    world.function_host = world.lambda_host = lambda_host.Host(world, world.function_host)
     sleep = world.sandbox.facade_attr("time", "sleep")
     botocore_errors = SimpleNamespace(**{cls.__name__: cls for cls in errors.ALL},
                                       ConnectionError=errors.EndpointConnectionError)

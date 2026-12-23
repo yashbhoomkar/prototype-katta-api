@@ -27,7 +27,8 @@ class StreamNative:
 
     # Why one table: StreamPart adds these to its own
     def table(self):
-        return {"az.send": self.send, "az.read": self.read, "az.properties": self.properties}
+        # Why "aws.read" the same handler: a Kinesis shard is read from a position, as an Event Hubs partition is
+        return {"az.send": self.send, "az.read": self.read, "az.properties": self.properties, "aws.read": self.read}
 
     # Why: the `flush` fault empties these with the records
     def clear(self):

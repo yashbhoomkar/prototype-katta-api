@@ -183,6 +183,10 @@ const partBlock = (to, { byStem, out, endpoints }) => {
       raises(client.down, client.slow),
     ]
   }
+  // Why only AWS: katta.aws has Lambda's invoke, which calls a function by name
+  if (to.component === 'aws.lambda') {
+    return [head, '  from katta.aws import boto3, ClientError', `  boto3.client("lambda").invoke(FunctionName="${to.name}", Payload=b"{}")   # InvocationType="Event" to not wait`]
+  }
   if (to.block === 'function') return [head, '  Code cannot call a function by name: put an API gateway or a queue between them.']
   if (!HTTP.has(to.block)) return null
   const outside = to.block === 'external-service'
@@ -352,6 +356,10 @@ const callerBlock = (self, from, endpoints) => {
   if (isApp(self, from)) return appBlock(self, from, endpoints)
   // Why the queue first only here: for a function the judge does the same
   const by = queue || from.find((p) => p.block === 'pubsub' || p.block === 'scheduler')
+  // Why first: these two hand a Lambda function their own event shapes, which the judge does once a file imports katta.aws
+  if (by?.component === 'aws.eventbridge') return [`lambda_handler runs for each event a rule of ${by.stem} matches (import from katta.aws).`, '  event["detail"], event["source"], event["detail-type"]']
+  const shards = !by && from.find((p) => p.component === 'aws.kinesis-data-streams')
+  if (shards) return [`lambda_handler runs for the records of ${shards.stem} (import from katta.aws).`, '  base64.b64decode(event["Records"][0]["kinesis"]["data"])   # the bytes that were put', '  Return: done. Raise: the batch comes again.']
   if (by?.block === 'queue') return [`handler runs for the messages of ${by.stem}.`, '  event["Records"][0]["body"]   # the str that was sent', '  Return: deleted. Raise: the message comes back.']
   if (by?.block === 'pubsub') return [`handler runs for each message published to ${by.stem}.`, '  event["Records"][0]["Sns"]["Message"]   # the str that was published']
   if (by?.block === 'scheduler') return [`${by.stem}.yaml calls handler on its schedule.`, '  event   # the payload written for that schedule']

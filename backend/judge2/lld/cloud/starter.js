@@ -84,6 +84,18 @@ const AWS_ROWS = Object.freeze({
     // Why another class for down: a topic that is down refuses the connection, as topic() does
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  // Why the client: EventBridge has no boto3 resource, and the bus is named on each entry
+  'aws.eventbridge': aws({
+    kind: 'EventBridge event bus',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("events")`,
+    rows: (v, name) => [
+      [`${v}.put_events(Entries=[{"Source": "app", "DetailType": "ItemCreated", "Detail": '{"id": "a1"}', "EventBusName": "${name}"}])`,
+        'a dict with "FailedEntryCount" and "Entries"; a failed entry does not raise'],
+    ],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------
