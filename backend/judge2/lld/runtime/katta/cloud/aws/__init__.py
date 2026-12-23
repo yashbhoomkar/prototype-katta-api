@@ -10,7 +10,7 @@ operations in scripts/cloud-ops/shapes_aws.py and itself in FINISHED.
 from types import SimpleNamespace
 
 from ...parts.kv_conditions import Attr, Key
-from . import engine, errors, s3, s3_transfer
+from . import errors, s3, s3_transfer
 from .config import Config
 from .types import TypeDeserializer, TypeSerializer
 
