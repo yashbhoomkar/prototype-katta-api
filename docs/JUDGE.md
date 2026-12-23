@@ -1,5 +1,7 @@
 # The judge: Python logic in every component, Run and Submit
 
+**2026-12-23 (L15): the old judge is removed.** This file is kept as the record of the removed design: only its stored submissions (read only, section 9.2), the saved files and the judge-runner (section 6.1) remain. The judges are `backend/judge2/` (`context/21-JUDGE-REWRITE.md`).
+
 Status: **draft for the owner's review (2026-12-16)**. Nothing here is built yet. It extends `API-DESIGN.md`
 (§3.3 workspace, §3.3.1 canvas, §3.3.3 simulator) and replaces the "Submissions and a judge" line in its §6.
 

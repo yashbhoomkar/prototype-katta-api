@@ -48,7 +48,7 @@ async function judgeBoth(lane, job) {
   const started = Date.now()
   const node = await lane.ask(job)
   const middle = Date.now()
-  const runner = await runJob(null, job, { backstopMs: BACKSTOP_MS })
+  const runner = await runJob(job, { backstopMs: BACKSTOP_MS })
   return { node, runner, nodeMs: middle - started, runnerMs: Date.now() - middle }
 }
 

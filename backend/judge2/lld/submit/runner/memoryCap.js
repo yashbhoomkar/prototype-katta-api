@@ -1,7 +1,6 @@
 'use strict'
-// Why this file exists: the worker's WebAssembly memory is given the same maximum as the old judge's (JUDGE.md 6.1:
-// a little above 256 MB), by the same method as judge/runner/worker.js: the maximum inside Pyodide's binary is lowered
-// before it is compiled. Required by the worker only, and installed before Pyodide loads.
+// Why this file exists: the worker's WebAssembly memory is given a maximum a little above 256 MB (judge/core/constants.js):
+// the maximum inside Pyodide's binary is lowered before it is compiled. Required by the worker only, and installed before Pyodide loads.
 const C = require('../../../../judge/core/constants')
 const { limitMemoryMax } = require('../../../../judge/runner/wasmLimits')
 

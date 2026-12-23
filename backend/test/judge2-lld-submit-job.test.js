@@ -1,12 +1,10 @@
-// An LLD job on the judge-runner: a fresh worker, its limits, what comes back, and that the old judge's jobs are what
-// they were. These use real worker threads with real Pyodide.
+// An LLD job on the judge-runner: a fresh worker, its limits and what comes back. These use real worker threads with real Pyodide.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { runJob } = require('../judge/runner/job')
-const { WorkerPool } = require('../judge/runner/pool')
 const { createRunnerServer } = require('../judge/runner/server')
 const { callRunner } = require('../services/runnerClient')
 const { runLldJob } = require('../judge2/lld/submit/runner/job')
@@ -28,7 +26,7 @@ const READY = "parentPort.postMessage({ t: 'ready' })"
 
 // Intent: the whole path of one job: a fresh worker judges every test and only redacted results come back
 test('a job through the runner: judged in a fresh worker, hidden tests by title only', async () => {
-  const out = await runJob(null, jobFor('wrong/check-then-insert'))
+  const out = await runJob(jobFor('wrong/check-then-insert'))
   assert.equal(out.verdict, 'Wrong Answer')
   assert.equal(out.results.length, PROBLEM.testIds.length)
   const hidden = out.results.filter((t) => t.visibility === 'hidden')
@@ -51,7 +49,7 @@ test('reader code that imports js, os or socket never runs', async () => {
 // Intent: the job holds only what the judge needs
 test('a job that is not whole is refused as data', async () => {
   for (const job of [{ kind: 'lld' }, { kind: 'lld', data: {}, canvas: {}, files: {} }, { kind: 'lld', data: PROBLEM.data, files: {} }]) {
-    assert.deepEqual(await runJob(null, job), { stage: 'bad_job' })
+    assert.deepEqual(await runJob(job), { stage: 'bad_job' })
   }
 })
 
@@ -81,7 +79,7 @@ test('abort stops the worker', async () => {
   assert.deepEqual(await runLldJob(jobFor('correct/sql-unique-catch'), { signal: abort.signal }), { stage: 'judge_error' })
 })
 
-// Intent: the thread has no setting of the runner's, the same memory maximum as the old judge, and no host globals
+// Intent: the thread has no setting of the runner's, a memory maximum and no host globals
 test('the worker starts with an empty environment, the wasm memory maximum and no network globals', async () => {
   process.env.LLD_TEST_SECRET = 'x'
   const env = fake('env', "parentPort.postMessage({ t: 'done', result: { env: Object.keys(process.env) } })")
@@ -103,22 +101,16 @@ test('the worker starts with an empty environment, the wasm memory maximum and n
   assert.deepEqual(await runLldJob(jobFor('correct/sql-unique-catch'), { workerFile: probe }), { capped: true, oom: true, refused: true, left: [] })
 })
 
-// Intent: the same socket protocol serves both judges, and an old job is judged exactly as before
-test('the runner server takes an LLD job and an old job in turn', async () => {
-  const pool = new WorkerPool()
+// Intent: a job goes through the runner's socket and back with its attempt id
+test('the runner server takes an LLD job', async () => {
   const socketPath = path.join(WORKERS, 'sock')
-  const server = createRunnerServer({ socketPath, pool })
+  const server = createRunnerServer({ socketPath })
   await server.listen()
   try {
     const lld = await callRunner(socketPath, { attempt: 'a1', job: jobFor('correct/sql-unique-catch') }, { timeoutMs: 120000 })
     assert.deepEqual([lld.status, lld.attempt, lld.result.verdict], ['done', 'a1', 'Accepted'])
-    const old = await callRunner(socketPath, { attempt: 'a2', job: { files: { 'svc.py': 'x = 1' }, parts: [{ name: 'svc', kind: 'service' }], scenarios: [] } }, { timeoutMs: 120000 })
-    assert.equal(old.status, 'done')
-    assert.equal(typeof old.result.ms, 'number')
-    assert.equal(old.result.verdict === 'Accepted' || old.result.stage !== 'bad_job', true)
   } finally {
     await server.close()
-    pool.close()
   }
 })
 

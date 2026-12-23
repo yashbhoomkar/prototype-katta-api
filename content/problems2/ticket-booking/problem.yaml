@@ -23,7 +23,7 @@ story: |
   (the final above all) take almost all the traffic. The seat map is only a guide: the booking itself decides who gets
   the seat.
 
-# Why the old ids: canvases that readers saved already carry them (content/judges/ticket-booking.json).
+# Why the old ids: canvases that readers saved already carry them.
 callers:
   - id: map_app
     name: "Fan app: the seat map"

@@ -8,10 +8,9 @@ const { acceptanceOf } = require('../services/finalStats')
 const SCOPE = 'public'
 
 // the store is immutable after startup, so the controller only filters and serves precomputed entries
-// judgeStore holds the judge files (services/judgeStore.js); without one (older tests build apps without it) no problem has a judge
 // stats is { readAll, readOne } from services/finalStats.js (the submission counters); without it (older tests build apps with no database) every problem reads as
 // no submissions, so the response keeps one shape
-const createProblemController = (store, judgeStore, stats, solutionStore) => {
+const createProblemController = (store, stats, solutionStore) => {
   // an unknown difficulty is a client mistake; say so (400) rather than return an empty list that hides the typo
   // topic is free-form: new topics appear with content, so an unmatched one is just an empty list
   const getProblems = async (req, res) => {
@@ -46,14 +45,6 @@ const createProblemController = (store, judgeStore, stats, solutionStore) => {
     sendCached(req, res, json, etagOf(json), SCOPE)
   }
 
-  // the public part of a problem's judge (JUDGE.md 10): the same for everyone and holding nothing hidden, so it is public and cacheable
-  // WHY the same 404 for an unknown slug and a problem with no judge: to a reader there is nothing here either way, and the body is the one the problem route gives
-  const getJudge = (req, res) => {
-    const entry = judgeStore && judgeStore.bySlug.get(req.params.slug)
-    if (!entry) return res.status(404).json({ error: 'Problem not found' })
-    sendCached(req, res, entry.json, entry.etag, SCOPE)
-  }
-
   // the reference solution (canvas, files and the write-up slot): signed-in readers only, and never cached
   // WHY only sign-in is checked here (by the route's guard) and not "has this reader submitted": the page decides when to offer it (a first submission or time spent) and
   // offers "Show anyway" after a warning, so the server must answer whenever the reader is signed in
@@ -66,7 +57,7 @@ const createProblemController = (store, judgeStore, stats, solutionStore) => {
     res.status(200).type('application/json').send(entry.json)
   }
 
-  return { getProblems, getProblem, getJudge, getSolution }
+  return { getProblems, getProblem, getSolution }
 }
 
 module.exports = { createProblemController }

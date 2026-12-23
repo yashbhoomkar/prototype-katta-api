@@ -21,7 +21,7 @@ story: |
   message belongs to one chat and has an id of its own. Messages pour in at dinner time. You must see your own message
   at once, and an acknowledged message is never lost.
 
-# Why the old id: canvases that readers saved already carry it (content/judges/chat-message-store.json).
+# Why the old id: canvases that readers saved already carry it.
 callers:
   - id: chat_app
     name: "Chat app (courier and customer)"

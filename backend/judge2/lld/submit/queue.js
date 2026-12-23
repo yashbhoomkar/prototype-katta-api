@@ -1,14 +1,13 @@
 'use strict'
-// Why this file exists: hands queued Submits to the judge-runner instances and writes what comes back (the method of
-// services/judgeQueue.js, copied for the LLD judge's own rows). The rows are the queue, so a deploy or a crash loses
-// nothing. The API process never runs reader code: it sends the job over the runner's socket.
+// Why this file exists: hands queued Submits to the judge-runner instances and writes what comes back. The rows are
+// the queue, so a deploy or a crash loses nothing. The API process never runs reader code: it sends the job over the runner's socket.
 const crypto = require('node:crypto')
 const repo = require('./repo')
 const { outcomeOf, judgeError } = require('./outcome')
 const limits = require('./limits')
 const { callRunner } = require('../../../services/runnerClient')
 const { signedOutAfterWrite } = require('../../../services/accountDeletion')
-const { recordSubmitDay, forgetSubmitDays } = require('../../../services/finalStats')
+const { recordSubmitDay, recordProblemSubmit, forgetSubmitDays } = require('../../../services/finalStats')
 
 // unguessable, so a late answer of an old attempt cannot match a new one
 const randomId = () => crypto.randomBytes(12).toString('hex')
@@ -41,7 +40,11 @@ function createLldQueue({
     }
     const finished = await repo.finish(row, { ...outcome, finishedAt }, expiredBefore)
     // Why only on the write that ended the row: a retry or a late answer never counts one Submit twice
-    if (finished) await recordSubmitDay(row, { passed: outcome.passed, unjudged: outcome.verdict === 'Judge Error' }, log)
+    if (finished) {
+      const unjudged = outcome.verdict === 'Judge Error'
+      // Why a judge's own failure stays out of the acceptance column: it says nothing about the reader's code
+      await Promise.all([recordSubmitDay(row, { passed: outcome.passed, unjudged }, log), unjudged ? null : recordProblemSubmit(row.problem, outcome.passed, log)])
+    }
     // Why a pass goes on although nothing was finished: the Solved mark above may be written already, and an account
     // deleted in between (which also removed the row) must not leave it behind
     if (!finished && !outcome.passed) return false

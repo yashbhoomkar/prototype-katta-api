@@ -1,8 +1,8 @@
-// One Submit of a reader's design (JUDGE.md 9.2). The collection is also the judge queue (JUDGE.md 6.1): a row is `queued`, then `running`, then `done`.
-// Used by controllers/submissionController.js, services/judgeQueue.js and services/accepted.js.
+// One Submit to the old judge, kept as the reader's history and marks. No new rows are written; the schema and indexes describe the rows already stored,
+// including the queue fields the old judge set. Used by repositories/submissionRepo.js, services/accepted.js, statsBackfill.js and accountDeletion.js.
 const mongoose = require('mongoose')
 
-// every verdict a submission can end with (JUDGE.md 7.1); one list so the result writer refuses an unknown word from the runner instead of storing it
+// every verdict a stored submission can have (JUDGE.md 7.1)
 const VERDICTS = Object.freeze([
   'Compile Error', 'Wiring Error', 'Runtime Error', 'Wrong Answer', 'Time Limit Exceeded', 'Memory Limit Exceeded',
   "Doesn't Scale", 'Not Fault Tolerant', 'Accepted', 'Judge Timeout', 'Judge Error',
@@ -10,21 +10,10 @@ const VERDICTS = Object.freeze([
   'Design Error', 'Design Accepted',
 ])
 
-// JUDGE.md 10: a 63 KB canvas, 200 KB of files and 40 KB of notes (each doubled at worst by JSON escaping, 480 KB with the canvas's own 64 KB) and the rest of the body
-// fit in 640 KB; a submission is bigger than a files save only by the canvas it carries, and this one number is shared by the route's parser and app.js's bypass
-const SUBMISSION_BODY_LIMIT = 640 * 1024
-
-// JUDGE.md 6.1 and 13: one submission at a time per reader, at most 10 readers waiting in all, 10 a minute and 100 a day
-const MAX_WAITING = 10
-const PER_MINUTE = 10
-const PER_DAY = 100
-// JUDGE.md 9.2: at most 50 rows per reader per problem, so the history (and the files kept with it) stays bounded
+// the old judge kept at most 50 rows per reader per problem, so a list never needs more
 const MAX_PER_PROBLEM = 50
 
-// a clientId is a UUID the page makes per press of Submit (JUDGE.md 10); the shape is checked so the unique index never holds free text
-const CLIENT_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-// versionKey false: nothing edits a row concurrently except through the attempt-guarded updates below, so Mongoose's __v would only add noise
+// versionKey false: the stored rows carry no __v
 const submissionSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, required: true },
   // the problem slug, as in workspaces (content lives in files and slugs never change, API-DESIGN rule 5)
@@ -93,10 +82,4 @@ submissionSchema.index({ userId: 1, verdict: 1, problem: 1, finishedAt: 1, solve
 submissionSchema.index({ userId: 1, createdAt: 1, verdict: 1 })
 
 module.exports = mongoose.model('Submission', submissionSchema)
-module.exports.VERDICTS = VERDICTS
-module.exports.SUBMISSION_BODY_LIMIT = SUBMISSION_BODY_LIMIT
-module.exports.MAX_WAITING = MAX_WAITING
-module.exports.PER_MINUTE = PER_MINUTE
-module.exports.PER_DAY = PER_DAY
 module.exports.MAX_PER_PROBLEM = MAX_PER_PROBLEM
-module.exports.CLIENT_ID_REGEX = CLIENT_ID_REGEX
