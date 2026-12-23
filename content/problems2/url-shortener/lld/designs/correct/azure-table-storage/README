@@ -1,0 +1,3 @@
+Correct: the servers run on Azure Container Apps and keep the links in Azure Table Storage through the azure-data-tables client, one entity per code, with Azure Managed Redis in front of the opens.
+Drawing: marketing and customer -> lb (Application Gateway) -> link_server -> links_table and link_cache.
+Sizes: drawing.yaml.

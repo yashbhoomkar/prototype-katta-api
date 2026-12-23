@@ -151,6 +151,9 @@ class FunctionPart(HttpPart):
         self._busy = 0
         self._handler = None
         self._init = None
+        # Why None unless a cloud library sets it: an app of many functions (Azure Functions' FunctionApp) builds its
+        # own events and picks the function; a `handler(event, context)` file never has one
+        self.app = None
         self._stats.update({"invocations": 0, "errors": 0, "timeouts": 0, "throttles": 0, "cold_starts": 0})
 
     # ---- the reader's code (registered by L6) ------------------------------------------------------------------
@@ -279,6 +282,8 @@ class FunctionPart(HttpPart):
     # ---- HTTP trigger (the HttpPart contract) -------------------------------------------------------------------
     def serve(self, req, ctx, options):
         """One HTTP request: the v2 event in, the proxy-integration response out (24 12.2 to 12.4)."""
+        if self.app is not None:
+            return self.app.serve(self, req, ctx)
         route_key = options.get("route_key", "$default")
         epoch_ms = self._clock.epoch_ms
         run = self._invoke(lambda rid: http_event(req, rid, epoch_ms, route_key), ctx)
@@ -315,6 +320,8 @@ class FunctionPart(HttpPart):
             return self.run_push(request.args[0], ctx)
         if request.op == "SCHEDULE":
             return self.run_scheduled(request.args[0], ctx)
+        if request.op == "APP":
+            return self.app.invoke(self, request.args[0], ctx)
         return super().handle(request, ctx)
 
     def run_queue_batch(self, queue_name, messages, ctx):
@@ -337,6 +344,8 @@ class FunctionPart(HttpPart):
         Same outcomes as a queue batch; the world applies SNS's asynchronous retries and the subscription's
         dead-letter queue on `error` or `timeout` (24 12.2: two retries for an asynchronous invoke).
         """
+        if self.app is not None:
+            return self.app.push(self, delivery, ctx)
         ctx.operation = f"SNS {delivery['topic']}"
         return self._batch_result(self._run_event(lambda rid: push_event(delivery), ctx), [])
 
@@ -348,6 +357,8 @@ class FunctionPart(HttpPart):
 
         Why a deep copy: the handler may change its event, and a retry or the duplicate fire must see the payload.
         """
+        if self.app is not None:
+            return self.app.schedule(self, fire, ctx)
         ctx.operation = f"Scheduler {fire['schedule']}"
         return self._batch_result(self._run_event(lambda rid: copy.deepcopy(fire["payload"]), ctx), [])
 

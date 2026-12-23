@@ -185,6 +185,15 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._db.create_function("katta_nz", 1, katta_nz)
 
     # ---- the Part contract ------------------------------------------------------------------------------------
+    def primary_key(self, table):
+        """(the table's name, its primary key columns), or None when the schema has no such table. Why: a cloud
+        library's SQL output binding upserts by the key, so the build must know it (no call: it reads the schema)."""
+        name = next((t for t in self._tables if t.lower() == table.lower()), None)
+        if name is None:
+            return None
+        cols = self._db.execute(f'PRAGMA table_info("{name}")').fetchall()
+        return name, [c[1] for c in sorted(cols, key=lambda c: c[5]) if c[5]]
+
     def handle(self, request, ctx):
         session = ctx.session or ALONE
         if request.op != "execute":

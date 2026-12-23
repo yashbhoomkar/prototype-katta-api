@@ -212,8 +212,11 @@ test('catches: every wrong design is caught by a test', () => {
 
 // Why: 21 section 7.3: at least three different correct designs prove the judge forces no single answer.
 test('designs: at least three correct designs', () => {
-  // Why two removed: there are four correct designs, and two left is one too few
-  const errors = errorsAfter((lld) => ['sql-on-conflict', 'sql-queue-expiry'].forEach((d) => fs.rmSync(path.join(lld, 'designs', 'correct', d), { recursive: true })))
+  // Why all but two removed: two left is one too few, however many correct designs there are
+  const errors = errorsAfter((lld) => {
+    const dir = path.join(lld, 'designs', 'correct')
+    for (const d of fs.readdirSync(dir).slice(2)) fs.rmSync(path.join(dir, d), { recursive: true })
+  })
   assertError(errors, 'designs/correct/', 'has 2 designs; at least 3')
 })
 

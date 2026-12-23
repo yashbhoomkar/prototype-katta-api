@@ -300,6 +300,11 @@ class SchedulerPart(Part, FireSource):
     def targets(self):
         return [(st.s.name, st.s.target, st.s.dead_letter) for st in self._states]
 
+    # Why: a cloud library's timer trigger states its time in code, which must agree with the file that fires it
+    def schedules_for(self, target):
+        """[(name, Cron or None, every_ms or None, the expression as written)] of the schedules that fire `target`."""
+        return [(st.s.name, st.s.cron, st.s.every_ms, st.s.expression) for st in self._states if st.s.target == target]
+
     def pending_fires(self):
         # Why copies: a test may look without taking, and must not change what the world later delivers
         return [copy.deepcopy(item) for item in self._out]

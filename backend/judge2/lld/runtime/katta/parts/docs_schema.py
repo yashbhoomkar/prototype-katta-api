@@ -5,7 +5,12 @@ structures are shared by the file, by `create_index` and by the request path in 
 """
 
 from .base import PartConfigError, config_line
-from .docs_bson import hkey
+from .docs_bson import ObjectIdBase, hkey
+
+# Why these four: the settings only an Azure Cosmos DB container has (its file on any other part may not name them)
+COSMOS_FIELDS = ("partition_key", "unique_keys", "default_ttl", "composite_indexes")
+# Why: Cosmos's limits on a container (learn.microsoft.com/azure/cosmos-db/concepts-limits)
+_MAX_LEVELS, _MAX_UNIQUE_KEYS, _MAX_UNIQUE_PATHS, _MAX_TTL = 3, 10, 16, 2147483647
 
 
 class ParallelArrays(Exception):
@@ -178,16 +183,101 @@ class Index:
         return {f: d for f, d in self.fields}
 
 
+def path_value(doc, path):
+    """The value at a Cosmos path of a stored document, or {} when it has none. Why {}: Cosmos's own spelling of an
+    undefined partition key value, and no real key value is an object. Why `id` is `_id`: one part stores one id."""
+    cur = doc
+    for i, seg in enumerate(path):
+        seg = "_id" if not i and seg == "id" else seg
+        if type(cur) is not dict or seg not in cur:
+            return {}
+        cur = cur[seg]
+    return str(cur) if isinstance(cur, ObjectIdBase) else cur
+
+
+class Container:
+    """What a collection has when its file declares it as an Azure Cosmos DB container (`partition_key`): where each
+    document lives, what is unique within a partition, when each was written. Why kept by every write, not only the
+    cloud library's: a document written with `docs()` must be found by the Cosmos client, in the change feed too."""
+
+    __slots__ = ("partition", "unique", "default_ttl", "composite", "meta", "born", "parts", "taken", "rev")
+
+    # Why paths as lists of names: split once, read on every write
+    def __init__(self, partition, unique, default_ttl, composite):
+        self.partition = partition
+        self.unique = unique
+        self.default_ttl = default_ttl
+        self.composite = composite
+        self.rev = 0
+        self.meta = {}    # document key -> (revision, written ms), oldest write first (the change feed's order)
+        self.born = {}    # document key -> revision it was created at: a stable position for paging
+        self.parts = {}   # hkey(partition key values) -> {document key: None}
+        self.taken = {}   # (unique key number, partition, values) -> document key
+
+    # Why a list: hierarchical partition keys have up to three values
+    def pk_of(self, doc):
+        return [path_value(doc, p) for p in self.partition]
+
+    def key_of(self, doc):
+        """The document's key in the store. Why with the partition key: ids are unique only within a partition. Why
+        plain for /id: there the id is the partition key, and the key stays the one `docs()` uses."""
+        if self.partition == [["id"]]:
+            return hkey(doc["_id"])
+        return hkey([*self.pk_of(doc), doc["_id"]])
+
+    # Why per unique key: the values it holds are compared only inside one partition
+    def _claims(self, doc):
+        pk = hkey(self.pk_of(doc))
+        return [(i, pk, hkey([path_value(doc, p) for p in paths])) for i, paths in enumerate(self.unique)]
+
+    def clash(self, key, doc):
+        """The number of the unique key another document already holds with these values, or None."""
+        return next((c[0] for c in self._claims(doc) if self.taken.get(c, key) != key), None)
+
+    # Why popped before set: a changed document moves to the end of the change feed
+    def add(self, key, doc, ms):
+        self.rev += 1
+        self.meta.pop(key, None)
+        self.meta[key] = (self.rev, ms)
+        self.born.setdefault(key, self.rev)
+        self.parts.setdefault(hkey(self.pk_of(doc)), {})[key] = None
+        for claim in self._claims(doc):
+            self.taken[claim] = key
+
+    # Why apart from forget: a replaced document is dropped and added again, and keeps its position
+    def drop(self, key, doc):
+        pk = hkey(self.pk_of(doc))
+        held = self.parts.get(pk)
+        if held is not None:
+            held.pop(key, None)
+            if not held:
+                del self.parts[pk]
+        for claim in self._claims(doc):
+            if self.taken.get(claim) == key:
+                del self.taken[claim]
+
+    # Why: a deleted or expired document leaves the change feed; a later one with its id is new
+    def forget(self, key):
+        self.meta.pop(key, None)
+        self.born.pop(key, None)
+
+    # Why: the `flush` fault empties it; revisions go on, so an old change feed token stays in the past
+    def clear(self):
+        for kept in (self.meta, self.born, self.parts, self.taken):
+            kept.clear()
+
+
 class Collection:
     """Documents of one collection by `_id`, in insertion order, plus its indexes."""
 
-    __slots__ = ("name", "docs", "indexes")
+    __slots__ = ("name", "docs", "indexes", "container")
 
     # Why the _id map is the dict itself: `_id_` is always there and always unique.
     def __init__(self, name):
         self.name = name
         self.docs = {}       # hkey(_id) -> document
         self.indexes = []
+        self.container = None   # a Container when the file declares a Cosmos DB partition key
 
 
 def index_name(fields):
@@ -205,7 +295,56 @@ def check_fields(keys, where, line):
     return list(keys)
 
 
-def parse_collections(config, lines):
+def _paths(value, where, line, most):
+    """["/a/b", ...] as lists of names. Why checked at load: a wrong path would silently put every item in the
+    undefined partition."""
+    value = [value] if isinstance(value, str) else value
+    if not isinstance(value, list) or not 1 <= len(value) <= most \
+            or not all(isinstance(p, str) and p.startswith("/") and all(p[1:].split("/")) for p in value):
+        raise PartConfigError(f"{where} is a path such as /userId, or a list of at most {most} of them", line)
+    return [p[1:].split("/") for p in value]
+
+
+def _container(cname, c, lines, cosmos):
+    """The Container a collection's Cosmos settings declare, or None when it has none."""
+    named = [f for f in COSMOS_FIELDS if f in c]
+    if not named:
+        return None
+    at = ("collections", cname)
+
+    def line(field):
+        return config_line(lines, *at, field)
+
+    if not cosmos:
+        raise PartConfigError(f"collection {cname!r}: {named[0]} is a setting of an Azure Cosmos DB part; this part is "
+                              "not one", line(named[0]))
+    where = f"collection {cname!r}"
+    if "partition_key" not in c:
+        raise PartConfigError(f"{where}: {named[0]} needs partition_key too: every Cosmos DB container has one",
+                              line(named[0]))
+    partition = _paths(c["partition_key"], f"{where}: partition_key", line("partition_key"), _MAX_LEVELS)
+    unique = c.get("unique_keys") or []
+    if not isinstance(unique, list) or len(unique) > _MAX_UNIQUE_KEYS:
+        raise PartConfigError(f"{where}: unique_keys is a list of at most {_MAX_UNIQUE_KEYS} lists of paths",
+                              line("unique_keys"))
+    unique = [_paths(paths, f"{where}: each unique key", line("unique_keys"), _MAX_UNIQUE_PATHS) for paths in unique]
+    ttl = c.get("default_ttl")
+    if ttl is not None and (type(ttl) is not int or not (ttl == -1 or 0 < ttl <= _MAX_TTL)):
+        raise PartConfigError(f"{where}: default_ttl is a number of seconds, or -1 for items that set `ttl` only",
+                              line("default_ttl"))
+    composite = []
+    listed = c.get("composite_indexes") or []
+    for one in listed if isinstance(listed, list) else [None]:
+        parts = [p.split() for p in one if isinstance(p, str)] if isinstance(one, list) else []
+        if len(parts) < 2 or len(parts) != len(one) \
+                or not all(len(p) in (1, 2) and p[0].startswith("/") and p[1:] in ([], ["asc"], ["desc"]) for p in parts):
+            raise PartConfigError(f"{where}: composite_indexes is a list of lists such as [/name, /age desc]",
+                                  line("composite_indexes"))
+        composite.append([(p[0][1:].split("/"), p[1:] == ["desc"]) for p in parts])
+    return Container(partition, unique, ttl, composite)
+
+
+def parse_collections(config, lines, cosmos=False):
     """The collections of `<name>.yaml`, each field checked, every refusal at its own line."""
     if config is None:
         return {}  # Why: the file starts empty (comments only), and collections may also appear on first insert
@@ -223,11 +362,13 @@ def parse_collections(config, lines):
             raise PartConfigError(f"collection name {cname!r} must be text without '$' and not start with 'system.'",
                                   config_line(lines, *at))
         c = c or {}
-        if not isinstance(c, dict) or set(c) - {"indexes", "ttl"}:
-            bad = sorted(set(c) - {"indexes", "ttl"}) if isinstance(c, dict) else []
+        known = {"indexes", "ttl", *COSMOS_FIELDS}
+        if not isinstance(c, dict) or set(c) - known:
+            bad = sorted(set(c) - known) if isinstance(c, dict) else []
             raise PartConfigError(f"collection {cname!r}: unknown field {bad[0]!r}; known: indexes, ttl" if bad
                                   else f"collection {cname!r} must be a mapping", config_line(lines, *at, *bad[:1]))
         col = Collection(cname)
+        col.container = _container(cname, c, lines, cosmos)
         seen = set()
         indexes = c.get("indexes") or []
         if not isinstance(indexes, list):
@@ -264,6 +405,10 @@ def parse_collections(config, lines):
                 existing.ttl_seconds = ttl["expire_after_seconds"]
             else:
                 col.indexes.append(Index(name, fields, False, ttl["expire_after_seconds"]))
+        # Why an index of its own: in a partitioned container the store's key is not the id, so `docs()` needs a map
+        #   from `_id` to find a document without scanning
+        if col.container is not None and col.container.partition != [["id"]]:
+            col.indexes.append(Index("_id_", [("_id", 1)], False, None))
         out[cname] = col
     return out
 

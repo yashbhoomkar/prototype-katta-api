@@ -1,0 +1,15 @@
+# drawing.yaml -- the sizes this design is judged on, and which Azure service each part is (`component`, the canvas's
+# own id). The reader sets both on the canvas; they are not a file of theirs.
+# Why 64 copies and 3 balancer nodes: the rush hour of 12,000 requests a second at the HLD judge's 200 a copy.
+lb: { nodes: 3, component: azure.application-gateway }
+link_server: { copies: 64, component: azure.container-apps }
+# Why a cache: one viral link is read more than one partition of the store can serve. Why a replica: losing one node
+# or a zone leaves the hot links cached.
+link_cache: { nodes: 2, replicas: 1, component: azure.managed-redis }
+# Why a replica: losing one node or a zone leaves the database up.
+links_cosmos: { replicas: 1, component: azure.cosmos-db }
+link_clicks: { component: azure.service-bus }
+# Why 64 copies: each records one click at a time and the rush hour sends 12,000 a second.
+click_counter: { copies: 64, component: azure.container-apps }
+# Why 8 table partitions: as the other Azure design; the rush hour's click writes spread over them.
+clicks_table: { shards: 8, component: azure.table-storage }

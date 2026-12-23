@@ -2,6 +2,7 @@
 // per part), the arrows, the specs the Python world is built from, and where each caller enters (main.py, section 5).
 //
 // The canvas is the HLD drawing ({ parts: [{ id, kind, name, zone, sizes, serves, caller }], arrows: [{ from, to }] })
+// plus `component`, optional: the drawing part's own component id (its `kind` on the drawing, which the hash covers),
 // plus two optional fields per part that the drawing hash never reads (gates/hldPassed.js): `file`, the file name the
 // part got when it was added (21 section 4.2: a rename keeps it), and `settings`, the kind's canvas settings that have
 // no file (24-FORMATS.md: a function's timeout_seconds and trigger, a worker's source, a stream's partitions).
@@ -82,7 +83,10 @@ function readCanvas(canvas) {
     files.set(file, p.id)
     // Why the zone: the re-test loses each zone in turn (L-G15), and a part placed in one goes with it
     const zone = typeof p.zone === 'string' && p.zone ? { zone: p.zone } : {}
-    parts.push({ id: p.id, kind: p.kind, file, sizes: only(p.sizes, SIZE_KEYS), settings: only(p.settings, CANVAS_SETTINGS), ...zone })
+    // Why optional: the drawing's component id ("azure.blob-storage") says which cloud a part is, which only the cloud
+    // libraries ask (runtime/katta/cloud); a host that does not send it gets no such check
+    const component = typeof p.component === 'string' && p.component ? { component: p.component } : {}
+    parts.push({ id: p.id, kind: p.kind, file, sizes: only(p.sizes, SIZE_KEYS), settings: only(p.settings, CANVAS_SETTINGS), ...zone, ...component })
   })
   const arrows = []
   for (const a of canvas.arrows) {
@@ -108,6 +112,7 @@ function partSpecs(parts, arrows, workspace) {
     // replicas) are for the meter and the engine, which read `sizes` (21 section 4.2)
     spec.sizes = p.sizes
     if (p.zone) spec.zone = p.zone
+    if (p.component) spec.component = p.component
     if (p.sizes.copies !== undefined) spec.copies = p.sizes.copies
     // Why from the shards: a stream's partitions are its shards, and the shards are what the HLD drawing gives
     if (p.kind === 'event-stream' && p.sizes.shards !== undefined) spec.partitions = p.sizes.shards

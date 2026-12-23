@@ -111,18 +111,37 @@ def _routes(tree):
     served = routers.get('router') or (next(iter(routers.values())) if len(routers) == 1 else None)
     return served[1] if served else []
 
+# The HTTP functions a function app declares (\`@app.route(...)\`): with no \`methods\` a route answers each one
+def _app_routes(tree):
+    out = []
+    for n in tree.body:
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for d in n.decorator_list:
+            if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr == 'route'):
+                continue
+            given = {k.arg: k.value for k in d.keywords}
+            route = given.get('route', d.args[0] if d.args else None)
+            path = n.name if route is None else _text(route, {})
+            methods = given.get('methods')
+            listed = [_text(m, {}) for m in methods.elts] if isinstance(methods, (ast.List, ast.Tuple)) else [m.upper() for m in _METHODS]
+            if path is not None:
+                out.extend([m.upper(), '/' + path.strip('/'), _empty(n)] for m in listed if m)
+    return out
+
 def _scan(sources):
-    routes, functions = [], []
+    routes, functions, apps = [], [], []
     for path, text in sources.items():
         try:
             tree = ast.parse(text)
         except (SyntaxError, ValueError):
             continue
         routes.extend(_routes(tree))
+        apps.extend([path, *route] for route in _app_routes(tree))
         for n in tree.body:
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'handler':
                 functions.append([path, _empty(n)])
-    return {'routes': routes, 'functions': functions}
+    return {'routes': routes, 'functions': functions, 'apps': apps}
 `
 
 // Why parameter names are dropped: `/links/{c}` in the code is the same route as `/links/{code}` in the description
@@ -169,6 +188,11 @@ function notWritten(runtime, problem, canvas, files) {
     declared.set(key, (declared.get(key) ?? true) && empty)
   }
   const front = frontFunctionFiles(read)
+  // Why only the apps a caller reaches: a function behind a queue or a server answers no endpoint
+  for (const [path, method, route, empty] of found.apps) {
+    const key = routeKey(method, route)
+    if (front.has(path)) declared.set(key, (declared.get(key) ?? true) && empty)
+  }
   const reached = found.functions.filter(([path]) => front.has(path))
   const functionsEmpty = reached.length > 0 && reached.every(([, empty]) => empty)
   return problem.endpoints

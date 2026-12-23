@@ -443,4 +443,6 @@ def check_entry(loader, holder, name, signature):
     """Stage-1 style check at load: a function or worker file must define its entry function."""
     inst = loader.instance(holder)
     if not callable(inst.module.__dict__.get(name)):
-        raise PartConfigError(f"{loader.file} has no function {signature}")
+        # Why the hint: copied consumer code is a loop of its own; here the runtime receives and calls this function
+        hint = "; the runtime receives from what the arrow comes from and calls it" if name == WORKER_ENTRY else ""
+        raise PartConfigError(f"{loader.file} has no function {signature}{hint}")

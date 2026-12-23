@@ -12,7 +12,7 @@ from .sandbox.astcheck import check_source
 from .sandbox.imports import build_modules
 from .sandbox.core import module_name_for
 from .world import World
-from .wiring import check_wiring
+from .wiring import check_providers, check_wiring
 from . import race as _race
 from . import testrun as _testrun
 from . import model_judge as _model_judge
@@ -95,11 +95,11 @@ def check_design(request_json):
     req = json.loads(request_json)
     world = _world(req)
     found = world.part_errors + world.sandbox.check_all()
-    build = [v for v in found if v.get("rule") not in WIRING_RULES]
+    sources = {p: t for p, t in req.get("files", {}).items() if p.endswith(".py")}
+    build = [v for v in found if v.get("rule") not in WIRING_RULES] + check_providers(world, sources)
     if build:
         return json.dumps({"build": build, "wiring": []})
     wiring = [v for v in found if v.get("rule") in WIRING_RULES]
-    sources = {p: t for p, t in req.get("files", {}).items() if p.endswith(".py")}
     wiring += check_wiring(world, req.get("parts", ()), sources, req.get("arrows") or ())
     return json.dumps({"build": [], "wiring": wiring})
 

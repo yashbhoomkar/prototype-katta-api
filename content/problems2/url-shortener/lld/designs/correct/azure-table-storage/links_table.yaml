@@ -1,0 +1,7 @@
+# links_table.yaml -- the tables of the storage account.
+# Why the code as PartitionKey: an open reads one entity by its two keys, and the codes spread the load over the
+# partitions. Why one fixed RowKey: a code has exactly one link.
+tables:
+  links:
+    partition_key: {name: PartitionKey, type: S}
+    sort_key: {name: RowKey, type: S}

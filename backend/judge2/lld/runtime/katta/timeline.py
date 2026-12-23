@@ -93,6 +93,7 @@ class Timeline:
         self._push_sources = []      # pub/sub part names, canvas order
         self._workers = []           # worker parts, canvas order
         self._mappings = []          # (function, queue client, batch size, queue part): event source mappings
+        self._apps = []              # function apps that listen to queues or streams themselves (FunctionPart.app)
         # Why keyed by (name, field) (code review of PR 167): a target and a dead letter may share a name (a function
         # and a queue both called `jobs`) and resolve differently, so one cache by name alone mixed them up.
         self._targets = {}           # (name, "target" | "dead_letter") -> ("invoke" | "queue" | "topic", name)
@@ -120,7 +121,12 @@ class Timeline:
                     self._wire_targets(part, spec)
                 if isinstance(part, PushSource):
                     self._push_sources.append(name)
-                if hasattr(part, "attach_source"):
+                app = getattr(part, "app", None)
+                if app is not None:
+                    # Why no mapping from the canvas `source`: the app's decorators say what it reads
+                    app.connect(self)
+                    self._apps.append(app)
+                elif hasattr(part, "attach_source"):
                     self._wire_worker(part, spec)
                 elif hasattr(part, "run_queue_batch") and spec.get("source") is not None:
                     self._wire_mapping(part, spec)
@@ -161,6 +167,8 @@ class Timeline:
         kind, source, inner = src
         client = self._queue(inner) if kind == "queue" else self._stream(inner)
         part.attach_source(kind, client, source)
+        file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{part.name}.py"
+        part.shape = self._world.message_shape(file, kind, source, inner)
         self._workers.append(part)
 
     def _wire_mapping(self, part, spec):
@@ -229,7 +237,7 @@ class Timeline:
             wake = self._next_work_ms()
             # Why only long gaps when something consumes: over a short advance every step is run as before, so its
             # polls and counters read the same as a reader expects
-            consumers = self._workers or self._mappings
+            consumers = self._workers or self._mappings or any(app.polls() for app in self._apps)
             if wake > nxt and (not consumers or min(wake, end) - clock.now_ms > SKIP_GAP_MS):
                 nxt = end if wake >= end else -(-int(wake) // STEP_MS) * STEP_MS
             nxt = min(nxt, end)
@@ -244,7 +252,9 @@ class Timeline:
         if self._pushes or any(self._world.part(name).pending_push_deliveries() for name in self._push_sources):
             return True
         now = self._clock.now_ms
-        return (any(part.has_work() for part in self._workers) or
+        if any(f.due_ms() != float("inf") for f in self._world.flushers):
+            return True
+        return (any(part.has_work() for part in self._workers) or any(app.pending() for app in self._apps) or
                 any(next_message_ms(source, client.queue_name, now) != float("inf")
                     for _, client, _, source in self._mappings))
 
@@ -266,17 +276,24 @@ class Timeline:
         now = self._clock.now_ms
         if self._fire_sources or self._push_sources or self._pushes:
             return now
-        wake = float("inf")
+        wake = min((max(now, f.due_ms()) for f in self._world.flushers), default=float("inf"))
         for part in self._workers:
             wake = min(wake, part.next_work_ms(now))
         for _, client, _, source in self._mappings:
             wake = min(wake, next_message_ms(source, client.queue_name, now))
+        for app in self._apps:
+            wake = min(wake, app.next_work_ms(now))
         return wake
 
     def step(self):
         """One step at the current time, in the module text's order. Also "deliver queued messages" (no clock move)."""
         self._stats["steps"] += 1
         self._world.tick_parts()
+        for flusher in self._world.flushers:
+            if flusher.due_ms() <= self._clock.now_ms:
+                # Why recorded as a delivery: the meter must see the send and what it costs
+                with self._delivery(None):
+                    flusher.run_due()
         for name in self._fire_sources:
             # Why until nothing is left: a failed attempt's retry and its dead letter go out at once (scheduler.py), so
             # they belong to this step too; the scheduler's max_attempts bounds the loop.
@@ -291,6 +308,25 @@ class Timeline:
                 part.tick(self._clock.now_ms)
         for fname, client, batch, source in self._mappings:
             self._run_mapping(fname, client, batch, source)
+        for app in self._apps:
+            app.step(self)
+
+    # ---- what a function app's own listeners use ---------------------------------------------------------------
+    # Why the timeline's clients: every receive, poll and delete is an ordinary hop, as for a mapping
+    def queue_client(self, name):
+        return self._queue(name)
+
+    def stream_client(self, name):
+        return self._stream(name)
+
+    def delivery(self):
+        return self._delivery(None)
+
+    def count_batch(self):
+        self._stats["batches"] += 1
+
+    # Why read from here: the bound on one step's receives is the timeline's, for mappings and apps alike
+    pollers = FUNCTION_POLLERS
 
     # ---- traces outside a request -------------------------------------------------------------------------------
     def _delivery(self, root):

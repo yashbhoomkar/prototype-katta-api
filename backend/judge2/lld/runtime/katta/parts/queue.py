@@ -18,8 +18,9 @@ import uuid
 from ..errors import (ClientError, EndpointConnectionError, InvalidMessageContents, MessageNotInflight, OverLimit,
                       ReadTimeoutError, ReceiptHandleIsInvalid)
 from .base import CLOCK, Duplicating, Failable, Linked, Part, PartConfigError, Stateful, WorkSource, ms_to_us
-from .queue_schema import DEDUP_WINDOW_MS, ID_CHARS, OK_META, SEQ_BASE, VISIBILITY_MAX_S, parse_queues
-from .queue_store import DELAYED, IN_FLIGHT, STATE_NAMES, VISIBLE, Msg, QueueState
+from .queue_schema import (DEDUP_WINDOW_MS, ID_CHARS, OK_META, SEQ_BASE, SERVICE_BUS_MAX_DELIVERY, VISIBILITY_MAX_S,
+                           QueueSettings, parse_bus_topics, parse_queues)
+from .queue_store import DELAYED, IN_FLIGHT, STATE_NAMES, VISIBLE, Extra, Msg, QueueState
 from .registry import register
 
 # Why SQS's allowed characters (the XML 1.0 set, [S103]): any other character in a body is InvalidMessageContents.
@@ -62,7 +63,8 @@ def find_queues(queue_parts, name):
     for part_name, part in queue_parts:
         if part_name == name:
             dlqs = {st.s.dlq_name for st in part.queues.values()}
-            mains = [st for qname, st in part.queues.items() if qname not in dlqs]
+            # Why: built-in dead-letter sub-queues and topic subscriptions are not the file's queue
+            mains = [st for qname, st in part.queues.items() if qname not in dlqs and "/" not in qname]
             if len(mains) == 1:
                 return [(part, mains[0])]
     return []
@@ -87,8 +89,25 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         self._max_bytes = lat["message_max_bytes"]
         defaults = {"visibility_s": lat["visibility_default_s"], "retention_max_s": lat["retention_max_s"],
                     "wait_max_s": self._wait_max_s}
-        self.queues = {q: QueueState(s) for q, s in parse_queues(spec.get("config"), spec.get("lines"), name,
-                                                                  defaults).items()}
+        config, lines = spec.get("config"), spec.get("lines")
+        self.queues = {q: QueueState(s) for q, s in parse_queues(config, lines, name, defaults).items()}
+        # Why apart from the queues: a Service Bus topic holds nothing; a send copies into each subscription's queue
+        self.bus_topics = {}
+        if isinstance(config, dict) and config.get("topics") is not None:
+            # Why imported here: pubsub.py imports this module
+            from .pubsub import _policy
+            for tname, (dedup, subs) in parse_bus_topics(config, lines, defaults, _policy).items():
+                if tname in self.queues:
+                    raise PartConfigError(f"{tname!r} is both a queue and a topic; rename one")
+                self.bus_topics[tname] = (dedup, [(s.name, policy) for s, policy in subs])
+                for s, _ in subs:
+                    self.queues[s.name] = QueueState(s)
+                    if s.dlq_name is None:
+                        self.add_dead_letter(self.queues[s.name], s.max_delivery or SERVICE_BUS_MAX_DELIVERY)
+        for state in [st for st in self.queues.values() if st.s.max_delivery and st.dlq is None]:
+            self.add_dead_letter(state, state.s.max_delivery)
+        # Why None until a cloud library calls: peek-lock, sessions and the rest live in queue_native.py
+        self._native = None
         # Why one named stream per part: ids and handles of this part never shift when another part draws numbers.
         self._rng = env.rand.stream(f"queue:{name}")
         # Why by MessageId: a copy, a redelivery and a dead-lettered message are all the work of the send's cause
@@ -101,6 +120,25 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         self._ops = {"SendMessage": (self._send, True), "ReceiveMessage": (self._receive, False),
                      "DeleteMessage": (self._delete, False),
                      "ChangeMessageVisibility": (self._change_visibility, False)}
+
+    # Why: Service Bus has the sub-queue without anyone declaring it
+    def add_dead_letter(self, state, most):
+        """Give a queue its own dead-letter sub-queue, as Service Bus has, reached after `most` deliveries."""
+        s = state.s
+        name = f"{s.name}/$deadletterqueue"
+        dead = self.queues[name] = QueueState(QueueSettings(name, False, s.visibility_ms, 0, s.retention_ms, s.wait_s,
+                                                            None, None, False, None, builtin=True))
+        s.max_receive = most
+        state.dlq = (self, dead)
+
+    # Why: a design without a cloud library must not load or run any of it
+    def native(self):
+        """The cloud libraries' operations, loaded and added on the first use."""
+        if self._native is None:
+            from .queue_native import QueueNative
+            self._native = QueueNative(self)
+            self._ops.update(self._native.table())
+        return self._native
 
     # ---- linking --------------------------------------------------------------------------------------------------
     def link(self, links):
@@ -128,6 +166,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
+        if op.startswith("az."):
+            self.native().ensure_dead_letter(request.kwargs.get("QueueName"))
         found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the queue part has no operation {op!r}")
@@ -139,16 +179,18 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             raise EndpointConnectionError(_ENDPOINT)
         handler, is_send = found
         params = request.kwargs
-        state = self.queues[params["QueueName"]]   # the client resolved the name; a missing one never gets here
+        # Why get(): the client resolved the name; only a Service Bus topic send names no queue
+        state = self.queues.get(params.get("QueueName"))
         base_us = (self._send_us if is_send else self._recv_us) + self.extra_latency_ms * 1000
         if base_us > self._timeout_ms * 1000:
             # Why not applied: the rule of every part (a request the client gave up on did not happen).
             ctx.latency_us = self._timeout_ms * 1000
             self._stats["errors"] += 1
-            raise ReadTimeoutError(QUEUE_URL_PREFIX + state.s.name)
+            raise ReadTimeoutError(QUEUE_URL_PREFIX + (state.s.name if state else params.get("Topic", "")))
         ctx.latency_us = base_us
         now = self._clock.now_ms
-        self._process(state, now)
+        if state is not None:
+            self._process(state, now)
         try:
             return handler(state, params, ctx, op, now)
         except ClientError:
@@ -159,6 +201,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
     def stats(self):
         per = {}
         for qname, st in self.queues.items():
+            if st.s.builtin and not st.messages:
+                continue   # Why left out: a design that never dead-letters shows the queues it declared
             per[qname] = {"delayed": st.counts[DELAYED], "visible": st.counts[VISIBLE], "in_flight": st.counts[IN_FLIGHT]}
         return {**self._stats, "queues": per}
 
@@ -177,19 +221,24 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         self._next_iid += 1
         return self._next_iid
 
-    def store_message(self, state, body, now, delay_ms, group=None, dedup_id=None, md5=None):
+    def store_message(self, state, body, now, delay_ms, group=None, dedup_id=None, md5=None, extra=None,
+                      expire_ms=None, enqueued_ms=None):
         """Store one sent message (and its forced twin) in `state` and return (MessageId, SequenceNumber or None).
 
         Why public: the pub/sub part delivers into a queue through it (a queue subscription is a send, 24 9.2), so a
         message from a topic gets the same ids, deduplication and duplicate switch as one sent by the reader.
+        `enqueued_ms`: when it counts as enqueued, so when retention and time to live start (Service Bus: a scheduled
+        message's scheduled time). None: now, as for every other sender.
         """
         md5 = md5 or hashlib.md5(body.encode("utf-8")).hexdigest()
         s = state.s
-        if s.fifo:
+        # Why a window of its own: a queue with duplicate detection drops a repeated id without being FIFO
+        window = s.dedup_ms or (DEDUP_WINDOW_MS if s.fifo else None)
+        if window:
             if dedup_id is None and s.content_dedup:
                 # Why the body only: SQS's content-based id is the SHA-256 of the body, not of any attribute [S100].
                 dedup_id = hashlib.sha256(body.encode("utf-8")).hexdigest()
-            seen = state.dedup.get(dedup_id)
+            seen = None if dedup_id is None else state.dedup.get(dedup_id)
             if seen is not None and seen[0] > now:
                 # Why accepted but not stored: a resend inside the 5-minute window succeeds with the first send's ids
                 # and is never delivered twice [S100].
@@ -201,18 +250,22 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         if s.fifo:
             state.next_seq += 1
             seq = state.next_seq
-            seq_text = "%020d" % (SEQ_BASE + seq)
-            expires = now + DEDUP_WINDOW_MS
-            state.dedup[dedup_id] = (expires, message_id, seq_text)
-            state.dedup_times.append((expires, dedup_id))
+        if window and dedup_id is not None:
+            state.dedup[dedup_id] = (now + window, message_id, None if seq is None else "%020d" % (SEQ_BASE + seq))
+            state.dedup_times.append((now + window, dedup_id))
         copies = 2 if self.duplicate_delivery else 1
         for _ in range(copies):
-            state.store(Msg(self._iid(), message_id, body, md5, now, group, seq), now, delay_ms)
+            msg = Msg(self._iid(), message_id, body, md5, now if enqueued_ms is None else enqueued_ms, group, seq)
+            if extra is not None:
+                msg.extra = Extra(dict(extra))
+            state.store(msg, now, delay_ms, keep_sent_ms=enqueued_ms is not None)
+            if expire_ms is not None:
+                state.expiry.set(msg.iid, msg.sent_ms + expire_ms)
         if copies == 2:
             self._stats["duplicated"] += 1
         return message_id, (None if seq is None else "%020d" % (SEQ_BASE + seq))
 
-    def _redrive(self, state, msg, now):
+    def _redrive(self, state, msg, now, reason="MaxDeliveryCountExceeded", description=None):
         """Move a message past its max_receive_count to the dead-letter queue (24 8.2) and keep its MessageId.
 
         Why the receive count starts again at 0 there (unverified): the dead-letter queue counts its own receives.
@@ -226,6 +279,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         dlq_part._causes[msg.message_id] = self.cause_of(msg.message_id)
         moved = Msg(dlq_part._iid(), msg.message_id, msg.body, msg.md5, msg.sent_ms, msg.group,
                     dlq.next_seq if dlq.s.fifo else None)
+        if msg.extra is not None:
+            moved.extra = Extra(dict(msg.extra.props), dead=(reason, description, state.s.name))
         dlq.store(moved, now, 0, keep_sent_ms=keep)
         self._stats["redriven"] += 1
 
@@ -233,10 +288,13 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
     def cause_of(self, message_id):
         return self._causes.get(message_id, CLOCK)
 
-    def _handle_for(self, state, msg):
+    def _handle_for(self, state, msg, nonce=None):
         """A new receipt handle: base64 of the queue, the copy, the receive number and a seeded nonce. Why a nonce:
         SQS handles are opaque and differ on every receive, and a guessed handle must not work."""
-        raw = f"{_HANDLE_TAG}:{state.s.name}:{msg.iid}:{msg.receive_count}:{self._rng.getrandbits(64):016x}"
+        # Why a nonce may be given: a cloud library's receipt for a send or an update must not draw from the stream of
+        # ids, or later messages would get other ids than through the generic client
+        nonce = self._rng.getrandbits(64) if nonce is None else nonce
+        raw = f"{_HANDLE_TAG}:{state.s.name}:{msg.iid}:{msg.receive_count}:{nonce:016x}"
         return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
 
     def _message_for(self, state, handle, op):
@@ -269,6 +327,9 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             raise _error("InvalidParameterValue", "One or more parameters are invalid. Reason: Message must be shorter "
                          f"than {self._max_bytes} bytes.", op)
         group, dedup_id = params.get("MessageGroupId"), params.get("MessageDeduplicationId")
+        if s.sessions and group is None:
+            raise _error("MissingParameter", "The request must contain the parameter MessageGroupId (the queue has "
+                         "sessions).", op)
         for pname, value in (("MessageGroupId", group), ("MessageDeduplicationId", dedup_id)):
             if value is not None and not ID_CHARS.match(value):
                 raise _bad_value(op, pname, value, "it must be 1 to 128 letters, digits or punctuation")
@@ -285,14 +346,15 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             if dedup_id is None and not s.content_dedup:
                 raise _error("InvalidParameterValue", "The queue should either have ContentBasedDeduplication enabled "
                              "or MessageDeduplicationId provided explicitly", op)
-        elif dedup_id is not None:
+        elif dedup_id is not None and s.dedup_ms is None:
             raise _bad_value(op, "MessageDeduplicationId", dedup_id, "The request include parameter that is not valid "
                              "for this queue type")
         # Why a group id on a standard queue is accepted and ignored: SQS standard (fair) queues take MessageGroupId
         # for fairness only, with no ordering promise.
         delay_ms = s.delay_ms if delay is None else delay * 1000
         md5 = hashlib.md5(body.encode("utf-8")).hexdigest()
-        message_id, seq = self.store_message(state, body, now, delay_ms, group if s.fifo else None, dedup_id, md5)
+        message_id, seq = self.store_message(state, body, now, delay_ms, group if s.fifo or s.sessions else None,
+                                             dedup_id, md5)
         self._stats["sends"] += 1
         ctx.detail = {"queue": s.name, "message_id": message_id, "bytes": size, "delay_ms": delay_ms,
                       "group": group if s.fifo else None}
@@ -324,16 +386,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
 
         # Why a closure: the order structure decides which message is next; this decides receive or redrive at `at`
         def accept(msg):
-            # Why the redrive happens here: SQS moves a message when a receive would push its count past the maximum.
-            if state.dlq is not None and msg.receive_count >= s.max_receive:
-                self._redrive(state, msg, at)
-                return False
-            msg.receive_count += 1
-            state.set_state(msg, IN_FLIGHT)
-            msg.received_ms = at
-            msg.handle = self._handle_for(state, msg)
-            state.waiting.set(msg.iid, at + vis_ms)
-            return True
+            return self.accept(state, msg, at, vis_ms)
 
         deadline = now + wait * 1000
         # Why a long poll at the in-flight cap waits out its time with nothing: SQS hands out no more messages then.
@@ -368,6 +421,21 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                     item["Attributes"] = {"ApproximateReceiveCount": str(m.receive_count)}
                 out["Messages"].append(item)
         return _ok(out)
+
+    def accept(self, state, msg, at, vis_ms):
+        """Hand one visible message out until `at + vis_ms`, or move it to the dead-letter queue; True if handed out.
+
+        Why the redrive happens here: SQS moves a message when a receive would push its count past the maximum.
+        """
+        if state.dlq is not None and msg.receive_count >= state.s.max_receive:
+            self._redrive(state, msg, at)
+            return False
+        msg.receive_count += 1
+        state.set_state(msg, IN_FLIGHT)
+        msg.received_ms = at
+        msg.handle = self._handle_for(state, msg)
+        state.waiting.set(msg.iid, at + vis_ms)
+        return True
 
     def _delete(self, state, params, ctx, op, now):
         """DeleteMessage by receipt handle.
@@ -428,6 +496,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         """Empty every queue; queues, settings and dead-letter links stay. For the `flush` fault and test setup."""
         for st in self.queues.values():
             st.clear()
+        if self._native is not None:
+            self._native.clear()
 
     def snapshot(self):
         """Every stored copy of every queue in arrival order with its state and receive count, as plain JSON."""
@@ -435,8 +505,10 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         out = {}
         for qname, st in self.queues.items():
             self._process(st, now)
+            if st.s.builtin and not st.messages:
+                continue
             out[qname] = [{"MessageId": m.message_id, "Body": m.body, "state": STATE_NAMES[m.state],
-                           "ReceiveCount": m.receive_count, **({"MessageGroupId": m.group} if st.s.fifo else {})}
+                           "ReceiveCount": m.receive_count, **({"MessageGroupId": m.group} if st.s.fifo or st.s.sessions else {})}
                           for m in sorted(st.messages.values(), key=lambda m: m.iid)]
         return {"queues": out}
 

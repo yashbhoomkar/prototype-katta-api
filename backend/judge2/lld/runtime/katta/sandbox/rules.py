@@ -140,3 +140,47 @@ FRONT_NAMES = frozenset({"APIRouter", "BaseModel", "Field", "HTTPException", "Re
                          "RedirectResponse"})
 PUBLIC_HELPERS = PUBLIC_HELPERS | FRONT_NAMES
 PUBLIC_NAMES = PUBLIC_NAMES | FRONT_NAMES
+
+# Why appended (cloud libraries, 23 section 13): `from katta.azure import ...`, the only way in. The names are listed
+# here so a wrong one is refused before anything runs; a test holds this list to what katta/cloud/azure builds. They
+# are not in the allowed modules' list: a design that names no cloud library sees the same messages as before.
+CLOUD_MODULES = {"katta.azure": frozenset((
+    "AzureError HttpResponseError ResourceExistsError ResourceNotFoundError ResourceModifiedError "
+    "ResourceNotModifiedError ClientAuthenticationError ServiceRequestError ServiceResponseError "
+    "ServiceRequestTimeoutError ServiceResponseTimeoutError MatchConditions DefaultAzureCredential "
+    "AzureNamedKeyCredential AzureSasCredential BlobServiceClient ContainerClient BlobClient BlobLeaseClient "
+    "BlobType BlockState StandardBlobTier PremiumPageBlobTier ContentSettings BlobBlock BlobProperties "
+    "ContainerProperties BlobPrefix PageRange FilteredBlob UserDelegationKey StorageStreamDownloader "
+    "DelimitedTextDialect DelimitedJsonDialect BlobQueryReader BlobSasPermissions ContainerSasPermissions "
+    "generate_blob_sas generate_container_sas PartialBatchErrorException TableServiceClient TableClient EdmType "
+    "EntityProperty UpdateMode TransactionOperation TableEntity TableItem TableTransactionError "
+    "QueueClient QueueServiceClient QueueMessage QueueProperties TextBase64EncodePolicy TextBase64DecodePolicy "
+    "BinaryBase64EncodePolicy BinaryBase64DecodePolicy ServiceBusClient ServiceBusSender ServiceBusReceiver "
+    "ServiceBusAdministrationClient ServiceBusMessage ServiceBusMessageBatch ServiceBusReceivedMessage "
+    "ServiceBusReceiveMode ServiceBusSubQueue ServiceBusMessageState ServiceBusSessionFilter NEXT_AVAILABLE_SESSION "
+    "ServiceBusSession AutoLockRenewer ServiceBusError ServiceBusConnectionError ServiceBusAuthenticationError "
+    "ServiceBusAuthorizationError MessageSizeExceededError MessageLockLostError SessionLockLostError "
+    "MessageNotFoundError MessagingEntityNotFoundError MessagingEntityDisabledError "
+    "MessagingEntityAlreadyExistsError ServiceBusQuotaExceededError ServiceBusServerBusyError "
+    "ServiceBusCommunicationError SessionCannotBeLockedError AutoLockRenewFailed AutoLockRenewTimeout "
+    "MessageAlreadySettled OperationTimeoutError EventHubError ClientClosedError ConnectionLostError ConnectError "
+    "AuthenticationError EventDataError EventDataSendError EventHubProducerClient EventHubConsumerClient EventData "
+    "EventDataBatch PartitionContext CheckpointStore BlobCheckpointStore CloseReason CloudEvent EventGridEvent "
+    "EventGridPublisherClient EventGridConsumerClient BrokerProperties ReceiveDetails FailedLockToken "
+    "AcknowledgeResult ReleaseResult RejectResult RenewLocksResult ReleaseDelay AzureKeyCredential "
+    "functions FunctionApp Blueprint AuthLevel HttpMethod Cardinality HttpRequest HttpResponse Out Context "
+    "TimerRequest KafkaEvent InputStream "
+    "CosmosClient DatabaseProxy ContainerProxy ScriptsProxy UserProxy PartitionKey NonePartitionKeyValue "
+    "NullPartitionKeyValue CosmosDict CosmosList CosmosItemPaged exceptions CosmosHttpResponseError "
+    "CosmosResourceNotFoundError CosmosResourceExistsError CosmosAccessConditionFailedError CosmosBatchOperationError "
+    "CosmosClientTimeoutError "
+    "SearchClient SearchIndexClient SearchIndexerClient QueryType SearchMode AutocompleteMode IndexActionType "
+    "RequestEntityTooLargeError VectorizedQuery VectorizableTextQuery IndexingResult AutocompleteItem SuggestResult "
+    "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
+    "SearchItemPaged "
+).split())}
+# Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs
+BLOCKED_MODULES["azure.functions"] = ("is the real Azure SDK; write `from katta.azure import functions as func` "
+                                      "instead")
+BLOCKED_MODULES["azure"] = ("is the real Azure SDK; write `from katta.azure import ...` instead (the same class names, "
+                            "and no credentials)")

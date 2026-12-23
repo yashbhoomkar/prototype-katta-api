@@ -18,12 +18,27 @@ DELAYED, VISIBLE, IN_FLIGHT, GONE = 0, 1, 2, 3
 STATE_NAMES = {DELAYED: "delayed", VISIBLE: "visible", IN_FLIGHT: "in_flight"}
 
 
+class Extra:
+    """What a cloud library's message carries beyond its body, and the state only those libraries make.
+
+    Why here and not in queue_native.py: a redrive must carry it to the dead-letter queue, whoever receives there.
+    """
+
+    __slots__ = ("props", "deferred", "dead")
+
+    # Why a plain dict of properties: the part never reads them, except a topic's filter and duplicate detection
+    def __init__(self, props, deferred=False, dead=None):
+        self.props = props
+        self.deferred = deferred      # Service Bus: set aside, only receive_deferred_messages hands it out
+        self.dead = dead              # (reason, description, source queue) once dead-lettered
+
+
 class Msg:
     """One stored copy of a message. Why "copy": a forced duplicate (L-G07) is a second Msg with the same MessageId,
     received and deleted on its own, which is how a duplicate shows up from SQS."""
 
     __slots__ = ("iid", "message_id", "body", "md5", "sent_ms", "state", "receive_count", "handle", "gen", "group",
-                 "seq", "received_ms")
+                 "seq", "received_ms", "extra")
 
     # Why everything a reply needs is fixed at send: a receive builds its reply from fields, never re-hashes the body.
     def __init__(self, iid, message_id, body, md5, sent_ms, group, seq):
@@ -39,6 +54,7 @@ class Msg:
         self.group = group              # FIFO MessageGroupId (None on a standard queue)
         self.seq = seq                  # FIFO sequence number (int), None on a standard queue
         self.received_ms = None         # time of the latest receive, for the 12-hour visibility cap
+        self.extra = None               # Extra, only for a message of a cloud library
 
 
 class StandardOrder:
@@ -60,9 +76,10 @@ class StandardOrder:
         pass
 
     # Why the gen: an entry from an earlier visibility period must not hand the message out a second time.
-    def visible(self, msg, was_in_flight):
+    # Why `front`: Service Bus gives an abandoned message back before those sent after it
+    def visible(self, msg, was_in_flight, front=False):
         msg.gen += 1
-        self._ready.append((msg, msg.gen))
+        (self._ready.appendleft if front else self._ready.append)((msg, msg.gen))
 
     def take(self, n, accept):
         """Up to n visible messages; `accept(msg)` receives one or moves it away (redrive) and says which."""
@@ -117,8 +134,21 @@ class FifoOrder:
             group = self._groups[msg.group] = _Group(msg.group)
         group.msgs.append(msg)
 
+    # Why: a session receiver reads one group in send order, past the messages it already holds
+    def session(self, gid):
+        group = self._groups.get(gid)
+        return [] if group is None else list(group.msgs)
+
+    # Why: the session list names every group that still has messages
+    def sessions(self):
+        return list(self._groups)
+
+    # Why apart from take(): a session receiver picks messages itself, and they must block the group all the same
+    def hold(self, msg):
+        self._groups[msg.group].in_flight += 1
+
     # Why: a message that became visible may unblock its group (and an in-flight one leaves the group's count)
-    def visible(self, msg, was_in_flight):
+    def visible(self, msg, was_in_flight, front=False):
         group = self._groups[msg.group]
         if was_in_flight:
             group.in_flight -= 1
@@ -189,7 +219,8 @@ class QueueState:
         self.messages = {}               # iid -> Msg, every stored copy
         self.waiting = LazyHeap()        # iid -> ms when it becomes visible (delayed or in flight)
         self.expiry = LazyHeap()         # iid -> ms when retention removes it
-        self.order = FifoOrder() if settings.fifo else StandardOrder()
+        # Why sessions order like FIFO: a session is a group whose messages keep their send order
+        self.order = FifoOrder() if settings.fifo or settings.sessions else StandardOrder()
         self.counts = [0, 0, 0]          # messages per state (DELAYED, VISIBLE, IN_FLIGHT), for stats and limits
         self.dedup = {}                  # FIFO: deduplication id -> (expires ms, MessageId, SequenceNumber)
         self.dedup_times = deque()       # (expires ms, id) in send order: the window ends in that order
@@ -225,8 +256,26 @@ class QueueState:
         self.messages.pop(msg.iid, None)
         self.waiting.remove(msg.iid)
         self.expiry.remove(msg.iid)
-        self.order.discard(msg)
+        # Why not for a deferred one: park() already took it out of the order
+        if msg.extra is None or not msg.extra.deferred:
+            self.order.discard(msg)
         self.set_state(msg, GONE)
+
+    # Why: Service Bus defer has no SQS twin: the message stays, unseen, until asked for by number
+    def park(self, msg):
+        """Set a message aside (Service Bus defer): it is never visible again by itself and blocks no session."""
+        if not msg.extra.deferred:
+            self.order.discard(msg)
+            msg.extra.deferred = True
+        self.waiting.remove(msg.iid)
+        self.set_state(msg, DELAYED)
+
+    # Why one place to give a message back early (abandon, release): counters and order must change together
+    def give_back(self, msg, front=True):
+        self.waiting.remove(msg.iid)
+        was_in_flight = msg.state == IN_FLIGHT
+        self.set_state(msg, VISIBLE)
+        self.order.visible(msg, was_in_flight, front)
 
     def process(self, now):
         """Apply every time event due by `now`: retention first (an expired message never comes back), then messages
@@ -239,6 +288,10 @@ class QueueState:
                 expired += 1
         for iid in self.waiting.pop_due(now):
             msg = self.messages[iid]
+            if msg.extra is not None and msg.extra.deferred:
+                # Why back to deferred, not visible: an expired lock on a deferred message leaves it deferred
+                self.set_state(msg, DELAYED)
+                continue
             was_in_flight = msg.state == IN_FLIGHT
             self.set_state(msg, VISIBLE)
             self.order.visible(msg, was_in_flight)

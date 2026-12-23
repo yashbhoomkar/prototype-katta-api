@@ -99,7 +99,7 @@ class CallContext:
     """
 
     __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache", "causes", "pin", "one_call",
-                 "session")
+                 "session", "units")
 
     # Why every field starts empty: a part sets only what it knows (latency, operation label, detail).
     def __init__(self, clock, rand):
@@ -119,6 +119,8 @@ class CallContext:
         self.one_call = False
         # Why: whose transaction a call belongs to (None: a part driven without a world)
         self.session = None
+        # Why: a batch writes many rows in one call and must weigh that many on the pool (None: one)
+        self.units = None
 
 
 class PartEnv:

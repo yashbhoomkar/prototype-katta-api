@@ -11,7 +11,7 @@ import re
 import string
 
 from .limits import Limits
-from .rules import (ALLOWED_DUNDER_ATTRS, ALLOWED_DUNDER_NAMES, BANNED_DEF_NAMES, BANNED_NAMES,
+from .rules import (ALLOWED_DUNDER_ATTRS, ALLOWED_DUNDER_NAMES, BANNED_DEF_NAMES, BANNED_NAMES, CLOUD_MODULES,
                     BLOCKED_MODULES, FRAME_ATTRS, PUBLIC_NAMES)
 
 
@@ -119,6 +119,11 @@ def check_source(source, filename, allowed_modules, local_modules=()):
         return [{"file": filename, "line": 1, "column": 0, "rule": "syntax", "message": str(err)}]
 
     out = []
+    # Why: `logging` is allowed only beside Azure Functions, whose documented code logs with it; every other file
+    # keeps the usual refusal
+    if any(isinstance(n, ast.ImportFrom) and n.module == "katta.azure"
+           and any(a.name in ("functions", "FunctionApp", "Blueprint") for a in n.names) for n in ast.walk(tree)):
+        allowed_modules = frozenset(allowed_modules) | {"logging"}
 
     def add(node, rule, message):
         out.append({"file": filename, "line": getattr(node, "lineno", 1),
@@ -129,12 +134,20 @@ def check_source(source, filename, allowed_modules, local_modules=()):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.name in CLOUD_MODULES:
+                    add(node, "import", f"`import {alias.name}` is not allowed: write `from {alias.name} import ...`")
+                    continue
                 reason = _module_refusal(alias.name, allowed_modules, local_modules)
                 if reason:
                     add(node, "import", reason)
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 add(node, "import", "relative imports are not allowed; import the other file by name")
+            elif node.module in CLOUD_MODULES:
+                for alias in node.names:
+                    if alias.name != "*" and alias.name not in CLOUD_MODULES[node.module]:
+                        add(node, "import", f"`from {node.module} import {alias.name}` is not allowed: "
+                                            f"{node.module} has no {alias.name!r}")
             else:
                 reason = _module_refusal(node.module or "", allowed_modules, local_modules)
                 if reason:

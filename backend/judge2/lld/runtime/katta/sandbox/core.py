@@ -26,7 +26,7 @@ from .rewrite import rewrite_attribute_stores
 from .errors import RaceSignal, ReaderError, SandboxLimitError, SandboxViolation
 from .guard import RequestGuard, checked_response
 from .limits import Limits
-from .rules import PUBLIC_NAMES
+from .rules import CLOUD_MODULES, PUBLIC_NAMES
 from .restricted_builtins import make_builtins
 from . import counted as _counted
 
@@ -97,6 +97,45 @@ class Sandbox:
         if name not in PUBLIC_NAMES:
             raise ValueError(f"{name!r} is not a public katta name")
         self._facades["katta"].__dict__[name] = value
+
+    # Why apart from the facades built for every world: a cloud library exists only in a world whose files name it
+    def bind_module(self, name, names):
+        """Make `from <name> import ...` work, with `names` as the module's content (only rules.CLOUD_MODULES)."""
+        if name not in CLOUD_MODULES:
+            raise ValueError(f"{name!r} is not a cloud library")
+        module = self._facades[name] = types.ModuleType(name)
+        module.__dict__.update(names)
+
+    def bind_logging(self):
+        """`logging` for a design with Azure Functions: its lines go where print's go, in the request's log.
+
+        Why a facade of a few calls: the real module has handlers and files, none of which exist here. Debug is not
+        shown, as the Functions host's default level is Information.
+        """
+        def write(level, message, args):
+            text = str(message)
+            if args:
+                try:
+                    text %= args[0] if len(args) == 1 and isinstance(args[0], dict) else args
+                except (TypeError, ValueError, KeyError):
+                    text = f"{text} {args}"
+            self._log_sink(f"{level}: {text}")
+
+        # Why one maker: the levels differ only in their name
+        def at(level):
+            return lambda message, *args, **kwargs: write(level, message, args)
+
+        module = self._facades["logging"] = types.ModuleType("logging")
+        levels = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
+        names = dict(levels, info=at("INFO"), warning=at("WARNING"), warn=at("WARNING"), error=at("ERROR"),
+                     exception=at("ERROR"), critical=at("CRITICAL"), debug=lambda message, *args, **kwargs: None)
+        names["log"] = lambda level, message, *args, **kwargs: None if level < 20 else write(
+            next((n for n, v in levels.items() if v == level), str(level)), message, args)
+        names["basicConfig"] = lambda **kwargs: None
+        module.__dict__.update(names)
+        # Why a namespace of the same calls: `logger = logging.getLogger(__name__)`
+        logger = types.SimpleNamespace(setLevel=lambda level: None, **{k: v for k, v in names.items() if k.islower()})
+        module.getLogger = lambda name=None: logger
 
     def facade_attr(self, module, name):
         """An attribute of one of this world's allowed modules (e.g. the simulated `datetime.datetime` class).

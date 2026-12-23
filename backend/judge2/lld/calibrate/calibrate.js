@@ -41,7 +41,11 @@ function jobOf(problem, designs, name) {
   const drawing = checkCanvas(canvas)
   const upload = checkFiles(files)
   if (drawing.error || upload.error) throw new Error(`${name} would be refused by Submit: ${drawing.error || upload.error}`)
-  return { kind: 'lld', data: problem.data, canvas: drawing.canvas, files: upload.files }
+  // Why put back: the input check drops `component` from what a reader sends, and Submit then sets it itself from the
+  // drawing's kind (submit/drawing.js)
+  const components = new Map(canvas.parts.map((p) => [p.id, p.component]))
+  const parts = drawing.canvas.parts.map((p) => (components.get(p.id) ? { ...p, component: components.get(p.id) } : p))
+  return { kind: 'lld', data: problem.data, canvas: { ...drawing.canvas, parts }, files: upload.files }
 }
 
 async function judgeBoth(lane, job) {

@@ -1,0 +1,4 @@
+# links_cosmos.yaml -- the containers of the Cosmos DB account.
+# Why partitioned by /id: every read and write names one code, so it goes to one partition and the codes spread evenly.
+collections:
+  links: {partition_key: /id}
