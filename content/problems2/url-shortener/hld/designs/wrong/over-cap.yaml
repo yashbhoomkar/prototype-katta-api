@@ -1,4 +1,4 @@
-# Wrong design: one server part has more copies than the problem allows.
+# Wrong design: the load balancer has more nodes than the cap.
 # Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
 # managed regional service whose copies the provider spreads over all zones (a load balancer, a managed cache, a managed
 # database). To be confirmed with the owner in phase H3, when the loader reads zones.
@@ -7,8 +7,8 @@
 expect: wrong
 # Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: one server group of 1,100 copies, above the cap of 1,000 copies
-  for one part. Must fail the caps check (a Design Error), whatever else is true.
+  Same as correct design A except for the one flaw: the load balancer has 100 nodes, above the cap of 16 for one part.
+  Must fail the caps check (a Design Error), whatever else is true.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -23,18 +23,18 @@ parts:
     kind: client
     name: Marketing tool
     caller: marketing
-  # The one entry; three nodes so that losing one still leaves 20,000 requests a second (one node does 10,000).
+  # 100 nodes, above the cap of 16: the flaw. Why nodes: the canvas itself stops copies at their cap.
   - id: lb
     kind: load-balancer
     name: Load balancer
     zone: null
-    sizes: { nodes: 3 }
-  # 1,100 copies, above the cap of 1,000: the flaw.
+    sizes: { nodes: 100 }
+  # Within the cap and more than enough, so that nothing else fails.
   - id: api_a
     kind: server
     name: API servers (zone a)
     zone: zone-a
-    sizes: { copies: 1100 }
+    sizes: { copies: 100 }
     serves: ["GET /links/{code}", "POST /links"]
   # The same servers in zone b, within the cap.
   - id: api_b
