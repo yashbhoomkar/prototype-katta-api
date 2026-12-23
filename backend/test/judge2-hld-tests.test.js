@@ -361,12 +361,34 @@ const withQueue = () => ({
   arrows: arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's1'], ['lb', 's2'], ['s1', 'db'], ['s2', 'db'], ['s1', 'q'], ['s2', 'q'], ['q', 'w']),
 })
 
-// Intent: a queue that empties within the limit passes; the same drawing fails when the limit is shorter than the time it needs
+// Intent: a queue that empties within the limit passes; the same drawing fails when the limit is shorter than the time it needs.
+// Why three workers behind a stream of two shards: they take 300 a second while the burst brings 600, so work waits, and the
+// stream takes it all, so nothing is refused
+const slowReaders = () => {
+  const d = withQueue()
+  d.parts = d.parts.map((x) => (x.id === 'q' ? part('q', 'event-stream', { shards: 2 }) : x.id === 'w' ? part('w', 'worker', { copies: 3 }) : x))
+  return d
+}
 test('backlog: the queue drains within a long limit and not within a short one', async () => {
-  assert.strictEqual(byId(judgeDesign(await prep({ mutate: queueProblem(30) }), withQueue()), 'H-G17').status, 'pass')
-  const short = judgeDesign(await prep({ mutate: queueProblem(2) }), withQueue())
+  assert.strictEqual(byId(judgeDesign(await prep({ mutate: queueProblem(40) }), slowReaders()), 'H-G17').status, 'pass')
+  const short = judgeDesign(await prep({ mutate: queueProblem(10) }), slowReaders())
   assert.strictEqual(byId(short, 'H-G17').status, 'fail')
-  assert.match(byId(short, 'H-G17').summary, /Backlog: q did not drain in time/)
+  assert.match(byId(short, 'H-G17').summary, /did not drain in time/)
+})
+
+// Intent: an overloaded drawing has nothing waiting only because it turns requests away, so it must fail, with a queue or without
+// one: here one queue takes about 333 messages a second and the burst sends 600
+test('backlog: a drawing that refuses requests during the burst fails, however little is left waiting', async () => {
+  const over = byId(judgeDesign(await prep({ mutate: queueProblem(30) }), withQueue()), 'H-G17')
+  assert.strictEqual(over.status, 'fail')
+  assert.match(over.details.text, /errors peaked/)
+  // no queue at all, and servers that cannot take the burst
+  const none = { ...withQueue() }
+  none.parts = none.parts.filter((x) => !['q', 'w'].includes(x.id)).map((x) => (x.role === 'server' || x.kind === 'server' ? server(x.id, 1, BOTH, x.zone) : x))
+  none.arrows = none.arrows.filter((a) => !['q', 'w'].includes(a.from) && !['q', 'w'].includes(a.to))
+  const bare = byId(judgeDesign(await prep({ mutate: queueProblem(30) }), none), 'H-G17')
+  assert.strictEqual(bare.status, 'fail')
+  assert.match(bare.details.text, /errors peaked/)
 })
 
 // Intent: a queue with a reader but too few workers, and one that the shape rule H-G04 already refused, are different problems
@@ -493,15 +515,19 @@ test('later rows: they land behind the queue, for both arrow directions and for 
   }
 })
 
-// Intent: a write the worker cannot make is said in the reader's words; a row without `later` does not land behind the reader
-test('later rows: a worker that reaches no database fails H-G03, and an ordinary row never lands behind a reader', async () => {
+// Intent: a write the worker cannot make is said in the reader's words. A row without `later` is in the request: when the server
+// can only reach the store through a queue, it waits, and the call is counted in the request; a topic that can lose the message
+// gives nothing to wait for
+test('later rows: a worker that reaches no database fails H-G03, and an ordinary row behind a reader is waited for', async () => {
   const r = judgeDesign(await prep({ mutate: laterProblem() }), laterDrawing({ noDb: true }))
-  assert.match(byId(r, 'H-G03').details.text, /the worker behind s1, s2 does not reach a database/)
+  assert.match(byId(r, 'H-G03').details.text, /the work left for later \(done by w\) cannot keep or look up the data/)
   const behind = laterDrawing()
   behind.arrows = behind.arrows.filter((a) => !(a.to === 'db' && a.from !== 'w'))
   const ctx = await contextOf(behind)
-  assert.deepStrictEqual(ctx.costs.find((c) => c.endpoint === 'GET /items/{id}').rows.filter((x) => x.part === 'db'), [])
-  assert.match(byId(judgeDesign(await prep({ mutate: laterProblem() }), behind), 'H-G03').details.text, /GET \/items\/\{id\} needs a database/)
+  assert.deepStrictEqual(ctx.costs.find((c) => c.endpoint === 'GET /items/{id}').rows.filter((x) => x.part === 'db').map((x) => [x.op, x.later ?? false]), [['read', false]])
+  assert.strictEqual(byId(judgeDesign(await prep({ mutate: laterProblem() }), behind), 'H-G03').status, 'pass')
+  const forgets = { ...behind, parts: behind.parts.map((x) => (x.id === 'q' ? part('q', 'pubsub') : x)) }
+  assert.match(byId(judgeDesign(await prep({ mutate: laterProblem() }), forgets), 'H-G03').details.text, /GET \/items\/\{id\}: s1, s2 cannot keep or look up the data/)
 })
 
 // Intent: at a steady load the workers must keep up (under_busy), but their time and their losses are not the request's

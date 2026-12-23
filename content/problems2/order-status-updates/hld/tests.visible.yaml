@@ -22,13 +22,13 @@
 
 - id: H-S-os-03
   title: A change is always told to the customer
-  why: Every change sends one push; the change must wait in a queue or stream that hands it out again if the sender dies.
+  why: Every change sends one push; it is sent before the answer, or kept in two zones until something that can pick it up again has sent it.
   kind: durable_async
   rule: { name: durable_async, endpoint: "PUT /orders/{order_id}/status" }
   expect: { rule_holds: true }
   on_fail: not_fault_tolerant
-  # Why three witnesses: the push inside the request, a topic that does not redeliver, a queue that nothing reads.
-  catches: [wrong/push-inside-request, wrong/topic-no-redelivery, wrong/queue-no-worker]
+  # Why two witnesses: a topic that does not redeliver, and a queue that nothing reads.
+  catches: [wrong/topic-no-redelivery, wrong/queue-no-worker]
 
 - id: H-S-os-04
   title: A placed order survives the loss of a zone

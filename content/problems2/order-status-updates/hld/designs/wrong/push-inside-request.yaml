@@ -7,10 +7,10 @@
 expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: there is no queue and no worker; a push that fails or a server
-  that dies after the write loses the notification.
+  Same as correct design A except for the one flaw: there is no queue and no worker; the servers send the push before
+  they answer, so the courier waits for the push service and the answer is later than 500 ms.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
-must_fail: [H-S-os-03, H-G03]
+must_fail: [H-G07]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
   # Places orders and reads their status and history.

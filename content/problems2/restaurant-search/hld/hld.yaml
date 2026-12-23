@@ -3,8 +3,8 @@
 # tests version). The reader never sees it and the LLD judge never reads it (D14). Written by us.
 # Claude's choice, owner to confirm: every count and hidden number below.
 
-# Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
-tests_version: 1
+# Why 2: the searches and the index may now be done by a database, not only by a search engine; raise it on every change to a test, a count or a hidden number.
+tests_version: 2
 # Why: the problem.yaml version these counts were written against.
 # Why 2: version 2 of problem.yaml only says three matching and menu rules in full; no count here changes.
 problem_version: 2
@@ -17,7 +17,9 @@ costs:
     # Why: popular words in an area may be kept for up to a minute; optional, as every cache is.
     - { role: cache, op: get, count: 1 }
     # Why x(1 - hit ratio): only a miss reaches the search engine.
-    - { role: search, op: query, count: { factor: cache_hit_ratio, complement: true }, note: one search on a miss }
+    # Why or db: a SQL or document database may answer word searches from its own index, at its own searches a second
+    # (capacity.yaml); the requirement is that searches are answered in time, not that a search engine exists.
+    - { role: search, op: query, or: [db], count: { factor: cache_hit_ratio, complement: true }, note: one search on a miss }
     - { role: cache, op: set, count: { factor: cache_hit_ratio, complement: true }, note: keep the answer }
   "PUT /restaurants/{restaurant_id}":
     - { role: server, op: handle, count: 1 }
@@ -26,14 +28,14 @@ costs:
     - { role: queue, op: write, count: 1, bytes: 5000, or: [topic, stream], note: hand the change to the indexer }
     - { role: worker, op: handle, count: 1, later: true, or: [function], note: take one change }
     # Why op index: capacity.yaml has a figure only for searches, so this write is counted on the path but loads nothing.
-    - { role: search, op: index, count: 1, later: true, note: update one document in the index }
+    - { role: search, op: index, or: [db], count: 1, later: true, note: update one document in the index }
   "PUT /restaurants/{restaurant_id}/open":
     - { role: server, op: handle, count: 1 }
     # Why 1 conditional write: it changes the flag only if the restaurant exists, which also answers unknown_restaurant.
     - { role: db, op: write, count: 1, bytes: 5000, note: keep whether it is open }
     - { role: queue, op: write, count: 1, bytes: 200, or: [topic, stream], note: hand the change to the indexer }
     - { role: worker, op: handle, count: 1, later: true, or: [function], note: take one change }
-    - { role: search, op: index, count: 1, later: true, note: update one document in the index }
+    - { role: search, op: index, or: [db], count: 1, later: true, note: update one document in the index }
 
 # Why: the reader sees only the work in words; these numbers decide how hard the search engine is hit.
 hidden:

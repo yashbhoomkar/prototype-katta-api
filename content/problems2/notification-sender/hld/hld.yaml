@@ -3,8 +3,8 @@
 # The reader never sees it and the LLD judge never reads it (D14). Written by us; never measured from a reference solution.
 # Claude's choice, owner to confirm: every count below.
 
-# Why 1: the first version of this problem's tests; raise it on every change to a test or a count.
-tests_version: 1
+# Why 2: work left for later may now be done before the answer or picked up from a store; raise it on every change to a test or a count.
+tests_version: 2
 # Why: the problem.yaml version these counts were written against.
 problem_version: 2
 

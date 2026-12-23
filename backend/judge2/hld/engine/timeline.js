@@ -42,9 +42,8 @@ const { deepFreeze } = require('../load/freeze')
 const { HIT_RATIO_RE, hiddenValue, hasLaterWork, r12 } = require('../load/problemSpec')
 const { computePaths } = require('../route')
 const { computeCosts, warmthCaps } = require('../costs')
-const { analyseLoad, normalizeScenario, slowestRouteMs, HOP_MS, BUSY_CAP, DOWN_WAIT_MS } = require('./steady')
-const { opFor } = require('./ops')
-const { READER_ROLES } = require('../shape/graph')
+const { analyseLoad, normalizeScenario, slowestRouteMs, slicesFor, HOP_MS, BUSY_CAP, DOWN_WAIT_MS } = require('./steady')
+const { opFor, EXTERNAL_MS } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 const { aliveByShard, shardCapacity } = require('./shards')
 const { shardsOf } = require('../load/capacity')
@@ -70,6 +69,9 @@ const TIMELINE_DEFAULTS = Object.freeze({
 // Why a tiny weight and not 0: a part with every unit out of rotation must get (almost) none of its siblings' traffic, but the
 // route and cost steps divide by the total of the weights, which would be 0/0 if every sibling were out
 const EPS_UNITS = 1e-12
+// Why a very large number and not Infinity: it stands for "never full" for a store that grows, and it must still add, subtract
+// and survive JSON
+const GROWN = 1e12
 // Why a separator that cannot be in an id: (part, op) keys must not collide
 const SEP = '\u0000'
 
@@ -176,8 +178,8 @@ function runTimeline(input, scenario, options) {
     }
     for (const g of groups.values()) {
       const gs = {
-        index: G.length, ps, limit: g.limit, unit: g.unit, unitScoped: g.scope === 'unit', units: g.units, total: g.total, shareKey: g.shareKey,
-        scope: g.scope, perUnit: g.perUnit,
+        index: G.length, ps, limit: g.limit, unit: g.unit, unitScoped: g.scope === 'unit', units: g.units, total: g.total, shareKey: g.shareKey, grows: g.grows,
+        scope: g.scope, perUnit: g.perUnit, everyShard: g.everyShard,
         // one queue per shard; `q` stays their sum
         shardQ: ps.shard === null ? null : new Array(ps.shard.length).fill(0),
         q: 0, demand: [], capacity: [], busy: [], queue: [], dropped: [],
@@ -455,7 +457,7 @@ function runTimeline(input, scenario, options) {
     const perEp = new Map()
     for (const { endpoint, rows } of lo) {
       const m = new Map()
-      for (const r of rows) m.set(rowKey(r), { part: r.part, op: r.op, later: r.later === true, c0: r.count, c1: 0, w0: r.work, w1: 0 })
+      for (const r of rows) m.set(rowKey(r), { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, c0: r.count, c1: 0, w0: r.work, w1: 0 })
       perEp.set(endpoint, m)
     }
     for (const { endpoint, rows } of hi) {
@@ -463,7 +465,7 @@ function runTimeline(input, scenario, options) {
       for (const r of rows) {
         const k = rowKey(r)
         if (m.has(k)) Object.assign(m.get(k), { c1: r.count, w1: r.work })
-        else m.set(k, { part: r.part, op: r.op, later: r.later === true, c0: 0, c1: r.count, w0: 0, w1: r.work })
+        else m.set(k, { part: r.part, op: r.op, outside: r.role === 'external', later: r.later === true, reads: r.reads === true, c0: 0, c1: r.count, w0: 0, w1: r.work })
       }
     }
     // with no cache ratio at all there is only one run: its counts do not move
@@ -472,9 +474,9 @@ function runTimeline(input, scenario, options) {
       const rows = [...m.values()].map((r) => {
         const hit = groupOfRow.get(r.part + SEP + r.op) ?? null
         const ps = P.get(r.part)
-        // Why `reads`: a later row on a worker or function is the reading itself; any other later row is work the readers pass on
-        const reads = r.later && READER_ROLES.has(ps?.part.role)
-        return { ...r, reads, c1: cacheRatio === null ? r.c0 : r.c1, w1: cacheRatio === null ? r.w0 : r.w1, gi: hit === null ? -1 : hit.gi, ms: hit?.ms ?? 0, stage: hit?.stage ?? null, soft: ps?.isCache ?? false }
+        // Why remembered on the part: a backlog is checked on whatever reads, a server that drains its own queue too
+        if (r.reads && ps) ps.reader = true
+        return { ...r, c1: cacheRatio === null ? r.c0 : r.c1, w1: cacheRatio === null ? r.w0 : r.w1, gi: hit === null ? -1 : hit.gi, ms: hit?.ms ?? 0, stage: hit?.stage ?? null, soft: ps?.isCache ?? false }
       })
       // the lookup of a cache is its row that does not follow the hit ratio, the biggest one (the `get`; the `set` follows it)
       const byPart = new Map()
@@ -511,9 +513,12 @@ function runTimeline(input, scenario, options) {
   // Why a function: capacity is asked for twice in a step when there is later work (what a reader can take, then the queues)
   const capacityNow = (g) => {
     const ps = g.ps
-    if (ps.shard) return ps.shard.reduce((sum, s) => sum + shardNow(g, s), 0)
+    // Why the least for `everyShard`: every call goes to every shard, so the slowest one sets the pace
+    if (ps.shard) return g.everyShard ? Math.min(...ps.shard.map((s) => shardNow(g, s))) : ps.shard.reduce((sum, s) => sum + shardNow(g, s), 0)
     const aliveN = ps.U - ps.dead
     const aliveFrac = ps.U > 0 ? aliveN / ps.U : 0
+    // Why as good as unlimited: a store that grows never holds work back; the report shows the slices its load needs
+    if (g.grows) return aliveFrac > 0 ? GROWN : 0
     if (g.unitScoped) return (g.total * aliveFrac) / ps.slow
     return (g.total * (ps.hasPrimary ? (ps.primaryDown ? 0 : 1) : aliveN > 0 ? 1 : 0)) / ps.slow
   }
@@ -521,7 +526,8 @@ function runTimeline(input, scenario, options) {
   // Why a queue per shard: a shard that is slow, failing over or gone cannot pass its calls to another, so what it cannot take
   // waits or is lost there while the other shards carry on
   const stepShards = (g, demand) => {
-    const share = demand / g.ps.shard.length
+    // the same rule as steady.js shardGroup: a limit only copies raise is asked of every shard in full
+    const share = g.everyShard ? demand : demand / g.ps.shard.length
     const out = { cap: 0, served: 0, qn: 0, ok: 0, shards: [] }
     let lost = 0
     let arrived = 0
@@ -543,11 +549,16 @@ function runTimeline(input, scenario, options) {
       out.qn += qn
       out.ok += arrivals * (1 - drop)
       // `free`: what this shard alone has left for work passed on by readers
-      out.shards.push({ cap, qn, free: Math.max(0, cap * dt * (1 - g.ps.cutShare) - served), live: share * shardReach(g, s), servers: g.unitScoped ? Math.max(1, g.ps.perShard - s.dead) : 1 })
+      out.shards.push({ cap, qn, served, ok: arrivals * (1 - drop), drop, free: Math.max(0, cap * dt * (1 - g.ps.cutShare) - served), live: share * shardReach(g, s), servers: g.unitScoped ? Math.max(1, g.ps.perShard - s.dead) : 1 })
       lost += gone
       arrived += arrivals
     })
     out.dropFrac = arrived > 0 ? Math.min(1, lost / arrived) : lost > 0 ? 1 : 0
+    // Why not the sums: the shards were each asked the same calls, so a call succeeds, waits and fails once, with the worst shard
+    if (g.everyShard) {
+      const of = (key) => out.shards.map((s) => s[key])
+      Object.assign(out, { cap: Math.min(...of('cap')), served: Math.min(...of('served')), qn: Math.max(...of('qn')), ok: Math.min(...of('ok')), dropFrac: Math.max(...of('drop')) })
+    }
     return out
   }
 
@@ -811,7 +822,7 @@ function runTimeline(input, scenario, options) {
       const busyOf = (asked, can) => (can > 0 ? Math.min(BUSY_CAP, asked / can) : asked > 0 ? BUSY_CAP : 0)
       // later work handed to a sharded database spreads over its shards like the requests do
       const shardBusy = (s, k) => busyOf(s.live + doneByShard[g.index][k], s.cap)
-      const busy = shards ? Math.max(...shards.map(shardBusy)) : busyOf(load, cap)
+      const busy = shards ? Math.max(...shards.map(shardBusy)) : busyOf(load, g.grows && cap > 0 ? slicesFor(load, g.perUnit) * g.perUnit : cap)
       const c = g.unitScoped ? Math.max(1, Math.round(g.units * aliveFrac)) : 1
       // Why 0 when units are only dead, not yet out of rotation: those requests fail (they are errors, not slow answers); and a
       // client gives up on a dead cache at once. Only a part with NOTHING left in rotation makes a request wait out the timeout.
@@ -820,9 +831,9 @@ function runTimeline(input, scenario, options) {
       const waitFor = (servers, can, full, queued) => Math.max(p99WaitMs(servers, can / servers, full) * unitsPerCall, (queued / can) * 1000)
       const nothing = ps.U - ps.detected > 0 || ps.isCache ? 0 : DOWN_WAIT_MS
       // with shards the slowest shard that can still answer sets the wait
-      waitOf[g.index] = cap <= 0 ? nothing : shards ? Math.max(...shards.map((s, k) => (s.cap > 0 ? waitFor(s.servers, s.cap, shardBusy(s, k), s.qn) : 0))) : waitFor(c, cap, busy, qn)
+      waitOf[g.index] = cap <= 0 ? nothing : g.grows ? 0 : shards ? Math.max(...shards.map((s, k) => (s.cap > 0 ? waitFor(s.servers, s.cap, shardBusy(s, k), s.qn) : 0))) : waitFor(c, cap, busy, qn)
       g.demand.push(r12(D[g.index] + offered[g.index]))
-      g.capacity.push(r12(cap))
+      g.capacity.push(r12(g.grows && cap > 0 ? slicesFor(load, g.perUnit) * g.perUnit : cap))
       g.busy.push(r12(busy))
       // Why the backlog shows here: the queue series of a reader is what `drains_within` reads
       g.queue.push(r12(qn + waiting[g.index]))
@@ -847,7 +858,12 @@ function runTimeline(input, scenario, options) {
       const own = new Map()
       for (const r of e.rows) {
         // Why later rows are left out: the caller has its answer, so they add no time and no errors
-        if (r.gi < 0 || r.later) continue
+        if (r.later) continue
+        // Why still timed: the same reason and figure as steady.js
+        if (r.gi < 0) {
+          if (r.outside && r.count >= TAIL) own.set(r.part, (own.get(r.part) ?? 0) + (HOP_MS + EXTERNAL_MS) * Math.max(1, Math.ceil(r.count - 1e-9)))
+          continue
+        }
         const f = fOf[r.gi]
         lossOf.set(r.stage, (lossOf.get(r.stage) ?? 0) + (r.count <= 1 ? f * r.count : 1 - (1 - f) ** r.count))
         if (r.count >= TAIL) {
@@ -872,6 +888,7 @@ function runTimeline(input, scenario, options) {
     const max = (key, f) => Array.from({ length: N }, (_, i) => f(groups.map((g) => g[key][i])))
     return {
       id: ps.id, kind: ps.part.kind, role: ps.part.role, units: ps.U,
+      ...(ps.reader && { reader: true }),
       aliveUnits: ps.alive, routedUnits: ps.routed, warmth: ps.isCache ? ps.warmth : null,
       busy: max('busy', (v) => Math.max(0, ...v)), queue: max('queue', (v) => r12(v.reduce((a, b) => a + b, 0))), dropped: max('dropped', (v) => r12(v.reduce((a, b) => a + b, 0))),
       groups,

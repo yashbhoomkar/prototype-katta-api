@@ -33,7 +33,7 @@ hidden:
   cdn_hit_ratio:
     value: 0.99
     unit: share of views
-    why: A photo never changes and may be kept a day, so the edge answers nearly every view. Higher than the old judge's 0.95, at which a CDN straight over one object store (a sound design) would fail at rush hour. Claude's choice, owner to confirm.
+    why: A photo never changes and may be kept a day, so the edge answers nearly every view. Higher than the old judge's 0.95. Claude's choice, owner to confirm.
   cache_hit_ratio:
     value: 0.9
     unit: share of the views that pass the CDN

@@ -26,7 +26,8 @@ function ruleKind(rule) {
       // Why a skip: with nothing serving the endpoint the rule has nothing to look at, and saying "passed" would be false; H-G02 reports it
       const served = endpointsFor(ctx.spec, p).some((ep) => servingWithCalls(ctx.design, ctx.paths, ep.key).length > 0)
       if (!served) return skip('Nothing serves this endpoint yet, so the rule cannot be checked.')
-      const findings = rule.check(ctx.design, ctx.spec, ctx.derived, p)
+      // Why the engine is handed on: one rule works out a delivery time from the p99s at the peak; the context computes them once
+      const findings = rule.check(ctx.design, ctx.spec, { ...ctx.derived, steady: () => ctx.steady({ multiplier: 1 }) }, p)
       if (findings.length === 0) return pass({ findings: [] })
       return fail(findings.map((f) => f.endpoint ?? f.part ?? rule.id).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ' does not meet the rule', findings.map((f) => f.message).join(' '), { findings })
     },
