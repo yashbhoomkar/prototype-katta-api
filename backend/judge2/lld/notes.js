@@ -167,6 +167,21 @@ const allDown = (to, byStem, out) => {
 }
 const raises = (down, slow) => `  Down: raises ${down.join(', ')}. Too slow: raises ${slow.join(' or ')}.`
 
+// Why said: a reader who sets shards or replicas on the canvas asks whether uniqueness and fresh reads still hold. The simulator keeps one copy of the data
+// whatever the sizes are (they only change what the load can be), so both do. `sizes`: what the canvas says about the part
+const SCALED = Object.freeze({
+  'sql-database': ['row', 'PRIMARY KEY and UNIQUE'],
+  'document-database': ['document', '_id and unique indexes'],
+})
+const scaled = ({ block, sizes }) => {
+  if (!Object.hasOwn(SCALED, block)) return []
+  const [item, unique] = SCALED[block]
+  return [
+    ...(sizes?.shards > 1 ? [`Shards: each ${item} lives on one shard, picked for you (no shard key). ${unique} still hold across all shards.`] : []),
+    ...(sizes?.replicas > 0 ? ['Replicas: they serve reads, and a read after a write still sees it here (no replica lag), so read as usual.'] : []),
+  ]
+}
+
 // The note of one part a code file has an arrow to, or null when there is nothing to call
 const partBlock = (to, { byStem, out, endpoints }) => {
   const head = `${to.stem}: ${KIND[to.block]}`
@@ -478,7 +493,7 @@ const usedBy = (self, from) => from.map((p) => {
 const byDrawingId = (a, b) => ((a.id ?? a.stem) < (b.id ?? b.stem) ? -1 : 1)
 
 // parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out), component (the drawing part's, optional),
-// text (its file, when it has one), edited (the reader changed that file) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
+// text (its file, when it has one), edited (the reader changed that file), sizes (the canvas's numbers, optional) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
 // endpoints: problem.yaml's. Why one pass for the whole drawing: each file's note needs its neighbours, and the lookups are built once.
 // Returns { shape (text that changes when a cloud part's shape does); of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } },
 //   the lines without comment marks; nameOf(stem) -> what a call names inside the part; start(stem) -> what a cloud part changes in the file it starts from (see below) }
@@ -499,7 +514,10 @@ function drawingNotes({ parts, arrows, endpoints }) {
   // Why sorted by name: the same drawing must give the same text, or an untouched file would be rewritten for nothing
   const near = (map, stem) => [...new Set(map.get(stem) || [])].sort().map((s) => byStem.get(s))
   const options = (p) => optionsOf(p, byStem, out, into)
-  const noteOf = (p) => (rowOf(p)?.open ? cloudBlock(p, rowOf(p), options(p)) : partBlock(p, ctx))
+  const noteOf = (p) => {
+    const lines = rowOf(p)?.open ? cloudBlock(p, rowOf(p), options(p)) : partBlock(p, ctx)
+    return lines && [...lines, ...scaled(p).map((line) => `  ${line}`)]
+  }
   return {
     // Why: the page rewrites its untouched files when the shape of a part drawn as a cloud service changes (or a generic one's name), and only then
     shape: parts.filter(rowOf).map(({ stem }) => {
@@ -545,6 +563,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
           'What it can say (example names):',
           ...file.lines.map((l) => `  ${l}`),
           ...(file.also ? [file.also] : []),
+          ...scaled(self),
         ],
         parts: {},
       }

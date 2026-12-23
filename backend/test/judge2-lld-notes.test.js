@@ -316,3 +316,31 @@ test('several callers of one part are named once', () => {
   const lines = drawingNotes({ parts: [{ stem: 'c1', block: 'client' }, { stem: 'c2', block: 'client' }, { stem: 'lb', block: 'load-balancer', name: 'lb' }], arrows: [{ from: 'c1', to: 'lb' }, { from: 'c2', to: 'lb' }], endpoints: [] }).of('lb').lines
   assert.equal(lines[1], 'Used by: your callers (main.py)')
 })
+
+// Why: the note promises that shards and replicas change neither uniqueness nor what a read sees; run against the simulator with those sizes set
+for (const [kind, repeat, read] of [
+  ['sql-database', [`${NAME}.execute("INSERT INTO items (id, name) VALUES ('a1', 'B')")`, 'UniqueViolation'], `${NAME}.execute("SELECT name FROM items WHERE id = 'a1'").fetchone()[0]`],
+  ['document-database', [`${NAME}.insert_one({"_id": "a1", "name": "B"})`, 'DuplicateKeyError'], `${NAME}.find_one({"_id": "a1"})["name"]`],
+]) {
+  test(`${kind} with shards and replicas: the note says ids stay unique and reads are fresh, and they do`, async () => {
+    const sizes = { shards: 4, replicas: 2 }
+    const parts = [{ stem: 'app', block: 'server', name: 'app', serves: [] }, { stem: NAME, block: kind, name: NAME, sizes }]
+    const notes = drawingNotes({ parts, arrows: [{ from: 'app', to: NAME }], endpoints: [] })
+    const said = notes.of('app').parts[NAME].join('\n')
+    assert.match(said, /Shards: .* still hold across all shards\./)
+    assert.match(said, /Replicas: .* a read after a write still sees it here/)
+    // Why: the part's own file says the same, and one copy of a database says neither
+    assert.match(notes.of(NAME).lines.join('\n'), /Shards:[\s\S]*Replicas:/)
+    assert.doesNotMatch(noteOf(kind).join('\n'), /Shards:|Replicas:/)
+
+    const [, imports, open] = notes.of('app').parts[NAME]
+    const insert = kind === 'sql-database' ? `${NAME}.execute("INSERT INTO items (id, name) VALUES ('a1', 'A')")` : `${NAME}.insert_one({"_id": "a1", "name": "A"})`
+    const [again, error] = repeat
+    // Why by name: the sandbox takes only listed imports, and the class name is what the reader would catch
+    const code = `${imports.trim()}\n${open.trim()}\n\ndef handle():\n    ${insert}\n    seen = ${read}\n    try:\n        ${again}\n    except Exception as e:\n        return [seen, type(e).__name__]\n    return [seen, "stored twice"]\n`
+    const { result, traces } = await K.runWorld({ code, parts: [{ ...FIXTURES[kind](NAME), sizes }], calls: [{ module: 'app', function: 'handle' }] })
+    assert.equal(result.ok, true, JSON.stringify(result.violations))
+    assert.equal(traces[0].error, null, traces[0].error?.message)
+    assert.deepEqual(traces[0].response, ['A', error])
+  })
+}
