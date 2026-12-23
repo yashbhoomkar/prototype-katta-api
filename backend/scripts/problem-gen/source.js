@@ -74,7 +74,13 @@ function readWork(text) {
 }
 
 function readTests(text) {
-  const block = (heading) => { const s = section(text, new RegExp(`^## ${heading}`, 'm')); return YAML.parse(/```yaml\n([\s\S]*?)```/.exec(s)[1]) }
+  // Why [] without a block: a file says "None." when a problem has no tests of that sort
+  const block = (heading) => {
+    const s = section(text, new RegExp(`^## ${heading}`, 'm'))
+    if (!s) throw new Error(`no section "${heading}"`)
+    const m = /```yaml\n([\s\S]*?)```/.exec(s)
+    return m ? YAML.parse(m[1]) : []
+  }
   const flaws = [...text.matchAll(/^\| `(hld|lld)\/designs\/wrong\/([a-z0-9-]+)` \| (.+?) \| (.+?) \|$/gm)]
     .map((m) => ({ judge: m[1], name: m[2], flaw: m[3], tests: m[4].split(', ') }))
   const run = section(text, /^## Designs that were run/m)

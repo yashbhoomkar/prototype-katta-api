@@ -43,6 +43,8 @@ async function writeHld(root, source, spec) {
   }
   const rows = [...source.hld.visible, ...source.hld.hidden]
   for (const flaw of source.flaws.filter((f) => f.judge === 'hld')) {
+    // Why skipped: with its tests dropped there is nothing left that must notice it
+    if (!flaw.tests.length) { notes.push(`HLD flaw ${flaw.name}: none of its tests is left`); continue }
     const { from, change } = FLAWS[flaw.name] || {}
     if (!change) { notes.push(`HLD flaw ${flaw.name}: no drawing known`); continue }
     // Why every good design is tried: a flaw may be hidden by a large cache in one and show in another

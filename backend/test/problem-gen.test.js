@@ -6,7 +6,8 @@ const YAML = require('yaml')
 const { readStatement, readTests, readDesign, readWork } = require('../scripts/problem-gen/source')
 const { object } = require('../scripts/problem-gen/shapes')
 const { problemYaml, testsYaml, hldYaml } = require('../scripts/problem-gen/write')
-const { draw, FLAWS } = require('../scripts/problem-gen/drawings')
+const { capsFor } = require('../scripts/problem-gen')
+const { draw, FLAWS, lbNodes } = require('../scripts/problem-gen/drawings')
 
 const BANK = `### 90. Design a tally (\`tally\`)
 
@@ -105,4 +106,18 @@ test('a drawing has each part once, and a flaw changes only its own part', () =>
   assert.deepStrictEqual(ids, ['app', 'lb', 'api_a', 'api_b', 'api_c', 'cache', 'store'])
   assert.ok(!draw(s, SPEC, FLAWS['only-in-cache'].change(d, 1)).parts.some((p) => p.id === 'store'))
   assert.strictEqual(FLAWS['half-the-servers'].change(d, 1).servers, 4)
+})
+
+// a test file may have no tests of one sort
+test('a section that says None is no tests, and a missing section is an error', () => {
+  assert.deepStrictEqual(readTests(TESTS.replace(/## HLD, visible: x\n\n```[\s\S]*?```/, '## HLD, visible: x\n\nNone.')).hld.visible, [])
+  assert.throws(() => readTests(TESTS.replace('## HLD, visible', '## Something')), /no section "HLD, visible"/)
+})
+
+test('the caps leave room for our own largest drawing, with all zones in one part', () => {
+  const s = source()
+  s.peak = 1_000_000
+  s.designs[0].servers = 5000
+  const caps = capsFor(s)
+  assert.ok(caps.nodes >= lbNodes(s) && caps.copies >= 1.5 * 15_000 && caps.shards >= 1.5 * 1200)
 })

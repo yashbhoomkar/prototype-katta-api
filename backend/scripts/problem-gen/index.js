@@ -5,16 +5,28 @@
 // The author folder holds: spec.yaml, model.py (the rules), correct/<store>-<name>/ (code), wrong.yaml (changes of a correct one).
 // With sample names it only judges those, to try code out; CONTEXT and OUT change the context repo and the content folder.
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const YAML = require('yaml')
 const { readSource } = require('./source')
 const w = require('./write')
 const { writeHld } = require('./hld')
+const { lbNodes } = require('./drawings')
 
 const CONTENT = process.env.OUT || path.join(__dirname, '..', '..', '..', 'content')
 const CONTEXT = process.env.CONTEXT || path.join(__dirname, '..', '..', '..', '..', 'context')
 // Why these: enough for every kind of store that can serve the problem; copies is what one load balancer reaches
 const CAPS = { copies: 1000, replicas: 5, nodes: 16, shards: 24, parts: 30 }
+
+// Why twice the largest size: a reader's design may need more parts than ours, and ours may still grow to be accepted. Why all
+// zones together: a reader (and our LLD samples) may draw the servers as one part. Why the load balancer: it is counted in nodes too.
+function capsFor(source) {
+  const most = (size) => 2 * Math.max(...source.designs.map(size))
+  return {
+    ...CAPS, shards: Math.max(CAPS.shards, most((d) => d.shards)), nodes: Math.max(CAPS.nodes, most((d) => d.cache), 2 * lbNodes(source)),
+    copies: Math.max(CAPS.copies, most((d) => d.servers * d.zones), most((d) => d.workers * d.zones)),
+  }
+}
 
 async function main([author, ...only], log = console.log) {
   if (!author) throw new Error('usage: node scripts/problem-gen <author folder> [correct/x wrong/y ...]')
@@ -22,12 +34,11 @@ async function main([author, ...only], log = console.log) {
   const wrongs = YAML.parse(fs.readFileSync(path.join(author, 'wrong.yaml'), 'utf8')) || {}
   const source = readSource(CONTEXT, spec.no)
   if (spec.edit) edit(source, spec.edit)
-  const root = path.join(CONTENT, 'problems2'), dir = path.join(root, source.slug)
+  // Why a scratch folder for named samples: trying one piece of code must never touch finished content
+  const root = only.length ? fs.mkdtempSync(path.join(os.tmpdir(), 'problem-gen-')) : path.join(CONTENT, 'problems2'), dir = path.join(root, source.slug)
   for (const j of ['hld', 'lld']) fs.mkdirSync(path.join(dir, j), { recursive: true })
   const put = (file, text) => fs.writeFileSync(path.join(dir, file), text)
-  // Why twice the largest size: a reader's design may need more parts than ours
-  const needs = (key) => Math.max(...source.designs.map((d) => d[key] || 0))
-  const caps = { ...CAPS, shards: Math.max(CAPS.shards, 2 * needs('shards')), nodes: Math.max(CAPS.nodes, 2 * needs('cache')), copies: Math.max(CAPS.copies, 2 * needs('servers')), ...spec.caps }
+  const caps = { ...capsFor(source), ...spec.caps }
   put('problem.yaml', w.problemYaml(source, spec, caps))
   put('hld/hld.yaml', w.hldYaml(source, spec))
   const tests = () => {
@@ -42,6 +53,11 @@ async function main([author, ...only], log = console.log) {
   put('lld/model.py', w.modelPy(source, spec, fs.readFileSync(path.join(author, 'model.py'), 'utf8')))
   // Why required late: the Python runtime takes seconds to load, and most mistakes are found before it
   const notes = [...hld.notes, ...await require('./lld').fillLld({ root, author, source, spec, wrongs, hld, only, log })]
+  if (only.length) {
+    fs.rmSync(root, { recursive: true, force: true })
+    log(`${notes.length ? `TO FIX:\n${notes.join('\n')}\n` : ''}Only looked at ${only.join(', ')}: nothing was saved`)
+    return notes.length ? 1 : 0
+  }
   tests()
   fs.writeFileSync(path.join(CONTENT, 'problems', `${source.slug}.json`), `${JSON.stringify(w.listEntry(source, spec), null, 2)}\n`)
   log(notes.length ? `TO FIX:\n${notes.join('\n')}` : `${source.slug}: all as expected`)
@@ -59,4 +75,4 @@ function edit(source, { drop = [], tests = {} }) {
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code }, (e) => { console.error(e.message); process.exitCode = 1 })
 
-module.exports = { main }
+module.exports = { main, capsFor }

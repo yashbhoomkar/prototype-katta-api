@@ -146,6 +146,7 @@ function reasons(result, sized) {
 // Judges the samples. `only`: names to look at while writing them; then nothing is filled in.
 async function fillLld({ root, author, source, spec, wrongs, hld, only, log }) {
   const lldDir = path.join(root, source.slug, 'lld')
+  for (const n of only) if (!wrongs[n.replace(/^wrong\//, '')] && !fs.existsSync(path.join(author, n))) throw new Error(`there is no sample ${n}`)
   const names = writeSamples(author, lldDir, source, spec, wrongs)
   fs.writeFileSync(path.join(lldDir, 'calibration.yaml'), calibrationYaml(spec, {}))
   const notes = []
