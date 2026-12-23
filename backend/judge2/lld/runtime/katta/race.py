@@ -508,6 +508,8 @@ def _advance(world, run, target, order):
     run.trace = trace
     if attempt.stopped is RaceDiverged:
         run.diverged = attempt.message
+        # Why: a diverged replay is never resumed, so what it left open would block the schedule's later requests
+        world.end_session((run.request_id, 0))
 
 
 def _summary(trace):

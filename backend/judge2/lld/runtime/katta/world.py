@@ -31,12 +31,12 @@ from .frontdoor.handlers import INSTANCE_KEY, CodeLoader, attach_function, attac
 from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
-from .sandbox.errors import ReaderError
+from .sandbox.errors import RaceSignal, ReaderError
 from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
 from .parts.base import (CallContext, Cause, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
-                         Purgeable, Request, Stateful, WorkSource)
+                         Purgeable, Request, Session, Stateful, Transactional, WorkSource)
 from .parts.registry import part_class
 from .parts.scheduler import FireSource
 from .timeline import Timeline
@@ -205,7 +205,11 @@ class World:
         # Why before the parts: each is given it, to remember what caused every message it stores (parts/base.py)
         self.cause = Cause()
         self.on_table = None      # set by the race runner for one attempt (race.py _advance)
+        # Why a stack: a server called by a request's code is another process with its own database connections
+        self._sessions = []
         self._build_parts(parts, latency or {})
+        # Why listed once: every end of reader code asks these, and most worlds have one or none
+        self._transactional = [(n, p) for n, p in self._parts.items() if isinstance(p, Transactional)]
         # Why wired here (L6): a front part forwards through the world, so its Network exists once every part does;
         # the wired parts are also the ones whose health checks the world ticks (tick_parts).
         network = WorldNetwork(self)
@@ -336,7 +340,10 @@ class World:
         (its module table, the module). ReaderError on a failure. Why on the world: the import's import-time part
         calls must go through this world's parts."""
         table = {}
-        loaded = self.sandbox.load_into(table, module)
+        # Why only when nothing runs: a transaction left open by import-time code must not outlive the import, while
+        # an import inside a request is part of that request's own connection
+        with contextlib.nullcontext() if self._sessions else self._session(f"{key[0]}:{key[1]}"):
+            loaded = self.sandbox.load_into(table, module)
         self._reader_tables[key] = (holder, table)
         return table, loaded
 
@@ -374,7 +381,8 @@ class World:
         if outer:
             self._reader_depth = self._call_depth
         try:
-            return self.sandbox.run_in(table, self._trace, thunk, passthrough)
+            with self._session(caller):
+                return self.sandbox.run_in(table, self._trace, thunk, passthrough)
         except ReaderError as err:
             if self._trace is not None and self._trace.error is None:
                 self._trace.error = err.record
@@ -383,6 +391,35 @@ class World:
             self._caller = previous
             if outer:
                 self._reader_depth = None
+
+    # ---- sessions (SQL transactions, 23 section 14) ----------------------------------------------------------------
+    @contextlib.contextmanager
+    def _session(self, host):
+        """One run of reader code (a request, a handler, a message, an import): its database transactions end with it,
+        rolled back if still open, however it ends. Why not on a race signal: the request is paused, not over, and its
+        transaction must stay open for the replay, which finds it under the same key."""
+        rid = self._trace.request_id if self._trace is not None else None
+        session = Session((rid, len(self._sessions)), host)
+        self._sessions.append(session)
+        paused = False
+        try:
+            yield
+        except RaceSignal:
+            paused = True
+            raise
+        finally:
+            try:
+                if not paused:
+                    self.end_session(session.key)
+            finally:
+                self._sessions.pop()
+
+    def end_session(self, key):
+        """Roll back what session `key` left open. Why a call of the part: the reader sees in the trace why the writes
+        are gone. Why public: the race runner ends the session of a schedule it gives up on."""
+        for name, part in self._transactional:
+            if part.leftover(key):
+                self.live_call(name, "abandon", (key,))
 
     # Why a property: the handlers check a response's size with the same limits as a direct call
     @property
@@ -516,7 +553,12 @@ class World:
         ability, method = _ACTIONS[action]
         if not isinstance(part, ability):
             raise ValueError(f"part {name!r} ({part.kind}) cannot {action}")
-        return getattr(part, method)(**(args or {}))
+        result = getattr(part, method)(**(args or {}))
+        # Why after the action (which checks its arguments): a process that died or restarted holds no connection
+        if action in ("kill", "restart"):
+            for _, database in self._transactional:
+                database.disconnect(name, (args or {}).get("copy"))
+        return result
 
     # Why divmod with a carry: exact over many calls and still whole milliseconds on the clock.
     def _advance_us(self, us):
@@ -610,6 +652,7 @@ class World:
         ctx = CallContext(self.clock, self.rand)
         ctx.meter = self.meter
         ctx.pin = self.copy_pin
+        ctx.session = self._sessions[-1] if self._sessions else None
         # Why before the call: afterwards the stack is the same, but a failed call must still name its line
         at = self._reader_line() if self.meter else None
         request, reply = Request(op, args, kwargs), None
@@ -620,17 +663,18 @@ class World:
         with scope as hop:
             self._call_depth += 1
             # Why kill and restart around one call: the part then raises its own client's error, as when it is down
-            failing = getattr(part, "failing", False)
+            # Why not "abandon": it is the world's own rollback, not a call of the reader's that a fault is aimed at
+            failing = getattr(part, "failing", False) and op != "abandon"
             if failing:
                 part.failing = False
-                part.kill()
+                part.drop_call()
                 ctx.one_call = True
             try:
                 reply = part.handle(request, ctx)
                 return reply
             finally:
                 if failing:
-                    part.restart()
+                    part.drop_done()
                 self._call_depth -= 1
                 # Why in `finally`: a failed call still took time and still has facts (the statement that violated a
                 # constraint, its plan); the error itself keeps propagating to the reader's code.
@@ -704,7 +748,8 @@ class World:
         self._reader_depth = self._call_depth
         try:
             with trace.hop(module, 1, function) as hop:
-                ok, _ = self.sandbox.call(trace, module, function, args, kwargs)
+                with self._session(module):
+                    ok, _ = self.sandbox.call(trace, module, function, args, kwargs)
                 hop.outcome = "ok" if ok else trace.error["kind"]
         finally:
             self._trace = None

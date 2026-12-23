@@ -105,8 +105,6 @@ _SQLITE_DATE_FUNCS = frozenset({"DATE", "TIME", "DATETIME", "JULIANDAY", "STRFTI
 _DATE_FUNC_MESSAGE = ("{name}() is not available: SQLite's date and time functions read the machine's clock and differ from "
                       "PostgreSQL; use now(), CURRENT_TIMESTAMP or CURRENT_DATE, and compare timestamp columns directly")
 
-_TX_MESSAGE = "transactions are not available yet; use one atomic statement"
-
 
 def refuse_subset(sig, allow_casts=False):
     """Raise `Refused` for the first construct of `sig` outside the subset (24-FORMATS.md section 1.2).
@@ -122,8 +120,10 @@ def refuse_subset(sig, allow_casts=False):
             nxt_up = nxt.up if nxt is not None and nxt.kind == "word" else None
             if up in _REFUSED_WORDS:
                 raise Refused(_REFUSED_WORDS[up])
+            # Why here: the statement translator has already taken out the FOR UPDATE clauses it accepts; what is left
+            # is a shared or key lock (or FOR UPDATE in a schema), which this database does not have.
             if up == "FOR" and nxt_up in ("UPDATE", "SHARE", "NO", "KEY"):
-                raise Refused(f"FOR {nxt_up} is not available: {_TX_MESSAGE}")
+                raise Refused(f"FOR {nxt_up} is not available; to lock rows write SELECT ... FOR UPDATE")
             if up == "DISTINCT" and nxt_up == "ON":
                 raise Refused("DISTINCT ON is not available")
             if up == "CONSTRAINT" and i >= 2 and sig[i - 1].up == "ON" and sig[i - 2].up == "CONFLICT":
