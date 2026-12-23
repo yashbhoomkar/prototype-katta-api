@@ -1,0 +1,64 @@
+# problem-gen: from the context repo to a judged problem
+
+One command makes a whole problem folder (`content/problems2/<slug>/`), its list entry (`content/problems/<slug>.json`) and runs
+both judges on it. It exists so that nobody copies statements, tests or drawings by hand 128 times.
+
+```
+cd backend && node scripts/problem-gen <author folder>                        # everything; the last lines say what to fix
+cd backend && node scripts/problem-gen <author folder> correct/sql-x wrong/y  # judge only these, while writing them
+```
+
+The statement, the tests, the drawings, their sizes and the work per request come from the context repo (`CONTEXT`, default
+`../../context`). The author folder (not committed: the content is the truth afterwards) holds only what an author can say:
+
+| File | What it holds |
+|---|---|
+| `spec.yaml` | story, callers, fields, `when` of each error, rules the statement lacks, sample requests, one line per design |
+| `model.py` | the rules as plain Python: one method per endpoint, named by `fn` |
+| `correct/<store>-<name>/` | the reader's files of 3 different good designs; `<store>` is `sql`, `kv`, `docs` or `wide` |
+| `wrong.yaml` | flawed designs as changes of a good one: `name: {base, subs: [{old, new, file?}]}` |
+
+## spec.yaml
+
+```yaml
+no: 45                      # the number in the context repo
+name: card                  # part names: card_server.py, card_db.sql, card_table.yaml (kv), card_docs.yaml, card_rows.yaml (wide),
+                            # card_cache (made by itself when the code says redis("card_cache")), card_jobs.yaml + card_worker.py
+topics: [transactions, databases]
+updated: "2026-12-23"
+story: |                    # what people do, never a hint at the design; name the product; at most 6 short lines
+callers: {shopper: "Shopper's app | Buys a card."}
+endpoints:                  # keys exactly as in the statement's table
+  POST /cards:
+    {fn: sell, title: Buy a card, by: shopper, retry: false,       # retry: true if sending it again changes nothing
+     params: {}, body: {cents: "int 500..50000 = 5000 | ..."}, out: {card_code: "str = GC7K | ..."},
+     errors: {invalid_amount: when it happens}, rules: [...], work: [...]}
+more_rules: []              # rules a test needs and the statement does not say (`rules:` replaces the statement's own)
+peak_note: ...
+records: [{name: card, record_bytes: 200, initial_records: 1000000, growth_per_day: 10000, note: ...}]
+skew: {fraction: 0.01, share: 0.1, note: ...}
+sample: {record: {send: POST /cards, body: {cents: 5000}, keep: [card_code]}, endpoints: {POST /cards: [{body: {cents: 5000}}], ...}}
+designs: {sql-card-row: one line on how it works, ...}
+```
+
+- A field is `type limits = example | description`: `str 1..64`, `int 0..`, `num`, `bool`, `enum a,b`; `name?` may be missing;
+  `{list: {...} or "str = a | x", max: 50, about: ...}`; `{object: {...}, about: ...}`. The examples of one endpoint must agree with each other.
+- `sample`: `{n}` is a number no other request has, `{field}` a field kept from a record; `keep` must hold every path parameter
+  of every endpoint (from the answer, the body or the path of `record.send`).
+- `advances: ["61s", "1d"]` with `advances_why`: clock moves past every time limit of the problem.
+- `edit: {drop: [ids], tests: {id: {steps: ...}}}` changes a test that the statement does not support. Say why in the report.
+- Rare: `costs`, `hidden`, `hld_designs`, `hld_generic`, `lld_generic`, `lld_skips`, `lld_sizes`, `lld_parts`, `caps`, `drain_s` go to the files as they are.
+
+## Rules
+
+- A stranger must solve it from the page alone. What a test needs and the page does not say is a fault of the page: add a rule.
+  Sorting of lists, what a repeat answers, the unit of times and what an unknown id gives are the usual gaps.
+- An error's `when` names the field it is about; for a 400 it says the limit. The page builds the function's text from it.
+- The three good designs differ in how they work (row lock, conditional write, one document, a counter), not only in the store.
+  Any store call may fail: that gives 503, never a wrong answer. No cache unless it is what the design is about.
+- Flawed designs: 4 to 7, taken from the names in the test file, so that every test fails at least one (the last lines say which
+  tests lack one). One mistake each. A wrong name that is not in the table needs `flaw:` and `tests:`.
+- First lines of a server file: `# <name>_server.py -- the server's handlers. Copies are set on the canvas.` and
+  `# Sample (correct): <store>; <how it works>.` (the generator changes this line in the flawed ones).
+- Every function, table and chosen number has a short `Why`. Plain words, no em dashes, no company's real figures.
+- A judge fault: smallest example in the report, no workaround. Never change `judge2/`.

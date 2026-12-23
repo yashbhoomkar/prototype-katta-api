@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cache-aside
+title: A SQL table with random ids and a cache for the opens
+summary: >-
+  Keep each paste in SQL under a random id that is the primary key, and cache the pastes that are opened.
+how:
+  - >-
+    A create in `paste_server.py` checks the size, picks a random id and inserts it into `pastes_db`, picking
+    again if the id is already used.
+  - >-
+    An open looks in `paste_cache` first. On a miss it reads the row and caches the text for 1 day. A missing id
+    gives 404 and is not cached.
+  - >-
+    If the cache cannot be reached, the server reads the database, so the paste still opens.
+why:
+  - >-
+    About 99 opens come in for every new paste, and the same pastes are opened again and again in their first
+    day, so most opens come from the cache.
+  - >-
+    A paste never changes, so a cached copy is never wrong and nothing has to be cleared.
+  - >-
+    The primary key stops two servers from using one id, with no shared counter.
+tradeoffs:
+  - >-
+    The text sits in the database, up to 10,000 characters a paste, so storage grows quickly. For much larger
+    pastes, object storage would fit better.
+  - >-
+    After a cache restart, the database takes all the opens until the cache fills again.

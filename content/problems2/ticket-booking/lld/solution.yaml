@@ -1,0 +1,36 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-replicas-no-cache
+title: A sharded SQL database with read replicas and no cache
+summary: >-
+  Let the SQL database do everything: it refuses a second booking of a seat, numbers the bookings and answers
+  the seat maps. No copy of the data is kept in a cache.
+how:
+  - >-
+    A booking goes to `booking_server.py`, which inserts one row into `bookings_db`. The database gives the row
+    a number, and the booking id is made from it.
+  - >-
+    If the show and seat are already there, the insert fails. The server reads who holds the seat: the same fan
+    gets the same booking back, another fan gets 409.
+  - >-
+    A seat map reads the sold seats of one show in `seat_id` order, using the index that the unique rule in
+    `bookings_db.sql` creates.
+  - >-
+    The database is split into 2 shards with 2 replicas each, and the replicas share the reads. A lookup by
+    booking id reads one row by its number.
+why:
+  - >-
+    A seat must never be sold twice. The unique rule on show and seat guarantees that in one statement, even
+    when two fans press at the same moment.
+  - >-
+    A seat map may be at most 2 seconds old. With no cache there is nothing to clear or refresh after a booking.
+tradeoffs:
+  - >-
+    Every seat map is a database query, so you pay for more database machines than you would with a cache in
+    front.
+  - >-
+    A replica can be a little behind the primary. The map is only a guide, but a replica that falls far behind
+    would break the freshness rule.
+  - >-
+    Sharding takes more work on a real database than on the canvas: you have to choose a column to split on and
+    keep booking numbers unique across shards.

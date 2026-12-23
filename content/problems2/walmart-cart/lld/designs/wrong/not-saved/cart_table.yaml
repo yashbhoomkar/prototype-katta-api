@@ -1,0 +1,5 @@
+# cart_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  carts:
+    # Why the customer: a cart is always read and changed whole.
+    partition_key: {name: customer_id, type: S}

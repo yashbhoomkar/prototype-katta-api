@@ -1,5 +1,5 @@
 # notify_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): the id is a hash of the idempotency key, so a send is only put on the stream and a
+# The design: the id is a hash of the idempotency key, so a send is only put on the stream and a
 # repeated send gets the same id with no lookup.
 import hashlib
 
@@ -11,7 +11,7 @@ sends = stream("sends")
 notes = kv("notes")
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class Send(BaseModel):
     user_id: str
     body: str
@@ -28,7 +28,7 @@ def id_of(key):
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
 
 
-# Why 202: accepted, the push goes out later (problem.yaml).
+# Why 202: accepted, the push goes out later.
 @router.post("/notifications", status_code=202)
 def send(body: Send):
     """Why: a caller asks for one push to one user; 202 or 400."""
