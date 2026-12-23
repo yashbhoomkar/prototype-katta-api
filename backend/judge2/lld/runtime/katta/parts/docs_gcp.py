@@ -39,6 +39,7 @@ def _fail(status, code, message):
                         "ResponseMetadata": {"HTTPStatusCode": status}}, "Firestore")
 
 
+# Why: a request the service would reject
 def _bad(message):
     return _fail(400, "InvalidArgument", message)
 
@@ -204,11 +205,13 @@ class _Held:
     # Why `locks` empty and `shared` the whole: the shape parts/sql_race.Race reads to see who still blocks
     locks = frozenset()
 
+    # Why: the host is kept to free the locks of a server copy that dies
     def __init__(self, host):
         self.host = host
         self.paths = set()
         self.queries = []  # [(key, query)]
 
+    # Why: the race runner asks what is still held
     @property
     def shared(self):
         return self.paths | {key for key, _ in self.queries}
@@ -230,6 +233,7 @@ class DocsGcp:
                     "gcp.rollback": (self.rollback, False, "find_one (rollback)"),
                     "gcp.list": (self.listing, False, "find"), "gcp.partition": (self.partition, False, "find")}
 
+    # Why: counters and label for one request; a wait is not counted, the request is made again
     def run(self, op, kw, ctx):
         handler, write, label = self.ops[op]
         ctx.operation = label
@@ -284,6 +288,7 @@ class DocsGcp:
                                if ix.ttl_seconds is not None]
         return col
 
+    # Why: the service's times are microseconds
     def now_us(self):
         return self.p._clock.epoch_ms * 1000
 
@@ -299,6 +304,7 @@ class DocsGcp:
             self._queries += 1
             held.queries.append((("query", self._queries), query))
 
+    # Why: commit, rollback, abort and death of the server all free the locks
     def release(self, key):
         self.open.pop(key, None)
         if self.race is not None:
@@ -477,6 +483,7 @@ class DocsGcp:
                 return (key > other) != desc if lower else (key < other) != desc
         return inclusive
 
+    # Why: one request for a query's documents
     def query(self, kw, ctx):
         q = kw["q"]
         if q.get("vector"):
@@ -531,6 +538,7 @@ class DocsGcp:
             out.append((name, fields, created, updated))
         return out
 
+    # Why: counted on the index, the documents are not sent
     def aggregate(self, kw, ctx):
         q, aggs = kw["q"], kw["aggs"]
         rows = self.select(q, ctx, [p for _, p in aggs if p is not None])
@@ -641,6 +649,7 @@ class DocsGcp:
         elif not _same({k: v for k, v in doc.items() if k != "_id"}, fields):
             self.p._replace(col, key, doc, {"_id": doc["_id"], **fields}, checked=True)
 
+    # Why: the update time a write result carries
     def updated(self, path):
         col, key, doc = self.locate(path)
         return 0 if doc is None else self.p._stamps.get((col.name, key), (0, 0))[1]
@@ -676,10 +685,12 @@ class DocsGcp:
         self._describe(ctx, writes, len(states))
         return {"time": now, "results": [None if w["kind"] == "delete" else self.updated(w["path"]) for w in writes]}
 
+    # Why: a document's fields without the id
     def fields(self, path):
         _, _, doc = self.locate(path)
         return None if doc is None else {k: v for k, v in doc.items() if k != "_id"}
 
+    # Why: the meter reads the operation and how many documents it weighs
     def _describe(self, ctx, writes, documents):
         verbs = {"create": "insert_one", "set": "replace_one", "update": "update_one", "delete": "delete_one"}
         ctx.operation = "find_one (commit)" if not writes else verbs[writes[0]["kind"]] if len(writes) == 1 \
@@ -712,12 +723,14 @@ class DocsGcp:
         ctx.operation = "bulk_write"
         return out
 
+    # Why: frees this session's locks
     def rollback(self, kw, ctx):
         ctx.detail = {"collection": "", "documents": 0}
         if ctx.session is not None:
             self.release(ctx.session.key)
 
 
+# Why: stored documents must not share containers with requests or replies
 def _copy(value):
     t = type(value)
     if t is dict:
@@ -747,6 +760,7 @@ def _put(doc, path, value):
     doc[path[-1]] = value
 
 
+# Why: a masked field that the data lacks is deleted
 def _remove(doc, path):
     for name in path[:-1]:
         doc = doc.get(name)
@@ -782,6 +796,7 @@ def _transform(what, old, value, now):
     return max(old, value) if what == "maximum" else min(old, value)
 
 
+# Why: the service's three measures
 def _distance(measure, a, b):
     if measure == "EUCLIDEAN":
         return math.sqrt(math.fsum((x - y) ** 2 for x, y in zip(a, b)))
