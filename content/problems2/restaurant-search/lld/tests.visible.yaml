@@ -1,0 +1,285 @@
+# Restaurant search's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule or an error the reader can read in problem.yaml, so Run in the browser shows the
+# request, the expected and the actual response. Requests alternate between server copies (L-G03 is always on).
+# Why 61 s before a search: a change is searchable within a minute, so nothing sooner may be asked for.
+
+# Why first: the main path, list and then search. Why pizza: a search that finds nothing answers an empty list.
+- id: L-S-rs-01
+  title: A listed restaurant is found by its dish
+  why: problem.yaml says an open restaurant in the area with the dish is found within a minute of listing.
+  kind: example
+  catches: [wrong/in-memory-listings, wrong/created-201]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai", "pad  thai", "Green Curry"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 2, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: pad thai, area: a1 }
+      expect: { status: 200, body: { query: pad thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+    - send: GET /restaurants/search
+      query: { query: pizza, area: a1 }
+      expect: { status: 200, body: { query: pizza, area: a1, results: [] } }
+
+# Why odd spacing on both sides: the dish name and the words typed must be read the same way.
+- id: L-S-rs-02
+  title: Capitals and extra spaces in a search do not matter
+  why: problem.yaml says so, and the answer gives the words as searched.
+  kind: example
+  catches: [wrong/query-not-cleaned]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Green   CURRY"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: "  GREEN    curry ", area: a1 }
+      expect: { status: 200, body: { query: green curry, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+
+# Why ha: the middle of a word must not match either.
+- id: L-S-rs-03
+  title: A word of a dish finds it, part of a word does not
+  why: problem.yaml says thai and pad find pad thai, and th does not.
+  kind: example
+  catches: [wrong/part-of-a-word]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+    - send: GET /restaurants/search
+      query: { query: pad, area: a1 }
+      expect: { status: 200, body: { query: pad, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+    - send: GET /restaurants/search
+      query: { query: th, area: a1 }
+      expect: { status: 200, body: { query: th, area: a1, results: [] } }
+    - send: GET /restaurants/search
+      query: { query: ha, area: a1 }
+      expect: { status: 200, body: { query: ha, area: a1, results: [] } }
+
+# Why the slowest has the whole dish: it must still come first.
+- id: L-S-rs-04
+  title: A whole dish comes before a word of a dish
+  why: problem.yaml says a whole dish comes first, then the soonest delivery.
+  kind: example
+  catches: [wrong/soonest-before-whole-dish]
+  steps:
+    - send: PUT /restaurants/r1
+      body: { name: Anand, area: a1, eta_minutes: 40, dishes: ["Paneer"] }
+      expect: { status: 200, body: { restaurant_id: r1, dishes: 1, is_open: true } }
+    - send: PUT /restaurants/r2
+      body: { name: Bombay, area: a1, eta_minutes: 20, dishes: ["Paneer Tikka"] }
+      expect: { status: 200, body: { restaurant_id: r2, dishes: 1, is_open: true } }
+    - send: PUT /restaurants/r3
+      body: { name: Chennai, area: a1, eta_minutes: 10, dishes: ["Paneer Tikka"] }
+      expect: { status: 200, body: { restaurant_id: r3, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: paneer, area: a1 }
+      expect: { status: 200, body: { query: paneer, area: a1, results: [{ restaurant_id: r1, name: Anand, eta_minutes: 40 }, { restaurant_id: r3, name: Chennai, eta_minutes: 10 }, { restaurant_id: r2, name: Bombay, eta_minutes: 20 }] } }
+
+# Why listed out of order: the answer must not be in the order of listing.
+- id: L-S-rs-05
+  title: Same delivery time, so by name, then id
+  why: problem.yaml says the soonest delivery, then the name, then the id.
+  kind: example
+  catches: [wrong/ties-by-id]
+  steps:
+    - send: PUT /restaurants/r1
+      body: { name: Curry House, area: a1, eta_minutes: 30, dishes: ["Dosa"] }
+      expect: { status: 200, body: { restaurant_id: r1, is_open: true } }
+    - send: PUT /restaurants/r3
+      body: { name: Biryani Point, area: a1, eta_minutes: 30, dishes: ["Dosa"] }
+      expect: { status: 200, body: { restaurant_id: r3, is_open: true } }
+    - send: PUT /restaurants/r2
+      body: { name: Biryani Point, area: a1, eta_minutes: 30, dishes: ["Dosa"] }
+      expect: { status: 200, body: { restaurant_id: r2, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: dosa, area: a1 }
+      expect: { status: 200, body: { query: dosa, area: a1, results: [{ restaurant_id: r2, name: Biryani Point, eta_minutes: 30 }, { restaurant_id: r3, name: Biryani Point, eta_minutes: 30 }, { restaurant_id: r1, name: Curry House, eta_minutes: 30 }] } }
+
+# Why a whole dish and two words of dishes: a design that looks for both kinds apart meets it twice.
+- id: L-S-rs-06
+  title: A restaurant is shown once
+  why: problem.yaml says so, also when several of its dishes match.
+  kind: example
+  catches: [wrong/shown-twice]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Thai", "Pad Thai", "Thai Curry"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 3, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+
+# Why a1 before a2: an answer kept for the words alone would be given again for the other area.
+- id: L-S-rs-07
+  title: Only restaurants of the area asked for
+  why: problem.yaml says the area is compared exactly as sent.
+  kind: example
+  catches: [wrong/area-not-in-cache-key]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, is_open: true } }
+    - send: PUT /restaurants/r8
+      body: { name: Thai Villa, area: a2, eta_minutes: 30, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r8, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+    - send: GET /restaurants/search
+      query: { query: thai, area: a2 }
+      expect: { status: 200, body: { query: thai, area: a2, results: [{ restaurant_id: r8, name: Thai Villa, eta_minutes: 30 }] } }
+    - send: GET /restaurants/search
+      query: { query: thai, area: A1 }
+      expect: { status: 200, body: { query: thai, area: A1, results: [] } }
+
+# Why a search before the close: it fills any kept answer just before the change.
+- id: L-S-rs-08
+  title: Closing and opening reach the search
+  why: problem.yaml says an opening or closing is searchable within a minute, and closing twice is no error.
+  kind: example
+  catches: [wrong/open-not-indexed, wrong/answers-kept-five-minutes]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+    - send: PUT /restaurants/r7/open
+      body: { is_open: false }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: false } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [] } }
+    - send: PUT /restaurants/r7/open
+      body: { is_open: false }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: false } }
+    - send: PUT /restaurants/r7/open
+      body: { is_open: true }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+
+# Why both areas and both dishes: the old area and the old menu must both be gone.
+- id: L-S-rs-09
+  title: Listing again replaces everything
+  why: problem.yaml says listing again replaces everything, and a move to another area is searchable within a minute.
+  kind: example
+  catches: [wrong/menu-only-grows]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }] } }
+    - send: PUT /restaurants/r7
+      body: { name: Dosa Corner, area: a2, eta_minutes: 15, dishes: ["Dosa"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [] } }
+    - send: GET /restaurants/search
+      query: { query: thai, area: a2 }
+      expect: { status: 200, body: { query: thai, area: a2, results: [] } }
+    - send: GET /restaurants/search
+      query: { query: dosa, area: a2 }
+      expect: { status: 200, body: { query: dosa, area: a2, results: [{ restaurant_id: r7, name: Dosa Corner, eta_minutes: 15 }] } }
+    - send: GET /restaurants/search
+      query: { query: dosa, area: a1 }
+      expect: { status: 200, body: { query: dosa, area: a1, results: [] } }
+
+# Why a new delivery time: a real change, not a repeat of the first listing.
+- id: L-S-rs-10
+  title: A closed restaurant stays closed when listed again
+  why: problem.yaml says listing again does not open a closed restaurant.
+  kind: example
+  catches: [wrong/relist-reopens]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - send: PUT /restaurants/r7/open
+      body: { is_open: false }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: false } }
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 20, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: false } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [] } }
+
+# Why blank dishes beside a real one too: they are not dishes and are not counted.
+- id: L-S-rs-11
+  title: A refused listing changes nothing
+  why: problem.yaml lists 400 empty_menu and 400 invalid_eta, and says nothing is changed.
+  kind: example
+  catches: [wrong/saved-before-checks, wrong/blank-dish-counted]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 1, is_open: true } }
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 20, dishes: ["  ", ""] }
+      expect: { status: 400, body: { error: empty_menu } }
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 20, dishes: [] }
+      expect: { status: 400, body: { error: empty_menu } }
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 0, dishes: ["Dosa"] }
+      expect: { status: 400, body: { error: invalid_eta } }
+    - send: PUT /restaurants/r8
+      body: { name: Thai Villa, area: a1, eta_minutes: 30, dishes: ["Pad Thai", "  "] }
+      expect: { status: 200, body: { restaurant_id: r8, dishes: 1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+      expect: { status: 200, body: { query: thai, area: a1, results: [{ restaurant_id: r7, name: Thai Corner, eta_minutes: 25 }, { restaurant_id: r8, name: Thai Villa, eta_minutes: 30 }] } }
+    - send: GET /restaurants/search
+      query: { query: dosa, area: a1 }
+      expect: { status: 200, body: { query: dosa, area: a1, results: [] } }
+
+# Why both: neither way of asking may make a restaurant.
+- id: L-S-rs-12
+  title: Opening an unknown restaurant gives 404
+  why: problem.yaml lists 404 unknown_restaurant for a restaurant that was never listed.
+  kind: example
+  catches: [wrong/open-makes-a-restaurant]
+  steps:
+    - send: PUT /restaurants/r404/open
+      body: { is_open: true }
+      expect: { status: 404, body: { error: unknown_restaurant } }
+    - send: PUT /restaurants/r404/open
+      body: { is_open: false }
+      expect: { status: 404, body: { error: unknown_restaurant } }
+
+# Why both: nothing at all and only spaces are the two the page names.
+- id: L-S-rs-13
+  title: An empty search is refused
+  why: problem.yaml lists 400 empty_query for a query of nothing or only spaces.
+  kind: example
+  catches: [wrong/empty-query-searches]
+  steps:
+    - send: GET /restaurants/search
+      query: { query: "   ", area: a1 }
+      expect: { status: 400, body: { error: empty_query } }
+    - send: GET /restaurants/search
+      query: { query: "", area: a1 }
+      expect: { status: 400, body: { error: empty_query } }
+

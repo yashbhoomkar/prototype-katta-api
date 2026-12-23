@@ -143,8 +143,9 @@ targets:
 # Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
 # Claude's choice, owner to confirm.
 caps:
-  # Why 40: with 12 parts, servers alone stay far below 5 lakh reads a second.
-  copies: 40
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   replicas: 5
   nodes: 16
   shards: 24

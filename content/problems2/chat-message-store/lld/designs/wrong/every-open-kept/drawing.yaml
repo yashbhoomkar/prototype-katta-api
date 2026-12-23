@@ -3,4 +3,5 @@
 lb: { nodes: 3 }
 chat_server: { copies: 64 }
 chat_server_b: { copies: 64 }
-messages_wc: { shards: 24, nodes: 6 }
+# Why 2 nodes: they hold 10 TB, and the messages with the kept copies need about 15 TB after 3 years.
+messages_wc: { shards: 2 }

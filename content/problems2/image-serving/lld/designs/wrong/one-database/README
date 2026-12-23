@@ -1,0 +1,1 @@
+Wrong: the database is one instance with no replica, so losing it or its zone stops the views the CDN misses. Must fail L-G15g and L-G15h.

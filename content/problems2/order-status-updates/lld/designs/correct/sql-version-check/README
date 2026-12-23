@@ -1,0 +1,3 @@
+Correct: each order is one SQL row with its step number; a change is written only while the row is still at the step before. The history is the first seq statuses. The status is cached and can only move forward. A worker sends each push.
+Drawing: apps -> lb -> order_server -> orders_db, status_cache and changes -> push_worker -> push.
+Sizes: drawing.yaml.

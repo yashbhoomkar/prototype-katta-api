@@ -1,0 +1,5 @@
+# usage_jobs.yaml -- the queue of counted calls for the dashboard's table.
+queues:
+  usage_jobs:
+    # Why 30 s: a write takes milliseconds, so a message is only seen again if its worker died.
+    visibility_timeout_seconds: 30

@@ -6,7 +6,8 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+# Why 2: the page now says that all matches are listed, that two words must be the whole dish, and what a blank dish is.
+version: 2
 slug: restaurant-search
 title: Design a restaurant search
 # Why medium: the level of the problem it replaces.
@@ -56,7 +57,7 @@ endpoints:
           area: { type: string, description: The area }
           results:
             type: list
-            description: The matching restaurants, best first
+            description: Every matching restaurant, best first
             items:
               type: object
               fields:
@@ -74,7 +75,7 @@ endpoints:
         response: { status: 400, body: { error: empty_query } }
     safe_to_retry: true
     rules:
-      - "A restaurant matches when it is open, delivers to the area and has a dish that is the words, or has the words as one of its words (thai and pad find pad thai, th does not)."
+      - "A restaurant matches when it is open, delivers to the area and has a dish that is the words, or has the words as one of its words (thai and pad find pad thai, th does not; green curry does not find thai green curry)."
       - "A whole dish comes before a word of a dish, then the soonest delivery, then the name, then the id. A restaurant is shown once."
       - A search that finds nothing answers an empty list, and the answer may be up to a minute behind the listings.
     # Why words only: the HLD judge turns these into counts in its own file; the reader is never told how.
@@ -117,7 +118,7 @@ endpoints:
     safe_to_retry: true
     rules:
       - Listing again replaces everything the restaurant had listed; a closed restaurant stays closed.
-      - A restaurant listed for the first time is open. A dish sent twice is one dish. A listing with both mistakes may answer either code.
+      - A restaurant listed for the first time is open. Capitals and extra spaces in a dish name do not matter either, so a dish sent twice is one dish; a blank one is not a dish. A listing with both mistakes may answer either code.
     work_per_request:
       - Keep the listing.
       - Afterwards, make the search show it.
@@ -191,10 +192,12 @@ targets:
   # Why 60: the rule below that a change is searchable within a minute.
   queue_drain_within_s: 60
 
-# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm.
 caps:
-  # Why 40: rush hour is 10,000 requests a second, 50 servers, which three parts carry.
-  copies: 40
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   # Why 20: a search engine answers more searches only by adding replicas, about 100 a second each (capacity.yaml).
   replicas: 20
   nodes: 16

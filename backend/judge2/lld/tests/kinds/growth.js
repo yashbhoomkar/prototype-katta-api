@@ -39,10 +39,9 @@ function storageProblem(given) {
   const data = goals.records * goals.recordBytes
   for (const name of stores) {
     const part = design.parts.get(name)
-    if (!part.model.groupBytes) continue
+    if (!part.room) continue
     const bytes = data + extraBytes(given, name)
-    const room = part.model.groupBytes * part.groups
-    if (bytes > room) return `${name}: after ${fmt(goals.days)} days it holds about ${fmt(bytes / GIB)} GB and takes ${fmt(room / GIB)} GB. Store less per request, or shard it.`
+    if (bytes > part.room) return `${name}: after ${fmt(goals.days)} days it holds about ${fmt(bytes / GIB)} GB and takes ${fmt(part.room / GIB)} GB. Store less per request, or ${part.model.spreadsData ? 'add nodes' : 'shard it'}.`
   }
   if (stores.length) return null
   // Why: with no store on the write path, the cache is the only copy of the records

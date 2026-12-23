@@ -1,0 +1,5 @@
+# index_jobs.yaml -- the queue of restaurants to put in the search engine.
+queues:
+  index_jobs:
+    # Why 30 s: indexing takes milliseconds, so a message comes back only if its worker failed, and still within a minute.
+    visibility_timeout_seconds: 30

@@ -1,1 +1,1 @@
-Wrong: each read sends a message and one worker counts them. Must fail L-G15l: the queue never catches up.
+Wrong: each read sends a message and one worker counts them, pausing after each. Must fail L-G15l: the queue never catches up.

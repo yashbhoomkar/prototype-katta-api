@@ -1,4 +1,4 @@
-# api_a.py -- the server's handlers. Copies are set on the canvas. api_b.py and api_c.py are the same code.
+# api_a.py -- the server's handlers. Copies are set on the canvas.
 # Calibration design (correct): the feed is kept ready, one document for each user. A post rewrites it, only if its
 # version is still the one that was read; an open reads that one document.
 import secrets

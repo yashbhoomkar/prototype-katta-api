@@ -6,6 +6,7 @@
 const { stateAt } = require('./state')
 const { endpointsAt, spread, consumersOf } = require('./demand')
 const { waitP99 } = require('./latency')
+const { SLEEP } = require('../meter/costs')
 
 const poolKey = (part, pool) => `${part} ${pool}`
 
@@ -23,14 +24,19 @@ function serving(part, state, pool) {
   return { units, failed }
 }
 
-// Why a unit count of one for a managed kind: its rate is the whole service's limit, not a unit's (models.js)
-const rateOf = (part, pool) => part.model.rate[pool] ?? part.model.rate.all
-const capacityOf = (part, state, pool) => (serving(part, state.parts.get(part.name), pool).units * rateOf(part, pool)) / state.parts.get(part.name).slow
+// Why a unit count of one for a managed kind: its rate is the whole service's limit, not a unit's (models.js). Why the
+// part's own first: an outside service takes what its problem says, not the table's default (design.js)
+const rateOf = (part, pool) => part.rate ?? part.model.rate[pool] ?? part.model.rate.all
+// How much a slow part's rate shrinks: not at all for a published quota (models.js `quota`)
+const slowRate = (part, state) => (part.model.quota ? 1 : state.parts.get(part.name).slow)
+const capacityOf = (part, state, pool) => (serving(part, state.parts.get(part.name), pool).units * rateOf(part, pool)) / slowRate(part, state)
 
-// Milliseconds one queue reader spends on one message: its own work plus the calls it waits for.
+// Milliseconds one queue reader spends on one message: its own work plus the calls and the sleeps it waits for.
 function messageMs(design, state, consumer) {
   const part = design.parts.get(consumer.part)
   return consumer.calls.reduce((ms, row) => {
+    // Why the count is the milliseconds: a sleep is no call of a part (meter/costs.js SLEEP), and nothing slows it
+    if (row.part === SLEEP) return ms + row.count
     const target = design.parts.get(row.part)
     const pool = target.model.pool(row.operation)
     return ms + row.count * (target.model.typical[pool] ?? target.model.typical.all) * state.parts.get(row.part).slow
@@ -42,7 +48,9 @@ function consumerCapacity(design, state, consumer) {
   const part = design.parts.get(consumer.part)
   const ms = messageMs(design, state, consumer)
   if (part.model.slotsMax) return part.concurrency * Math.min(part.model.perSlot, 1000 / ms)
-  return (serving(part, state.parts.get(part.name), 'all').units * 1000) / ms
+  // Why the smaller: the messages a copy holds at once bound its waiting, its processor bounds its work
+  const perCopy = Math.min((part.model.inFlight * 1000) / ms, part.model.cpuMsPerS / (part.model.cpuMs * state.parts.get(part.name).slow))
+  return serving(part, state.parts.get(part.name), 'all').units * perCopy
 }
 
 // What arrives at each pool: `live` before the answer, `later` after it (queue readers and timers).
@@ -105,16 +113,16 @@ function addHotKey(design, state, pools, endpoints, share) {
     if (!pool) continue
     const partState = state.parts.get(part.name)
     if (part.model.keyRate) {
-      pool.hot = { demand: all, capacity: part.model.keyRate[kind] / partState.slow }
+      pool.hot = { demand: all, capacity: part.model.keyRate[kind] / slowRate(part, state) }
     } else if (part.groups > 1 || all > own) {
       // Why the first group: one key lives in one shard, and which one changes nothing. Why the even load once: the
       // shard has its share of everything, and the rest of the hot key's calls on top
       const units = kind === 'write' ? 1 : partState.groups[0].units
-      pool.hot = { demand: (pool.live + pool.later) / part.groups + all - own / part.groups, capacity: (units * rateOf(part, kind)) / partState.slow }
+      pool.hot = { demand: (pool.live + pool.later) / part.groups + all - own / part.groups, capacity: (units * rateOf(part, kind)) / slowRate(part, state) }
     }
   }
   for (const [name, { part, all }] of hotRows) {
-    pools.set(poolKey(name, 'row'), { part: name, pool: 'row', live: all, later: 0, capacity: part.model.rowWrites / state.parts.get(name).slow, failed: 0 })
+    pools.set(poolKey(name, 'row'), { part: name, pool: 'row', live: all, later: 0, capacity: part.model.rowWrites / slowRate(part, state), failed: 0 })
   }
 }
 
@@ -126,6 +134,17 @@ function finite(value, what) {
 
 // Why Infinity only from here: nothing left to serve a demand is far past any limit
 const busyOf = (demand, capacity) => (capacity > 0 ? demand / capacity : demand > 0 ? Infinity : 0)
+
+// What the calls of a request that misses every cache take in ms, with its sleeps and no queue waits
+function missMs(design, state, rows) {
+  return rows.reduce((ms, row) => {
+    if (row.part === SLEEP) return ms + row.count
+    const part = design.parts.get(row.part)
+    if (!part) return ms
+    const kind = part.model.pool(row.operation)
+    return ms + row.count * (part.model.typical[kind] ?? part.model.typical.all) * state.parts.get(row.part).slow
+  }, 0)
+}
 
 // One endpoint's p99 in ms; `over` names the first part on its path that is past 100 %.
 function p99Of(design, state, pools, e) {
@@ -139,6 +158,8 @@ function p99Of(design, state, pools, e) {
   let over = null
   const queued = new Set()
   for (const row of e.path) {
+    // Why added as it is: a sleeping request waits and holds its thread, with no queue and no tail of its own
+    if (row.part === SLEEP) sum += row.count
     const part = design.parts.get(row.part)
     if (!part) continue
     const kind = part.model.pool(row.operation)
@@ -204,9 +225,14 @@ function evaluate(design, costs, goals, { multiplier = 1, keys, events = [], t =
   const slots = new Map()
   const out = endpoints.map((e) => {
     const timing = p99Of(design, state, pools, e)
-    for (const row of e.path) {
+    // Why from `calls`: they are the calls per request on average, so behind a CDN only the requests that get past it
+    // hold a server. Why the miss time for a part off the p99 path: fewer than 1 request in 100 reaches it, and those
+    // do a miss's whole work, not the CDN hit the p99 request is
+    for (const row of e.calls) {
       const part = design.parts.get(row.part)
-      if (part && part.model.slots) slots.set(row.part, (slots.get(row.part) || 0) + e.rps * row.count * (timing.typical / 1000))
+      if (!part || !part.model.slots) continue
+      const ms = e.path.some((r) => r.part === row.part) ? timing.typical : missMs(design, state, e.missCalls || e.path)
+      slots.set(row.part, (slots.get(row.part) || 0) + e.rps * row.count * (ms / 1000))
     }
     let ok = 1
     for (const row of e.calls) {

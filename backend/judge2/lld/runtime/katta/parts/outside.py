@@ -114,6 +114,15 @@ def _endpoint(i, r):
     return ep
 
 
+# Why text, and cut: the log is JSON read by checks, and a long body must not fill it
+_LOGGED_BODY = 500
+
+
+def _logged(body):
+    """A request body as the call log holds it."""
+    return body[:_LOGGED_BODY].decode("utf-8", "replace") if body else None
+
+
 def parse_outside(config, lines, default_rate):
     """(name, base path, endpoints, rate limit per second) from the read-only file."""
     top = Cfg(config, lines, (), "the outside service file", {"outside_service"})
@@ -150,6 +159,8 @@ class OutsidePart(HttpPart, Stateful, Scriptable):
         self._typical_us = ms_to_us(lat["typical_ms"], "typical_ms")
         self.service, self._base, self._endpoints, self._rate = parse_outside(spec.get("config"), spec.get("lines"),
                                                                               lat["rate_limit_per_s"])
+        # Why over the file's: the judge's figure is the problem's, which the reader cannot raise (build/build.js)
+        self._rate = spec.get("rate_limit_per_s") or self._rate
         self._static = {(e.method, e.static): e for e in self._endpoints if e.static is not None}
         self._templated = [e for e in self._endpoints if e.static is None]
         # Why a set: telling 404 from 405 for a literal path is one lookup.
@@ -227,7 +238,8 @@ class OutsidePart(HttpPart, Stateful, Scriptable):
     def serve(self, req, ctx, options):
         ctx.latency_us = self._typical_us + self.extra_latency_ms * 1000
         now = self._clock.now_ms
-        entry = {"at_ms": now, "method": req.method, "path": req.path}
+        # Why the body: a check counts the same request made again, with or without an Idempotency-Key
+        entry = {"at_ms": now, "method": req.method, "path": req.path, "body": _logged(req.body)}
         resp = self._answer(req, ctx, entry, now)
         entry["status"] = resp.status_code
         self._log.append(entry)

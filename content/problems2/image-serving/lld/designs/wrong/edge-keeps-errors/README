@@ -1,0 +1,1 @@
+Wrong: the CDN keeps an error answer for a day, so one failed read leaves a photo broken at the edge. Must fail L-G08.

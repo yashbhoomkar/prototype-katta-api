@@ -1,0 +1,1 @@
+Wrong: The cache holds a plain value, so a slow read writes the old status back over the new one.

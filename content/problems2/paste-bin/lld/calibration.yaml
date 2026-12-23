@@ -6,8 +6,8 @@
 # Change an entry only when the design or a test is meant to change the outcome.
 
 drawing:
-  # Why a CDN in front of the opens: the same drawing must pass the HLD judge, where 64 copies of one server part (the
-  # problem's cap) cannot take rush hour alone. Whether the CDN keeps anything is each design's cdn.yaml.
+  # Why a CDN in front of the opens: the same drawing must pass the HLD judge, where 64 copies of one server part
+  # cannot take rush hour alone. Whether the CDN keeps anything is each design's cdn.yaml.
   parts:
     - { id: browser, kind: client, caller: teammate }
     - { id: engineer_app, kind: client, caller: engineer }

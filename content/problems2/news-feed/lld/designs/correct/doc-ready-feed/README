@@ -1,3 +1,3 @@
 Correct: the feed is kept ready, one document for each user; a post rewrites it only if its version is unchanged, an open reads it by id. No cache.
-Drawing: reader, poster -> lb -> api_a, api_b, api_c -> feeds_db.
+Drawing: reader, poster -> lb -> api_a -> feeds_db.
 Sizes: drawing.yaml.

@@ -5,4 +5,4 @@ lb: { nodes: 3 }
 score_server: { copies: 60 }
 list_cache: { nodes: 3, replicas: 1 }
 scores_db: { shards: 2, replicas: 1 }
-list_builder: { copies: 2 }
+list_builder: { copies: 1 }

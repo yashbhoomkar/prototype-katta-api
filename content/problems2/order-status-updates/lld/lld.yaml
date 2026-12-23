@@ -1,0 +1,93 @@
+# The LLD judge's own settings for order status updates (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-os-NN); the checker refuses an id with any other prefix.
+short: os
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+# Why 200: over the 120 pushes a second of rush hour (40 status changes a second x 3) with room. The problem states no
+# figure for the push service. Claude's choice, owner to confirm.
+outside_service:
+  requests_per_second: 200
+  # Why here: the push service is not the reader's to design. Their page shows this file read-only, and Run and Submit
+  # always use it.
+  file: |
+    outside_service:
+      name: push
+      endpoints:
+        - route: "POST /pushes"
+          request: { customer_id: string, order_id: string, status: string }
+          success: { status: 200, body: { sent: true } }
+          idempotency_key: supported
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind, so a few of each give the same
+  # averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 100 first: reads and changes must find real orders.
+  warm_records: 100
+  record:
+    send: POST /orders
+    # Why {n}: every sample order has its own customer and key, so none of them is a repeat.
+    body: { customer_id: "c-{n}", restaurant_id: "r7", idempotency_key: "cart-{n}" }
+    keep: [order_id]
+  endpoints:
+    "GET /orders/{order_id}/status": [{}]
+    "GET /orders/{order_id}/history": [{}]
+    "POST /orders":
+      - body: { customer_id: "c-{n}", restaurant_id: "r7", idempotency_key: "cart-{n}" }
+    # Why only preparing: the meter needs every sample request to succeed, and by the key skew most changes go to one
+    # order, where any later step would be refused. Sent again, the same step is answered 200.
+    "PUT /orders/{order_id}/status":
+      - body: { status: preparing }
+generic:
+  settings:
+    L-G11:
+      reason: An order must still be there, with the same history, long after it was delivered.
+      # Why 20 sequences of 12 requests: random sequences mix new orders, changes and reads over few keys, so keys are
+      # reused and steps refused, and 20 seeds stay within the Submit time budget (23 section 12).
+      sequences: 20
+      steps_per_sequence: 12
+      # Why these clock moves: a change is seen at once, and 61 s and 2 d are past any life a kept copy may have.
+      advances: ["1s", "61s", "2d"]
+  skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/created-201]
+    L-G02: [wrong/missing-order-crashes]
+    L-G03: [wrong/orders-in-memory]
+    L-G04: [wrong/orders-in-memory]
+    L-G05: [wrong/orders-only-in-cache]
+    L-G06: [wrong/same-status-refused]
+    L-G07: [wrong/history-written-by-worker]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/key-check-then-insert]
+    L-G11: [wrong/repeat-key-makes-new-order]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/spins-while-the-push-goes]
+    L-G14: [wrong/no-index-on-order]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    # Why the two workers for d, e, f and k: at this load no code mistake fails headroom, one much-read order, data
+    # growth or an emptied cache alone (an order has one watcher, and the database takes every read without the cache).
+    L-G15a: [wrong/too-few-workers]
+    L-G15b: [wrong/push-inside-request]
+    L-G15c: [wrong/too-few-copies]
+    L-G15d: [wrong/too-few-workers]
+    L-G15e: [wrong/too-few-workers]
+    L-G15f: [wrong/too-few-workers]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/slow-health-check]
+    L-G15j: [wrong/reads-counted-in-one-row]
+    L-G15k: [wrong/too-few-workers]
+    L-G15l: [wrong/too-few-workers]

@@ -148,3 +148,51 @@
     - advance: 3m
     - send: GET /notifications/$n
       expect: { status: 200, body: { id: "$n", status: sent } }
+
+# Why one refusal: the usual trouble of a provider, gone on the next try.
+- id: L-S-ns-12
+  title: A refused push is tried again
+  why: problem.yaml says the push service can refuse a push and the notification is tried again.
+  kind: example
+  catches: [wrong/refused-push-not-retried]
+  steps:
+    - stand_in: { refuse: 1 }
+    - send: POST /notifications
+      body: { user_id: "u2", body: "Your refund is done", idempotency_key: "refund-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+  check: { name: outside_calls, params: { done: 1, calls: { at_least: 2 } } }
+
+# Why a time out: the push service did send, and the worker cannot know, so only a try it can recognise is safe.
+- id: L-S-ns-13
+  title: A push with no answer is not shown twice
+  why: problem.yaml says a user gets one push per notification, also when the push service times out.
+  kind: example
+  catches: [wrong/push-without-key]
+  steps:
+    - stand_in: { timeout: 1 }
+    - send: POST /notifications
+      body: { user_id: "u3", body: "Your table is ready", idempotency_key: "table-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+  check: { name: outside_calls, params: { done: 1 } }
+
+# Why 1000 refusals: more than any honest design tries; 10 minutes: past any wait between its tries.
+- id: L-S-ns-14
+  title: A push that never gets through is recorded as failed
+  why: problem.yaml says a notification whose push never gets through is recorded as failed.
+  kind: example
+  catches: [wrong/failed-push-reads-sent]
+  steps:
+    - stand_in: { refuse: 1000 }
+    - send: POST /notifications
+      body: { user_id: "u4", body: "Your coupon ends tonight", idempotency_key: "coupon-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 10m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: failed } }
+  check: { name: outside_calls, params: { done: 0, calls: { at_least: 2 } } }

@@ -1,4 +1,4 @@
-# api_a.py -- the server's handlers. Copies are set on the canvas. api_b.py and api_c.py are the same code.
+# api_a.py -- the server's handlers. Copies are set on the canvas.
 # Calibration design (correct): one row for each post in SQL, the feed is built when it is opened (the newest 20 rows),
 # and a cache keeps a built feed for 30 seconds.
 import json

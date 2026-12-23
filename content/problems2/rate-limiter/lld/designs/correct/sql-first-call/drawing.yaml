@@ -1,0 +1,8 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why these: two zones of 110 server copies as in the other drawings. 48 SQL shards at 2,000 writes a second each hold
+# rush hour (35,820 writes) and the HLD judge's match start; one replica each takes over if a shard's primary dies.
+lb: { nodes: 6 }
+api_a: { copies: 110, zone: a }
+api_b: { copies: 110, zone: b }
+counters_db: { shards: 48, replicas: 1 }
+usage_cache: { nodes: 2, replicas: 1 }

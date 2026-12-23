@@ -142,10 +142,12 @@ targets:
   # after it keeps every send within the 3 minutes.
   queue_drain_within_s: 120
 
-# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm.
 caps:
-  # Why 64: the spike needs about 60 servers and 47 workers, which several parts carry well under this.
-  copies: 64
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16

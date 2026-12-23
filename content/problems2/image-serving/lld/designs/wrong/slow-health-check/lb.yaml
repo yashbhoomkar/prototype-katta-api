@@ -1,0 +1,7 @@
+load_balancer:
+  rules:
+    - forward_to: photo_server
+  target_groups:
+    photo_server:
+      # Wrong on purpose: a dead copy keeps its share of requests for 300 x 10 s.
+      health_check: { interval_seconds: 300, unhealthy_threshold: 10 }

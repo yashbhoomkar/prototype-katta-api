@@ -1,0 +1,1 @@
+Wrong: when the table does not answer, the check lets the call through with a count of 0. Must fail L-G08.

@@ -31,7 +31,7 @@ def parse_files(request_json):
     files = json.loads(request_json)["files"]
     local = {module_name_for(p) for p in files}
     # Why a throw-away world's module table: the allow list is defined by what can actually be imported.
-    allowed = frozenset(build_modules(Clock(), Rand(0)))
+    allowed = frozenset(build_modules(Clock(), Rand(0), lambda ms: None))
     result = {}
     for path, text in files.items():
         found = check_source(text, path, allowed, local)

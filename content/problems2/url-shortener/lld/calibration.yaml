@@ -126,6 +126,6 @@ expected:
   wrong/write-error-as-success:
     verdict: Wrong Answer
     fails: [L-G08]
-  wrong/writer-one-row-per-day:
+  wrong/writer-waits-each-message:
     verdict: "Doesn't Scale"
-    fails: [L-G15c, L-G15d, L-G15h, L-G15j, L-G15l]
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]

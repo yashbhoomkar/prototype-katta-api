@@ -1,0 +1,153 @@
+# Order status updates' problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of rules the reader can read in problem.yaml; showing their inputs would let code
+# special-case them. The reader sees only the title of a hidden test that fails.
+
+# Why the history afterwards: two writes of one step must not record it twice.
+- id: L-S-os-09
+  title: The same change twice at once counts once
+  why: problem.yaml says sending the status an order already has changes nothing, also when both arrive together.
+  kind: race
+  catches: [wrong/step-read-then-written]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - at_once:
+        - send: PUT /orders/$o/status
+          body: { status: preparing }
+        - send: PUT /orders/$o/status
+          body: { status: preparing }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 } ] } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+  check: matches_model
+
+- id: L-S-os-10
+  title: One key at once makes one order
+  why: problem.yaml says one key makes one order, also when two requests arrive together.
+  kind: race
+  catches: [wrong/key-check-then-insert]
+  steps:
+    - at_once:
+        - send: POST /orders
+          body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+        - send: POST /orders
+          body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+  check: matches_model
+
+# Why two customers: exactly one of them may get the order.
+- id: L-S-os-11
+  title: Two customers, one key, same moment
+  why: problem.yaml says a key that belongs to another customer gives 409 and that order is not shown.
+  kind: race
+  catches: [wrong/key-check-then-insert]
+  steps:
+    - at_once:
+        - send: POST /orders
+          body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+        - send: POST /orders
+          body: { customer_id: c2, restaurant_id: r7, idempotency_key: cart-5531 }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+    - send: POST /orders
+      body: { customer_id: c2, restaurant_id: r7, idempotency_key: cart-5531 }
+  check: matches_model
+
+# Why the later step first: messages from a courier's phone can arrive in the wrong order.
+- id: L-S-os-12
+  title: Changes that arrive out of order are sorted out
+  why: problem.yaml says a skipped step is refused, and the same change is accepted once the step before it is there.
+  kind: example
+  catches: [wrong/steps-can-be-skipped, wrong/status-goes-back]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: picked_up }
+      expect: { status: 409, body: { error: bad_transition } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: PUT /orders/$o/status
+      body: { status: picked_up }
+      expect: { status: 200, body: { order_id: "$o", status: picked_up, seq: 3 } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 409, body: { error: bad_transition } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: picked_up, seq: 3 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 }, { status: picked_up, seq: 3 } ] } }
+
+# Why the read between: it fills any copy of the status just before the change.
+- id: L-S-os-13
+  title: A change shows in every read at once
+  why: problem.yaml says a change is shown at once, not after a kept copy expires.
+  kind: example
+  catches: [wrong/stale-status-copy]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: PUT /orders/$o/status
+      body: { status: picked_up }
+      expect: { status: 200, body: { order_id: "$o", status: picked_up, seq: 3 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: picked_up, seq: 3 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 }, { status: picked_up, seq: 3 } ] } }
+
+# Why a read at the same moment: a slow reader can put the old status into a copy after the change.
+- id: L-S-os-14
+  title: A read during a change leaves nothing old behind
+  why: problem.yaml says a change is shown at once, also to reads that follow one that ran during it.
+  kind: race
+  catches: [wrong/slow-read-restores-old-status]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - at_once:
+        - send: GET /orders/$o/status
+        - send: PUT /orders/$o/status
+          body: { status: preparing }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+  check: matches_model
+
+# Why 2 days: a time to live meant for a kept copy would have ended by then.
+- id: L-S-os-15
+  title: An order and its history stay for days
+  why: problem.yaml says a placed order and an accepted change are never lost.
+  kind: example
+  catches: [wrong/orders-only-in-cache]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - advance: 2d
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 } ] } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }

@@ -1,0 +1,1 @@
+Wrong: the only count is an INCR in a cache. Must fail L-G05 and L-G09: an emptied cache starts from zero, and a dead one stops the check.

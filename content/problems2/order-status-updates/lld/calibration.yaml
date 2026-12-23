@@ -1,0 +1,123 @@
+# Order status updates' LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what
+# hidden tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why both callers straight to the balancer: a change is shown at once, so nothing at the edge may keep a status.
+  parts:
+    - { id: customer, kind: client, caller: customer_app }
+    - { id: courier, kind: client, caller: courier_app }
+    - { id: lb, kind: load-balancer }
+    - { id: order_server, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [customer, lb]
+    - [courier, lb]
+    - [lb, order_server]
+  files:
+    # Why the default: round robin over the server's copies with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: order_server
+        target_groups:
+          order_server: {}
+    # Why only a marker: the outside service's file is the problem's own (lld.yaml outside_service.file)
+    push.yaml: |
+      # lld.yaml outside_service.file
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    # Why an arrow from the server too: a design that pushes inside the request calls it from there.
+    - { file: push.yaml, part: { id: push, kind: external-service }, from: [order_server, push_worker, push_fn] }
+    - { file: orders_db.sql, part: { id: orders_db, kind: sql-database }, from: [order_server, push_worker, push_fn] }
+    - { file: orders_table.yaml, part: { id: orders_table, kind: key-value-store }, from: [order_server, push_worker] }
+    - { file: status_cache.yaml, part: { id: status_cache, kind: cache }, from: [order_server] }
+    - { file: changes.yaml, part: { id: changes, kind: queue }, from: [order_server] }
+    - { file: push_worker.py, part: { id: push_worker, kind: worker, settings: { source: changes } }, from: [changes] }
+    - { file: push_fn.py, part: { id: push_fn, kind: function, settings: { source: changes, trigger: queue } }, from: [changes] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-G02, L-S-os-01, L-S-os-02, L-S-os-03, L-S-os-04, L-S-os-05, L-S-os-06, L-S-os-07, L-S-os-08, L-S-os-09, L-S-os-10, L-S-os-11, L-S-os-12, L-S-os-13, L-S-os-14, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/history-written-by-worker:
+    verdict: Wrong Answer
+    fails: [L-S-os-02, L-S-os-04, L-S-os-05, L-S-os-09, L-S-os-12, L-S-os-13, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/key-check-then-insert:
+    verdict: Wrong Answer
+    fails: [L-S-os-10, L-S-os-11, L-G10]
+  wrong/key-owner-not-checked:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-os-06, L-S-os-11, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/key-used-by-refused-order:
+    verdict: Wrong Answer
+    fails: [L-S-os-07, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/missing-order-crashes:
+    verdict: Runtime Error
+    fails: [L-G02, L-S-os-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/no-index-on-order:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h, L-G15i]
+  wrong/orders-in-memory:
+    verdict: Wrong Response
+    fails: [L-G01, L-G02, L-S-os-01, L-S-os-02, L-S-os-03, L-S-os-04, L-S-os-05, L-S-os-06, L-S-os-07, L-S-os-09, L-S-os-10, L-S-os-11, L-S-os-12, L-S-os-13, L-S-os-14, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G09, L-G10, L-G11, L-G12, L-G14]
+  wrong/orders-only-in-cache:
+    verdict: Runtime Error
+    fails: [L-S-os-10, L-S-os-11, L-S-os-15, L-G05, L-G09, L-G10, L-G11, L-G14]
+  wrong/push-inside-request:
+    verdict: "Doesn't Scale"
+    fails: [L-G15b, L-G15c]
+  wrong/reads-counted-in-one-row:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15j]
+  wrong/repeat-key-makes-new-order:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-os-03, L-S-os-06, L-S-os-10, L-S-os-11, L-S-os-15, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/same-status-refused:
+    verdict: Wrong Answer
+    fails: [L-S-os-02, L-S-os-09, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15i]
+  wrong/slow-read-restores-old-status:
+    verdict: Wrong Answer
+    fails: [L-S-os-14]
+  wrong/spins-while-the-push-goes:
+    verdict: Time Limit Exceeded
+    fails: [L-S-os-04, L-S-os-05, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/stale-status-copy:
+    verdict: Wrong Answer
+    fails: [L-S-os-04, L-S-os-05, L-S-os-13, L-S-os-14, L-G04, L-G06, L-G07, L-G08, L-G12]
+  wrong/status-goes-back:
+    verdict: Wrong Answer
+    fails: [L-S-os-05, L-S-os-12, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/step-read-then-written:
+    verdict: Wrong Answer
+    fails: [L-S-os-09]
+  wrong/steps-can-be-skipped:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-os-05, L-S-os-12, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c]
+  wrong/too-few-workers:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
+  wrong/unknown-status-as-bad-step:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-os-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]

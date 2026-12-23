@@ -1,0 +1,5 @@
+# orders_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  orders:
+    # Why the order id alone: every request but the first names it, and hashed ids spread the orders over partitions.
+    partition_key: {name: order_id, type: S}

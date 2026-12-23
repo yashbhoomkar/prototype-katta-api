@@ -26,47 +26,19 @@ parts:
     name: "Load balancer"
     zone: null
     sizes: { nodes: 4 }
-  # 156 servers for opens: 8,000 a second is 26 % busy, 77 % at rush hour.
-  - id: read_a
+  # 156 server copies in one part, spread over three zones.
+  - id: read
     kind: server
-    name: "Feed servers (zone a)"
-    zone: zone-a
-    sizes: { copies: 52 }
+    name: "Feed servers"
+    zone: null
+    sizes: { copies: 156 }
     serves: ["GET /feeds/{user_id}"]
-  # 156 servers for opens: 8,000 a second is 26 % busy, 77 % at rush hour.
-  - id: read_b
+  # 24 server copies in one part, spread over three zones.
+  - id: post
     kind: server
-    name: "Feed servers (zone b)"
-    zone: zone-b
-    sizes: { copies: 52 }
-    serves: ["GET /feeds/{user_id}"]
-  # 156 servers for opens: 8,000 a second is 26 % busy, 77 % at rush hour.
-  - id: read_c
-    kind: server
-    name: "Feed servers (zone c)"
-    zone: zone-c
-    sizes: { copies: 52 }
-    serves: ["GET /feeds/{user_id}"]
-  # 24 servers for posts: 800 a second is 17 % busy, 50 % at rush hour.
-  - id: post_a
-    kind: server
-    name: "Post servers (zone a)"
-    zone: zone-a
-    sizes: { copies: 8 }
-    serves: ["POST /feeds/{user_id}/posts"]
-  # 24 servers for posts: 800 a second is 17 % busy, 50 % at rush hour.
-  - id: post_b
-    kind: server
-    name: "Post servers (zone b)"
-    zone: zone-b
-    sizes: { copies: 8 }
-    serves: ["POST /feeds/{user_id}/posts"]
-  # 24 servers for posts: 800 a second is 17 % busy, 50 % at rush hour.
-  - id: post_c
-    kind: server
-    name: "Post servers (zone c)"
-    zone: zone-c
-    sizes: { copies: 8 }
+    name: "Post servers"
+    zone: null
+    sizes: { copies: 24 }
     serves: ["POST /feeds/{user_id}/posts"]
   # Six nodes are 27 GB usable, so all 20 GB of feeds fit, even with one node lost.
   - id: cache
@@ -84,21 +56,9 @@ parts:
 arrows:
   - { from: reader, to: lb }
   - { from: poster, to: lb }
-  - { from: lb, to: read_a }
-  - { from: lb, to: read_b }
-  - { from: lb, to: read_c }
-  - { from: lb, to: post_a }
-  - { from: lb, to: post_b }
-  - { from: lb, to: post_c }
-  - { from: read_a, to: cache }
-  - { from: read_a, to: feeds }
-  - { from: read_b, to: cache }
-  - { from: read_b, to: feeds }
-  - { from: read_c, to: cache }
-  - { from: read_c, to: feeds }
-  - { from: post_a, to: cache }
-  - { from: post_a, to: feeds }
-  - { from: post_b, to: cache }
-  - { from: post_b, to: feeds }
-  - { from: post_c, to: cache }
-  - { from: post_c, to: feeds }
+  - { from: lb, to: read }
+  - { from: lb, to: post }
+  - { from: read, to: cache }
+  - { from: read, to: feeds }
+  - { from: post, to: cache }
+  - { from: post, to: feeds }

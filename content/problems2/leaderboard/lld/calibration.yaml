@@ -7,7 +7,7 @@
 
 drawing:
   # Why a CDN in front of the list reads: the same drawing must pass the HLD judge, where 64 copies of one server part
-  # (the problem's cap) cannot take rush hour alone. Whether the CDN keeps anything is each design's cdn.yaml.
+  # cannot take rush hour alone. Whether the CDN keeps anything is each design's cdn.yaml.
   parts:
     - { id: viewer, kind: client, caller: viewer_app }
     - { id: player, kind: client, caller: player_app }
@@ -54,7 +54,7 @@ expected:
     fails: [L-S-lb-06, L-S-lb-08, L-S-lb-09, L-S-lb-14, L-G04, L-G06, L-G07, L-G08, L-G11]
   wrong/builder-too-slow:
     verdict: "Doesn't Scale"
-    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
+    fails: [L-G15c, L-G15d, L-G15h, L-G15j, L-G15l]
   wrong/cache-outage-crashes:
     verdict: Runtime Error
     fails: [L-G09]

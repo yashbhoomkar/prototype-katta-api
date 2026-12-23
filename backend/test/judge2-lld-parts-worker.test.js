@@ -313,3 +313,46 @@ except ValueError as e:
   assert.match(out[4], /takes no requests/)
   assert.deepStrictEqual(out[5], [0, 1])
 })
+
+// Why: an idle copy of a stream reader used to need a step, and a poll, every half max_poll_interval_ms: 64 copies over
+// two days of a test were about 70,000 polls, and a test with many such moves took over a minute. It must stay a
+// member without polling, and read the next record.
+test('event stream: idle copies stay in their group through a long advance without polling', async () => {
+  const out = await sim(`
+seen = []
+def h(msg, copy):
+    seen.append(msg.value.decode())
+on_stream(h)
+stream("scores").send(value=b"a")
+run(1000)
+before = P["ev"].stats()
+idle = w.next_work_ms(world.clock.now_ms) == float("inf")
+for _ in range(3):
+    world.clock.advance(2 * 86400000)
+    w.tick(world.clock.now_ms)
+after = P["ev"].stats()
+stream("scores").send(value=b"b")
+run(1000)
+groups = P["ev"].snapshot()["topics"]["scores"]["groups"]["w"]
+[seen, idle, after["polls"] - before["polls"], P["ev"].stats()["rebalances"] - before["rebalances"], len(groups["members"])]
+`, { spec: { copies: 4 }, stream: STREAM })
+  assert.deepStrictEqual(out, [['a', 'b'], true, 0, 0, 4])
+})
+
+// Why: L-G07 ran for queues only, so a stream reader that acted twice on a record handed out again was never seen. The
+// same records must come again at the same offsets, as after a crash before the commit.
+test('event stream: told to deliver twice, every record reaches the handler twice at the same offset', async () => {
+  const out = await sim(`
+seen = []
+def h(msg, copy):
+    seen.append([msg.value.decode(), msg.offset])
+on_stream(h)
+P["ev"].deliver_twice()
+stream("scores").send(value=b"a")
+run(1000)
+stream("scores").send(value=b"b")
+run(1000)
+[seen, committed()]
+`, { stream: STREAM })
+  assert.deepStrictEqual(out, [[['a', 0], ['a', 0], ['b', 1], ['b', 1]], { 0: 2 }])
+})

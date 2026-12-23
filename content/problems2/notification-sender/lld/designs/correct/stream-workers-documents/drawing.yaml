@@ -3,5 +3,7 @@
 lb: { nodes: 3 }
 notify_server: { copies: 64 }
 send_stream: { shards: 16 }
-send_worker: { copies: 64 }
+# Why 80 workers: each message is a push and a write, about 225 ms, a worker holds 10 at once, and the minute's spike
+# brings about 3,000 a second: 68 workers are just enough, 80 leave room.
+send_worker: { copies: 80 }
 notes_docs: { shards: 8, replicas: 2 }

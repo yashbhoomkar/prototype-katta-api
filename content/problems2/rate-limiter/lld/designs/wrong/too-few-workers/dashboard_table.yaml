@@ -1,0 +1,5 @@
+# dashboard_table.yaml -- the counts the dashboard shows. Sizes (partitions) are set on the canvas.
+tables:
+  shown_counts:
+    partition_key: {name: user_id, type: S}
+    sort_key: {name: minute, type: N}

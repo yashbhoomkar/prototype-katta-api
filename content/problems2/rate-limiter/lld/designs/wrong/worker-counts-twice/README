@@ -1,0 +1,1 @@
+Wrong: the dashboard has its own count, raised by a worker by one for each message. Must fail L-G07: the second delivery counts the call again.

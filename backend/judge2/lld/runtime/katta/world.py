@@ -32,6 +32,7 @@ from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
 from .sandbox.errors import ReaderError
+from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
 from .parts.base import (CallContext, Cause, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
@@ -167,6 +168,7 @@ class World:
         self.rand = Rand(seed)
         self._log = []
         self.sandbox = Sandbox(files, self.clock, self.rand, log_sink=self._on_log, limits=limits)
+        self.sandbox.sleeper = self._sleep
         # Why once: _reader_line is asked on every metered call and the reader's files never change in a world
         self._reader_files = self.sandbox.reader_files()
         self._limits = limits
@@ -564,6 +566,16 @@ class World:
             scope.hop.detail = {"meter": {"causes": list(self.cause.ids)}}
         return scope
 
+    def _sleep(self, ms):
+        """The reader's `time.sleep`. Why a hop under the meter only: the engine counts what a request or a message
+        sleeps in its time (never in a processor's), and the reader's own trace stays the calls they made."""
+        if not self.meter or self._trace is None:
+            self.clock.advance(ms)
+            return
+        with self._trace.hop("time.sleep", None, "sleep") as hop:
+            hop.detail = {"meter": {"ms": ms, "causes": list(self.cause.ids)}}
+            self.clock.advance(ms)
+
     def advance(self, ms):
         """Run the timeline for `ms` (timeline.py): 100 ms steps, consumers working at each. Why on the world: tests,
         run_world's `advance_ms` and send_request all move time the same way."""
@@ -571,6 +583,8 @@ class World:
 
     def call_part(self, name, op, args=(), kwargs=None):
         """The one path from a reader's client to a part: open a hop, run the part, advance the clock, close the hop."""
+        # Why here: every call of the reader's code to a part passes, and it is refused before it costs anything
+        count_call()
         depth = 0 if self._reader_depth is None else self._reader_depth
         if self.race_hook is not None and self._call_depth == depth:
             if self.sandbox.loading:
@@ -610,6 +624,7 @@ class World:
             if failing:
                 part.failing = False
                 part.kill()
+                ctx.one_call = True
             try:
                 reply = part.handle(request, ctx)
                 return reply

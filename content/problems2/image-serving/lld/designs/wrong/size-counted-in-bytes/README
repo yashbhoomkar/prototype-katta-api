@@ -1,0 +1,1 @@
+Wrong: the limit is counted in bytes, so a photo of non-English text is refused early. Must fail L-S-is-06.

@@ -1,0 +1,1 @@
+Wrong: a non-English photo is checked one character at a time against all the text before it. Must fail L-S-is-06 (time limit).

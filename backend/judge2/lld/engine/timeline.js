@@ -12,6 +12,8 @@ function paceOf(design, consumer, pools) {
   let pace = consumer.capacity
   for (const row of consumer.calls) {
     const part = design.parts.get(row.part)
+    // Why passed over: a sleep is no part's work (meter/costs.js SLEEP); its time is already in the reader's pace
+    if (!part) continue
     const pool = pools.find((p) => p.part === row.part && p.pool === part.model.pool(row.operation))
     if (pool && row.count > 0) pace = Math.min(pace, Math.max(0, pool.capacity - pool.live) / row.count)
   }

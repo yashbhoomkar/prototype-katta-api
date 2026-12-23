@@ -1,0 +1,6 @@
+load_balancer:
+  rules:
+    # Wrong on purpose: only one group of servers, with two copies.
+    - forward_to: api_a
+  target_groups:
+    api_a: {}

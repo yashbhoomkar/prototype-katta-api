@@ -1,2 +1,0 @@
-Wrong: the worker writes a row for every second day a link lives, one query at a time.
-Must fail: queues catch up (L-G15l): after a burst the worker is too slow to empty the queue in time.

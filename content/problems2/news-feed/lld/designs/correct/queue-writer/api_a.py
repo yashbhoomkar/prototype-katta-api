@@ -1,4 +1,4 @@
-# api_a.py -- the server's handlers. Copies are set on the canvas. api_b.py and api_c.py are the same code.
+# api_a.py -- the server's handlers. Copies are set on the canvas.
 # Calibration design (correct): a post is put in a queue and answered; a worker writes it as one item of a key-value
 # table within a second; an open reads the newest 20 items of the user.
 import json

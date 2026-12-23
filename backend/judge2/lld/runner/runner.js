@@ -56,7 +56,7 @@ function runSuite({ suite, built, runtime, latency, include = 'visible' }) {
 // Why one function: the calibration and the Submit route ask "what is this design's result?", and the first failing
 // stage must stop the later ones (a design that does not build cannot be run).
 async function judgeDesign({ canvas, files, suite, runtime, latency, include = 'visible' }) {
-  const built = await buildDesign({ canvas, files, problem: suite.problem, runtime, latency, seed: suite.seed })
+  const built = await buildDesign({ canvas, files, problem: suite.problem, runtime, latency, seed: suite.seed, outsideRate: suite.outsideRate, outsideFile: suite.outsideFile })
   const frame = { testsVersion: suite.testsVersion, results: [], endpoints: endpointStatus(suite.endpoints, []), parts: built.files }
   if (!built.ok) return { verdict: 'Compile Error', stage: 'build', ...frame, errors: built.errors }
   const wiring = checkWiring(built)

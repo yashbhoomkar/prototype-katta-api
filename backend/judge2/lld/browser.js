@@ -244,7 +244,7 @@ async function sendSetup(suite, canvas, files, runtime) {
   const held = sendBuilds.get(runtime)
   if (held && held.key === key && held.suite === suite) return held.out
   const latency = loadLatencyTable()
-  const built = await buildDesign({ canvas, files, problem: suite.problem, runtime, latency, seed: suite.seed })
+  const built = await buildDesign({ canvas, files, problem: suite.problem, runtime, latency, seed: suite.seed, outsideRate: suite.outsideRate, outsideFile: suite.outsideFile })
   let out
   if (!built.ok) out = { stage: 'build', errors: built.errors }
   else {

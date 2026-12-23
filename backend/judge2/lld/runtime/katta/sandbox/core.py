@@ -68,7 +68,9 @@ class Sandbox:
         self._limits = limits
         self._sources = {p: t for p, t in files.items() if p.endswith(".py")}
         self._local = {module_name_for(p): p for p in self._sources}
-        self._facades = _imports.build_modules(clock, rand)
+        # Why replaceable: the world records a reader's sleep for the meter, which must count it in a request's time
+        self.sleeper = clock.advance
+        self._facades = _imports.build_modules(clock, rand, lambda ms: self.sleeper(ms))
         # Why the counted file is traced too: see counted.py.
         self._traced_files = set(self._sources) | {_counted.__file__}
         self._loaded = {}

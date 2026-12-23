@@ -1,0 +1,9 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why 30 servers: rush hour is 3,000 requests a second and the HLD judge counts 200 a copy, with room for a lost zone.
+# Why 2 replicas and a cache replica: losing one node or a zone leaves the service up. Why 40 workers: one push takes
+# about 0.2 s, so one copy does about 4 a second and rush hour is 120 changes a second.
+lb: { nodes: 3 }
+order_server: { copies: 30 }
+status_cache: { nodes: 3, replicas: 1 }
+orders_db: { replicas: 2 }
+push_worker: { copies: 40 }

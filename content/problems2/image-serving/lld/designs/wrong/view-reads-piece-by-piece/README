@@ -1,0 +1,1 @@
+Wrong: the photo is cut into database rows and a view reads them one query at a time. Must fail L-G15j: a slow database cannot keep up.

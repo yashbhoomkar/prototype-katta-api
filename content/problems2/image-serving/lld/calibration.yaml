@@ -1,0 +1,128 @@
+# Image serving's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what hidden
+# tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why a CDN in front of the views: the same drawing must pass the HLD judge, where the famous photo alone is past what
+  # a cache node takes (H-S-is-03). Whether the CDN keeps anything is each design's cdn.yaml.
+  parts:
+    - { id: customer, kind: client, caller: customer_app }
+    - { id: restaurant, kind: client, caller: restaurant_app }
+    - { id: cdn, kind: cdn, sizes: { copies: 2 } }
+    - { id: lb, kind: load-balancer }
+    - { id: photo_server, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [customer, cdn]
+    - [cdn, lb]
+    - [restaurant, lb]
+    - [lb, photo_server]
+  files:
+    # Why it keeps nothing by default: a design that caches at the edge says so in its own cdn.yaml, and a test then
+    # sees every view reach the code of the others.
+    cdn.yaml: |
+      cdn:
+        origin: lb
+        behaviors: []
+    # Why the default: round robin over the server's copies with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: photo_server
+        target_groups:
+          photo_server: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: photos_db.sql, part: { id: photos_db, kind: sql-database }, from: [photo_server] }
+    - { file: drafts.yaml, part: { id: drafts, kind: key-value-store }, from: [photo_server, photo_mover] }
+    - { file: photo_files.yaml, part: { id: photo_files, kind: object-storage }, from: [photo_server, photo_mover] }
+    - { file: photo_cache.yaml, part: { id: photo_cache, kind: cache }, from: [photo_server] }
+    - { file: move_jobs.yaml, part: { id: move_jobs, kind: queue }, from: [photo_server] }
+    - { file: photo_mover.py, part: { id: photo_mover, kind: worker, settings: { source: move_jobs } }, from: [move_jobs] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/counter-read-then-write:
+    verdict: Wrong Answer
+    fails: [L-S-is-07, L-G10]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-is-01, L-S-is-05, L-S-is-06, L-S-is-07, L-S-is-08, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/edge-keeps-errors:
+    verdict: Wrong Answer
+    fails: [L-G08]
+  wrong/edge-keeps-nothing:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/empty-photo-kept:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-is-03, L-G11, L-G12]
+  wrong/hit-drops-the-restaurant:
+    verdict: Wrong Answer
+    fails: [L-S-is-01, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/missing-photo-crash:
+    verdict: Runtime Error
+    fails: [L-G02, L-S-is-02, L-G06, L-G11, L-G12]
+  wrong/mover-blanks-on-redelivery:
+    verdict: Wrong Answer
+    fails: [L-G07]
+  wrong/mover-too-slow:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]
+  wrong/name-from-the-photo:
+    verdict: Wrong Answer
+    fails: [L-S-is-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/no-index-on-name:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/no-size-limit:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-is-04, L-G12]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/photo-trimmed:
+    verdict: Wrong Answer
+    fails: [L-S-is-06]
+  wrong/photos-expire:
+    verdict: Wrong Answer
+    fails: [L-S-is-08, L-G11]
+  wrong/photos-in-memory:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-is-01, L-S-is-06, L-S-is-08, L-G04, L-G06, L-G11, L-G12, L-G14]
+  wrong/photos-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-G05, L-G09, L-G14]
+  wrong/ready-only-later:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-is-01, L-S-is-05, L-S-is-06, L-S-is-08, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/scans-photo-slowly:
+    verdict: Time Limit Exceeded
+    fails: [L-S-is-06]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/size-counted-in-bytes:
+    verdict: Wrong Answer
+    fails: [L-S-is-06]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15f, L-G15g, L-G15h, L-G15i]
+  wrong/view-reads-piece-by-piece:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]

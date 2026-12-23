@@ -7,7 +7,7 @@
 expect: wrong
 # Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Correct design A except that the servers of zone a have 70 copies, more than the 64 one part may have.
+  Correct design A except that the servers of zone a have 1,100 copies, more than the 1,000 one part may have.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -29,12 +29,12 @@ parts:
     name: Load balancer
     zone: null
     sizes: { nodes: 3 }
-  # 70 copies in zone a, over the cap of 64. The flaw.
+  # 1,100 copies in zone a, over the cap of 1,000. The flaw.
   - id: api_a
     kind: server
     name: API servers (zone a)
     zone: zone-a
-    sizes: { copies: 70 }
+    sizes: { copies: 1100 }
     serves: ["GET /games/{game_id}/top", "POST /games/{game_id}/scores"]
   # 56 copies in zone b. 168 copies in all take 33,600 requests a second against 25,200 at the busiest minute; with
   # one zone lost, 112 copies take 22,400 against the peak of 8,400.

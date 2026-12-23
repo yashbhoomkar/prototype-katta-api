@@ -1,1 +1,1 @@
-Wrong: the right worker code with two copies for the submits of the rush. Must fail queues catch up (L-G15l).
+Wrong: the right worker code with one copy for the submits of the rush. Must fail queues catch up (L-G15l).

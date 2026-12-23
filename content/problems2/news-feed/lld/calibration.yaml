@@ -25,19 +25,14 @@ drawing:
           - forward_to: api_a
         target_groups:
           api_a: {}
-  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs. Why up to three
-  # server groups: one part has at most 64 copies (problem.yaml's caps), too few for rush hour on the HLD judge.
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs.
   optional:
-    - { file: api_b.py, part: { id: api_b, kind: server, sizes: { copies: 2 } }, from: [lb] }
-    - { file: api_c.py, part: { id: api_c, kind: server, sizes: { copies: 2 } }, from: [lb] }
-    - { file: posts_db.sql, part: { id: posts_db, kind: sql-database }, from: [api_a, api_b, api_c] }
-    - { file: feeds_table.yaml, part: { id: feeds_table, kind: key-value-store }, from: [api_a, api_b, api_c, post_writer] }
-    - { file: feeds_db.yaml, part: { id: feeds_db, kind: document-database }, from: [api_a, api_b, api_c, post_writer] }
-    - { file: feed_cache.yaml, part: { id: feed_cache, kind: cache }, from: [api_a, api_b, api_c, post_writer] }
-    - { file: post_jobs.yaml, part: { id: post_jobs, kind: queue }, from: [api_a, api_b, api_c] }
+    - { file: posts_db.sql, part: { id: posts_db, kind: sql-database }, from: [api_a] }
+    - { file: feeds_table.yaml, part: { id: feeds_table, kind: key-value-store }, from: [api_a, post_writer] }
+    - { file: feeds_db.yaml, part: { id: feeds_db, kind: document-database }, from: [api_a, post_writer] }
+    - { file: feed_cache.yaml, part: { id: feed_cache, kind: cache }, from: [api_a, post_writer] }
+    - { file: post_jobs.yaml, part: { id: post_jobs, kind: queue }, from: [api_a] }
     - { file: post_writer.py, part: { id: post_writer, kind: worker, settings: { source: post_jobs } }, from: [post_jobs] }
-
-# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
 
 # Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
 expected:

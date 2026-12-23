@@ -9,7 +9,9 @@ const { LIMIT_VERDICTS } = require('../verdict/verdict')
 // that already broke their own expectations would only repeat that failure in vaguer words.
 function checkFailure(ctx, test, results, bindings, schedule) {
   if (!test.check) return null
-  const verdict = getCheck(test.check.name).check(checkInput(test, results, bindings, schedule), test.check.params, ctx)
+  // Why after the test's own steps: the one more step runOnce added for a check that reads the parts
+  const outside = (results[test.steps.length]?.results || []).flatMap((snapshot) => snapshot.calls)
+  const verdict = getCheck(test.check.name).check(checkInput(test, results, bindings, schedule, outside), test.check.params, ctx)
   if (verdict.pass) return null
   // Why the first reader error of the run: a crash behind a broken invariant is a Runtime Error (verdict/verdict.js)
   const traces = [...results.map((r) => r && r.trace), ...(schedule ? schedule.traces : [])]
@@ -25,11 +27,13 @@ function limitFailure(traces) {
 
 // The first failure of one run: its steps, then its check, then the limits.
 function judgeRun(ctx, test, results, bindings, stopped, schedule) {
-  const failure = firstFailure(test, results, bindings, stopped, schedule)
-    // Why no check after a tolerated fault answer: the check would judge an error response as if it were the real one,
-    // and after a write or a capture answered that way the values it needs may never have been made
-    || (toleratedAnswer(test, results) ? null : checkFailure(ctx, test, results, bindings, schedule))
-  return failure || limitFailure([...results.map((r) => r && r.trace), ...(schedule ? schedule.traces : [])])
+  const failed = firstFailure(test, results, bindings, stopped, schedule)
+  if (failed) return failed
+  const limit = limitFailure([...results.map((r) => r && r.trace), ...(schedule ? schedule.traces : [])])
+  // Why the limit before the check: the requests after it were not sent (testrun.py), so the check would judge half a
+  // run. Why no check after a tolerated fault answer: the check would judge an error response as if it were the real
+  // one, and after a write or a capture answered that way the values it needs may never have been made
+  return limit || (toleratedAnswer(test, results) ? null : checkFailure(ctx, test, results, bindings, schedule))
 }
 
 // The traces one run shows (visible tests, 21 section 7.4). Why per step in order: the screen lists the requests of the
@@ -45,12 +49,18 @@ function tracesOf(results, schedule) {
 
 // One concrete test, one world. Why a fresh world each: what one run stored must not be seen by the next.
 function runOnce(ctx, test) {
-  const out = ctx.runtime.runTest({ ...ctx.setup, ...(test.race || {}), steps: resolveFaults(test.python, ctx.setup.parts) })
+  // Why `?.`: a row made by hand may name no registered check, and a tolerated answer means it is never asked
+  const asks = test.check && getCheck(test.check.name)?.actions
+  // Why `keep`: the executor returns what an action answered only when asked (katta/testrun.py)
+  const last = asks ? [{ actions: asks(ctx.setup.parts), keep: true }] : []
+  const out = ctx.runtime.runTest({ ...ctx.setup, ...(test.race || {}), steps: [...resolveFaults(test.python, ctx.setup.parts), ...last] })
   if (!out.ok) {
     // Why possible at all: build and wiring passed for the same files, so this is a world that cannot be built for a
     // reason only the run sees; it is reported, never thrown, so the other tests still run.
     const v = out.violations[0] || {}
-    return { failure: { step: null, reason: `the design could not run: ${v.message || out.error}`, error: { kind: 'BuildFailed', message: v.message || out.error } }, traces: [] }
+    // Why its own kind kept: an answer too large to read is a limit of the reader's design, not a world that would not build
+    const kind = v.kind === 'OutputTooLarge' ? v.kind : 'BuildFailed'
+    return { failure: { step: null, reason: `the design could not run: ${v.message || out.error}`, error: { kind, message: v.message || out.error } }, traces: [] }
   }
   if (test.atOnceIndex === null) {
     const failure = judgeRun(ctx, test, out.steps, out.bindings, out.stopped, null)

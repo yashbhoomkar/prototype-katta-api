@@ -1,0 +1,5 @@
+# listings_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  listings:
+    # Why the restaurant: every write and read is of one restaurant, so they spread over the partitions.
+    partition_key: {name: restaurant_id, type: S}

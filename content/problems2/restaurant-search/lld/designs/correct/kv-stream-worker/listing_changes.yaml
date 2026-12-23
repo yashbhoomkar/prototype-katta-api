@@ -1,0 +1,5 @@
+# listing_changes.yaml -- the stream of changed restaurants. Partitions are set on the canvas.
+topics:
+  listing_changes:
+    # Why 24 hours: far longer than the indexers are ever down.
+    retention_hours: 24

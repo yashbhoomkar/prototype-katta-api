@@ -1,0 +1,1 @@
+Wrong: the count is read, raised in the server and written back. Must fail L-S-rl-05 and L-G10: two calls at once get the same number.

@@ -71,7 +71,7 @@ expected:
     fails: [L-G01, L-S-cm-03, L-S-cm-12, L-S-cm-13, L-G04, L-G06, L-G08, L-G11, L-G12]
   wrong/every-open-kept:
     verdict: "Doesn't Scale"
-    fails: [L-G15f]
+    fails: [L-G15c, L-G15d, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
   wrong/keeps-only-twenty:
     verdict: Wrong Answer
     fails: [L-S-cm-07, L-G04, L-G06, L-G08, L-G12, L-G14]

@@ -5,12 +5,34 @@
 
 # Why: the short slug of this problem's test ids (L-S-ns-NN); the checker refuses an id with any other prefix.
 short: ns
-# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
-tests_version: 1
+# Why 2: raise it on every change to a test, a setting or a skip.
+tests_version: 2
 # Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
 problem_version: 2
 # Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
 seed: 1
+
+# Why 20,000: what the push service takes in calls a second, over the 12,000 sends a second of the peak minute with room
+# for tries again. The judge holds every design to this figure; a rate_limit written in the stand-in's file is ignored.
+outside_service:
+  requests_per_second: 20000
+  # Why here: the push service is not the reader's to design. Their page shows this file read-only, and Run and Submit
+  # always use it.
+  file: |
+    # push_service.yaml -- the outside service that shows a push on the phone.
+    outside_service:
+      name: push_service
+      endpoints:
+        - route: "POST /pushes"
+          request: { user_id: string, body: string }
+          success: { status: 201, body: { id: string, status: "accepted" } }
+          errors:
+            - { status: 429, headers: { Retry-After: "1" } }
+            - { status: 503, body: { error: "service_unavailable" } }
+          # Why supported: a push tried again with the same key is shown once.
+          idempotency_key: supported
+      # Why 20000: above the 12,000 sends a second of the minute a match starts.
+      rate_limit: { requests_per_second: 20000 }
 
 sample_workload:
   # Why 100, and at least 12 an endpoint: every send costs the same and every check is one lookup, so a few of each give

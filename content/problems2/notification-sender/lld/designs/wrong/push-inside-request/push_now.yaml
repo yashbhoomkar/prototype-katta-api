@@ -1,14 +1,1 @@
-# push_service.yaml -- the outside service that shows a push on the phone.
-outside_service:
-  name: push_now
-  endpoints:
-    - route: "POST /pushes"
-      request: { user_id: string, body: string }
-      success: { status: 201, body: { id: string, status: "accepted" } }
-      errors:
-        - { status: 429, headers: { Retry-After: "1" } }
-        - { status: 503, body: { error: "service_unavailable" } }
-      # Why supported: a push tried again with the same key is shown once.
-      idempotency_key: supported
-  # Why 20000: above the 12,000 sends a second of the minute a match starts.
-  rate_limit: { requests_per_second: 20000 }
+# Drawn in this design. Its file is the problem's own: lld.yaml outside_service.file.

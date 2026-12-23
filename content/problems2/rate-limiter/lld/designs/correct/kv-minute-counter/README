@@ -1,0 +1,3 @@
+Correct: a fixed clock minute. Each check is one atomic add on the item of the user and the minute, which returns the new count; the dashboard reads that item. No cache, nothing kept in a server.
+Drawing: partner and dashboard -> lb -> api_a / api_b -> counters_table (key-value).
+Sizes: drawing.yaml.

@@ -28,26 +28,12 @@ parts:
     name: "Load balancer"
     zone: null
     sizes: { nodes: 4 }
-  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
+  # 168 server copies in one part, spread over three zones.
   - id: api_a
     kind: server
-    name: "API servers (zone a)"
-    zone: zone-a
-    sizes: { copies: 56 }
-    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
-  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
-  - id: api_b
-    kind: server
-    name: "API servers (zone b)"
-    zone: zone-b
-    sizes: { copies: 56 }
-    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
-  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
-  - id: api_c
-    kind: server
-    name: "API servers (zone c)"
-    zone: zone-c
-    sizes: { copies: 56 }
+    name: "API servers"
+    zone: null
+    sizes: { copies: 168 }
     serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
   # Four primaries with no cache: each takes 2,200 reads a second, more than the 2,000 it and its replica do when 5 x slower.
   - id: db1
@@ -78,17 +64,7 @@ arrows:
   - { from: reader, to: lb }
   - { from: poster, to: lb }
   - { from: lb, to: api_a }
-  - { from: lb, to: api_b }
-  - { from: lb, to: api_c }
   - { from: api_a, to: db1 }
   - { from: api_a, to: db2 }
   - { from: api_a, to: db3 }
   - { from: api_a, to: db4 }
-  - { from: api_b, to: db1 }
-  - { from: api_b, to: db2 }
-  - { from: api_b, to: db3 }
-  - { from: api_b, to: db4 }
-  - { from: api_c, to: db1 }
-  - { from: api_c, to: db2 }
-  - { from: api_c, to: db3 }
-  - { from: api_c, to: db4 }

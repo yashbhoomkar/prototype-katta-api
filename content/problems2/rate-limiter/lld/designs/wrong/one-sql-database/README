@@ -1,0 +1,1 @@
+Wrong: the right code on one SQL primary, which takes 2,000 writes a second. Must fail the peak (L-G15a).

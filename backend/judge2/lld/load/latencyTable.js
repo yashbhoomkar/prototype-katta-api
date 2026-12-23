@@ -79,6 +79,8 @@ function latencyTableFrom(data) {
       write_ms: leaf(data, 'document-database', 'latency', 'write_typical_ms'),
       timeout_ms: DOCS_SOCKET_TIMEOUT_MS,
       server_selection_ms: DOCS_SERVER_SELECTION_TIMEOUT_MS,
+      // Why: one dropped call (the fail_next fault) answers at once, unlike a database with no server to be found
+      refused_ms: REFUSED_MS,
     },
     'wide-column-database': {
       read_ms: leaf(data, 'wide-column-database', 'latency', 'point_read_typical_ms'),
