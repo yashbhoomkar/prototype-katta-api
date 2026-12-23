@@ -27,7 +27,7 @@ drawing:
           link_server: {}
   # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
   optional:
-    - { file: links_db.sql, part: { id: links_db, kind: sql-database }, from: [link_server, link_writer] }
+    - { file: links_db.sql, part: { id: links_db, kind: sql-database }, from: [link_server, link_writer, click_recorder] }
     - { file: link_cache.yaml, part: { id: link_cache, kind: cache }, from: [link_server, link_writer] }
     - { file: link_jobs.yaml, part: { id: link_jobs, kind: queue }, from: [link_server] }
     - { file: link_writer.py, part: { id: link_writer, kind: worker, settings: { source: link_jobs } }, from: [link_jobs] }
@@ -38,6 +38,11 @@ drawing:
     - { file: link_clicks.yaml, part: { id: link_clicks, kind: queue }, from: [link_server] }
     - { file: click_counter.py, part: { id: click_counter, kind: worker, settings: { source: link_clicks } }, from: [link_clicks] }
     - { file: clicks_table.yaml, part: { id: clicks_table, kind: key-value-store }, from: [click_counter] }
+    # Why: the parts of the Google Cloud design
+    - { file: link_opens.yaml, part: { id: link_opens, kind: pubsub }, from: [link_server] }
+    - { file: click_logger.py, part: { id: click_logger, kind: worker, settings: { source: link_opens } }, from: [link_opens] }
+    - { file: clicks_log.cql, part: { id: clicks_log, kind: wide-column-database }, from: [click_logger] }
+    - { file: click_recorder.py, part: { id: click_recorder, kind: function, settings: { source: link_clicks } }, from: [link_clicks] }
 
 # Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake (L-G14
 # fails too where the mistake makes a sample request of the meter fail)
@@ -66,6 +71,9 @@ expected:
   wrong/click-count-on-the-link:
     verdict: "Doesn't Scale"
     fails: [L-G15e, L-G15j]
+  wrong/click-row-per-message:
+    verdict: "Doesn't Scale"
+    fails: [L-G15b, L-G15c, L-G15d, L-G15i, L-G15j, L-G15l]
   wrong/counter-per-copy:
     verdict: Wrong Answer
     fails: [L-S-us-08, L-G08, L-G10, L-G11]

@@ -14,6 +14,7 @@ import uuid as _uuid
 from bisect import bisect_left, insort
 from collections import namedtuple
 
+from ..cloud import part_provider
 from ..errors import AlreadyExists, InvalidRequest, NoHostAvailable, ReadTimeout, WriteTimeout
 from .base import Failable, Part, Stateful, ms_to_us
 from .registry import register
@@ -49,8 +50,11 @@ class WidecolPart(Part, Failable, Stateful):
         self._stream = env.rand.stream(f"cql:{name}")   # its own stream: uuid() and now() never shift another part
         self._uuid_node = None
         self._uuid_tick = (0, 0)
-        self.tables = {n: Table(t) for n, t in parse_schema(spec.get("statements", []),
-                                                           spec.get("file") or f"{name}.cql").items()}
+        schema = parse_schema(spec.get("statements", []), spec.get("file") or f"{name}.cql",
+                              part_provider(spec) in (None, "gcp"))
+        self.tables = {n: Table(t) for n, t in schema.items()}
+        # Why None until a cloud library calls: what only Bigtable does lives in parts/widecol_bigtable.py
+        self._bigtable = None
         self._cache = {}
         self._row_types = {}
         self._stats = {"statements": 0, "reads": 0, "writes": 0, "lwt": 0, "lwt_not_applied": 0, "rows_returned": 0,
@@ -59,6 +63,12 @@ class WidecolPart(Part, Failable, Stateful):
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
         op = request.op
+        if op.startswith("bt."):
+            if self._bigtable is None:
+                # Why here and once: a design without a cloud library never loads it
+                from .widecol_bigtable import WidecolBigtable
+                self._bigtable = WidecolBigtable(self)
+            return self._bigtable.handle(op, request.kwargs, ctx)
         if op not in ("execute", "prepare"):
             raise ValueError(f"the wide-column part has no operation {op!r}")
         query, params, prepared = request.args
@@ -98,6 +108,8 @@ class WidecolPart(Part, Failable, Stateful):
         ctx.latency_us = total_us
         ctx.detail = {"cql": query, "kind": kind}
         try:
+            if self._bigtable is not None and self._bigtable.has_rows(st.get("table")):
+                raise CqlError(f"table {st['table']} holds rows written with the Bigtable client; use one client for it")
             values = self._bind(st, params, prepared)
             reply = getattr(self, "_" + kind.lower())(st, values, ctx)
         except CqlError as err:
@@ -537,6 +549,8 @@ class WidecolPart(Part, Failable, Stateful):
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):
         """Empty every table; the schema stays. For the `flush` fault and test setup."""
+        if self._bigtable is not None:
+            self._bigtable.flush()
         for t in self.tables.values():
             t.data.clear()
             t.rows = 0
@@ -555,4 +569,6 @@ class WidecolPart(Part, Failable, Stateful):
                     if cells is not None:
                         rows.append({c: table_json(row.key[c] if c in row.key else cells.get(c), t.columns[c]) for c in t.star})
             out[t.name] = rows
+        if self._bigtable is not None:
+            out.update(self._bigtable.snapshot())
         return {"tables": out}

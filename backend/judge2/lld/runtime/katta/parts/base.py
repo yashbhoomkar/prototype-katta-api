@@ -368,3 +368,8 @@ class PushSource:
     def take_push_deliveries(self, target=None):
         """Remove and return the deliveries due now, oldest first, optionally only those for `target`."""
         raise NotImplementedError
+
+    # Why: the timeline jumps over a stretch in which nothing is due; without it a day's advance is 864,000 steps
+    def next_push_ms(self):
+        """When the next waiting delivery is due (sim ms), or infinity when none waits."""
+        raise NotImplementedError

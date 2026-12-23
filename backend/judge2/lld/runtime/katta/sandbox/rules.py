@@ -179,6 +179,66 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
     "SearchItemPaged "
 ).split())}
+# Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
+CLOUD_MODULES["katta.gcp"] = frozenset((
+    "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework "
+    "flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account "
+    "compute_engine firestore firestore_v1 base_query field_path vector base_vector_query "
+    "bigtable data row_filters row_set column_family read_modify_write_rules "
+    "spanner spanner_v1 param_types batch_v1 discoveryengine_v1 "
+).split())
+# Why both: the Spanner docs write `from google.cloud import spanner` and `from google.cloud.spanner_v1 import ...`
+_SPANNER_NAMES = ("Client KeySet KeyRange COMMIT_TIMESTAMP param_types JsonObject FixedSizePool BurstyPool "
+                  "PingingPool TransactionPingingPool")
+_PARAM_TYPES = ("STRING BYTES BOOL INT64 FLOAT64 FLOAT32 DATE TIMESTAMP NUMERIC JSON UUID PG_NUMERIC PG_JSONB PG_OID "
+                "INTERVAL Array Struct StructField")
+# Why modules of their own: the Firestore docs import these names from the SDK's modules of the same names
+for _module, _names in (("spanner", _SPANNER_NAMES), ("spanner_v1", _SPANNER_NAMES), ("param_types", _PARAM_TYPES),
+                        ("batch_v1", "BatchServiceClient Job TaskGroup TaskSpec ComputeResource Environment Volume NFS GCS "
+                                     "ServiceAccount JobNotification Task LifecyclePolicy StatusEvent CreateJobRequest "
+                                     "GetJobRequest DeleteJobRequest CancelJobRequest ListJobsRequest ListTasksRequest "
+                                     "GetTaskRequest Runnable AllocationPolicy LogsPolicy JobStatus TaskStatus"),
+                        ("discoveryengine_v1", "SearchServiceClient DocumentServiceClient CompletionServiceClient "
+                                               "UserEventServiceClient ConversationalSearchServiceClient "
+                                               "RecommendationServiceClient DataStoreServiceClient EngineServiceClient "
+                                               "SearchRequest Document UserEvent SearchInfo DocumentInfo PageInfo "
+                                               "CompletionInfo TransactionInfo UserInfo ImportDocumentsRequest "
+                                               "ImportUserEventsRequest PurgeDocumentsRequest PurgeUserEventsRequest "
+                                               "CompleteQueryRequest AdvancedCompleteQueryRequest GetDocumentRequest "
+                                               "DeleteDocumentRequest ListDocumentsRequest CreateDocumentRequest "
+                                               "UpdateDocumentRequest WriteUserEventRequest CollectUserEventRequest"),
+                        ("base_query", "FieldFilter And Or BaseCompositeFilter"), ("field_path", "FieldPath"),
+                        ("vector", "Vector"), ("base_vector_query", "DistanceMeasure"),
+                        ("data", "BigtableDataClient SetCell DeleteRangeFromColumn DeleteAllFromFamily DeleteAllFromRow "
+                                 "AddToCell RowMutationEntry ReadRowsQuery RowRange Row Cell IncrementRule "
+                                 "AppendValueRule MutationsExceptionGroup FailedMutationEntryError row_filters "
+                                 "read_modify_write_rules Table"),
+                        ("row_filters", "PassAllFilter BlockAllFilter SinkFilter RowKeyRegexFilter RowSampleFilter "
+                                        "FamilyNameRegexFilter ColumnQualifierRegexFilter ValueRegexFilter "
+                                        "ExactValueFilter ValueRangeFilter CellsRowOffsetFilter CellsRowLimitFilter "
+                                        "CellsColumnLimitFilter StripValueTransformerFilter ApplyLabelFilter "
+                                        "RowFilterChain RowFilterUnion RowFilter TimestampRange TimestampRangeFilter "
+                                        "ColumnRangeFilter ConditionalRowFilter"),
+                        ("row_set", "RowSet RowRange"),
+                        ("column_family", "ColumnFamily MaxVersionsGCRule MaxAgeGCRule GCRuleUnion "
+                                          "GCRuleIntersection")):
+    CLOUD_MODULES[f"katta.gcp.{_module}"] = frozenset(_names.split())
+# Why a module of its own: `from google.api_core.exceptions import NotFound` is how much code takes one error
+CLOUD_MODULES["katta.gcp.exceptions"] = frozenset((
+    "GoogleAPIError GoogleAPICallError RetryError Redirection MovedPermanently NotModified TemporaryRedirect "
+    "ResumeIncomplete ClientError BadRequest InvalidArgument FailedPrecondition OutOfRange Unauthorized "
+    "Unauthenticated Forbidden PermissionDenied NotFound MethodNotAllowed Conflict AlreadyExists Aborted "
+    "LengthRequired PreconditionFailed RequestRangeNotSatisfiable TooManyRequests ResourceExhausted Cancelled "
+    "ServerError InternalServerError Unknown DataLoss MethodNotImplemented BadGateway ServiceUnavailable "
+    "GatewayTimeout DeadlineExceeded "
+).split())
+# Why a message of its own: copied code starts with the real imports
+BLOCKED_MODULES["google"] = ("is the real Google SDK; write `from katta.gcp import ...` instead (the same module "
+                             "names, and no credentials)")
+# Why: what a Cloud Run functions file imports beside the SDKs
+for _module, _words in (("functions_framework", "functions_framework"), ("flask", "flask")):
+    BLOCKED_MODULES[_module] = f"is the real library; write `from katta.gcp import {_words}` instead"
+BLOCKED_MODULES["cloudevents"] = "is the real library; write `from katta.gcp import CloudEvent` instead"
 # Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs
 BLOCKED_MODULES["azure.functions"] = ("is the real Azure SDK; write `from katta.azure import functions as func` "
                                       "instead")

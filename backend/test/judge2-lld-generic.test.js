@@ -139,6 +139,16 @@ test('a long advance with a queue and a worker is quick, and the message is stil
   assert.deepStrictEqual(r.results.map((x) => [x.status, x.details]), [['pass', undefined]])
 })
 
+// Why: a topic or a schedule on the canvas made every step of a long advance run, even with nothing due (timeline.py)
+test('a long advance with a topic and its workers is quick, and the message is still delivered', { timeout: 30_000 }, async () => {
+  const steps = [
+    send('POST', '/links', 201, { url: 'https://ubereats.example/a', alias: 'long1', expires_in_days: 2 }), send('GET', '/links/long1', 200),
+    { type: 'advance', ms: 30 * 86_400_000 }, send('GET', '/links/long1', 410),
+  ]
+  const r = await judge('correct/gcp-run-spanner-pubsub', [own(steps)])
+  assert.deepStrictEqual(r.results.map((x) => [x.status, x.details]), [['pass', undefined]])
+})
+
 // Why: a hidden test's steps, values and log never leave the server (21 section 7.4)
 test('a failing hidden generic test shows its title only', async () => {
   for (const [name, id] of [['wrong/write-error-as-success', 'L-G08'], ['wrong/cache-outage-crashes', 'L-G09'], ['wrong/no-expiry-limit', 'L-G11']]) {

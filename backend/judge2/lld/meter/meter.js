@@ -8,6 +8,7 @@ const { SETTLE_MS } = require('./workload')
 const { hitRatio } = require('./hitRatio')
 const { priceSql } = require('./sqlPricing')
 const { queries, tableRows } = require('./queryPlans')
+const { applyBatches, readersOf } = require('./batches')
 const { settingsFor } = require('../load/genericTests')
 const { responseOf } = require('../tests/steps')
 
@@ -56,7 +57,7 @@ function billed(delivery, byRequest) {
 
 // The results of the run, sorted out: the measured requests by endpoint (each with the work it caused after its
 // answer), the timer's work, every trace, and the two table counts.
-function collect(steps, results) {
+function collect(steps, results, kinds) {
   const samples = new Map()
   const byRequest = new Map()
   const traces = []
@@ -64,13 +65,16 @@ function collect(steps, results) {
   const deliveries = []
   const counts = []
   let elapsed = 0
+  // Why before billing, and all at once: a share is a copy of a hop and must keep its reader, and a delete may come in a
+  // later step than the receive that names the reader (batches.js)
+  const readers = readersOf(results.flatMap((r) => r.deliveries || []), kinds)
   results.forEach((result, i) => {
     const step = steps[i]
     if (result.trace) {
       traces.push(result.trace)
       if (!step.mark) return
       // Why the request as sent: the same request again asks for the same key (metOf)
-      const sample = { trace: result.trace, after: [], key: JSON.stringify(step.send) }
+      const sample = { trace: result.trace, after: [], key: JSON.stringify(step.send), template: step.mark.template }
       if (!samples.has(step.mark.endpoint)) samples.set(step.mark.endpoint, [])
       samples.get(step.mark.endpoint).push(sample)
       byRequest.set(result.trace.request_id, sample)
@@ -85,7 +89,7 @@ function collect(steps, results) {
       counts.push(Object.fromEntries(step.actions.map((action, k) => [action.part, result.results[k]])))
     }
   })
-  return { samples, traces, background, deliveries, counts, seconds: elapsed / 1000 }
+  return { samples, traces, background, deliveries, counts, readers, seconds: elapsed / 1000 }
 }
 
 // Counts a stand-in text at the size it stands for (workload.js standInOf), in the bytes of each call and the weight of
@@ -111,7 +115,8 @@ function metOf(samples) {
   const sets = new Map()
   for (const sample of samples) {
     if (!keys.has(sample.key)) keys.set(sample.key, keys.size)
-    const calls = [...new Set(callsIn([sample.trace, ...sample.after]).filter((h) => h.weight === undefined).map((h) => JSON.stringify([h.part, operationOf(h)])))].sort()
+    // Why as it ran when batches.js changed `after`: which calls one request caused does not depend on batching
+    const calls = [...new Set(callsIn([sample.trace, ...(sample.asRun || sample.after)]).filter((h) => h.weight === undefined).map((h) => JSON.stringify([h.part, operationOf(h)])))].sort()
     const id = `[${calls.join(',')}]`
     if (!sets.has(id)) sets.set(id, new Set())
     sets.get(id).add(keys.get(sample.key))
@@ -308,9 +313,13 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
     return { ok: false, reason: (out.stopped && out.stopped.message) || ((out.violations[0] || {}).message) || out.error || 'the design could not run' }
   }
   const kinds = Object.fromEntries(setup.parts.map((p) => [p.name, p.kind]))
-  const run = collect(steps, out.steps)
-  restate(run.traces, workload.standIn)
-  priceSql(run.traces, kinds)
+  const run = collect(steps, out.steps, kinds)
+  // Why one function: the batch runs' traces must be counted as the sample's are
+  const prepare = (traces) => {
+    restate(traces, workload.standIn)
+    priceSql(traces, kinds)
+  }
+  prepare(run.traces)
   const endpoints = workload.endpoints.map((e) => {
     const samples = run.samples.get(e.name) || []
     return { ...e, samples, caches: cachesOf(samples) }
@@ -318,6 +327,10 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
   const specs = Object.fromEntries(setup.parts.map((p) => [p.name, p]))
   const nodeBytes = (setup.latency.cache || {}).node_usable_bytes
   const caches = allCacheFacts(endpoints, specs, workload, nodeBytes)
+  // Why after the caches: what a cache holds is judged from the sample as it ran; only the calls behind the answer change
+  // Why the deliveries only for consumers: a function that answers a request is not a queue reader
+  const batches = applyBatches({ runtime, setup, workload, kinds, prepare }, run.readers, run.deliveries,
+    new Map(endpoints.map((e) => [e.name, e.samples])), consumerCalls(run.deliveries, kinds))
   const [before = {}, after = before] = run.counts
   const costs = {
     version: 2,
@@ -328,11 +341,12 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
     // Why per second: a timer's work does not depend on how many requests come
     background: perRequest(callsIn(run.background), run.seconds || 1, kinds).map(({ count, ...row }) => ({ ...row, perSecond: count })),
     caches,
-    // Why the deliveries only: a function that answers a request is not a queue reader
-    consumers: consumerCalls(run.deliveries, kinds),
-    queries: queries(run.traces, tableRows(before, after, workload.records), smallTableRows),
+    consumers: batches.consumers,
+    // Why the batch runs' too: a reader may ask another query for several messages than for one
+    queries: queries([...run.traces, ...batches.deliveries], tableRows(before, after, workload.records), smallTableRows),
   }
-  return { ok: true, costs, traces: run.traces, failure: sampleFailure(steps, out.steps, run.deliveries) }
+  const failure = sampleFailure(steps, out.steps, [...run.deliveries, ...batches.deliveries])
+  return { ok: true, costs, traces: [...run.traces, ...batches.deliveries], failure }
 }
 
 // Why remembered per test run (`ctx` is one suite run of one design, runner.js): L-G14 and the re-test (L-G15) read

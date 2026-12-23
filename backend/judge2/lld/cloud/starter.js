@@ -31,7 +31,7 @@ const azure = (row) => Object.freeze({ module: AZURE, ...row })
 const CREDENTIAL = 'DefaultAzureCredential()'
 const BUS = `ServiceBusClient("namespace.servicebus.windows.net", ${CREDENTIAL})`
 
-const CLOUDS = Object.freeze({
+const AZURE_ROWS = Object.freeze({
   'azure.blob-storage': azure({
     kind: 'Blob Storage container',
     name: hyphen(3, 'files'),
@@ -238,7 +238,236 @@ const CLOUDS = Object.freeze({
 
 // ---- the calls the page completes -----------------------------------------------------------------------------------
 
+// ---- Google Cloud ----------------------------------------------------------------------------------------------------
+
+// Why one module for the starting line: the docs' `from google.cloud import storage` is `from katta.gcp import storage` here
+const GCP = 'katta.gcp'
+const gcp = (row) => Object.freeze({ module: GCP, ...row })
+// Why `exceptions.` names: api_core's errors are one module, imported beside the service's own
+const DOWN = Object.freeze({ down: ['exceptions.ServiceUnavailable'], slow: ['exceptions.DeadlineExceeded'] })
+// Why hyphens in a database or instance id: Google's ids have no `_`, and the library finds the part by either spelling
+const id = (stem) => stem.replace(/_/g, '-')
+// Why: the Pub/Sub and Eventarc resource names carry a project and a location; no project is real here
+const TOPIC = (name) => `"projects/p/topics/${name}"`
+// Why written out: a document is named by its whole resource name
+const DOCUMENT = (store) => `"projects/p/locations/global/dataStores/${store}/branches/0/documents/a1"`
+// Why one event text: an Eventarc channel takes CloudEvents as JSON
+const EVENT = `'{"specversion": "1.0", "id": "a1", "source": "//app", "type": "item.created", "data": {"id": "a1"}}'`
+// Why lines twice: a message reaches a CloudEvent function as an event, and a function that also answers HTTP as a POST (the push form)
+const pushed = (what) => ({
+  decorator: () => '@functions_framework.cloud_event',
+  param: 'cloud_event',
+  lines: [`  base64.b64decode(cloud_event.data["message"]["data"]).decode()   # the str that was ${what} (import base64)`,
+    '  cloud_event["type"], cloud_event["id"]', '  Return: done. Raise: the same event is sent again.'],
+  push: [`  base64.b64decode(request.get_json()["message"]["data"]).decode()   # the str that was ${what} (import base64)`],
+})
+
+const GOOGLE = Object.freeze({
+  'gcp.cloud-storage': gcp({
+    kind: 'Cloud Storage bucket',
+    name: hyphen(3, 'files'),
+    uses: () => ['storage', 'exceptions'],
+    open: (v, name) => `${v} = storage.Client().bucket("${name}")`,
+    rows: (v) => [
+      [`${v}.blob("a1.txt").upload_from_string("hello")`, 'writes it, over an older one'],
+      [`data = ${v}.blob("a1.txt").download_as_bytes()`, 'bytes; a missing blob raises exceptions.NotFound'],
+      [`names = [b.name for b in ${v}.list_blobs(prefix="a")]`, 'a list of str'],
+      [`${v}.blob("a1.txt").delete()`, 'a missing blob raises exceptions.NotFound'],
+    ],
+    ...DOWN,
+    settings: (self) => settings('the buckets.', ['buckets:', `  ${self.name}: {}`]),
+  }),
+  'gcp.pubsub': gcp({
+    kind: 'Pub/Sub topic',
+    uses: () => ['pubsub_v1', 'exceptions'],
+    open: (v) => `${v} = pubsub_v1.PublisherClient()`,
+    rows: (v, name) => [
+      [`${v}.publish(${TOPIC(name)}, b"hello").result()`, 'the message id; every subscription gets a copy'],
+      [`${v}.publish(${TOPIC(name)}, b"hello", kind="new").result()`, 'with an attribute a subscription can filter on'],
+    ],
+    ...DOWN,
+    trigger: pushed('published'),
+  }),
+  'gcp.eventarc': gcp({
+    kind: 'Eventarc channel',
+    name: hyphen(1, 'events'),
+    uses: () => ['eventarc_publishing_v1', 'exceptions'],
+    open: (v) => `${v} = eventarc_publishing_v1.PublisherClient()`,
+    rows: (v, name) => [
+      [`${v}.publish_events(channel=${v}.channel_path("p", "us-central1", "${name}"), text_events=[${EVENT}])`, 'a CloudEvent as JSON; every trigger gets a copy'],
+    ],
+    ...DOWN,
+    trigger: {
+      decorator: () => '@functions_framework.cloud_event',
+      param: 'cloud_event',
+      lines: ['  cloud_event["type"], cloud_event["source"], cloud_event.data', '  Return: done. Raise: the same event is sent again.'],
+      push: ['  request.headers["ce-type"], request.get_data()'],
+    },
+  }),
+  'gcp.cloud-tasks': gcp({
+    kind: 'Cloud Tasks queue',
+    name: hyphen(1, 'queue'),
+    // Why: a task is an HTTP request to a part, so the queue needs an arrow to the part it calls
+    target: true,
+    uses: () => ['tasks_v2', 'exceptions'],
+    open: (v) => `${v} = tasks_v2.CloudTasksClient()`,
+    rows: (v, name, { target = 'your_server' } = {}) => [
+      [`${v}.create_task(parent=${v}.queue_path("p", "us-central1", "${name}"), task={"http_request": {"url": "https://${target}/tasks", "body": b"hello"}})`,
+        `the queue POSTs the body to ${target}; draw the arrow from the queue to it`],
+    ],
+    ...DOWN,
+    settings: (self) => settings('the queues. max_dispatches_per_second and max_attempts set the pace and the retries.', ['queues:', `  ${self.name}: {}`]),
+    file: (self) => ({
+      does: 'the queues and how they send.',
+      lines: ['queues:', `  ${self.name}:`, '    max_dispatches_per_second: 500   # default 500', '    max_attempts: 100                # default 100', '    min_backoff_seconds: 0.1'],
+    }),
+    trigger: {
+      http: true,
+      decorator: () => '@functions_framework.http',
+      param: 'request',
+      lines: ['  request.get_data()   # the body of the task', '  request.headers["X-CloudTasks-TaskName"]', '  Return "ok": done. Raise or a 5xx: tried again with backoff.'],
+    },
+  }),
+  'gcp.cloud-scheduler': gcp({
+    kind: 'Cloud Scheduler job',
+    uses: () => ['scheduler_v1', 'exceptions'],
+    open: (v) => `${v} = scheduler_v1.CloudSchedulerClient()`,
+    // Why these: jobs are declared in the part's file; code only reads and steers them
+    rows: (v) => [
+      [`${v}.run_job(name=${v}.job_path("p", "us-central1", "nightly"))`, 'fires the job now'],
+      [`${v}.pause_job(name=${v}.job_path("p", "us-central1", "nightly"))`, 'no more runs until resume_job'],
+      [`job = ${v}.resume_job(name=${v}.job_path("p", "us-central1", "nightly"))`, 'job.schedule is its cron text'],
+    ],
+    // Why no `down` and `slow`: the judge's faults do not reach a scheduler's job calls, so no error is promised
+    // Why: the job the calls name must be declared in the file, with a target of its own
+    needs: [['nightly']],
+  }),
+  // A function part runs one entry point (functions_framework); `one` makes notes.js write one function for all that reaches it
+  'gcp.cloud-run-functions': gcp({
+    kind: 'Cloud Run function',
+    app: {
+      one: true,
+      mark: /\bfunctions_framework\.(http|cloud_event|typed)\b/,
+      imports: 'from katta.gcp import functions_framework',
+      setup: '',
+      route: (method, path) => ({ decorator: '@functions_framework.http', param: 'request', method, path }),
+      any: { decorator: '@functions_framework.http', name: 'any_request', param: 'request' },
+      httpLines: ['  request.method, request.path, request.args', '  request.get_data()   # the body as bytes; request.get_json() reads JSON',
+        '  return "text", 200'],
+      timer: { decorator: '@functions_framework.http', name: 'on_schedule', param: 'request' },
+      timerLines: ['  request.headers["X-CloudScheduler-JobName"]   # the job that called'],
+      schedules: (targets) => ['schedules:', ...targets.flatMap((target, i) => [`  nightly${i ? `_${i + 1}` : ''}:`, '    cron: "0 3 * * *"', `    target: ${target}`, '    payload: {job: nightly}'])],
+    },
+  }),
+  'gcp.firestore': gcp({
+    kind: 'Firestore collection',
+    uses: () => ['firestore', 'exceptions'],
+    open: (v, name) => `${v} = firestore.Client(database="${id(v)}").collection("${name}")`,
+    rows: (v) => [
+      [`${v}.document("a1").set({"name": "Asha"})`, 'writes it, over an older one; create() refuses a second'],
+      [`doc = ${v}.document("a1").get().to_dict()`, 'a dict: doc["name"], or None'],
+      [`${v}.document("a1").update({"name": "B", "visits": firestore.Increment(1)})`, 'a missing one raises exceptions.NotFound'],
+      [`names = [d.id for d in ${v}.where(filter=firestore.FieldFilter("name", "==", "B")).stream()]`, 'a list of ids; two fields may need an index in the file'],
+      [`${v}.document("a1").delete()`, 'no error if it is not there'],
+    ],
+    block: (v) => [
+      '@firestore.transactional   # what it reads stays locked until it ends; it runs again if it collides',
+      'def rename(transaction, ref):',
+      '    if ref.get(transaction=transaction).exists:',
+      '        transaction.update(ref, {"name": "C"})',
+      `rename(firestore.Client(database="${id(v)}").transaction(), ${v}.document("a1"))`,
+    ],
+    ...DOWN,
+    settings: (self) => settings('collections. Every field has its index; declare one for a query on two fields.', ['collections:', `  ${self.name}: {}`]),
+    file: (self) => ({
+      does: 'the collections and their composite indexes.',
+      lines: ['collections:', `  ${self.name}:`, '    indexes:                 # optional: for queries on more than one field', '      - keys: {state: 1, population: -1}',
+        '      - keys: {type: 1}', '        scope: collection_group   # for collection_group() queries', '    ttl: {field: expires_at, expire_after_seconds: 0}   # optional'],
+    }),
+  }),
+  'gcp.bigtable': gcp({
+    kind: 'Bigtable table',
+    uses: () => ['data', 'exceptions'],
+    open: (v, name) => `${v} = data.BigtableDataClient().get_table("${id(v)}", "${name}")`,
+    rows: (v) => [
+      [`${v}.mutate_row("a1", data.SetCell("cf", "name", "Asha"))`, 'writes a cell of the family cf'],
+      [`row = ${v}.read_row("a1")`, 'None if no row; row.get_cells("cf", "name")[0].value is bytes'],
+      [`${v}.read_modify_write_row("a1", data.IncrementRule("cf", "visits"))`, 'adds 1 in one step'],
+      [`rows = ${v}.read_rows(data.ReadRowsQuery(row_ranges=data.RowRange("a", "b")))`, 'the rows from "a" up to "b", in key order'],
+      [`${v}.mutate_row("a1", data.DeleteAllFromRow())`, 'removes the row'],
+    ],
+    ...DOWN,
+    // Why: every call of the note names the family cf, so a table without it is opened with katta's client instead
+    declares: (text, name) => new RegExp(`CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?"?${name}"?\\s*\\(`, 'i').test(text.replace(/--.*$/gm, '')),
+    needs: [['cf']],
+    // Why a whole table: with only an example in a comment the family cf was missing, and the code fell back to katta's client
+    settings: (self) => settings('the tables: one key column is the row key, the other columns are column families.',
+      [`CREATE TABLE ${self.name} (row_key text PRIMARY KEY, cf text) WITH families = 'cf:maxversions=1';`]),
+    file: (self) => ({
+      does: 'the tables: one key column is the row key, the other columns are column families.',
+      lines: [`CREATE TABLE ${self.name} (`, '    row_key text PRIMARY KEY,', '    cf text', `) WITH families = 'cf:maxversions=1';   -- or maxage=7d, joined by || or &&`],
+    }),
+  }),
+  // The database is the part; its tables are the part's .sql file, the items table of every SQL note
+  'gcp.spanner': gcp({
+    kind: 'Spanner database',
+    uses: () => ['spanner', 'exceptions'],
+    open: (v, name) => `${v} = spanner.Client().instance("main").database("${name}")`,
+    rows: (v) => [
+      [`with ${v}.batch() as batch: batch.insert_or_update("items", ("id", "name"), [("a1", "Asha")])`, 'mutations, committed together; insert() raises exceptions.AlreadyExists for a taken id'],
+      [`with ${v}.snapshot() as snapshot: row = snapshot.execute_sql("SELECT name FROM items WHERE id = @id", params={"id": "a1"}).one_or_none()`, 'a list: row[0]; None if no row'],
+      [`with ${v}.snapshot() as snapshot: rows = list(snapshot.read("items", ["id", "name"], spanner.KeySet(keys=[["a1"]])))`, 'rows by primary key, each a list'],
+      [`n = ${v}.run_in_transaction(lambda transaction: transaction.execute_update("UPDATE items SET name = 'B' WHERE id = 'a1'"))`, 'DML; the rows changed'],
+    ],
+    block: (v) => [
+      'def rename(transaction):   # serializable: it runs again if another transaction changed what it read',
+      '    if transaction.execute_sql("SELECT name FROM items WHERE id = \'a1\'").one_or_none():',
+      '        transaction.update("items", ["id", "name"], [["a1", "C"]])   # written at the commit',
+      `${v}.run_in_transaction(rename)`,
+    ],
+    ...DOWN,
+    // Why always: the database is the part itself, so any .sql file of it is the database's tables
+    declares: () => true,
+  }),
+  // A data store is an index of the part's file; documents are written with one client and searched with another
+  'gcp.agent-search': gcp({
+    kind: 'Agent Search data store',
+    uses: () => ['discoveryengine_v1', 'exceptions'],
+    open: (v) => `${v} = discoveryengine_v1.SearchServiceClient()`,
+    rows: (v, name) => [
+      [`discoveryengine_v1.DocumentServiceClient().update_document(request={"document": {"name": ${DOCUMENT(name)}, "struct_data": {"title": "Asha"}}, "allow_missing": True})`,
+        'writes it, over an older one; search finds it after the next refresh'],
+      [`found = [r.id for r in ${v}.search(request={"serving_config": ${v}.serving_config_path("p", "global", "${name}", "default_config"), "query": "asha"})]`, 'ids, best first'],
+      [`doc = discoveryengine_v1.DocumentServiceClient().get_document(name=${DOCUMENT(name)}).struct_data`, 'a dict: doc["title"]; a missing one raises exceptions.NotFound'],
+      [`discoveryengine_v1.DocumentServiceClient().delete_document(name=${DOCUMENT(name)})`, 'a missing one raises exceptions.NotFound'],
+    ],
+    ...DOWN,
+    // Why title: the calls write and search it, so a file without it is searched with katta's client instead
+    needs: [['title']],
+    settings: (self) => settings('the data stores. Text fields are searched; declare keyword, float or date fields to filter and sort.',
+      ['indexes:', `  ${self.name}:`, '    fields:', '      title: {type: text}']),
+    file: (self) => ({
+      does: 'the data stores and their fields.',
+      lines: ['indexes:', `  ${self.name}:`, '    fields:', '      title: {type: text}        # searched', '      category: {type: keyword}  # filtered, faceted, sorted', '      price: {type: float}',
+        '    refresh_interval: 1s         # when a write becomes searchable'],
+    }),
+  }),
+})
+
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
+const CLOUDS = Object.freeze({ ...AZURE_ROWS, ...GOOGLE })
+
+// Which module of `katta.gcp` holds the classes of each service's operation list, and the classes that live elsewhere.
+// Why: Google's libraries are modules (`storage.Client`), so the page knows a class as module.Class
+const MODULES = Object.freeze({
+  services: Object.freeze({
+    'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
+    'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner', 'gcp.batch': 'batch_v1', 'gcp.agent-search': 'discoveryengine_v1',
+  }),
+  classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
+  // the methods the list names on Table that only the data client's table has
+  data: Object.freeze(['bulk_mutate_rows', 'check_and_mutate_row', 'mutate_row', 'read_modify_write_row', 'read_rows_sharded', 'read_rows_stream', 'row_exists']),
+})
 const MAKES = Object.freeze({
   [AZURE]: Object.freeze({
     'BlobServiceClient.get_container_client': 'ContainerClient', 'BlobServiceClient.get_blob_client': 'BlobClient', 'ContainerClient.get_blob_client': 'BlobClient',
@@ -247,8 +476,16 @@ const MAKES = Object.freeze({
     'ServiceBusClient.get_queue_receiver': 'ServiceBusReceiver', 'ServiceBusClient.get_subscription_receiver': 'ServiceBusReceiver',
     'CosmosClient.get_database_client': 'DatabaseProxy', 'DatabaseProxy.get_container_client': 'ContainerProxy', 'DatabaseProxy.get_user_client': 'UserProxy',
   }),
+  [GCP]: Object.freeze({
+    'storage.Client.bucket': 'storage.Bucket', 'storage.Client.get_bucket': 'storage.Bucket', 'storage.Bucket.blob': 'storage.Blob', 'storage.Bucket.get_blob': 'storage.Blob',
+    'firestore.Client.collection': 'firestore.CollectionReference', 'firestore.Client.collection_group': 'firestore.CollectionGroup', 'firestore.Client.document': 'firestore.DocumentReference',
+    'firestore.CollectionReference.document': 'firestore.DocumentReference', 'firestore.DocumentReference.collection': 'firestore.CollectionReference',
+    'firestore.Client.transaction': 'firestore.Transaction', 'firestore.Client.batch': 'firestore.WriteBatch',
+    'data.BigtableDataClient.get_table': 'data.Table', 'bigtable.Client.instance': 'bigtable.Instance', 'bigtable.Instance.table': 'bigtable.Table',
+    'spanner.Client.instance': 'spanner.Instance', 'spanner.Instance.database': 'spanner.Database',
+  }),
 })
 // Which provider's operation list (cloud/ops/<name>.json) holds the classes of each module
-const OPS = Object.freeze({ [AZURE]: 'azure' })
+const OPS = Object.freeze({ [AZURE]: 'azure', [GCP]: 'gcp' })
 
-module.exports = { CLOUDS, MAKES, OPS }
+module.exports = { CLOUDS, MAKES, OPS, MODULES }

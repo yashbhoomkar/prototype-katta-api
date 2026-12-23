@@ -19,20 +19,33 @@ const blockOf = (component) => COMPONENTS.find((c) => c.id === component).block
 const SERVICES = Object.keys(CLOUDS).filter((c) => CLOUDS[c].open)
 
 const NAME = 'store_one'
+// Why a second part for some: a Cloud Tasks queue sends to a server, and a Cloud Scheduler job to a queue; their calls need that target to exist
+const sinkOf = (component) => ({
+  queue: CLOUDS[component].target && { stem: 'sink', block: 'server', name: 'sink', serves: [] },
+  scheduler: { stem: 'sink', block: 'queue', name: 'sink' },
+})[blockOf(component)] || null
+
 // a server `app` with an arrow to one part drawn as `component`
-const graph = (component) => drawingNotes({
-  parts: [{ stem: 'app', block: 'server', name: 'app', serves: [] }, { stem: NAME, block: blockOf(component), component, name: NAME }],
-  arrows: [{ from: 'app', to: NAME }],
-  endpoints: [],
-})
+const graph = (component) => {
+  const sink = sinkOf(component)
+  return drawingNotes({
+    parts: [{ stem: 'app', block: 'server', name: 'app', serves: [] }, { stem: NAME, block: blockOf(component), component, name: NAME }, ...(sink ? [sink] : [])],
+    arrows: [{ from: 'app', to: NAME }, ...(sink ? [{ from: NAME, to: 'sink' }] : [])],
+    endpoints: [],
+  })
+}
 
 // The part with the file it starts from: the row's own, else the generic one of its block under the name the service allows
 const GENERIC = {
   'object-storage': (n) => `buckets:\n  ${n}:\n    versioning: false\n`,
   'event-stream': (n) => `topics:\n  ${n}:\n    retention_hours: 24\n`,
   pubsub: (n) => `topics:\n  ${n}:\n    subscriptions: []\n`,
+  queue: (n) => `queues:\n  ${n}: {}\n`,
+  scheduler: () => 'schedules:\n  nightly:\n    cron: "0 3 * * *"\n    target: sink\n    payload: {job: nightly}\n',
+  'wide-column-database': (n) => `CREATE TABLE ${n} (row_key text PRIMARY KEY, cf text);\n`,
+  'sql-database': () => 'CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT);\n',
 }
-const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart }
+const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }) }
 const fixture = (component) => {
   const block = blockOf(component)
   const notes = graph(component)
@@ -42,10 +55,17 @@ const fixture = (component) => {
 }
 
 // Runs the note's own import and open lines, then `body` in a fresh world with the part, after `actions` on it
+// the parts of a note's graph beside the one it is about
+const beside = (component) => {
+  const sink = sinkOf(component)
+  if (!sink) return []
+  return sink.block === 'server' ? [{ name: 'sink', kind: 'server' }] : [K.queuePart('sink', 'queues:\n  sink: {}\n')]
+}
+
 async function inWorld(component, body, actions = [], head = null) {
   const [, imports, open] = graph(component).of('app').parts[NAME]
   const source = `${(head || [imports, open]).map((l) => l.trim()).join('\n')}\n\ndef handle():\n${indent(body)}\n`
-  const { result, traces } = await K.runWorld({ code: source, parts: [fixture(component)], calls: [{ module: 'app', function: 'handle', actions }] })
+  const { result, traces } = await K.runWorld({ code: source, parts: [fixture(component), ...beside(component)], calls: [{ module: 'app', function: 'handle', actions }] })
   assert.equal(result.ok, true, JSON.stringify(result.violations))
   return traces[0]
 }
@@ -60,7 +80,7 @@ for (const component of SERVICES) {
   const notes = graph(component)
   const name = notes.nameOf(NAME)
   const row = CLOUDS[component]
-  const rows = row.rows(NAME, name).map(([line]) => line)
+  const rows = row.rows(NAME, name, { target: 'sink' }).map(([line]) => line)
 
   test(`${component}: the starting line is the note's, and the note's calls run as written`, async () => {
     const note = notes.of('app').parts[NAME]
@@ -84,7 +104,7 @@ for (const component of SERVICES) {
     })
   }
 
-  for (const [word, action, names] of [['down', { part: NAME, action: 'kill' }, row.down], ['too slow', { part: NAME, action: 'slow', args: { extra_ms: 200000 } }, row.slow]]) {
+  for (const [word, action, names] of [['down', { part: NAME, action: 'kill' }, row.down], ['too slow', { part: NAME, action: 'slow', args: { extra_ms: 200000 } }, row.slow]].filter((f) => f[2])) {
     test(`${component}: when it is ${word}, each call raises an error the note names`, async () => {
       const body = rows.flatMap((line, i) => ['try:', `    ${line}`, `    r${i} = "no error"`, `except (${names.join(', ')}) as e:`, `    r${i} = type(e).__name__`])
       const trace = await inWorld(component, [...body, `return [${rows.map((_, i) => `r${i}`).join(', ')}]`], [action])
@@ -93,10 +113,11 @@ for (const component of SERVICES) {
     })
   }
 
-  test(`${component}: the generic client the note names works on the part too`, async () => {
+  // katta has no client of its own for a scheduler
+  if (blockOf(component) !== 'scheduler') test(`${component}: the generic client the note names works on the part too`, async () => {
     const also = notes.of('app').parts[NAME].find((l) => l.includes('Also works:')).split('Also works: ')[1]
     const [imports, open] = also.split('; ')
-    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': 'get_item(Key={"PartitionKey": "a", "RowKey": "1"})', queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'search-engine': `search(index="${name}", body={})` }[blockOf(component)]
+    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': 'get_item(Key={"PartitionKey": "a", "RowKey": "1"})', queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")' }[blockOf(component)]
     const trace = await inWorld(component, [`${NAME}.${call}`], [], [imports, open])
     assert.equal(trace.error, null, trace.error?.message)
   })
@@ -115,6 +136,11 @@ test('what the notes say comes back does come back', async () => {
   assert.equal(await value('azure.table-storage', { after: 4, read: 'rows[0]["n"]' }), 2)
   assert.equal(await value('azure.cosmos-db', { after: 3, read: '[item["name"], items[0]["id"]]' }).then(String), 'Asha,a1')
   assert.equal(await value('azure.ai-search', { after: 3, read: 'doc["name"]' }), 'Asha')
+  assert.equal(await value('gcp.cloud-storage', { after: 3, read: '[data.decode(), names]' }).then(String), 'hello,a1.txt')
+  assert.equal(await value('gcp.firestore', { after: 4, read: '[doc["name"], names]' }).then(String), 'Asha,a1')
+  assert.equal(await value('gcp.agent-search', { after: 3, read: 'doc["title"]' }), 'Asha')
+  assert.equal(await value('gcp.spanner', { after: 3, read: '[row[0], rows[0][1]]' }).then(String), 'Asha,Asha')
+  assert.equal(await value('gcp.bigtable', { after: 4, read: '[row.get_cells("cf", "name")[0].value.decode(), [r.row_key.decode() for r in rows]]' }).then(String), 'Asha,a1')
 })
 
 // ---- the files --------------------------------------------------------------------------------------------------------
@@ -122,12 +148,13 @@ test('what the notes say comes back does come back', async () => {
 // The example lines of a file's own note, built as that file of a part of this service
 for (const component of SERVICES) {
   const block = blockOf(component)
-  if (!['key-value-store', 'document-database', 'search-engine', 'queue'].includes(block)) continue
+  if (!['key-value-store', 'document-database', 'search-engine', 'queue', 'wide-column-database'].includes(block)) continue
+  const ext = block === 'wide-column-database' ? 'cql' : 'yaml' 
   test(`${component}: the settings the file's note lists build`, async () => {
     const notes = drawingNotes({ parts: [{ stem: 'thing', block, component, name: 'thing' }], arrows: [], endpoints: [] })
     const text = `${notes.of('thing').lines.filter((l) => l.startsWith('  ')).map((l) => l.slice(2)).join('\n')}\n`
-    assert.ok(text.includes(`  ${notes.nameOf('thing')}:`), text)
-    const built = await buildDesign({ canvas: { parts: [{ id: 'thing', kind: block, component, file: 'thing.yaml' }], arrows: [] }, files: { 'thing.yaml': text }, problem: null, runtime: await K.getPythonRuntime(), latency: K.loadLatencyTable(), seed: 1 })
+    assert.ok(text.includes(ext === 'cql' ? `CREATE TABLE ${notes.nameOf('thing')} (` : `  ${notes.nameOf('thing')}:`), text)
+    const built = await buildDesign({ canvas: { parts: [{ id: 'thing', kind: block, component, file: `thing.${ext}` }], arrows: [] }, files: { [`thing.${ext}`]: text }, problem: null, runtime: await K.getPythonRuntime(), latency: K.loadLatencyTable(), seed: 1 })
     assert.deepEqual(built.errors.map((e) => e.message), [], text)
   })
 }
@@ -138,6 +165,9 @@ test('names inside a part are ones the service allows', () => {
   assert.equal(named('azure.table-storage', 'link_counts_2'), 'linkCounts2')
   assert.equal(named('azure.table-storage', 'ab'), 'abTable')
   for (const [component, stem, name] of [['azure.queue-storage', 'click_jobs', 'click-jobs'], ['azure.event-grid', 'link_news', 'link-news'], ['azure.ai-search', 'link_index', 'link-index'], ['azure.blob-storage', 'qr', 'qr-files'], ['azure.cosmos-db', 'link_docs', 'link_docs'], ['azure.service-bus', 'click_jobs', 'click_jobs']]) {
+    assert.equal(named(component, stem), name, component)
+  }
+  for (const [component, stem, name] of [['gcp.cloud-storage', 'qr', 'qr-files'], ['gcp.cloud-tasks', 'click_jobs', 'click-jobs'], ['gcp.eventarc', 'link_news', 'link-news'], ['gcp.firestore', 'link_docs', 'link_docs'], ['gcp.bigtable', 'link_rows', 'link_rows']]) {
     assert.equal(named(component, stem), name, component)
   }
 })
@@ -179,7 +209,7 @@ const fed = (component, kind, readerComponent = null) => {
 // the server sends what the note's first call sends, with the starting line
 const sender = (notes, component) => {
   const client = notes.start('a').clients.q
-  const call = CLOUDS[component].rows('q', notes.nameOf('q'))[0][0]
+  const call = CLOUDS[component].rows('q', notes.nameOf('q'), { target: 'w' })[0][0]
   return [`from katta import APIRouter`, `from ${client.module} import ${client.names.join(', ')}`, 'router = APIRouter()', client.line, '', '@router.get("/x/{id}")', 'def x(id: str):', `    ${call}`, '    return {}', ''].join('\n')
 }
 const sourceFile = (notes, component) => `${(notes.start('q').settings?.lines ?? GENERIC[blockOf(component)](notes.nameOf('q')).trimEnd().split('\n')).join('\n')}\n`
@@ -187,7 +217,7 @@ const sourceFile = (notes, component) => `${(notes.start('q').settings?.lines ??
 const subscribed = (text, component) => (blockOf(component) === 'pubsub' ? text.replace('subscriptions: []', 'subscriptions:\n      - to: w') : text)
 
 // Why the expressions of the note itself: each is printed by the handler the judge calls, so a changed message shape fails here
-const expressions = (lines) => lines.filter((l) => /^ {2}(msg\b|event\b|str\(msg\)|timer\b|req\b)/.test(l)).flatMap((l) => code(l).split(', '))
+const expressions = (lines) => lines.filter((l) => /^ {2}(msg\b|event\b|str\(msg\)|timer\b|req\b|request\b|cloud_event\b|base64\.)/.test(l)).flatMap((l) => code(l).split(', '))
 
 for (const component of Object.keys(CLOUDS).filter((c) => CLOUDS[c].worker)) {
   test(`${component}: a worker is handed the message its note describes`, async () => {
@@ -203,16 +233,17 @@ for (const component of Object.keys(CLOUDS).filter((c) => CLOUDS[c].worker)) {
 }
 
 // The app a function part starts as, with each function printing what its note names
-const appSource = (app, found) => [app.imports, app.setup, '', ...[...app.routes, ...app.feeds, ...(app.timer ? [app.timer] : [])].flatMap((f) => [
+const appSource = (app, found) => ['import base64', app.imports, app.setup, '', ...[...app.routes, ...app.feeds, ...(app.timer ? [app.timer] : [])].flatMap((f) => [
   f.decorator, `def ${f.name ?? 'route'}(${f.param}):`, `    print(${found.map((e) => `repr(${e})`).join(', ')})`,
-  ...(f.returns ? ['    return func.HttpResponse("ok")'] : []), '',
+  ...(f.returns ? ['    return func.HttpResponse("ok")'] : []), ...(f.param === 'request' ? ['    return "ok"'] : []), '',
 ])].join('\n')
 
 for (const component of Object.keys(CLOUDS).filter((c) => CLOUDS[c].trigger)) {
   test(`${component}: a function app reads it, handed what its note describes`, async () => {
-    const d = fed(component, 'function', 'azure.functions')
+    const d = fed(component, 'function', CLOUDS[component].module === 'katta.gcp' ? 'gcp.cloud-run-functions' : 'azure.functions')
     const { app } = d.notes.start('w')
-    assert.equal(app.feeds.length, 1)
+    // one function for the feed: an event one, or the HTTP one a task arrives at
+    assert.equal(app.feeds.length + app.routes.length, 1)
     const found = expressions(d.notes.of('w').lines)
     assert.ok(found.length >= 2, d.notes.of('w').lines.join('\n'))
     const { logs } = await design({ ...d, files: { 'a.py': sender(d.notes, component), 'q.yaml': subscribed(sourceFile(d.notes, component), component), 'w.py': appSource(app, found) } })
@@ -236,6 +267,21 @@ test('a function app reached over HTTP and by a schedule builds from its startin
   const { trace, logs } = await design({ drawing, names: { tick: 'tick', w: 'w' }, files: { 'tick.yaml': yaml, 'w.py': source } }, { wait: 90000000 })
   assert.equal(trace.response.status_code, 200)
   assert.match(logs, /ran False/)
+})
+
+// Why: a Cloud Run function part runs one entry point, so HTTP, a topic and a schedule must arrive at one function
+test('a Cloud Run function reached several ways starts as one function named like the part, and builds', async () => {
+  const parts = [{ stem: 'tick', block: 'scheduler', name: 'tick' }, { stem: 'news', block: 'pubsub', component: 'gcp.pubsub', name: 'news' }, { stem: 'w', block: 'function', component: 'gcp.cloud-run-functions', name: 'w', serves: ['GET /x/{id}'] }, { stem: 'client:c', block: 'client' }]
+  const arrows = [{ from: 'client:c', to: 'w' }, { from: 'news', to: 'w' }, { from: 'tick', to: 'w' }]
+  const notes = drawingNotes({ parts, arrows, endpoints: PROBLEM.endpoints })
+  const { app } = notes.start('w')
+  assert.deepEqual([app.routes.map((f) => f.name), app.feeds, app.timer], [['w'], [], null])
+  const drawing = { parts: [{ id: 'cl', kind: 'client', caller: 'c' }, { id: 'tick', kind: 'scheduler' }, { id: 'news', kind: 'gcp.pubsub' }, { id: 'w', kind: 'gcp.cloud-run-functions' }], arrows: [{ from: 'cl', to: 'w' }, { from: 'news', to: 'w' }, { from: 'tick', to: 'w' }] }
+  const found = expressions(notes.of('w').lines).filter((e) => e === 'request.method' || e === 'request.path')
+  assert.equal(found.length, 2, notes.of('w').lines.join('\n'))
+  const yaml = `${notes.start('tick').settings.lines.join('\n')}\n`
+  const { trace } = await design({ drawing, names: { tick: 'tick', news: 'news', w: 'w' }, files: { 'tick.yaml': yaml, 'news.yaml': 'topics:\n  news:\n    subscriptions:\n      - to: w\n', 'w.py': appSource(app, found) } })
+  assert.equal(trace.response.status_code, 200)
 })
 
 // Why: an app with an arrow no trigger can take does not build

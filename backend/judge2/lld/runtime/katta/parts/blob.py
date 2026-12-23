@@ -92,8 +92,9 @@ class BlobPart(Part, Failable, Stateful):
         self._ops = {"PutObject": (self._put, True), "GetObject": (self._get, False),
                      "HeadObject": (self._head, False), "DeleteObject": (self._delete, True),
                      "ListObjectsV2": (self._list, False)}
-        # Why None until a cloud library calls: leases, block blobs and the rest live in parts/blob_native.py
-        self._native = None
+        # Why None until a cloud library calls: leases, block blobs and the rest live in parts/blob_native.py,
+        # generations and soft delete in parts/blob_gcs.py
+        self._native = self._gcs = None
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
@@ -104,6 +105,11 @@ class BlobPart(Part, Failable, Stateful):
             from .blob_native import BlobNative
             self._native = BlobNative(self)
             self._ops.update(self._native.table())
+            found = self._ops.get(op)
+        elif found is None and op.startswith("gcs."):
+            from .blob_gcs import BlobGcs
+            self._gcs = BlobGcs(self)
+            self._ops.update(self._gcs.table())
             found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the object storage part has no operation {op!r}")
@@ -341,8 +347,9 @@ class BlobPart(Part, Failable, Stateful):
             b.keys.clear()
             b.bytes = 0
         self._expiry.clear()
-        if self._native is not None:
-            self._native.clear()
+        for extra in (self._native, self._gcs):
+            if extra is not None:
+                extra.clear()
 
     def snapshot(self):
         """Every live object of every bucket in key order, as plain JSON (a body as text when it is UTF-8)."""

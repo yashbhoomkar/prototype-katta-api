@@ -123,7 +123,7 @@ def _qualified(t):
     return name
 
 
-def parse_schema(statements, file):
+def parse_schema(statements, file, bigtable=False):
     """The tables of `<name>.cql`: {name: {columns, order, partition, clustering, desc, default_ttl}}.
 
     Why only CREATE TABLE: Decision 6 makes the file real CQL with CREATE TABLE only (the keyspace is the part, and
@@ -137,7 +137,7 @@ def parse_schema(statements, file):
                 what = " ".join(w for w in (t.word(), t.word(1)) if w) or "this statement"
                 raise CqlError(f"{what} is not available in {file}: the file holds CREATE TABLE statements only "
                                "(the keyspace is the part; replication is set on the canvas)", t.line())
-            table = parse_create_table(t)
+            table = parse_create_table(t, bigtable)
         except CqlError as err:
             raise PartConfigError(err.message, err.line or st["line"]) from None
         if table["name"] in tables:
@@ -147,7 +147,7 @@ def parse_schema(statements, file):
 
 
 # Why: one CREATE TABLE, shared by the file and by a CREATE sent from code
-def parse_create_table(t):
+def parse_create_table(t, bigtable=False):
     t.take("CREATE")
     t.take("TABLE")
     if t.accept("IF"):
@@ -191,6 +191,7 @@ def parse_create_table(t):
             raise CqlError(f"unknown column {col!r} in the PRIMARY KEY of {name!r}", t.line())
     desc = {c: False for c in clustering}
     default_ttl = 0
+    families = None
     if t.accept("WITH"):
         while True:
             line = t.line()
@@ -215,6 +216,11 @@ def parse_create_table(t):
                     raise CqlError("CLUSTERING ORDER BY must name the clustering columns in the order of the PRIMARY KEY", line)
             else:
                 option = t.name()
+                if option == "families" and bigtable:
+                    families = _families(t, columns, partition + clustering, line)
+                    if not t.accept("AND"):
+                        break
+                    continue
                 if option != "default_time_to_live":
                     raise CqlError(f"table option {option!r} is not available; the file takes CLUSTERING ORDER BY and "
                                    "default_time_to_live", line)
@@ -227,7 +233,27 @@ def parse_create_table(t):
                 break
     t.done()
     return {"name": name, "columns": columns, "order": order, "partition": partition, "clustering": clustering,
-            "desc": desc, "default_ttl": default_ttl}
+            "desc": desc, "default_ttl": default_ttl, **({"families": families} if families else {})}
+
+
+# Why: the garbage collection rules of a Bigtable table's column families, in the cbt tool's `families=` syntax
+def _families(t, columns, keys, line):
+    from .widecol_bigtable import parse_rule
+    t.take("=")
+    token = t.take()
+    if token.kind != "string":
+        raise CqlError("families is text such as 'stats:maxversions=1,log:maxage=7d'", line)
+    out = {}
+    for one in token.text[1:-1].split(","):
+        family, _, rule = one.strip().partition(":")
+        if family not in columns or family in keys:
+            raise CqlError(f"families names {family!r}, which is not a column family (a column that is not the key)", line)
+        try:
+            parse_rule(rule)
+        except ValueError as err:
+            raise CqlError(f"column family {family!r}: {err}", line) from None
+        out[family] = rule
+    return out
 
 
 # Why: PRIMARY KEY ((a, b), c): a composite partition key, then the clustering columns

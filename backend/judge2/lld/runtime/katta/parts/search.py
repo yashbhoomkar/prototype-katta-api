@@ -102,6 +102,11 @@ class SearchPart(Part, Failable, Stateful):
             self._native = SearchNative(self)
             self._ops.update(self._native.table())
             found = self._ops.get(op)
+        elif found is None and op.startswith("gcp."):
+            from .search_gcp import SearchGcp
+            self._native = SearchGcp(self)
+            self._ops.update(self._native.table())
+            found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the search part has no operation {op!r}")
         if self.down:
@@ -319,6 +324,10 @@ class SearchPart(Part, Failable, Stateful):
         """Empty every index; mappings and refresh intervals stay. For the `flush` fault and test setup."""
         for ix in self.indexes.values():
             ix.clear()
+        # Why: Agent Search also holds user events (parts/search_gcp.py)
+        forget = getattr(self._native, "clear", None)
+        if forget is not None:
+            forget()
 
     def snapshot(self):
         """Every live document of every index by id, with whether its latest version is searchable yet."""
