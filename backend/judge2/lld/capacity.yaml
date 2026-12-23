@@ -2679,3 +2679,57 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Largest row a load takes."
+
+  data-pipeline:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One Kinesis Processing Unit of Amazon Managed Service for Apache Flink: the unit a copy of the job runs on."
+      size:
+        kpu_vcpu:
+          value: 1
+          unit: "vCPU"
+          source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "What one unit gives."
+    throughput:
+      cpu_seconds_per_s:
+        value: 1
+        unit: "CPU seconds/s"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "One vCPU per unit."
+      per_record_cpu_ms:
+        value: 1
+        unit: "ms"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "CPU the job spends on one record, outside its calls."
+        reasoning: "No published figure; a small transform in Python takes about a millisecond."
+    latency:
+      replace_s:
+        value: 60
+        unit: "s"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time until a failed unit runs again from the last checkpoint."
+        reasoning: "No published figure; a job restart takes about a minute."
+    limits:
+      records_in_flight:
+        value: 500
+        unit: "records"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Records one copy takes at a time."
+        reasoning: "A judge rule, the default of a Kafka consumer poll."
+      kpu_max:
+        value: 64
+        unit: "units"
+        source: https://docs.aws.amazon.com/managed-flink/latest/java/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Default quota of one application."

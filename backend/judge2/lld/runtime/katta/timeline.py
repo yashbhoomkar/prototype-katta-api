@@ -26,6 +26,7 @@ to read it apart from the requests; the counter makes the ids repeat per seed. S
 
 import json
 
+from .clients.blob import make_blob_client
 from .parts.queue import find_queues, next_message_ms
 from .parts.scheduler import FireSource
 from .parts.base import PartConfigError, PushSource, config_line
@@ -163,6 +164,12 @@ class Timeline:
                 raise PartConfigError(f"{owner!r} reads from {pname!r}: name the queue it reads "
                                       f"({', '.join(sorted(part.queues))})")
             return "queue", part, queues[0][1].s.name
+        if part.kind == "object-storage" and hasattr(self._world.part(owner), "set_job"):
+            buckets = sorted(part.buckets)
+            if (inner or (len(buckets) == 1 and buckets[0])) not in buckets:
+                raise PartConfigError(f"{owner!r} reads from {pname!r}: name the bucket it reads "
+                                      f"({', '.join(buckets) or 'none declared'})")
+            return "bucket", part, inner or buckets[0]
         if part.kind == "event-stream":
             topics = sorted(part.topics)
             if inner is None and len(topics) != 1:
@@ -179,6 +186,10 @@ class Timeline:
         if src is None:
             return
         kind, source, inner = src
+        if kind == "bucket":
+            part.attach_source("bucket", make_blob_client(self._world)(inner), source, inner)
+            self._workers.append(part)
+            return
         if kind == "pubsub":
             # Why a queue to the worker's loop: a pull subscription is received from and acknowledged the same way
             client, reader, shape = self._world.subscription_reader(source, inner)

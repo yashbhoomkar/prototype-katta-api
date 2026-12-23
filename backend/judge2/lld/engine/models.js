@@ -216,6 +216,13 @@ const MODELS = Object.freeze({
   // Why two pools: metrics and log lines have a quota each
   monitoring: { ...managed('monitoring', 'metric_calls_per_s', num('monitoring', 'call_ms')), pool: (operation) => (operation === 'log' ? 'log' : 'metric'), rate: { metric: num('monitoring', 'metric_calls_per_s'), log: num('monitoring', 'log_calls_per_s'), all: num('monitoring', 'metric_calls_per_s') }, nouns: same('requests') },
   'data-warehouse': { ...managed('data-warehouse', 'queries_per_s', num('data-warehouse', 'query_ms')), pool: readsAre(/^query/), rate: split(num('data-warehouse', 'queries_per_s'), num('data-warehouse', 'loads_per_s')), typical: split(num('data-warehouse', 'query_ms'), num('data-warehouse', 'load_ms')), p99: split(num('data-warehouse', 'query_ms'), num('data-warehouse', 'load_ms')), store: true, nouns: split('queries', 'loads') },
+  // Why like a worker: copies that pull records and pay CPU for each one
+  'data-pipeline': {
+    layout: stateless('copies'), pool: one, consumer: true,
+    inFlight: num('data-pipeline', 'records_in_flight'), cpuMsPerS: 1000 * num('data-pipeline', 'cpu_seconds_per_s'), cpuMs: num('data-pipeline', 'per_record_cpu_ms'), baseMs: num('data-pipeline', 'per_record_cpu_ms'),
+    typical: same(num('data-pipeline', 'per_record_cpu_ms')), p99: same(num('data-pipeline', 'per_record_cpu_ms')),
+    failoverS: 0, replaceS: num('data-pipeline', 'replace_s'), nouns: same('records'),
+  },
 })
 
 module.exports = { MODELS, timeOf }

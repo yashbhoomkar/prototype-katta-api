@@ -25,7 +25,7 @@ from .timeline import _source_of
 
 # Why these kinds: their `<name>.py` is imported and run for the part (world._CODE_KINDS), so their calls are the
 # part's calls. A `.py` no code part imports is never run, and its calls reach nothing.
-CODE_KINDS = ("server", "function", "worker")
+CODE_KINDS = ("server", "function", "worker", "data-pipeline")
 
 
 def _text(node, consts):
@@ -640,7 +640,7 @@ def _check_consumers(world, specs, found):
     by_name = {s.get("name"): s for s in specs}
     for spec in specs:
         name, kind = spec.get("name"), spec.get("kind")
-        if kind not in ("worker", "function"):
+        if kind not in ("worker", "function", "data-pipeline"):
             continue
         part = world.part(name)
         app = getattr(part, "app", None)

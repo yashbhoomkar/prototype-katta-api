@@ -12,7 +12,7 @@
 // Why 'client': the callers' apps, drawn on the canvas, are main.py (D7); they have no file of the reader's.
 const CLIENT_KIND = 'client'
 // Why these kinds: their file is app code run for the part (21 section 4.1); every other kind is configuration.
-const CODE_KINDS = new Set(['server', 'function', 'worker'])
+const CODE_KINDS = new Set(['server', 'function', 'worker', 'data-pipeline'])
 // Why: a SQL schema is .sql and a wide-column one .cql (24-FORMATS.md Decision 6); every other configuration is YAML.
 const SCHEMA_EXTENSIONS = Object.freeze({ 'data-warehouse': '.sql', 'sql-database': '.sql', 'wide-column-database': '.cql' })
 

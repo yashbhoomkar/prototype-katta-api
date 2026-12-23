@@ -12,7 +12,7 @@ const NOT_A_PART = 'main.py'
 // Why: an HTTP hop is named by its method and concrete path (/links/a8Kq2); the engine needs one row per method
 const HTTP_OPERATION = /^([A-Z]+) \/.*$/
 // Why these kinds: they run the reader's code for a message that waited
-const HANDLER_KINDS = new Set(['worker', 'function'])
+const HANDLER_KINDS = new Set(['worker', 'function', 'data-pipeline'])
 // Why by name: the calls a queue reader makes to its source around each message (SQS and Kafka names, as the traces
 // have them). A stream's Poll and Commit too: left in, they were charged on top of the reader's fixed source calls.
 const QUEUE_CALL = /^(ReceiveMessage|DeleteMessage|ChangeMessageVisibility|Poll|Commit)/

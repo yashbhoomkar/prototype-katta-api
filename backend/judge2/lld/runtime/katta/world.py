@@ -43,7 +43,7 @@ from .parts.http_types import (ConnectionClosed, ConnectRefused, HTTPException, 
                                NoAnswer, RedirectResponse, Response, error_response)
 from .frontdoor.api import APIRouter, BaseModel, Field
 from .frontdoor.door import FrontDoor
-from .frontdoor.handlers import INSTANCE_KEY, CodeLoader, attach_function, attach_server, attach_worker, check_entry
+from .frontdoor.handlers import INSTANCE_KEY, CodeLoader, attach_function, attach_server, attach_worker, attach_pipeline, check_entry
 from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
@@ -91,6 +91,7 @@ _ACTIONS.update({"pending_fires": (FireSource, "pending_fires"), "take_fires": (
 _CODE_KINDS = {
     "server": lambda world, part, loader: attach_server(world, part, loader, part.copies),
     "function": lambda world, part, loader: _attach_function(part, loader),
+    "data-pipeline": lambda world, part, loader: attach_pipeline(part, loader),
     "worker": lambda world, part, loader: (check_entry(loader, part.copies[0], "on_message", "on_message(msg)"),
                                            attach_worker(part, loader, part.copies)),
 }

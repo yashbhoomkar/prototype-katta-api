@@ -22,6 +22,7 @@ const KINDS = [
   'ml-model',
   'monitoring',
   'data-warehouse',
+  'data-pipeline',
   'file-storage',
   'workflow',
   'notification',

@@ -12,7 +12,7 @@ const P99_SHARE = 0.01
 // Why 2 standard deviations: an even split of a sample falls inside them 19 times in 20
 const SPLIT_SIGMAS = 2
 // Why these kinds: work sent to them after an answer waits in a queue for them
-const HANDLERS = new Set(['worker', 'function'])
+const HANDLERS = new Set(['worker', 'function', 'data-pipeline'])
 
 // How full a cache emptied `since` seconds ago is, 0 to 1. Why this curve: an entry returns when its key is next
 // read, and reads arrive at random, so the hot keys come back at their own read rate.

@@ -18,6 +18,7 @@ const KIND = Object.freeze({
   'ml-model': 'model endpoint',
   'monitoring': 'monitoring (metrics, logs, alarms)',
   'data-warehouse': 'data warehouse',
+  'data-pipeline': 'data pipeline (stream job)',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -484,6 +485,14 @@ const cloudBlock = (to, row, options) => {
 // What calls a function or a worker, and what it is handed. `from`: the parts with an arrow to it, in the order the judge picks them (submit/drawing.js
 // settingsOf takes the first feed by the drawing's part ids)
 const callerBlock = (self, from, endpoints) => {
+  if (self.block === 'data-pipeline') {
+    const feed = from.find((p) => p.block === 'event-stream') || from.find((p) => p.block === 'object-storage')
+    if (!feed) return ['Nothing feeds this pipeline yet: draw an arrow to it from an event stream or a bucket.']
+    return [`transform(record) runs once for each ${feed.block === 'event-stream' ? 'record' : 'new object'} of ${feed.stem}. Return a row, a list of rows, or None.`,
+      feed.block === 'event-stream' ? '  record.key, record.value   # both str' : '  record["Key"], record["Body"]   # the name and the bytes',
+      'write(window_start, rows) runs once per window of WINDOW_SECONDS (default 60): store the rows there.',
+      '  At least once: after a failure the window is read and written again, so writing twice must be safe.']
+  }
   const queue = from.find((p) => p.block === 'queue')
   if (self.block === 'worker') {
     const feed = feedOf(from)
@@ -670,7 +679,7 @@ const FILES = Object.freeze({
 })
 
 // The file type of each kind; every other kind has a .yaml file
-const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'sql-database': 'sql', 'data-warehouse': 'sql', 'wide-column-database': 'cql' })
+const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'data-pipeline': 'py', 'sql-database': 'sql', 'data-warehouse': 'sql', 'wide-column-database': 'cql' })
 
 // Who uses a part and under which name. `from`: the parts with an arrow to it
 const usedBy = (self, from) => from.map((p) => {
