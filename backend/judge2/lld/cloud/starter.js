@@ -70,6 +70,20 @@ const AWS_ROWS = Object.freeze({
     // Why another class for down: a queue that is down refuses the connection, as queue() does
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  // Why the Topic object: it takes the ARN once and sends no request until a publish
+  'aws.sns': aws({
+    kind: 'SNS topic',
+    // Why as it is: SNS takes a topic name of one letter
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v, name) => `${v} = boto3.resource("sns").Topic("arn:aws:sns:us-east-1:000000000000:${name}")`,
+    rows: (v) => [
+      [`${v}.publish(Message="hello")`, 'a dict with "MessageId"; every subscription gets a copy'],
+      [`${v}.publish_batch(PublishBatchRequestEntries=[{"Id": "1", "Message": "hello"}])`, 'at most 10, with "Successful" and "Failed" lists'],
+    ],
+    // Why another class for down: a topic that is down refuses the connection, as topic() does
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

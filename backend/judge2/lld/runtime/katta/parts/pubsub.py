@@ -291,7 +291,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         self._next_iid, self._causes = 0, {}
         # Why None until a cloud library calls: publishing a batch and pull delivery live in pubsub_native.py
         # (Event Grid) and pubsub_gcp.py (Google Pub/Sub)
-        self._native = self._gcp = None
+        self._native = self._gcp = self._sns = None
         # Why at once for a retaining subscription: what is published before the first pull must be kept for seek too
         if any(sub.retain_acked for topic in self.topics.values() for sub in topic.subs):
             self.gcp()
@@ -346,7 +346,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
-        if op != "Publish" and not op.startswith(("az.", "gcp.")):
+        if op != "Publish" and not op.startswith(("az.", "gcp.", "sns.")):
             raise ValueError(f"the pub/sub part has no operation {op!r}")
         if self.down:
             ctx.latency_us = self._refused_us
@@ -356,6 +356,11 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         handler = self._publish
         if op.startswith("gcp."):
             handler = self.gcp().table()[op]
+        elif op.startswith("sns."):
+            if self._sns is None:
+                from .pubsub_sns import PubSubSns
+                self._sns = PubSubSns(self)
+            handler = self._sns.table()[op]
         elif op != "Publish":
             if self._native is None:
                 from .pubsub_native import PubSubNative

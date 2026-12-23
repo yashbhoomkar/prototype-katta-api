@@ -12,11 +12,14 @@ positional calls in _METHODS, and who holds the name in OWNERS.
 import ast
 
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
-_KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue"}
+_KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
         "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
-        "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1]}
+        "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
+        "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1]}
+# Why every part of the kind: a listing is a call to the account
+_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic"}
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
 _GIVEN = ("QueueUrl", "url")
@@ -28,7 +31,7 @@ _METHODS = {"Bucket": ("blob", 0, "name", 1), "Object": ("blob", 0, "bucket_name
             "ObjectSummary": ("blob", 0, "bucket_name", 2), "upload_file": ("blob", 1, "Bucket", 3),
             "upload_fileobj": ("blob", 1, "Bucket", 3), "download_file": ("blob", 0, "Bucket", 3),
             "download_fileobj": ("blob", 0, "Bucket", 3), "copy": ("blob", 1, "Bucket", 3),
-            "generate_presigned_post": ("blob", 0, "Bucket", 2), "Table": ("kv", 0, "name", 1), "Queue": ("queue", 0, "url", 1)}
+            "generate_presigned_post": ("blob", 0, "Bucket", 2), "Table": ("kv", 0, "name", 1), "Queue": ("queue", 0, "url", 1), "Topic": ("topic", 0, "arn", 1)}
 
 
 def _text(node, consts):
@@ -73,9 +76,9 @@ def calls(node, names, consts):
             if name is not None or keyword not in _GIVEN:
                 out.append((client, name, how))
     # Why every queue: the URLs of a listing can be any of them
-    if how == "list_queues" and "boto3" in names.values():
+    if how in _LISTS and "boto3" in names.values():
         from ..wiring import _EVERY
-        out.append(("queue", _EVERY, how))
+        out.append((_LISTS[how], _EVERY, how))
     # Why: presigned URLs name theirs inside Params
     for where in (keywords.get("Params"), keywords.get("CopySource"),
                   node.args[0] if how == "copy" and len(node.args) >= 3 else None):
@@ -117,7 +120,8 @@ def _of(kind, attr):
     return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
 
 
-NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue"}
-OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues")}
+NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic"}
+OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
+          "topic": _of("pubsub", "topics")}
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {}

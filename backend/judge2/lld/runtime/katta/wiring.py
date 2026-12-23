@@ -233,7 +233,8 @@ def _url_call(node, how, names, bound):
 
 
 # Why: a call to the whole account names no container, so the kind of part it reaches is told here
-_ACCOUNT_KINDS = {"blob": "object-storage", "cosmos": "document-database", "kv": "key-value-store", "queue": "queue"}
+_ACCOUNT_KINDS = {"blob": "object-storage", "cosmos": "document-database", "kv": "key-value-store", "queue": "queue",
+                  "topic": "pubsub"}
 
 
 def _account_calls(node, names):
