@@ -55,6 +55,20 @@ const AWS_ROWS = Object.freeze({
     ],
     down: ['ClientError'], slow: ['ReadTimeoutError'],
   }),
+  // Why the resource here too: a Queue object with send_message and receive_messages is what boto3's SQS guide shows
+  'aws.sqs': aws({
+    kind: 'SQS queue',
+    name: hyphen(3, 'queue'),
+    uses: () => ['boto3'],
+    // Why by URL: it sends no request, so a queue that is down fails at the call, not while the file is loading
+    open: (v, name) => `${v} = boto3.resource("sqs").Queue("https://sqs.us-east-1.amazonaws.com/000000000000/${name}")`,
+    rows: (v) => [
+      [`${v}.send_message(MessageBody="hello")`, 'a dict with "MessageId"'],
+      [`messages = ${v}.receive_messages(MaxNumberOfMessages=10, WaitTimeSeconds=5)`, 'a list, empty when nothing is waiting'],
+    ],
+    block: (v) => [`for message in ${v}.receive_messages(WaitTimeSeconds=5):`, '    message.body', '    message.delete()'],
+    down: ['ClientError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

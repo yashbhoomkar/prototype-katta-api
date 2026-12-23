@@ -12,9 +12,14 @@ positional calls in _METHODS, and who holds the name in OWNERS.
 import ast
 
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
-_KEYWORDS = {"Bucket": "blob", "TableName": "kv"}
+_KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
-_CUT = {"TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text}
+_CUT = {"TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
+        "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
+        "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1]}
+# Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
+# arrow is checked there
+_GIVEN = ("QueueUrl", "url")
 # Why: batches and transactions name their tables inside these
 _NESTED = ("RequestItems", "TransactItems")
 # method -> (client, position of the name, its keyword, fewest positional arguments for that position to mean it). Why
@@ -23,7 +28,7 @@ _METHODS = {"Bucket": ("blob", 0, "name", 1), "Object": ("blob", 0, "bucket_name
             "ObjectSummary": ("blob", 0, "bucket_name", 2), "upload_file": ("blob", 1, "Bucket", 3),
             "upload_fileobj": ("blob", 1, "Bucket", 3), "download_file": ("blob", 0, "Bucket", 3),
             "download_fileobj": ("blob", 0, "Bucket", 3), "copy": ("blob", 1, "Bucket", 3),
-            "generate_presigned_post": ("blob", 0, "Bucket", 2), "Table": ("kv", 0, "name", 1)}
+            "generate_presigned_post": ("blob", 0, "Bucket", 2), "Table": ("kv", 0, "name", 1), "Queue": ("queue", 0, "url", 1)}
 
 
 def _text(node, consts):
@@ -35,6 +40,11 @@ def _text(node, consts):
 
 def _named(keyword, node, consts):
     """The resource a keyword's value names, cut out of its ARN or URL."""
+    # Why the last piece of an f-string: f".../{account}/orders" writes the name out
+    if isinstance(node, ast.JoinedStr) and keyword in _CUT and node.values and isinstance(node.values[-1], ast.Constant):
+        tail = str(node.values[-1].value)
+        if "/" in tail or ":" in tail:
+            return tail.rsplit("/" if "/" in tail else ":", 1)[-1]
     text = _text(node, consts)
     cut = _CUT.get(keyword)
     return text if text is None or cut is None else cut(text)
@@ -59,7 +69,13 @@ def calls(node, names, consts):
     out, keywords = [], {k.arg: k.value for k in node.keywords}
     for keyword, client in _KEYWORDS.items():
         if keyword in keywords:
-            out.append((client, _named(keyword, keywords[keyword], consts), how))
+            name = _named(keyword, keywords[keyword], consts)
+            if name is not None or keyword not in _GIVEN:
+                out.append((client, name, how))
+    # Why every queue: the URLs of a listing can be any of them
+    if how == "list_queues" and "boto3" in names.values():
+        from ..wiring import _EVERY
+        out.append(("queue", _EVERY, how))
     # Why: presigned URLs name theirs inside Params
     for where in (keywords.get("Params"), keywords.get("CopySource"),
                   node.args[0] if how == "copy" and len(node.args) >= 3 else None):
@@ -90,7 +106,9 @@ def calls(node, names, consts):
     if arg is None and len(node.args) >= fewest:
         arg = node.args[at]
     if arg is not None:
-        out.append((client, _text(arg, consts), how))
+        name = _named(keyword, arg, consts)
+        if name is not None or keyword not in _GIVEN:
+            out.append((client, name, how))
     return out
 
 
@@ -99,7 +117,7 @@ def _of(kind, attr):
     return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
 
 
-NOUNS = {"blob": "bucket", "kv": "table"}
-OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables")}
+NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue"}
+OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues")}
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {}
