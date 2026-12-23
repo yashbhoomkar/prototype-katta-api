@@ -223,7 +223,6 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             ctx.detail = {"sql": query, "kind": kind, "plan": prepared.plan}
             if tx is not None:
                 ctx.detail["tx"] = True  # Why: the meter prices it without a commit and times how long its locks last
-            self._udf_error = None
             reply = self._txs.run(session, prepared, binding, self._run, self._stats)
         except RaceWait:
             ctx.latency_us, ctx.detail = 0, None  # Why: the statement has not happened yet; it is made again
@@ -247,6 +246,9 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._stats["statements"] += 1
         self._stats["reads" if kind == "select" else "writes"] += 1
         ctx.detail["rows"] = reply["rowcount"]
+        # Why noted: only a transaction that changed or locked a row has anything its COMMIT must flush
+        if tx is not None and reply["rowcount"] > 0 and (kind != "select" or prepared.translated.locks):
+            tx.wrote = True
         return reply
 
     # ---- transactions -----------------------------------------------------------------------------------------
@@ -294,7 +296,11 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 label = "RELEASE" if commit else "ROLLBACK TO SAVEPOINT"
         ctx.operation = label
         ctx.detail = {"kind": label.lower()}
-        base_us = self._write_us if label == "COMMIT" else self._read_us
+        flushes = label == "COMMIT" and tx is not None and tx.wrote
+        # Why said: PostgreSQL writes no log for such a commit, so the meter must not bill it as a write
+        if label == "COMMIT" and not flushes:
+            ctx.detail["read_only"] = True
+        base_us = self._write_us if flushes else self._read_us
         total_us = base_us + self.extra_latency_ms * 1000
         if self.down or total_us > self._timeout_ms * 1000:
             ctx.latency_us = self._refused_us if self.down else self._timeout_ms * 1000
@@ -455,6 +461,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
     # Why fetch everything first: RETURNING rows must be stepped to the end before rowcount and later statements are valid.
     # Why `text`: a race may run the statement with a CTE in front of it (sql_race._over_start).
     def _run(self, prepared, binding, text=None):
+        self._udf_error = None  # Why here: a race runs a statement again, and an earlier try's error is not this one's
         cur = self._db.execute(text or prepared.translated.sqlite, binding)
         desc = cur.description
         if desc is None:

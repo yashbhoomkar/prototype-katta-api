@@ -48,9 +48,9 @@ const managed = (kind, rate, typical, p99 = typical) => ({ layout: regional, reg
 // Why a function: the document database starts from the same shape and changes its numbers
 const sql = () => ({
   layout: sharded('shards'), data: true, database: true, store: true,
-  // Why not COMMIT: it is the transaction's write. Why not the two other selects: only the primary can lock a row, or
+  // Why not COMMIT: it is the transaction's write, unless nothing was written or locked ("COMMIT read only"). Why not the two other selects: only the primary can lock a row, or
   // read inside a transaction that writes
-  pool: readsAre(/^(select(?! (for update|in transaction))|with|begin|rollback|savepoint|release)/i),
+  pool: readsAre(/^(select(?! (for update|in transaction))|with|begin|commit read only|rollback|savepoint|release)/i),
   timeAs: (operation) => (NO_COMMIT.test(operation) ? 'read' : null),
   rate: split(num('sql-database', 'point_read_per_s'), num('sql-database', 'point_write_per_s')),
   typical: split(num('sql-database', 'point_read_typical_ms'), num('sql-database', 'write_commit_typical_ms')),

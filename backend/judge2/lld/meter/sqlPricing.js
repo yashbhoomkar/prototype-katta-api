@@ -97,6 +97,8 @@ function priceSql(traces, kinds) {
 function sqlOperation(hop) {
   const meter = hop.detail && hop.detail.meter
   if (!meter) return null
+  // Why a name of its own: a commit with nothing to flush takes a read's time and no write capacity
+  if (hop.detail.read_only) return `${hop.operation} read only`
   const own = meter.forUpdate ? `${hop.operation} FOR UPDATE` : hop.operation
   // Why only on the primary: a transaction that only reads can be served by a replica, as before
   const inside = hop.detail.tx && (meter.primary || WRITES.has(hop.detail.kind))

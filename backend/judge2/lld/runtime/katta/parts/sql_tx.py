@@ -19,7 +19,7 @@ class Transaction:
     """One session's transaction. Why `lost` is kept after SQLite has rolled back: without the mark, the statements
     left in the reader's `with` block would run on their own and persist half of the transaction."""
 
-    __slots__ = ("host", "started_ms", "blocks", "failed", "lost")
+    __slots__ = ("host", "started_ms", "blocks", "failed", "lost", "wrote")
 
     def __init__(self, host, started_ms):
         self.host = host              # "link_server:2": whose death ends it
@@ -29,6 +29,7 @@ class Transaction:
         self.blocks = []
         self.failed = False           # PostgreSQL's "aborted": nothing runs until a rollback
         self.lost = False
+        self.wrote = False            # a row was changed or locked: the COMMIT then waits for the log
 
 
 class Transactions:
