@@ -5,12 +5,14 @@ The list of names is also in sandbox/rules.py (CLOUD_MODULES), for the check bef
 The names are the modules the docs import (`storage`, `pubsub_v1`, ...), so `storage.Client()` reads as at work.
 """
 
+from ...clients.http import HTTP_KINDS, make_http_client
+from ...parts.queue import find_queues
 from .. import common as shared
-from . import common, errors, pubsub, storage
+from . import common, errors, pubsub, scheduler, storage, tasks
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/gcp.json) to the
 # modules below; a service is added when its library is done
-FINISHED = ("gcp.cloud-storage", "gcp.pubsub")
+FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-scheduler")
 
 
 def build(world):
@@ -30,7 +32,42 @@ def build(world):
                                                   grpc=False), now_ms)
     sleep = world.sandbox.facade_attr("time", "sleep")
     names.update(_pubsub(world, sleep, to_datetime))
+    names["tasks_v2"] = _tasks(world, to_datetime)
+    names["scheduler_v1"] = _scheduler(world, to_datetime)
     return names
+
+
+def _tasks(world, when):
+    """`tasks_v2`, and the dispatcher that sends what was added to the queues."""
+    # Why: a queue is also found by its part's name, as the generic client finds it
+    def queues(parts, name):
+        return [(part.name, state.s.name) for part, state in find_queues(parts, name)]
+
+    road = common.road(world, "queue", "queue", "queue", queues)
+    reachable = frozenset(n for kind in HTTP_KINDS for n, _ in world.parts_of_kind(kind))
+    zones = [(part.zone, n) for n, part in world.parts_of_kind("dns")]
+    engines = [n for n in reachable if world.component_of(n) == "gcp.app-engine"]
+    mine = [(n, part) for n, part in world.parts_of_kind("queue") if world.provider_of(n) in (None, "gcp")]
+    targets = tasks.Targets(reachable, zones, engines, {n: part.arrows for n, part in mine})
+    world.add_flusher(tasks.Dispatcher(mine, world.call_part, targets, make_http_client(world), world.cause,
+                                       lambda: world.clock.now_ms))
+    return tasks.build(*road, targets, when)
+
+
+def _scheduler(world, when):
+    """`scheduler_v1`."""
+    def jobs(parts, name):
+        return [(n, name) for n, part in parts if any(s == name for s, _, _ in part.targets())]
+
+    road = common.road(world, "scheduler", "job", "scheduler", jobs)
+
+    # Why: a job's target is an HTTP one for a part that answers, a Pub/Sub one for a topic
+    def target_kind(target):
+        if world.part(target) is None:
+            return "pubsub"
+        return "pubsub" if world.has_part(target, "pubsub") else "http"
+
+    return scheduler.build(*road, when, target_kind)
 
 
 def _pubsub(world, sleep, when):

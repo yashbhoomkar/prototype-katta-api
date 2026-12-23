@@ -181,7 +181,7 @@ CLOUD_MODULES = {"katta.azure": frozenset((
 ).split())}
 # Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
 CLOUD_MODULES["katta.gcp"] = frozenset((
-    "storage pubsub_v1 futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account "
+    "storage pubsub_v1 tasks_v2 scheduler_v1 futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account "
     "compute_engine "
 ).split())
 # Why a module of its own: `from google.api_core.exceptions import NotFound` is how much code takes one error

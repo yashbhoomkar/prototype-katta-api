@@ -8,6 +8,7 @@ Why this shape: Google's clients are cheap and name nothing; the resource is nam
 
 import ast
 import re
+from urllib.parse import urlsplit
 
 # method -> (client, position, keyword of the name, whether the name must be text). Why some need not be: they also
 # take a bucket object, whose name was read where it was made.
@@ -86,6 +87,44 @@ def resource_names(tree, consts):
         found = _RESOURCE.match(_text(node, consts) or "")
         if found:
             yield _COLLECTIONS[found.group(1)], _known(found.group(2)), node
+
+
+# ---- the part an HTTP URL names ---------------------------------------------------------------------------------------
+def url_split(url):
+    """(host, path with query) of an http(s) URL."""
+    pieces = urlsplit(url)
+    host = pieces.netloc.rsplit("@", 1)[-1].split(":", 1)[0]
+    return host, (pieces.path or "/") + (f"?{pieces.query}" if pieces.query else "")
+
+
+def url_target(url, is_part):
+    """(part, path) a task's URL names, or None. The host is the part's name, or its first label is; a
+    cloudfunctions.net URL names the function by its first path segment. Why here: the client and the arrow check must
+    read a URL the same way."""
+    host, path = url_split(url)
+    if is_part(host):
+        return host, path
+    if host.endswith(".cloudfunctions.net"):
+        name = path.lstrip("/").split("/", 1)[0].split("?", 1)[0]
+        return (name, path[len(name) + 1:] or "/") if is_part(name) else None
+    label = host.split(".", 1)[0]
+    return (label, path) if is_part(label) else None
+
+
+def task_urls(tree, consts):
+    """(URL as far as it is known, node) of every `url=` keyword and "url" key in the module."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "url":
+            values = (node.value,)
+        elif isinstance(node, ast.Dict):
+            values = tuple(v for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant) and k.value == "url")
+        else:
+            continue
+        for value in values:
+            text = _text(value, consts)
+            if text is not None and text.startswith(("http://", "https://")):
+                # Why cut at the first unknown piece: the host and the first segment are what name the part
+                yield text.split(_UNKNOWN, 1)[0], value
 
 
 # ---- who holds a name -------------------------------------------------------------------------------------------------

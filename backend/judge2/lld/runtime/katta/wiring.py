@@ -368,6 +368,27 @@ def _check_calls(world, specs, sources, found):
                 continue
             for caller in parts:
                 found.need(caller, target, path, line, f"{how}({name!r}) in {caller}", col)
+        _check_task_targets(world, path, sources[path], calls, found)
+
+
+def _check_task_targets(world, path, source, calls, found):
+    """A Cloud Tasks URL is sent by the queue, so it needs the arrow queue -> part. Why only a file that names one
+    queue: with two, which queue a URL goes to is not known before running (the client checks it then)."""
+    if "tasks_v2" not in source:
+        return
+    queues = set()
+    for client, name, _, _, provider, _ in calls:
+        if client == "queue" and provider == "gcp" and name is not None:
+            queues.update(_cloud_owners(world, client, name, provider)[1])
+    if len(queues) != 1:
+        return
+    queue = next(iter(queues))
+    reachable = frozenset(n for kind in HTTP_KINDS for n, _ in world.parts_of_kind(kind))
+    tree = ast.parse(source)
+    for url, node in _gcp().task_urls(tree, _module_constants(tree)):
+        target = _gcp().url_target(url, reachable.__contains__)
+        if target is not None:
+            found.need(queue, target[0], path, node.lineno, f"a task for {url} from {queue}", node.col_offset)
 
 
 def _cloud_owners(world, client, name, provider):

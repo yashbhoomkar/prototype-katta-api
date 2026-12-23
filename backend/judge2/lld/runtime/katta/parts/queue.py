@@ -90,7 +90,11 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         defaults = {"visibility_s": lat["visibility_default_s"], "retention_max_s": lat["retention_max_s"],
                     "wait_max_s": self._wait_max_s}
         config, lines = spec.get("config"), spec.get("lines")
-        self.queues = {q: QueueState(s) for q, s in parse_queues(config, lines, name, defaults).items()}
+        # Why the drawn component: Cloud Tasks' settings belong to a queue drawn as Google Cloud (or not told)
+        component = str(spec.get("component") or "")
+        gcp = not component or component.startswith("gcp.")
+        self.arrows = spec.get("arrows")   # Why: a task may only be sent along an arrow of the canvas
+        self.queues = {q: QueueState(s) for q, s in parse_queues(config, lines, name, defaults, gcp).items()}
         # Why apart from the queues: a Service Bus topic holds nothing; a send copies into each subscription's queue
         self.bus_topics = {}
         if isinstance(config, dict) and config.get("topics") is not None:
@@ -106,8 +110,9 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                         self.add_dead_letter(self.queues[s.name], s.max_delivery or SERVICE_BUS_MAX_DELIVERY)
         for state in [st for st in self.queues.values() if st.s.max_delivery and st.dlq is None]:
             self.add_dead_letter(state, state.s.max_delivery)
-        # Why None until a cloud library calls: peek-lock, sessions and the rest live in queue_native.py
-        self._native = None
+        # Why None until a cloud library calls: peek-lock, sessions and the rest live in queue_native.py (Azure),
+        # tasks in queue_tasks.py (Google Cloud Tasks)
+        self._native = self._tasks = None
         # Why one named stream per part: ids and handles of this part never shift when another part draws numbers.
         self._rng = env.rand.stream(f"queue:{name}")
         # Why by MessageId: a copy, a redelivery and a dead-lettered message are all the work of the send's cause
@@ -140,6 +145,18 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             self._ops.update(self._native.table())
         return self._native
 
+    def tasks(self):
+        """Google Cloud Tasks' operations, loaded on the first use."""
+        if self._tasks is None:
+            from .queue_tasks import QueueTasks
+            self._tasks = QueueTasks(self)
+            self._ops.update(self._tasks.table())
+        return self._tasks
+
+    def tasks_due_ms(self):
+        """When this part's next task is to be sent; infinity for a part that holds none."""
+        return float("inf") if self._tasks is None else self._tasks.next_due_ms()
+
     # ---- linking --------------------------------------------------------------------------------------------------
     def link(self, links):
         """Resolve each dead-letter name to a queue of the same type in any queue part (24 8.2: same type)."""
@@ -168,6 +185,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         ctx.operation = op
         if op.startswith("az."):
             self.native().ensure_dead_letter(request.kwargs.get("QueueName"))
+        elif op.startswith("gcp."):
+            self.tasks()
         found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the queue part has no operation {op!r}")
@@ -494,8 +513,9 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         """Empty every queue; queues, settings and dead-letter links stay. For the `flush` fault and test setup."""
         for st in self.queues.values():
             st.clear()
-        if self._native is not None:
-            self._native.clear()
+        for extra in (self._native, self._tasks):
+            if extra is not None:
+                extra.clear()
 
     def snapshot(self):
         """Every stored copy of every queue in arrival order with its state and receive count, as plain JSON."""
