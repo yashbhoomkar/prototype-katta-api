@@ -12,6 +12,7 @@ does not end the transaction; mutations are applied at the commit, so the transa
 Not simulated, each with a message: queues (send, ack), arrays, NUMERIC, reads of old versions, the PostgreSQL dialect.
 """
 
+import itertools
 import json
 import re
 import types
@@ -238,6 +239,7 @@ def _param(name, value, kind, parse_time):
 
 def build(world, new_datetime, now_ms, sleep):
     """{name: module} of `spanner`, `spanner_v1` and `param_types` for one world."""
+    marks = itertools.count()  # which snapshot a read belongs to
 
     def databases(parts, name):
         return [(n, name) for n, _ in parts if name in (n, n.replace("_", "-"))]
@@ -555,12 +557,21 @@ def build(world, new_datetime, now_ms, sleep):
                 raise ValueError("Cannot call begin() on single-use snapshots")
             if self._used or self._begin is not None:
                 raise ValueError("Read-only transaction already begun")
+            self._database._outside("snapshot")
             self._start()
+            # Why a call now: the data is fixed at begin, so a write before the first read must not show
+            try:
+                self._database._call("BEGIN", None, self._moment())
+            except Exception:
+                self._begin = None
+                raise
             return b"katta-snapshot"
 
         # Why fixed at the first use: every read of the snapshot sees that moment
         def _start(self):
             self._begin = now_ms()
+            # Why a number beside the time: two snapshots begun in the same millisecond must not share one copy
+            self._mark = next(marks)
             if self._exact is not None:
                 self._time = self._begin - int(self._exact.total_seconds() * 1000)
             elif self._at is not None:
@@ -577,9 +588,13 @@ def build(world, new_datetime, now_ms, sleep):
             self._database._outside("snapshot")
             if self._begin is None:
                 self._start()
+            return self._moment()
+
+        # Why the age each time: the part compares it with its own clock, and fixes a snapshot's data only once
+        def _moment(self):
             options = {}
             if self._multi:
-                options["snapshot"] = self._begin
+                options["snapshot"] = self._mark
             if self._time is not None and self._time < now_ms():
                 options["stale"] = now_ms() - self._time
             return options or None
@@ -749,36 +764,46 @@ def build(world, new_datetime, now_ms, sleep):
         def __init__(self, database, read_timestamp=None, exact_staleness=None):
             self._snapshot = Snapshot(database, read_timestamp=read_timestamp, exact_staleness=exact_staleness,
                                       multi_use=True)
+            self._begun = False
+
+        # Why as the SDK's: the batch's transaction begins at its first use, also when that only cuts partitions
+        def _get_snapshot(self):
+            if not self._begun:
+                self._snapshot.begin()
+                self._begun = True
+            return self._snapshot
 
         def read(self, *args, **kw):
-            return self._snapshot.read(*args, **kw)
+            return self._get_snapshot().read(*args, **kw)
 
         def execute_sql(self, *args, **kw):
-            return self._snapshot.execute_sql(*args, **kw)
+            return self._get_snapshot().execute_sql(*args, **kw)
 
         def generate_read_batches(self, table, columns, keyset, index="", partition_size_bytes=None,
                                   max_partitions=None, data_boost_enabled=False, directed_read_options=None, **kw):
+            self._get_snapshot()
             yield {"partition": b"katta-partition",
                    "read": {"table": table, "columns": columns, "keyset": keyset, "index": index}}
 
         def process_read_batch(self, batch, **kw):
-            return self._snapshot.read(**batch["read"])
+            return self._get_snapshot().read(**batch["read"])
 
         def generate_query_batches(self, sql, params=None, param_types=None, partition_size_bytes=None,
                                    max_partitions=None, query_options=None, data_boost_enabled=False,
                                    directed_read_options=None, **kw):
+            self._get_snapshot()
             yield {"partition": b"katta-partition",
                    "query": {"sql": sql, "params": params, "param_types": param_types}}
 
         def process_query_batch(self, batch, **kw):
-            return self._snapshot.execute_sql(**batch["query"])
+            return self._get_snapshot().execute_sql(**batch["query"])
 
         def process(self, batch):
             return self.process_query_batch(batch) if "query" in batch else self.process_read_batch(batch)
 
         def run_partitioned_query(self, sql, params=None, param_types=None, partition_size_bytes=None,
                                   max_partitions=None, data_boost_enabled=False, **kw):
-            return self._snapshot.execute_sql(sql, params, param_types)
+            return self._get_snapshot().execute_sql(sql, params, param_types)
 
         def close(self):
             pass

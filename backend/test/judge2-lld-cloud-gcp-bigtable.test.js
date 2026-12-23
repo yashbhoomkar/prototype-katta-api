@@ -202,6 +202,41 @@ def check():
   assert.strictEqual(traces[traces.length - 1].response, true)
 })
 
+// Why: a batch sent with no causes is billed as background work, which would not grow with traffic
+test('a batch is billed to the request that queued its rows, whenever it is sent', async () => {
+  const code = `from katta import APIRouter
+from katta.gcp import bigtable
+from katta.gcp.data import BigtableDataClient, SetCell, RowMutationEntry
+router = APIRouter()
+
+@router.post("/x/{key}")
+def x(key: str):
+    table = bigtable.Client().instance("main").table("events")
+    def row(prefix):
+        made = table.direct_row(prefix + key)
+        made.set_cell("stats", "n", 1)
+        return made
+    with table.mutations_batcher() as closed:
+        closed.mutate(row("a"))
+    table.mutations_batcher().mutate(row("b"))
+    BigtableDataClient().get_table("main", "events").mutations_batcher().append(RowMutationEntry("c" + key, SetCell("stats", "n", 1)))
+    return {}
+`
+  const send = (key) => ({ send: { method: 'POST', path: `/x/${key}` } })
+  const out = runtime.runTest({
+    seed: 1, latency: K.loadLatencyTable(), meter: true, files: { 'app.py': code },
+    parts: [{ name: 'app', kind: 'server', file: 'app.py', copies: 1, arrows: ['events_db'] }, part()],
+    frontdoor: { endpoints: [{ title: 'X', method: 'POST', path: '/x/{key}', called_by: ['c'], response: { status: 200 } }], callers: { c: { enter: 'app' } }, caller_names: {} },
+    steps: [send('1'), send('2'), { advance_ms: 6000 }],
+  })
+  assert.ok(out.ok && !out.stopped, JSON.stringify(out.violations || out.stopped))
+  const [first, second, later] = out.steps
+  const hops = [first.trace, second.trace, ...later.deliveries].flatMap((t) => t.hops).filter((h) => h.part === 'events_db')
+  // three batches a request, each billed to one of the two and none to nobody
+  const bills = hops.map((h) => h.detail.meter.causes.join()).sort()
+  assert.deepStrictEqual(bills, ['r1', 'r1', 'r1', 'r2', 'r2', 'r2'])
+})
+
 // Why: one row's read-modify-write and check-and-mutate are atomic, which is what a design relies on
 test('two increments both count and only one check-and-mutate claims a row', () => {
   const code = `from katta.gcp.data import BigtableDataClient, SetCell, IncrementRule

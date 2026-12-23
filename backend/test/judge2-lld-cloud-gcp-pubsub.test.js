@@ -174,6 +174,62 @@ test('seek: a snapshot brings acknowledged messages back; a time acknowledges wh
 `)
 })
 
+// Why: a snapshot may be replayed on any subscription of its topic, each through its own filter
+test('seek to another subscription\'s snapshot brings what was published after it, through this one\'s filter', async () => {
+  const topics = `topics:
+  orders:
+    subscriptions:
+      - pull: billing
+      - pull: audit
+      - pull: paid
+        filter: {kind: paid}
+`
+  const code = `from katta import topic as plain_topic
+${PRELUDE}    def all_of(name):
+        path, got = take(subscriber, name)
+        if got:
+            subscriber.acknowledge(subscription=path, ack_ids=[m.ack_id for m in got])
+        return sorted(texts(got))
+    publisher.publish(topic, b"old", kind="paid").result()
+    publisher.publish(topic, b"other", kind="free").result()
+    snap = subscriber.snapshot_path(PROJECT, "s")
+    subscriber.create_snapshot(name=snap, subscription=subscriber.subscription_path(PROJECT, "billing"))
+    publisher.publish(topic, b"new", kind="paid").result()
+    publisher.publish(topic, b"later", kind="free").result()
+    plain_topic("orders").publish(Message="plain", MessageAttributes={"kind": {"DataType": "String", "StringValue": "paid"}})
+    found = []
+    for name in ("billing", "audit", "paid"):
+        all_of(name)
+        subscriber.seek(request={"subscription": subscriber.subscription_path(PROJECT, name), "snapshot": snap})
+        found.append(all_of(name))
+    return found
+`
+  const { trace } = await K.runWorld({ code, parts: [K.topicPart('events', topics)] })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  const all = ['later', 'new', 'old', 'other', 'plain']
+  assert.deepStrictEqual(trace.response, [all, all, ['new', 'old', 'plain']])
+})
+
+// Why: retention starts with the subscription, not with the first call this library makes
+test('a retaining subscription keeps what was published before this library was first used', async () => {
+  const topics = `topics:
+  orders:
+    subscriptions:
+      - pull: billing
+        retain_acked_messages: true
+`
+  const code = `from katta import topic as plain_topic
+${PRELUDE}    plain_topic("orders").publish(Message="early")
+    path, got = take(subscriber, "billing")
+    subscriber.acknowledge(subscription=path, ack_ids=[m.ack_id for m in got])
+    subscriber.seek(request={"subscription": path, "time": datetime(2000, 1, 1, tzinfo=timezone.utc)})
+    return texts(take(subscriber, "billing")[1])
+`
+  const { trace } = await K.runWorld({ code: `from datetime import datetime, timezone\n${code}`, parts: [K.topicPart('events', topics)] })
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  assert.deepStrictEqual(trace.response, ['early'])
+})
+
 // Why: the SDK nacks for the callback, and a generic reader behind the topic must see the same text
 test('a callback that raises nacks its message; the queue behind the topic gets the text', async () => {
   await respond(`${PRELUDE}    publisher.publish(topic, b"hi", who="x").result()

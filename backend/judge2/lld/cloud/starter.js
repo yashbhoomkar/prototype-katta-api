@@ -423,7 +423,9 @@ const GOOGLE = Object.freeze({
     // Why: every call of the note names the family cf, so a table without it is opened with katta's client instead
     declares: (text, name) => new RegExp(`CREATE\\s+TABLE\\s+(IF\\s+NOT\\s+EXISTS\\s+)?"?${name}"?\\s*\\(`, 'i').test(text.replace(/--.*$/gm, '')),
     needs: [['cf']],
-    // Why no `settings`: the page heads a settings file with a `#` comment, which a .cql file does not have (templates.js)
+    // Why a whole table: with only an example in a comment the family cf was missing, and the code fell back to katta's client
+    settings: (self) => settings('the tables: one key column is the row key, the other columns are column families.',
+      [`CREATE TABLE ${self.name} (row_key text PRIMARY KEY, cf text) WITH families = 'cf:maxversions=1';`]),
     file: (self) => ({
       does: 'the tables: one key column is the row key, the other columns are column families.',
       lines: [`CREATE TABLE ${self.name} (`, '    row_key text PRIMARY KEY,', '    cf text', `) WITH families = 'cf:maxversions=1';   -- or maxage=7d, joined by || or &&`],
