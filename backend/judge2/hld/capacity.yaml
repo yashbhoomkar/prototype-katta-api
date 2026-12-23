@@ -924,6 +924,18 @@ kinds:
         sources:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-limits", read_on: "2026-12-20", says: "D2ds_v5: 2 vCores, 8 GiB (the shape the derivation starts from)." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html", read_on: "2026-12-20", says: "Some DB instance classes have 8 GiB of memory, such as db.m7g.large (the shape the derivation starts from)." }
+      - name: search_queries_per_second
+        # Why: a problem's search may be answered by this store's own word index instead of a search engine, and such a query
+        # costs far more CPU than a read by key, so it is counted against its own figure and never against reads_per_second.
+        value: 100
+        unit: "word-search queries/s per node (primary or replica)"
+        scope: unit
+        # Why replicas: a query has to look in every shard, so only copies of the data add queries/s, as for the search engine.
+        scales_with: replicas
+        estimate: true
+        basis: "No cloud states a figure. The same derivation as the search engine's queries_per_second, so neither is favoured: 2 vCPU = 2,000 CPU-ms/s, divided by an assumed 20 ms CPU per word search with filters = 100 queries/s. PostgreSQL answers word searches from a GIN index over tsvector."
+        sources:
+          - { cloud: aws, url: "https://www.postgresql.org/docs/current/textsearch-indexes.html", read_on: "2026-12-23", says: "PostgreSQL (the engine of the managed database on every cloud): GIN indexes are the preferred text search index type." }
       - name: writes_per_second
         # Why: all writes go to the single primary and replicas add none, so this is a fixed ceiling per shard (scope shard, not unit: only more shards raise it);
         # write-heavy designs hit it first.
@@ -1072,6 +1084,18 @@ kinds:
         sources:
           - { cloud: aws, url: "https://docs.aws.amazon.com/documentdb/latest/developerguide/limits.html", read_on: "2026-12-20", says: "db.r6g.large: 16 GiB; the instance class (2 vCPU class) the derivation starts from." }
           - { cloud: gcp, url: "https://docs.cloud.google.com/firestore/quotas", read_on: "2026-12-20", says: "The page lists document, field, index and transaction limits but no per-database read or write rate." }
+      - name: search_queries_per_second
+        # Why: a problem's search may be answered by this store's own word index instead of a search engine, and such a query
+        # costs far more CPU than a read by key, so it is counted against its own figure and never against reads_per_second.
+        value: 100
+        unit: "word-search queries/s per node (primary or replica)"
+        scope: unit
+        # Why replicas: a query has to look in every shard, so only copies of the data add queries/s, as for the search engine.
+        scales_with: replicas
+        estimate: true
+        basis: "No cloud states a figure. The same derivation as the search engine's queries_per_second, so neither is favoured: 2 vCPU = 2,000 CPU-ms/s, divided by an assumed 20 ms CPU per word search with filters = 100 queries/s. Document databases offer a text index over chosen fields."
+        sources:
+          - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/cosmos-db/gen-ai/full-text-search", read_on: "2026-12-23", says: "Cosmos DB for NoSQL offers full-text search without an external search service for basic full-text search." }
       - name: writes_per_second
         # Why: all writes go to the one primary and replicas add none, so this is a fixed ceiling per shard (scope shard, not unit: only more shards raise it);
         # every index entry is updated with the document, so write-heavy designs with many indexes reach it first.
@@ -1595,11 +1619,10 @@ kinds:
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-quotas", read_on: "2026-12-20", says: "Number of consumer groups per event hub: Basic 1, Standard 20, Premium 100, Dedicated 1,000." }
           - { cloud: aws, url: "https://docs.aws.amazon.com/streams/latest/dev/service-sizes-and-limits.html", read_on: "2026-12-20", says: "A data stream supports up to 20 registered consumers on On-demand Standard and provisioned streams, and up to 50 on On-demand Advantage." }
   object_storage:
-    # Why: object storage holds files (images, videos, exports, backups) at any size and serves them by key over
-    # HTTP; its unit is one bucket (container) whose keys are not yet spread over many prefixes, because the clouds
-    # state request rates per key prefix or per bucket and a new bucket starts at its initial rate and then scales
-    # (S3 and Azure Blob scale per partitioned prefix, Cloud Storage per bucket), so the lowest initial rate is used.
-    unit: "one bucket (S3 bucket, Azure Blob container, Cloud Storage bucket) with keys on one prefix and no ramp-up yet"
+    # Why: object storage holds files (images, videos, exports, backups) at any size and serves them by key over HTTP.
+    # The clouds state request rates per key prefix (S3, Azure Blob) or for a new bucket (Cloud Storage), and all three add
+    # capacity as the load grows, so the two request limits below are one slice of a store that grows, not the whole store.
+    unit: "one slice of a bucket (container): a key prefix (S3, Azure Blob) or a new bucket's starting rate (Cloud Storage)"
     # Why: a bucket scales by itself and is not sized by the reader.
     canvas_kind: object-storage
     role: object_store
@@ -1611,11 +1634,13 @@ kinds:
       gcp:   { name: "Cloud Storage (standard storage class)", docs: "https://cloud.google.com/storage/docs/introduction" }
     limits:
       - name: writes_per_second
-        # Why: a burst of uploads (a photo contest, a nightly export) on one prefix or a fresh bucket meets this rate
-        # first and gets 503 or 429 slow-down errors, so the design should spread keys or ramp up.
+        # Why: the rate one slice takes. The store adds slices as load grows, so in total it is never full; one single file
+        # sits in one slice and cannot go past this.
         value: 1000
-        unit: "object writes (PUT, COPY, DELETE)/s per bucket, initial"
+        unit: "object writes (PUT, COPY, DELETE)/s per slice; the store adds slices as load grows"
         scope: unit
+        # Why: S3 and Azure Blob add partitioned prefixes and Cloud Storage adds capacity to a bucket by themselves
+        grows_with_load: true
         estimate: true
         basis: "Cloud Storage buckets initially support roughly 1,000 writes/s and then scale as needed. Amazon S3 supports at least 3,500 PUT, COPY, POST or DELETE requests/s per partitioned prefix and Azure Blob up to 3,500 writes/s per partitioned prefix, and both scale as traffic grows. The Google figure is the lowest, an initial rate that grows, hence an estimate."
         sources:
@@ -1623,11 +1648,12 @@ kinds:
           - { cloud: aws, url: "https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html", read_on: "2026-12-20", says: "S3 supports at least 3,500 PUT/COPY/POST/DELETE or 11,000 GET/HEAD requests per second per partitioned prefix and scales to higher request rates as traffic grows; scaling is gradual and may return 503 Slow Down." }
           - { cloud: azure, url: "https://learn.microsoft.com/en-us/azure/storage/blobs/scalability-targets", read_on: "2026-12-20", says: "Write: up to 3,500 requests per second per partitioned prefix (hot, cool and cold tiers)." }
       - name: reads_per_second
-        # Why: a popular object or prefix (a viral image, a shared report) meets this rate first, which is why public
-        # files are usually put behind a CDN instead of served from the bucket.
+        # Why: all files together are never too many (slices are added), but one popular file (a viral image, a shared
+        # report) meets this rate, which is why public files are usually put behind a CDN.
         value: 5000
-        unit: "object reads (GET, HEAD)/s per bucket, initial"
+        unit: "object reads (GET, HEAD)/s per slice; the store adds slices as load grows"
         scope: unit
+        grows_with_load: true
         estimate: true
         basis: "Cloud Storage buckets initially support roughly 5,000 object reads/s and then scale as needed. Amazon S3 supports at least 11,000 GET or HEAD requests/s per partitioned prefix and Azure Blob up to 5,500 reads/s per single blob. The Google figure is the lowest, an initial rate that grows, hence an estimate."
         sources:

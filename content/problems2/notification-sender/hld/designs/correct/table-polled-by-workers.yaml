@@ -1,0 +1,116 @@
+# Correct design: the sends wait in a table that workers look at.
+# Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
+# managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
+# a managed database).
+
+# Why: calibration drawings check the judge against itself; a correct drawing must pass every test.
+expect: correct
+# Why: says in words what this drawing shows, so a reviewer need not read the arrows.
+why: >-
+  No queue and no stream. Send servers save each accepted send in the table and answer; workers look in the table for
+  sends that are not done, push them and mark them. A send that a dead worker had taken is still in the table.
+# Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
+parts:
+  # The caller of both endpoints.
+  - id: sender
+    kind: client
+    name: "Match and offer systems"
+    caller: sender_app
+  # The one entry; 3 nodes (10,000 requests a second each), so losing one still carries the spike of about 12,000.
+  - id: lb
+    kind: load-balancer
+    name: "Load balancer"
+    zone: null
+    sizes: { nodes: 3 }
+  # 22 servers in zone a; 66 in all do 13,200 requests a second.
+  - id: send_a
+    kind: server
+    name: "Send servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 22 }
+    serves: ["POST /notifications"]
+  # 22 servers in zone b; 66 in all do 13,200 requests a second.
+  - id: send_b
+    kind: server
+    name: "Send servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 22 }
+    serves: ["POST /notifications"]
+  # 22 servers in zone c; 66 in all do 13,200 requests a second.
+  - id: send_c
+    kind: server
+    name: "Send servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 22 }
+    serves: ["POST /notifications"]
+  # 2 servers in zone a; 6 in all do 1,200 requests a second.
+  - id: stat_a
+    kind: server
+    name: "Status servers (zone a)"
+    zone: zone-a
+    sizes: { copies: 2 }
+    serves: ["GET /notifications/{notification_id}"]
+  # 2 servers in zone b; 6 in all do 1,200 requests a second.
+  - id: stat_b
+    kind: server
+    name: "Status servers (zone b)"
+    zone: zone-b
+    sizes: { copies: 2 }
+    serves: ["GET /notifications/{notification_id}"]
+  # 2 servers in zone c; 6 in all do 1,200 requests a second.
+  - id: stat_c
+    kind: server
+    name: "Status servers (zone c)"
+    zone: zone-c
+    sizes: { copies: 2 }
+    serves: ["GET /notifications/{notification_id}"]
+  # 17 workers in zone a; 51 in all take 5,100 notifications a second off the stream.
+  - id: w_a
+    kind: worker
+    name: "Delivery workers (zone a)"
+    zone: zone-a
+    sizes: { copies: 17 }
+  # 17 workers in zone b; 51 in all take 5,100 notifications a second off the stream.
+  - id: w_b
+    kind: worker
+    name: "Delivery workers (zone b)"
+    zone: zone-b
+    sizes: { copies: 17 }
+  # 17 workers in zone c; 51 in all take 5,100 notifications a second off the stream.
+  - id: w_c
+    kind: worker
+    name: "Delivery workers (zone c)"
+    zone: zone-c
+    sizes: { copies: 17 }
+  # Accepted sends and their results; 16 partitions take 16,000 writes a second: the spike, and the marks of the workers.
+  - id: store
+    kind: wide-column-database
+    name: "Notifications table"
+    zone: null
+    sizes: { shards: 16 }
+  # The outside service that shows the push on the phone; the workers call it, never the servers.
+  - id: push
+    kind: external-service
+    name: "Push service"
+    zone: null
+# Both fleets use the table; the workers look in it and call the push service.
+arrows:
+  - { from: sender, to: lb }
+  - { from: lb, to: send_a }
+  - { from: lb, to: send_b }
+  - { from: lb, to: send_c }
+  - { from: lb, to: stat_a }
+  - { from: lb, to: stat_b }
+  - { from: lb, to: stat_c }
+  - { from: send_a, to: store }
+  - { from: send_b, to: store }
+  - { from: send_c, to: store }
+  - { from: stat_a, to: store }
+  - { from: stat_b, to: store }
+  - { from: stat_c, to: store }
+  - { from: w_a, to: store }
+  - { from: w_b, to: store }
+  - { from: w_c, to: store }
+  - { from: w_a, to: push }
+  - { from: w_b, to: push }
+  - { from: w_c, to: push }

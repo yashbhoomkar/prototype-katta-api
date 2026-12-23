@@ -11,7 +11,7 @@ const { deepFreeze } = require('../load/freeze')
 const { capacityOf, shardsOf } = require('../load/capacity')
 const { HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
 const { computeCosts, cacheShortfall, withoutLostMemory } = require('../costs')
-const { opFor, isKeyed } = require('./ops')
+const { opFor, isKeyed, EXTERNAL_MS } = require('./ops')
 const { TAIL, p99WaitMs } = require('./queueing')
 const { aliveByShard, shardCapacity } = require('./shards')
 
@@ -157,7 +157,7 @@ function analyseLoad(input, scenario) {
         } else total = cap.total
         g = {
           limit: entry.limit, unit: cap.unit, scope: cap.scope, estimate: cap.estimate, perUnit: cap.perUnit, units, total,
-          shareKey: cap.shareKey, ops: [], demand: 0, calls: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
+          shareKey: cap.shareKey, grows: cap.grows === true, ops: [], demand: 0, calls: 0, byEp: new Map(), hotCold: 0, hotRate: 0,
         }
         groups.set(entry.limit, g)
       }
@@ -186,8 +186,9 @@ function analyseLoad(input, scenario) {
     for (const g of groups.values()) {
       const pool = g.shareKey === null ? null : pools.get(g.shareKey)
       const demand = pool && !down ? pool.demand : g.demand
-      // a part with no units left can carry nothing, whatever its shared budget holds
-      const total = down ? 0 : pool ? pool.total : g.total
+      // a part with no units left can carry nothing, whatever its shared budget holds. A store that grows with load has as many
+      // slices as the demand needs, so it is never over its limit in total
+      const total = down ? 0 : g.grows ? slicesFor(g.demand, g.perUnit) * g.perUnit : pool ? pool.total : g.total
       g.pooledDemand = pool && !down ? pool.demand : null
       g.shown = total
       g.aggBusy = total > 0 ? demand / total : demand > 0 ? BUSY_CAP : 0
@@ -202,6 +203,8 @@ function analyseLoad(input, scenario) {
       else if (isKeyed(part.capKind) && g.scope === 'unit' && g.units > 0) owner = { capacity: g.perUnit, servers: 1, split: g.units }
       // the rest of the traffic spreads evenly, the hot key lands on its owner on top of that share, and what the owner cannot
       // carry is dropped
+      // one file of a store that grows: the other files move to other slices, so only its own requests count against one
+      if (g.grows && !down) owner = { capacity: g.perUnit, servers: 1, split: Infinity }
       if (hotEp !== null && g.hotRate > 0 && owner !== null) {
         const unitDemand = Math.max(0, g.demand - g.hotCold) / owner.split + g.hotRate
         const excess = Math.max(0, unitDemand - owner.capacity)
@@ -218,6 +221,10 @@ function analyseLoad(input, scenario) {
   // Why costs and cacheDesign go back: the endpoint figures and the shortfall note must use the same memory as the demand did
   return { scenario: sc, rateOf, parts: partsOut, groupOf, unmodelled, costs, cacheDesign: shrunk ?? design }
 }
+
+// Why one rule, shared with the timeline engine: a store that grows by itself has the fewest whole slices that carry the demand
+// (at least one). A reader can check it: 2,400 writes a second on slices of 1,000 is 3 slices, 80 % busy.
+const slicesFor = (demand, perSlice) => Math.max(1, Math.ceil(demand / perSlice - 1e-9))
 
 // Why its own function: a part split into shards is judged shard by shard. Each takes an equal share of the demand (rows are
 // split by key) and can only be served by its own nodes, so the busiest shard sets `busy` and every shard's excess is dropped.
@@ -264,7 +271,8 @@ function waitMs(group, endpoint, sc) {
     // Why times the units a call spends: `mu` is in request units, but it is calls that queue, and one that spends 10 units keeps the
     // copy busy 10 times as long. The wait grows in step with that service time (queueing.js), so the average is a plain factor.
     const unitsPerCall = group.calls > 0 ? group.demand / group.calls : 1
-    group.waitMs = p99WaitMs(c, mu, rho) * unitsPerCall
+    // Why no queue for a store that grows: it adds slices before requests pile up on the ones it has
+    group.waitMs = group.grows ? 0 : p99WaitMs(c, mu, rho) * unitsPerCall
     group.hotWaitMs = group.hotUnit ? p99WaitMs(group.hotUnit.servers, group.perUnit, group.hotUnit.busy) * unitsPerCall : 0
   }
   // the hot key's requests only set the endpoint's p99 when they are at least 1 % of its requests
@@ -321,7 +329,12 @@ function runSteady(input, scenario) {
     for (const row of costsByEp.get(ep.key)?.rows ?? []) {
       const hit = load.groupOf.get(row.part + SEP + row.op)
       // Why `later` rows are left out: the answer has gone by then, so they add no time and no errors (they still load the part)
-      if (!hit || row.later) continue
+      if (row.later) continue
+      // Why still timed: an outside service has no limit to fill, but a request that waits for it takes its time
+      if (!hit) {
+        if (row.role === 'external' && row.count >= TAIL) own.set(row.part, (own.get(row.part) ?? 0) + (HOP_MS + EXTERNAL_MS) * Math.max(1, Math.ceil(row.count - 1e-9)))
+        continue
+      }
       // errors: with count below 1 only that share of the requests visits the part, and a visit is lost with the part's drop
       // share; a request that visits it `count` times above 1 must survive every visit
       const f = dropFor(hit.group, ep.key, hotEp)
@@ -402,4 +415,4 @@ function runSteady(input, scenario) {
   return deepFreeze({ scenario: sc, endpoints, parts, busiest, unmodelled: load.unmodelled, ...(cacheShort && { cacheShort }) })
 }
 
-module.exports = { analyseLoad, runSteady, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }
+module.exports = { analyseLoad, runSteady, slicesFor, slowestRouteMs, normalizeScenario, HOP_MS, BUSY_CAP, DOWN_WAIT_MS }

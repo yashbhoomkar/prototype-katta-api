@@ -22,8 +22,11 @@ function breakingPoint(input, scenario) {
   let worst = null
   for (const { part, groups } of load.parts) {
     for (const g of groups.values()) {
+      // Why only the hot key for a store that grows: more load just adds slices; one file's requests are what cannot move
+      const busy = g.grows && !g.down ? (g.hotUnit?.busy ?? 0) : g.busy
+      const hotUnit = (g.hotUnit?.busy ?? 0) > (g.grows ? 0 : g.aggBusy)
       // a shared pool, a function cap and a down part all show up as the group's busy share, so one comparison covers them
-      if (worst === null || g.busy > worst.busy) worst = { busy: g.busy, part: part.id, limit: g.limit, hotUnit: (g.hotUnit?.busy ?? 0) > g.aggBusy, down: (g.down || g.lost === true) && g.demand > 0 }
+      if (worst === null || busy > worst.busy) worst = { busy, part: part.id, limit: g.limit, hotUnit, down: (g.down || g.lost === true) && g.demand > 0 }
     }
   }
   if (worst === null || worst.busy <= 0) return { multiplier: null, part: null, limit: null, hotUnit: false }

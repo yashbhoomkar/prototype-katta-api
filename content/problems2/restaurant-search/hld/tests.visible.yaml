@@ -10,15 +10,16 @@
   on_fail: not_fault_tolerant
   catches: [wrong/one-zone-database]
 
-# Why a rule: a change must reach the search within a minute, so it must wait where a dead worker cannot lose it.
+# Why a rule: a change must reach the search within a minute, so accepted work must not vanish when something dies. Doing it
+# before the answer meets that as well as keeping it somewhere until it is done.
 - id: H-S-rs-02
   title: A menu change reaches the search
-  why: The rules say a change is searchable within a minute; it must wait in a queue or stream that hands it out again.
+  why: The rules say a change is searchable within a minute, so it is done before the answer or kept in two zones until it is done.
   kind: durable_async
   rule: { name: durable_async, endpoint: "PUT /restaurants/{restaurant_id}" }
   expect: { rule_holds: true }
   on_fail: not_fault_tolerant
-  catches: [wrong/index-in-request, wrong/topic-no-redelivery]
+  catches: [wrong/topic-no-redelivery]
 
 - id: H-S-rs-03
   title: An opening or closing reaches the search
@@ -27,4 +28,4 @@
   rule: { name: durable_async, endpoint: "PUT /restaurants/{restaurant_id}/open" }
   expect: { rule_holds: true }
   on_fail: not_fault_tolerant
-  catches: [wrong/index-in-request, wrong/topic-no-redelivery]
+  catches: [wrong/topic-no-redelivery]
