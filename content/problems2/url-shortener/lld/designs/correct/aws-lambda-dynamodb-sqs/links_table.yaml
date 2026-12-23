@@ -1,0 +1,5 @@
+# links_table.yaml -- the DynamoDB table of the links. Partitions are set on the canvas.
+# Why the code as the partition key: every read and write names one code, and the codes spread the load.
+tables:
+  links:
+    partition_key: {name: code, type: S}

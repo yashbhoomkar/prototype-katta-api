@@ -26,6 +26,34 @@ def validation(message, op):
                         "ResponseMetadata": {"HTTPStatusCode": 400}}, op)
 
 
+class Binary:
+    """boto3.dynamodb.types.Binary: how the resource hands out and takes bytes.
+
+    Why here and not with katta.aws's types: serialize() must take one, and it must not load a cloud library.
+    """
+
+    # Why the same refusal as boto3: text is not binary
+    def __init__(self, value):
+        if not isinstance(value, (bytes, bytearray)):
+            raise TypeError("Value must be of the following types: <class 'bytearray'>, <class 'bytes'>")
+        self.value = value
+
+    # Why equal to bytes too: boto3 code compares an attribute with a b"..." literal
+    def __eq__(self, other):
+        return self.value == (other.value if isinstance(other, Binary) else other)
+
+    # Why the bytes' hash: a BS set must answer `b"x" in item["tags"]`
+    def __hash__(self):
+        return hash(bytes(self.value))
+
+    # Why: bytes(attribute) is how boto3 code unwraps it
+    def __bytes__(self):
+        return bytes(self.value)
+
+    def __repr__(self):
+        return f"Binary({self.value!r})"
+
+
 # ---- values: boto3's TypeSerializer rules ------------------------------------------------------------------------
 
 def _number(value):
@@ -54,6 +82,8 @@ def serialize(value):
         raise TypeError("Float types are not supported. Use Decimal types instead.")
     if t is bytes or t is bytearray:
         return bytes(value)
+    if t is Binary:
+        return bytes(value.value)
     if t is set or t is frozenset:
         items = [serialize(v) for v in value]
         kinds = {dtype(v) for v in items}

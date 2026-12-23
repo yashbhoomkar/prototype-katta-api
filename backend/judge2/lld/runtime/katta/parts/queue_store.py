@@ -38,7 +38,7 @@ class Msg:
     received and deleted on its own, which is how a duplicate shows up from SQS."""
 
     __slots__ = ("iid", "message_id", "body", "md5", "sent_ms", "state", "receive_count", "handle", "gen", "group",
-                 "seq", "received_ms", "extra")
+                 "seq", "received_ms", "extra", "first_ms")
 
     # Why everything a reply needs is fixed at send: a receive builds its reply from fields, never re-hashes the body.
     def __init__(self, iid, message_id, body, md5, sent_ms, group, seq):
@@ -55,6 +55,7 @@ class Msg:
         self.seq = seq                  # FIFO sequence number (int), None on a standard queue
         self.received_ms = None         # time of the latest receive, for the 12-hour visibility cap
         self.extra = None               # Extra, only for a message of a cloud library
+        self.first_ms = None            # time of the first receive (boto3's ApproximateFirstReceiveTimestamp)
 
 
 class StandardOrder:

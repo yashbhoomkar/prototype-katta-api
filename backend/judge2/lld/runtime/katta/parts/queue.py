@@ -112,7 +112,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             self.add_dead_letter(state, state.s.max_delivery)
         # Why None until a cloud library calls: peek-lock, sessions and the rest live in queue_native.py (Azure),
         # tasks in queue_tasks.py (Google Cloud Tasks)
-        self._native = self._tasks = None
+        self._native = self._tasks = self._sqs = None
         # Why one named stream per part: ids and handles of this part never shift when another part draws numbers.
         self._rng = env.rand.stream(f"queue:{name}")
         # Why by MessageId: a copy, a redelivery and a dead-lettered message are all the work of the send's cause
@@ -153,6 +153,14 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             self._ops.update(self._tasks.table())
         return self._tasks
 
+    def sqs(self):
+        """boto3's batches, attributes and redrive (katta.aws), loaded on the first use."""
+        if self._sqs is None:
+            from .queue_sqs import QueueSqs
+            self._sqs = QueueSqs(self)
+            self._ops.update(self._sqs.table())
+        return self._sqs
+
     def tasks_due_ms(self):
         """When this part's next task is to be sent; infinity for a part that holds none."""
         return float("inf") if self._tasks is None else self._tasks.next_due_ms()
@@ -187,6 +195,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             self.native().ensure_dead_letter(request.kwargs.get("QueueName"))
         elif op.startswith("gcp."):
             self.tasks()
+        elif op.startswith("sqs."):
+            self.sqs()
         found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the queue part has no operation {op!r}")
@@ -340,7 +350,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             raise _error("InvalidMessageContents", f"Invalid binary character '#x{ord(bad.group()):X}' was found in the "
                          "message body, the set of allowed characters is #x9 | #xA | #xD | #x20 to #xD7FF | "
                          "#xE000 to #xFFFD | #x10000 to #x10FFFF", op, cls=InvalidMessageContents)
-        size = len(body.encode("utf-8"))
+        # Why added: message attributes count toward the size (only boto3's client has them)
+        size = len(body.encode("utf-8")) + params.get("AttributeBytes", 0)
         if size > self._max_bytes:
             # Why the judge's limit, not SQS's 1 MiB: 24 Decision 3 keeps one limit every main cloud passes (256 KiB).
             raise _error("InvalidParameterValue", "One or more parameters are invalid. Reason: Message must be shorter "
@@ -373,7 +384,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         delay_ms = s.delay_ms if delay is None else delay * 1000
         md5 = hashlib.md5(body.encode("utf-8")).hexdigest()
         message_id, seq = self.store_message(state, body, now, delay_ms, group if s.fifo or s.sessions else None,
-                                             dedup_id, md5)
+                                             dedup_id, md5, params.get("Props"))
         self._stats["sends"] += 1
         ctx.detail = {"queue": s.name, "message_id": message_id, "bytes": size, "delay_ms": delay_ms,
                       "group": group if s.fifo else None}
@@ -438,6 +449,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                 item = {"MessageId": m.message_id, "ReceiptHandle": m.handle, "MD5OfBody": m.md5, "Body": m.body}
                 if want_count:
                     item["Attributes"] = {"ApproximateReceiveCount": str(m.receive_count)}
+                if "Full" in params:
+                    item["Full"] = self.sqs().full(state, m, at)
                 out["Messages"].append(item)
         return _ok(out)
 
@@ -450,6 +463,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             self._redrive(state, msg, at)
             return False
         msg.receive_count += 1
+        if msg.receive_count == 1:
+            msg.first_ms = at
         state.set_state(msg, IN_FLIGHT)
         msg.received_ms = at
         msg.handle = self._handle_for(state, msg)
@@ -515,7 +530,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         """Empty every queue; queues, settings and dead-letter links stay. For the `flush` fault and test setup."""
         for st in self.queues.values():
             st.clear()
-        for extra in (self._native, self._tasks):
+        for extra in (self._native, self._tasks, self._sqs):
             if extra is not None:
                 extra.clear()
 

@@ -159,7 +159,8 @@ class _Parser:
                 self.take()
                 args.append(self.operand())
             self.take(")")
-            arity = {"attribute_exists": 1, "attribute_not_exists": 1, "begins_with": 2, "contains": 2}
+            arity = {"attribute_exists": 1, "attribute_not_exists": 1, "begins_with": 2, "contains": 2,
+                     "attribute_type": 2}
             if arity.get(word) != len(args):
                 raise validation(f"Invalid {self.what}: Invalid function name or wrong arguments; function: {word}", self.op)
             if args[0][0] != "path":
@@ -391,6 +392,8 @@ def operand(node, item, b):
 
 # Why: the only types DynamoDB orders (numbers, strings, binary)
 _ORDERED = frozenset({"N", "S", "B"})
+# Why: the type names attribute_type() may ask for
+_TYPES = ("S", "SS", "N", "NS", "B", "BS", "BOOL", "NULL", "L", "M")
 
 
 # Why: DynamoDB's comparison rules: ordering only within N, S or B; equality is type-strict
@@ -436,6 +439,10 @@ def evaluate(node, item, b):
     if v is MISSING or w is MISSING:
         return False
     tv = dtype(v)
+    if name == "attribute_type":
+        if w not in _TYPES:
+            raise validation(f"Invalid {b.op} request: Invalid attribute type name found; type: {w}", b.op)
+        return tv == w
     if name == "begins_with":
         return tv in ("S", "B") and dtype(w) == tv and v.startswith(w)
     # contains: a substring, a set member or a list element
