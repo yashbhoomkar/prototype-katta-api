@@ -12,6 +12,7 @@ import pathlib
 
 import botocore.session
 from botocore import xform_name
+from botocore.exceptions import DataNotFoundError
 
 from sources import version
 
@@ -51,6 +52,11 @@ def compact(service_model, roots):
             return index[shape.name]
         at = index[shape.name] = len(table)
         table.append(None)
+        # WHY its own letter: DynamoDB's resource takes plain Python values where the client takes {"S": "x"}, so
+        # the check converts this one shape instead of walking it
+        if shape.name == 'AttributeValue':
+            table[at] = ['A']
+            return at
         kind, low = shape.type_name, shape.metadata.get('min')
         if kind == 'structure':
             entry = ['{', list(shape.metadata.get('required', [])), {n: ref(m) for n, m in shape.members.items()}]
@@ -64,6 +70,14 @@ def compact(service_model, roots):
         return at
 
     return {name: ref(shape) for name, shape in roots}, table
+
+
+def load(loader, api, kind):
+    """One of the service's side models. WHY empty when absent: not every service paginates or has waiters."""
+    try:
+        return loader.load_service_model(api, kind)
+    except DataNotFoundError:
+        return {}
 
 
 def build(session, api, extra, listed):
@@ -80,14 +94,11 @@ def build(session, api, extra, listed):
            'mgmt': {xform_name(op): op for op in model.operation_names if op not in run},
            'errors': codes, 'shapes': table}
     loader = session.get_component('data_loader')
-    if 'paginators-1' in ' '.join(loader.list_api_versions(api, 'paginators-1') and ['paginators-1']):
-        pages = loader.load_service_model(api, 'paginators-1')['pagination']
-        out['pages'] = {xform_name(op): [c['input_token'], c['output_token'], c.get('limit_key'), c['result_key']]
-                        for op, c in pages.items() if op in run}
-    try:
-        waiters = loader.load_service_model(api, 'waiters-2')['waiters']
-    except Exception:
-        waiters = {}
+    pages = load(loader, api, 'paginators-1').get('pagination', {})
+    # WHY more_results too: ListObjects' next token is the last key, which is there on the final page as well
+    out['pages'] = {xform_name(op): [c['input_token'], c['output_token'], c.get('limit_key'), c['result_key'],
+                                     c.get('more_results')] for op, c in pages.items() if op in run}
+    waiters = load(loader, api, 'waiters-2').get('waiters', {})
     out['waiters'] = {xform_name(n): [c['delay'], c['maxAttempts']] for n, c in waiters.items()}
     return json.dumps(out, separators=(',', ':'))
 
