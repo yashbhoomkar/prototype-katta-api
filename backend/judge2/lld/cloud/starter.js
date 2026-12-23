@@ -19,6 +19,29 @@ const tableName = (stem) => {
 // What a part's starting file says before the note, when the row writes one of its own
 const settings = (about, lines) => ({ about, lines })
 
+// ---- AWS -------------------------------------------------------------------------------------------------------------
+
+// Why the client and not the generic one: a reader coming from boto3's docs writes `boto3.client("s3")` and names the bucket on each call; the generic
+// `blob("name")` of the same part stays in the note's "Also works" line
+const AWS = 'katta.aws'
+const aws = (row) => Object.freeze({ module: AWS, ...row })
+
+const AWS_ROWS = Object.freeze({
+  'aws.s3': aws({
+    kind: 'S3 bucket',
+    name: hyphen(3, 'files'),
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("s3")`,
+    rows: (v, name) => [
+      [`${v}.put_object(Bucket="${name}", Key="a1.txt", Body=b"hello")`, 'writes it, over an older one'],
+      [`data = ${v}.get_object(Bucket="${name}", Key="a1.txt")["Body"].read()`, 'bytes; a missing key raises ClientError (NoSuchKey)'],
+      [`names = [o["Key"] for o in ${v}.list_objects_v2(Bucket="${name}", Prefix="a").get("Contents", [])]`, 'a list of str'],
+      [`${v}.delete_object(Bucket="${name}", Key="a1.txt")`, 'a missing key is not an error'],
+    ],
+    down: ['ClientError'], slow: ['ReadTimeoutError'],
+  }),
+})
+
 // ---- Azure -----------------------------------------------------------------------------------------------------------
 
 const AZURE = 'katta.azure'
@@ -453,7 +476,7 @@ const GOOGLE = Object.freeze({
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
-const CLOUDS = Object.freeze({ ...AZURE_ROWS, ...GOOGLE })
+const CLOUDS = Object.freeze({ ...AWS_ROWS, ...AZURE_ROWS, ...GOOGLE })
 
 // Which module of `katta.gcp` holds the classes of each service's operation list, and the classes that live elsewhere.
 // Why: Google's libraries are modules (`storage.Client`), so the page knows a class as module.Class
@@ -484,6 +507,6 @@ const MAKES = Object.freeze({
   }),
 })
 // Which provider's operation list (cloud/ops/<name>.json) holds the classes of each module
-const OPS = Object.freeze({ [AZURE]: 'azure', [GCP]: 'gcp' })
+const OPS = Object.freeze({ [AWS]: 'aws', [AZURE]: 'azure', [GCP]: 'gcp' })
 
 module.exports = { CLOUDS, MAKES, OPS, MODULES }

@@ -299,7 +299,9 @@ def service(world):
         most, start = params.get("MaxBuckets", 10000), params.get("ContinuationToken", "")
         # Why one call though several parts may hold buckets: S3 answers this for the account in one request
         reply = call(parts()[0], "s3.ListBuckets", (), {})
-        found = [n for n in names if n.startswith(params.get("Prefix", "")) and n > start]
+        # Why: every bucket is in the region of the client that asks, so another region holds none
+        here = params.get("BucketRegion", client.meta.region_name) == client.meta.region_name
+        found = [n for n in names if here and n.startswith(params.get("Prefix", "")) and n > start]
         out = {"Buckets": [{"Name": n, "CreationDate": created} for n in found[:most]],
                "Owner": {"DisplayName": "katta", "ID": hashlib.sha256(b"katta-owner").hexdigest()},
                "ResponseMetadata": reply["ResponseMetadata"]}
