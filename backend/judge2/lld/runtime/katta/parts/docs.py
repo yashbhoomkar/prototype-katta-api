@@ -17,6 +17,7 @@ The file is `<name>.yaml` (24 section 4.5):
 
 import datetime as _dt
 
+from ..cloud import part_provider
 from ..errors import AutoReconnect, BulkWriteError, DocumentTooLarge, DuplicateKeyError, ExecutionTimeout, NetworkTimeout, \
     OperationFailure, ServerSelectionTimeoutError, WriteError
 from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
@@ -29,6 +30,8 @@ from .registry import register
 
 # Why 1 MiB: 24 section 4.2 picks the lowest limit of the three clouds (Firestore's), so a test is safe everywhere.
 MAX_DOCUMENT_BYTES = 1024 * 1024
+# Why 2 MB for a Cosmos DB container: the item size Azure allows (learn.microsoft.com/azure/cosmos-db/concepts-limits)
+MAX_ITEM_BYTES = 2 * 1024 * 1024
 
 
 def _json(v):
@@ -84,7 +87,8 @@ class DocsPart(Part, Failable, Stateful):
         self._timeout_ms = lat["timeout_ms"]
         self._selection_us = ms_to_us(lat["server_selection_ms"], "server_selection_ms")
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
-        self.collections = parse_collections(spec.get("config"), spec.get("lines"))
+        self.collections = parse_collections(spec.get("config"), spec.get("lines"),
+                                             part_provider(spec) in (None, "azure"))
         self._expiry = LazyHeap()   # (collection, doc key) -> epoch ms at which the document is gone
         self._stats = {"operations": 0, "reads": 0, "writes": 0, "docs_examined": 0, "docs_returned": 0,
                        "index_lookups": 0, "collection_scans": 0, "duplicate_key_errors": 0, "expired_docs": 0,
@@ -96,12 +100,20 @@ class DocsPart(Part, Failable, Stateful):
                      "find_one_and_update": (self._find_one_and_update, True),
                      "delete_one": (self._delete, True), "delete_many": (self._delete, True),
                      "create_index": (self._create_index, True)}
+        # Why None until a cloud library calls: what only Cosmos DB does lives in parts/docs_native.py
+        self._native = None
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
         found = self._ops.get(op)
+        if found is None and op.startswith("az."):
+            # Why here and once: a design without a cloud library never loads it
+            from .docs_native import DocsNative
+            self._native = DocsNative(self)
+            self._ops.update(self._native.table())
+            found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the document part has no operation {op!r}")
         # Why taken out of the arguments: it is the client's setting, not part of the operation
@@ -143,7 +155,8 @@ class DocsPart(Part, Failable, Stateful):
         if col is None:
             # Why created on demand: MongoDB creates a collection on its first write; a read of an unknown one is empty.
             col = Collection(kw["collection"])
-            if is_write:
+            # Why not for the cloud library: a Cosmos DB container is made by management, never by a write
+            if is_write and not op.startswith("az."):
                 self.collections[col.name] = col
         try:
             return handler(col, kw, ctx, op)
@@ -164,8 +177,7 @@ class DocsPart(Part, Failable, Stateful):
             col = self.collections[cname]
             doc = col.docs.get(key)
             if doc is not None:
-                self._unindex(col, key, doc)
-                del col.docs[key]
+                self._drop(col, key, doc)
                 self._stats["expired_docs"] += 1
 
     def _track_ttl(self, col, key, doc):
@@ -177,6 +189,15 @@ class DocsPart(Part, Failable, Stateful):
             dates = [v for v in values_at(doc, ix.fields[0][0]) if isinstance(v, _dt.datetime)]
             if dates:
                 at = epoch_ms(min(dates)) + ix.ttl_seconds * 1000
+                best = at if best is None else min(best, at)
+        box = col.container
+        if box is not None and box.default_ttl is not None:
+            # Why from the write time in whole seconds: Cosmos expires `ttl` seconds after the item's _ts; the item's
+            #   own `ttl` wins over the container's, and -1 means never
+            own = doc.get("ttl")
+            seconds = own if type(own) is int else box.default_ttl
+            if seconds > 0:
+                at = (box.meta[key][1] // 1000 + seconds) * 1000
                 best = at if best is None else min(best, at)
         if best is None:
             self._expiry.remove((col.name, key))
@@ -191,6 +212,8 @@ class DocsPart(Part, Failable, Stateful):
             if ix.unique:
                 for k, _ in ix.unique_keys(doc):
                     ix.by_key[k] = key
+        if col.container is not None:
+            col.container.add(key, doc, self._clock.epoch_ms)
 
     # Why: the mirror of _index: an emptied bucket is dropped so a lookup never sees stale keys
     def _unindex(self, col, key, doc):
@@ -206,6 +229,16 @@ class DocsPart(Part, Failable, Stateful):
                 for k, _ in ix.unique_keys(doc):
                     if ix.by_key.get(k) == key:
                         del ix.by_key[k]
+        if col.container is not None:
+            col.container.drop(key, doc)
+
+    def _drop(self, col, key, doc):
+        """Remove a stored document from everything that holds it (delete and expiry)."""
+        self._unindex(col, key, doc)
+        del col.docs[key]
+        self._expiry.remove((col.name, key))
+        if col.container is not None:
+            col.container.forget(key)
 
     def _duplicate(self, col, key, doc, op):
         """Raise DuplicateKeyError when `doc` would break `_id` or a unique index (other than its own entry)."""
@@ -226,6 +259,12 @@ class DocsPart(Part, Failable, Stateful):
                     holder = ix.by_key.get(k)
                     if holder is not None and holder != key:
                         self._raise_duplicate(col, ix.name, {f: v for (f, _), v in zip(ix.fields, vals)})
+        box = col.container
+        if box is not None and box.unique:
+            number = box.clash(key, doc)
+            if number is not None:
+                paths = ["/".join(p) for p in box.unique[number]]
+                self._raise_duplicate(col, "unique_key_" + "_".join(paths), {p: doc.get(p) for p in paths})
 
     # Why: MongoDB's E11000 message and details, so a reader can log or parse it as at work
     def _raise_duplicate(self, col, index, key_values):
@@ -239,7 +278,9 @@ class DocsPart(Part, Failable, Stateful):
         """(documents to examine, plan) using `_id` or an index when the filter pins or bounds its first field, else
         a scan."""
         ids = equality_values(filt, "_id")
-        if ids is not None and not any(type(v) is list for v in ids):
+        # Why not in a partitioned Cosmos DB container: its store key is not the id; the `_id_` index below finds it
+        if ids is not None and not any(type(v) is list for v in ids) \
+                and (col.container is None or col.container.partition == [["id"]]):
             keys = dict.fromkeys(hkey(v) for v in ids)
             self._stats["index_lookups"] += 1
             return [(k, col.docs[k]) for k in keys if k in col.docs], "IDHACK"
@@ -297,25 +338,43 @@ class DocsPart(Part, Failable, Stateful):
         return hits
 
     # ---- writes -----------------------------------------------------------------------------------------------
-    def _check_size(self, doc):
+    def _check_size(self, col, doc):
         size = bson_size(doc)
-        if size > MAX_DOCUMENT_BYTES:
+        limit = MAX_DOCUMENT_BYTES if col.container is None else MAX_ITEM_BYTES
+        if size > limit:
             raise DocumentTooLarge(f"BSON document too large ({size} bytes) - the connected server supports BSON "
-                                   f"document sizes up to {MAX_DOCUMENT_BYTES} bytes.")
+                                   f"document sizes up to {limit} bytes.")
 
-    def _put_new(self, col, doc):
-        """Insert one encoded document (it has its `_id`), after the size and uniqueness checks."""
-        self._check_size(doc)
-        key = hkey(doc["_id"])
+    def _key_of(self, col, doc):
+        """The store key of a document: its `_id`, or in a Cosmos DB container its partition key and `_id`."""
+        if col.container is None:
+            return hkey(doc["_id"])
+        # Why: a Cosmos DB id is text; an ObjectId is read as its hex text, anything else has no `id` spelling
+        if type(doc["_id"]) is not str and not isinstance(doc["_id"], ObjectIdBase):
+            raise WriteError("_id must be text or an ObjectId in a Cosmos DB container", code=2,
+                             details={"index": 0, "code": 2, "errmsg": "_id must be text or an ObjectId"})
+        return col.container.key_of(doc)
+
+    def _put_new(self, col, doc, checked=False):
+        """Insert one encoded document (it has its `_id`), after the size and uniqueness checks. Why `checked`: the
+        Cosmos DB client's size limit is on the item's JSON, which it has measured already."""
+        if not checked:
+            self._check_size(col, doc)
+        key = self._key_of(col, doc)
         self._duplicate(col, key, doc, "insert")
         col.docs[key] = doc
         self._index(col, key, doc)
         self._track_ttl(col, key, doc)
         return doc["_id"]
 
-    def _replace(self, col, key, old, new):
+    def _replace(self, col, key, old, new, checked=False):
         """Swap a document for its updated copy: checks first, so a failure leaves the old one in place."""
-        self._check_size(new)
+        if not checked:
+            self._check_size(col, new)
+        # Why MongoDB's immutable-field error: an item cannot move to another partition by an update
+        if col.container is not None and self._key_of(col, new) != key:
+            msg = "Performing an update on the partition key would modify an immutable field"
+            raise WriteError(msg, code=66, details={"index": 0, "code": 66, "errmsg": msg})
         self._duplicate(col, key, new, "update")
         self._unindex(col, key, old)
         col.docs[key] = new
@@ -409,9 +468,7 @@ class DocsPart(Part, Failable, Stateful):
     def _delete(self, col, kw, ctx, op):
         hits = self._select(col, kw, ctx, limit=None if op == "delete_many" else 1)
         for key, doc in hits:
-            self._unindex(col, key, doc)
-            del col.docs[key]
-            self._expiry.remove((col.name, key))
+            self._drop(col, key, doc)
         return len(hits)
 
     # Why: create_index from code: a new index over existing documents, refused if they break uniqueness
@@ -484,6 +541,8 @@ class DocsPart(Part, Failable, Stateful):
                 ix.by_first.clear()
                 if ix.unique:
                     ix.by_key.clear()
+            if col.container is not None:
+                col.container.clear()
         self._expiry.clear()
 
     # Why the live count only: L-G14 asks which collections grow, not what they hold.

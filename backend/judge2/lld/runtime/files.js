@@ -74,8 +74,12 @@ const RUNTIME_FILES = [
   'katta/cloud/azure/eventhub.py',
   'katta/cloud/azure/eventgrid.py',
   'katta/cloud/azure/worker.py',
+  'katta/cloud/azure/cosmos.py',
   'katta/parts/blob_native.py',
   'katta/parts/kv_native.py',
+  // L16: Cosmos DB's operations and query language on the document part
+  'katta/parts/cosmos_sql.py',
+  'katta/parts/docs_native.py',
   'katta/parts/queue_native.py',
   'katta/parts/stream_native.py',
   'katta/parts/pubsub_native.py',

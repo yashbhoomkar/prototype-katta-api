@@ -168,6 +168,10 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "EventDataBatch PartitionContext CheckpointStore BlobCheckpointStore CloseReason CloudEvent EventGridEvent "
     "EventGridPublisherClient EventGridConsumerClient BrokerProperties ReceiveDetails FailedLockToken "
     "AcknowledgeResult ReleaseResult RejectResult RenewLocksResult ReleaseDelay AzureKeyCredential "
+    "CosmosClient DatabaseProxy ContainerProxy ScriptsProxy UserProxy PartitionKey NonePartitionKeyValue "
+    "NullPartitionKeyValue CosmosDict CosmosList CosmosItemPaged exceptions CosmosHttpResponseError "
+    "CosmosResourceNotFoundError CosmosResourceExistsError CosmosAccessConditionFailedError CosmosBatchOperationError "
+    "CosmosClientTimeoutError "
 ).split())}
 BLOCKED_MODULES["azure"] = ("is the real Azure SDK; write `from katta.azure import ...` instead (the same class names, "
                             "and no credentials)")
