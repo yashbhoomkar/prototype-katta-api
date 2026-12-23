@@ -6,6 +6,7 @@
 const { summarize, perRequest, callsIn, operationOf, mix, consumerCalls } = require('./costs')
 const { SETTLE_MS } = require('./workload')
 const { hitRatio } = require('./hitRatio')
+const { priceSql } = require('./sqlPricing')
 const { queries, tableRows } = require('./queryPlans')
 const { settingsFor } = require('../load/genericTests')
 const { responseOf } = require('../tests/steps')
@@ -309,6 +310,7 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
   const kinds = Object.fromEntries(setup.parts.map((p) => [p.name, p.kind]))
   const run = collect(steps, out.steps)
   restate(run.traces, workload.standIn)
+  priceSql(run.traces, kinds)
   const endpoints = workload.endpoints.map((e) => {
     const samples = run.samples.get(e.name) || []
     return { ...e, samples, caches: cachesOf(samples) }

@@ -1,0 +1,1 @@
+Wrong: one statement counts the seat's bookings and inserts when there are none, and nothing keeps the seat unique. Each statement reads what was committed when it started, so two at once both insert. Must fail L-S-tb-07, L-S-tb-08 and L-G10.

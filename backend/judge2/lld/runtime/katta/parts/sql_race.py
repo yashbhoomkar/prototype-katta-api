@@ -32,6 +32,7 @@ class Race:
         self.pausable = None  # Why: only the session at a switch point can stop mid-call and be run again
         self.saw_read = False  # Why: tells the runner which calls "both read, then both write" applies to
         self.waits = {}        # waiter's session key -> (database, holder's key, the rows it wants)
+        self.waited = []       # Why kept: (waiter, holder) request numbers, for the failed test's message
 
     def blocker(self, waiter):
         """Who `waiter` still waits for, or None. Why looked up each time: a commit, a rollback, a rollback to a

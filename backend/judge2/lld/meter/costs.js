@@ -2,6 +2,8 @@
 // Why its own file: the arithmetic over traces, apart from running them (meter.js) and from the models.
 'use strict'
 
+const { sqlOperation } = require('./sqlPricing')
+
 // The name of a time.sleep hop (world.py adds it for the meter only). Its row's `count` is milliseconds slept per request,
 // not calls: it is no part, so it loads nothing, but the request or message waits for it (engine/steady.js).
 const SLEEP = 'time.sleep'
@@ -21,7 +23,30 @@ const callsIn = (traces) => traces.flatMap((t) => t.hops.filter((h) => h.part !=
 const keyOf = (row) => `${row.part} ${row.operation}`
 
 // Why: an HTTP call is its method only, so the same call to different paths is one row
-const operationOf = (hop) => hop.operation.replace(HTTP_OPERATION, '$1')
+const operationOf = (hop) => sqlOperation(hop) || hop.operation.replace(HTTP_OPERATION, '$1')
+
+// What one call may weigh beside its bytes, with the value of a call that says nothing: `units` of its pool's capacity
+// (a statement that changes many rows), and the row locks it takes (`holds`) and for how long (`heldMs`).
+const EXTRAS = Object.freeze({ units: 1, holds: 0, heldMs: 0 })
+
+// Adds `weight` calls of `call` (a row or a hop's meter facts) to the sums of a row.
+// Why only what some call said: a row with nothing special keeps the shape, and the numbers, it always had
+function addExtras(row, call, weight) {
+  for (const [name, plain] of Object.entries(EXTRAS)) {
+    if (call[name] === undefined && row[name] === undefined) continue
+    // Why: the calls added before the first one that said something count at the plain value
+    if (row[name] === undefined) row[name] = plain * row.calls
+    row[name] += weight * (call[name] ?? plain)
+  }
+  row.calls += weight
+}
+
+// The sums of addExtras as values per call. Why dropped at the plain `units`: the engine reads a missing one as that
+function perCall(row, calls) {
+  for (const name of Object.keys(EXTRAS)) if (row[name] !== undefined) row[name] /= calls
+  if (row.units === EXTRAS.units) delete row.units
+  return row
+}
 
 // The hops of many requests -> [{ part, kind, operation, count (per request), bytes (per call) }], in a fixed order.
 // `requests` divides the counts; `kinds` maps a part to its kind.
@@ -35,12 +60,12 @@ function perRequest(hops, requests, kinds) {
     // Why a weight: a call made for a batch of messages is shared by the requests that queued them (meter.js billed)
     // Why times the milliseconds for a sleep: two sleeps of 100 ms must weigh what one of 200 ms does
     const weight = (hop.weight ?? 1) * (hop.part === SLEEP ? hop.detail.meter.ms : 1)
-    row.calls += weight
+    addExtras(row, (hop.detail && hop.detail.meter) || {}, weight)
     row.size += weight * ((hop.detail && hop.detail.meter && hop.detail.meter.bytes) || 0)
   }
   return [...rows.keys()].sort().map((key) => {
     const { calls, size, ...row } = rows.get(key)
-    return { ...row, count: calls / requests, bytes: Math.round(size / calls) }
+    return { ...perCall(row, calls), count: calls / requests, bytes: Math.round(size / calls) }
   })
 }
 
@@ -78,17 +103,17 @@ function consumerCalls(traces, kinds) {
 function mix(hit, miss, ratio) {
   const rows = new Map()
   for (const [list, weight] of [[hit, ratio], [miss, 1 - ratio]]) {
-    for (const { count, bytes, ...row } of list) {
+    for (const { count, bytes, units, holds, heldMs, ...row } of list) {
       const key = keyOf(row)
-      const sum = rows.get(key) || { ...row, count: 0, size: 0 }
-      sum.count += count * weight
+      const sum = rows.get(key) || { ...row, calls: 0, size: 0 }
+      addExtras(sum, { units, holds, heldMs }, count * weight)
       sum.size += count * weight * bytes
       rows.set(key, sum)
     }
   }
   // Why dropped at 0: a call only the other side makes, at a ratio of exactly 0 or 1, is no load
-  return [...rows.keys()].sort().map((key) => rows.get(key)).filter((r) => r.count > 0)
-    .map(({ size, ...row }) => ({ ...row, bytes: Math.round(size / row.count) }))
+  return [...rows.keys()].sort().map((key) => rows.get(key)).filter((r) => r.calls > 0)
+    .map(({ size, calls, ...row }) => ({ ...perCall(row, calls), count: calls, bytes: Math.round(size / calls) }))
 }
 
-module.exports = { SLEEP, summarize, perRequest, callsIn, operationOf, mix, consumerCalls }
+module.exports = { SLEEP, summarize, perRequest, callsIn, operationOf, mix, consumerCalls, addExtras, perCall }

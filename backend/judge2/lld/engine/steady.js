@@ -7,6 +7,7 @@ const { stateAt } = require('./state')
 const { endpointsAt, spread, consumersOf } = require('./demand')
 const { waitP99 } = require('./latency')
 const { SLEEP } = require('../meter/costs')
+const { timeOf } = require('./models')
 
 const poolKey = (part, pool) => `${part} ${pool}`
 
@@ -39,8 +40,7 @@ function messageMs(design, state, consumer) {
     // Why the count is the milliseconds: a sleep is no call of a part (meter/costs.js SLEEP), and nothing slows it
     if (row.part === SLEEP) return ms + row.count
     const target = design.parts.get(row.part)
-    const pool = target.model.pool(row.operation)
-    return ms + row.count * (target.model.typical[pool] ?? target.model.typical.all) * state.parts.get(row.part).slow
+    return ms + row.count * timeOf(target.model, row.operation, 'typical') * state.parts.get(row.part).slow
   }, part.model.baseMs * state.parts.get(part.name).slow)
 }
 
@@ -66,7 +66,8 @@ function demandAt(design, costs, endpoints) {
     const part = design.parts.get(row.part)
     // Why left out: a queue reader's rate comes from its calls (consumerCapacity), not from a per-unit request rate
     if (!part || (part.model.consumer && field === 'later')) return
-    add(row.part, part.model.pool(row.operation), field, perSecond)
+    // Why units on the pool only: a statement that changes many rows is still one call to carry
+    add(row.part, part.model.pool(row.operation), field, perSecond * (row.units ?? 1))
     if (part.model.bytesPerS) add(row.part, 'bytes', field, perSecond * row.bytes)
   }
   for (const e of endpoints) {
@@ -93,18 +94,27 @@ function addHotKey(design, state, pools, endpoints, share) {
       const part = design.parts.get(row.part)
       if (!part) continue
       const kind = part.model.pool(row.operation)
-      const hot = share * e.rps * row.count
+      const calls = share * e.rps * row.count
+      const hot = calls * (row.units ?? 1)
       // Why the whole split's share on each member: one key lives on one of the stores it is split over, not a part of
       // it on each, and any of them may be that one. A call every store gets (a copied write) is not divided, so each
       // member already carries the whole of it.
       const split = (e.keyed || []).find((k) => k.operation === row.operation && k.members.includes(row.part))
       const holders = split ? split.members : [row.part]
-      const rowWrite = part.model.rowWrite && part.model.rowWrite.test(row.operation)
+      // Why the meter's count first: in a transaction one hold covers all its locks, however long it lasts. A statement
+      // alone holds its row for its own commit
+      const holds = row.holds ?? (part.model.rowWrite && part.model.rowWrite.test(row.operation) ? 1 : 0)
+      const changes = calls * holds
+      const heldMs = calls * (row.heldMs ?? (holds * 1000) / part.model.rowWrites)
+      const long = row.heldMs === undefined ? 0 : changes
       add(hotPools, poolKey(row.part, kind), { part, kind }, 'own', hot)
-      if (rowWrite) add(hotRows, row.part, { part }, 'own', hot)
       for (const name of holders) {
         add(hotPools, poolKey(name, kind), { part: design.parts.get(name), kind }, 'all', hot)
-        if (rowWrite) add(hotRows, name, { part: design.parts.get(name) }, 'all', hot)
+        if (!changes) continue
+        add(hotRows, name, { part: design.parts.get(name) }, 'all', changes)
+        const held = hotRows.get(name)
+        held.ms = (held.ms || 0) + heldMs
+        held.long = (held.long || 0) + long
       }
     }
   }
@@ -123,8 +133,12 @@ function addHotKey(design, state, pools, endpoints, share) {
       pool.hot = { demand: (pool.live + pool.later) / part.groups + all - own / part.groups, capacity: (units * rateOf(part, kind)) / slowRate(part, state) }
     }
   }
-  for (const [name, { part, all }] of hotRows) {
-    pools.set(poolKey(name, 'row'), { part: name, pool: 'row', live: all, later: 0, capacity: part.model.rowWrites / slowRate(part, state), failed: 0 })
+  for (const [name, { part, all, ms, long }] of hotRows) {
+    // Why kept as it was without a transaction: a single UPDATE holds its row for one commit, the part's own number
+    const rowWrites = long ? (all * 1000) / ms : part.model.rowWrites
+    const row = { part: name, pool: 'row', live: all, later: 0, capacity: rowWrites / slowRate(part, state), failed: 0 }
+    if (long) row.heldMs = ms / all
+    pools.set(poolKey(name, 'row'), row)
   }
 }
 
@@ -143,8 +157,7 @@ function missMs(design, state, rows) {
     if (row.part === SLEEP) return ms + row.count
     const part = design.parts.get(row.part)
     if (!part) return ms
-    const kind = part.model.pool(row.operation)
-    return ms + row.count * (part.model.typical[kind] ?? part.model.typical.all) * state.parts.get(row.part).slow
+    return ms + row.count * timeOf(part.model, row.operation, 'typical') * state.parts.get(row.part).slow
   }, 0)
 }
 
@@ -166,9 +179,9 @@ function p99Of(design, state, pools, e) {
     if (!part) continue
     const kind = part.model.pool(row.operation)
     const slow = state.parts.get(row.part).slow
-    const typical = (part.model.typical[kind] ?? part.model.typical.all) * slow
+    const typical = timeOf(part.model, row.operation, 'typical') * slow
     sum += row.count * typical
-    tail = Math.max(tail, (part.model.p99[kind] ?? part.model.p99.all) * slow - typical)
+    tail = Math.max(tail, timeOf(part.model, row.operation, 'p99') * slow - typical)
     const key = poolKey(row.part, kind)
     if (queued.has(key)) continue
     queued.add(key)

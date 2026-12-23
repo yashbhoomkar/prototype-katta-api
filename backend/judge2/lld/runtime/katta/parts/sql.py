@@ -204,7 +204,9 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             if kind in _CONTROL:
                 self._transaction_step(kind, session, ctx)
                 return {"rows": None, "columns": None, "rowcount": -1}
-            base_us = self._read_us if kind == "select" else self._write_us
+            tx = self._txs.open.get(session.key)
+            # Why a write in a transaction costs the round trip only: its log flush is paid once, by the COMMIT (23 14.4)
+            base_us = self._read_us if kind == "select" or tx is not None else self._write_us
             ctx.latency_us = base_us
             total_us = base_us + self.extra_latency_ms * 1000
             if total_us > self._timeout_ms * 1000:
@@ -212,7 +214,6 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 ctx.latency_us = self._timeout_ms * 1000
                 raise QueryCanceled("canceling statement due to statement timeout")
             ctx.latency_us = total_us
-            tx = self._txs.open.get(session.key)
             self._txs.check_alive(tx)
             if tx is not None and tx.failed:
                 raise InFailedSqlTransaction(_ABORTED_MESSAGE)
@@ -220,6 +221,8 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             if prepared.plan is None:
                 prepared.plan = self._explain(prepared.translated.sqlite, binding)
             ctx.detail = {"sql": query, "kind": kind, "plan": prepared.plan}
+            if tx is not None:
+                ctx.detail["tx"] = True  # Why: the meter prices it without a commit and times how long its locks last
             self._udf_error = None
             reply = self._txs.run(session, prepared, binding, self._run, self._stats)
         except RaceWait:

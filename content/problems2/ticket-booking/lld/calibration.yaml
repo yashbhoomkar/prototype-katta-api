@@ -66,6 +66,9 @@ expected:
   wrong/conflict-means-taken:
     verdict: Wrong Answer
     fails: [L-S-tb-08, L-G10]
+  wrong/count-then-insert-statement:
+    verdict: Wrong Answer
+    fails: [L-S-tb-07, L-S-tb-08, L-G10]
   wrong/created-201:
     verdict: Wrong Response
     fails: [L-G01, L-G02, L-S-tb-01, L-S-tb-02, L-S-tb-03, L-S-tb-04, L-S-tb-06, L-S-tb-07, L-S-tb-08, L-S-tb-09, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
@@ -126,6 +129,9 @@ expected:
   wrong/too-few-copies:
     verdict: "Doesn't Scale"
     fails: [L-G15c, L-G15d, L-G15h]
+  wrong/transaction-without-lock:
+    verdict: Wrong Answer
+    fails: [L-S-tb-07, L-S-tb-08, L-G10]
   wrong/trusts-the-hold:
     verdict: Wrong Answer
     fails: [L-S-tb-08, L-S-tb-10, L-G09, L-G10, L-G11]

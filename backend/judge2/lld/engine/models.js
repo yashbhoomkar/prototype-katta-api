@@ -32,6 +32,11 @@ const regional = () => ({ groups: 1, perGroup: 1 })
 const readsAre = (pattern) => (operation) => (pattern.test(operation) ? 'read' : 'write')
 const one = () => 'all'
 
+// Why apart from the pool: a statement in a transaction, and a FOR UPDATE, use the primary's write capacity, but take
+// only a round trip each; the wait for the log flush is the COMMIT's (meter/sqlPricing.js names them)
+const NO_COMMIT = / (in transaction|FOR UPDATE)$/
+const timeOf = (model, operation, field) => model[field][model.timeAs?.(operation) ?? model.pool(operation)] ?? model[field].all
+
 // Why two shapes: a part has one number for every call, or one for reads and one for writes
 const same = (value) => ({ read: value, write: value, all: value })
 const split = (read, write) => ({ read, write })
@@ -43,13 +48,17 @@ const managed = (kind, rate, typical, p99 = typical) => ({ layout: regional, reg
 // Why a function: the document database starts from the same shape and changes its numbers
 const sql = () => ({
   layout: sharded('shards'), data: true, database: true, store: true,
-  pool: readsAre(/^(select|with|begin|commit|rollback|savepoint|release)/i),
+  // Why not COMMIT: it is the transaction's write. Why not the two other selects: only the primary can lock a row, or
+  // read inside a transaction that writes
+  pool: readsAre(/^(select(?! (for update|in transaction))|with|begin|rollback|savepoint|release)/i),
+  timeAs: (operation) => (NO_COMMIT.test(operation) ? 'read' : null),
   rate: split(num('sql-database', 'point_read_per_s'), num('sql-database', 'point_write_per_s')),
   typical: split(num('sql-database', 'point_read_typical_ms'), num('sql-database', 'write_commit_typical_ms')),
   p99: split(num('sql-database', 'point_read_p99_ms'), num('sql-database', 'write_commit_p99_ms')),
-  // Why: two changes of one row run one after the other, so one row takes one commit at a time
+  // Why: two changes of one row run one after the other, so one row takes one commit at a time. A transaction holds its
+  // row longer, which the meter measures (steady.js addHotKey)
   rowWrites: 1000 / num('sql-database', 'write_commit_typical_ms'),
-  rowWrite: /^update/i,
+  rowWrite: /^(update|select for update)/i,
   failoverS: num('sql-database', 'failover_s'),
   groupBytes: num('sql-database', 'storage_max_tib') * 2 ** 40,
   nouns: split('reads', 'writes'),
@@ -96,6 +105,8 @@ const MODELS = Object.freeze({
   'sql-database': sql(),
   'document-database': {
     ...sql(),
+    // Why none: the names are SQL's own, and each document call commits by itself
+    timeAs: null,
     // Why whole words: find_one_and_update and its relatives start with "find" and are writes
     pool: readsAre(/^(find|find_one|aggregate|count_documents|estimated_document_count|distinct)\b/i),
     rate: split(num('document-database', 'point_read_per_s'), num('document-database', 'point_write_per_s')),
@@ -169,4 +180,4 @@ const MODELS = Object.freeze({
   'external-service': { ...managed('external-service', 'default_rate_limit_per_s', num('external-service', 'typical_ms'), num('external-service', 'p99_ms')), nouns: same('requests') },
 })
 
-module.exports = { MODELS }
+module.exports = { MODELS, timeOf }

@@ -528,3 +528,12 @@ def setup():
     assert.ok(s.matches_serial, s.label)
   }
 })
+
+// Why: a reader cannot act on "A1r B A"; a failed race must say in words who read old rows and who waited.
+test('a schedule is told in plain words: who read before whose change, and who waited', () => {
+  const result = race(INCREMENT(''), TWO('bump'))
+  const lost = result.schedules.find((s) => table(s, 'events')[0][1] === 1 && s.told.includes('had to wait'))
+  assert.ok(lost, result.schedules.map((s) => `${s.label}: ${s.told}`).join('\n'))
+  assert.match(lost.told, /the second request had to wait for a row that the first request had locked|the first request had to wait for a row that the second request had locked/)
+  every(result, (s) => assert.doesNotMatch(s.told, /\b[AB][0-9]*r?\b/, s.told))
+})

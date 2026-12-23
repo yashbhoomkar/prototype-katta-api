@@ -65,7 +65,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["part", "kind", "operation", "perSecond", "bytes"],
-        "properties": { "part": { "type": "string" }, "kind": { "type": "string" }, "operation": { "type": "string" }, "perSecond": { "type": "number", "exclusiveMinimum": 0 }, "bytes": { "type": "integer", "minimum": 0 } }
+        "properties": { "part": { "type": "string" }, "kind": { "type": "string" }, "operation": { "type": "string" }, "perSecond": { "type": "number", "exclusiveMinimum": 0 }, "bytes": { "type": "integer", "minimum": 0 }, "units": { "type": "number", "exclusiveMinimum": 0 }, "holds": { "type": "number", "minimum": 0 }, "heldMs": { "type": "number", "minimum": 0 } }
       }
     },
     "caches": {
@@ -133,7 +133,10 @@
           "kind": { "description": "The capacity.yaml kind of the part.", "type": "string" },
           "operation": { "description": "The trace hop's operation; an HTTP call is its method only.", "type": "string" },
           "count": { "description": "Calls per request.", "type": "number", "exclusiveMinimum": 0 },
-          "bytes": { "description": "Bytes per call, both ways.", "type": "integer", "minimum": 0 }
+          "bytes": { "description": "Bytes per call, both ways.", "type": "integer", "minimum": 0 },
+          "units": { "description": "How much of its pool's rate one call takes, when not 1: a SQL statement that changes many rows, or one that shares its transaction's commit.", "type": "number", "exclusiveMinimum": 0 },
+          "holds": { "description": "SQL statements in a transaction: the row locks per call that start a hold (a transaction has one).", "type": "number", "minimum": 0 },
+          "heldMs": { "description": "SQL statements in a transaction: the ms per call a row stays locked, from the first lock to the commit.", "type": "number", "minimum": 0 }
         }
       }
     },
