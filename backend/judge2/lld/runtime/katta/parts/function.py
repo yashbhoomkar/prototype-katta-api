@@ -17,12 +17,14 @@ No `<name>.yaml`: the settings (`timeout_seconds`, `max_concurrency`, `min_warm`
 """
 
 import copy
+import json
 import uuid
 from bisect import bisect_left, insort
 
 from .base import PartConfigError, ms_to_us
 from .front import HttpPart
-from .function_events import LambdaContext, error_body, http_event, push_event, queue_event, to_http_response
+from .function_events import (LambdaContext, error_body, failed_items, http_event, push_event, queue_event,
+                              to_http_response)
 from .http_types import JSONResponse, error_response
 from .registry import register
 
@@ -124,6 +126,7 @@ class FunctionPart(HttpPart):
     def __init__(self, name, spec, env):
         super().__init__(name, spec, env)
         lat = env.latency
+        self._env_cause = env.cause
         self._invoke_us = ms_to_us(lat["invoke_ms"], "invoke_ms")
         self._cold_us = ms_to_us(lat["cold_start_ms"], "cold_start_ms")
         self._idle_gap_ms = lat["idle_gap_ms"]
@@ -154,6 +157,12 @@ class FunctionPart(HttpPart):
         # Why None unless a cloud library sets it: an app of many functions (Azure Functions' FunctionApp) builds its
         # own events and picks the function; a `handler(event, context)` file never has one
         self.app = None
+        # Why off unless a design uses katta.aws (cloud/aws/lambda_host.py): other designs keep ignoring a returned
+        # `batchItemFailures`
+        self.partial_batches = False
+        # Why in the part: an Event invoke happens inside a request, and the part's state is what a race replay keeps.
+        # [due_ms, attempt, payload text, causes]
+        self.queued = []
         self._stats.update({"invocations": 0, "errors": 0, "timeouts": 0, "throttles": 0, "cold_starts": 0})
 
     # ---- the reader's code (registered by L6) ------------------------------------------------------------------
@@ -320,6 +329,14 @@ class FunctionPart(HttpPart):
             return self.run_push(request.args[0], ctx)
         if request.op == "SCHEDULE":
             return self.run_scheduled(request.args[0], ctx)
+        if request.op == "INVOKE":
+            return self.run_invoke(request.args[0], ctx)
+        if request.op == "INVOKE_ASYNC":
+            return self.queue_invoke(request.args[0], ctx)
+        if request.op == "INVOKE_QUEUED":
+            return self.run_queued(request.args[0], ctx)
+        if request.op == "STREAM_BATCH":
+            return self.run_stream_batch(request.args[0], request.args[1], ctx)
         if request.op == "TASK":
             return self.run_task(request.args[0], ctx)
         if request.op == "APP":
@@ -337,8 +354,57 @@ class FunctionPart(HttpPart):
         if not messages:
             raise ValueError("run_queue_batch: a batch has at least one message")
         ctx.operation = f"SQS {queue_name}"
-        return self._batch_result(self._run_event(lambda rid: queue_event(queue_name, messages), ctx),
-                                  [m["ReceiptHandle"] for m in messages])
+        run = self._run_event(lambda rid: queue_event(queue_name, messages), ctx)
+        result = self._batch_result(run, [m["ReceiptHandle"] for m in messages])
+        if self.partial_batches and run.kind == "ok":
+            failed = failed_items(run.value, [m["MessageId"] for m in messages])
+            if failed:
+                result["delete"] = [m["ReceiptHandle"] for m in messages if m["MessageId"] not in failed]
+                result["failed"] = len(failed)
+        return result
+
+    # Why apart from run_queue_batch: a stream keeps a position, so the answer is where the batch failed
+    def run_stream_batch(self, stream_name, event, ctx):
+        """One batch of a Kinesis shard. `failed_at` is the first sequence number to run again (None: all done)."""
+        ctx.operation = f"Kinesis {stream_name}"
+        ids = [r["kinesis"]["sequenceNumber"] for r in event["Records"]]
+        run = self._run_event(lambda rid: event, ctx)
+        result = self._batch_result(run, [])
+        failed = failed_items(run.value, ids) if run.kind == "ok" else ids
+        result["failed_at"] = min(failed, key=int) if failed else None
+        return result
+
+    # Why the value goes back as JSON text: an invoke's answer crosses the service as bytes, never as the same object
+    def run_invoke(self, payload, ctx):
+        """A synchronous invoke from code: {"outcome", "payload" (JSON text), "error", "request_id"}."""
+        ctx.operation = "Invoke"
+        run = self._run_event(lambda rid: json.loads(payload), ctx)
+        out = self._batch_result(run, [])
+        out["payload"] = "null"
+        if run.kind == "ok":
+            try:
+                out["payload"] = json.dumps(run.value)
+            except (TypeError, ValueError):
+                self._stats["errors"] += 1
+                out["outcome"], out["error"] = "error", {
+                    "errorMessage": "Unable to marshal response: it is not JSON serializable",
+                    "errorType": "Runtime.MarshalError"}
+        return out
+
+    # Why only queued here: the run happens on the world's next step, as Lambda's own queue delivers it later
+    def queue_invoke(self, payload, ctx):
+        """An invoke with InvocationType Event."""
+        ctx.operation = "InvokeAsync"
+        ctx.latency_us = self._refused_us
+        if self.down:
+            return False
+        self.queued.append([self._clock.now_ms, 1, payload, self._env_cause.ids])
+        return True
+
+    # Why: flushing or restarting the function keeps what Lambda holds for it; only running it takes an event out
+    def run_queued(self, payload, ctx):
+        ctx.operation = "Invoke (Event)"
+        return self._batch_result(self._run_event(lambda rid: json.loads(payload), ctx), [])
 
     def run_push(self, delivery, ctx):
         """Run the handler on one pub/sub push (an item of PubSubPart.take_push_deliveries()).
@@ -348,7 +414,7 @@ class FunctionPart(HttpPart):
         """
         if self.app is not None:
             return self.app.push(self, delivery, ctx)
-        ctx.operation = f"SNS {delivery['topic']}"
+        ctx.operation = f"{'EventBridge' if delivery.get('eventbridge') else 'SNS'} {delivery['topic']}"
         return self._batch_result(self._run_event(lambda rid: push_event(delivery), ctx), [])
 
     def run_scheduled(self, fire, ctx):

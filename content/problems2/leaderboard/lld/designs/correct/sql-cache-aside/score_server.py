@@ -1,5 +1,5 @@
 # score_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): one row a player, an index that gives the top 100 in order, and a short cache-aside.
+# The design: one row a player, an index that gives the top 100 in order, and a short cache-aside.
 import json
 
 from katta import APIRouter, BaseModel, HTTPException, redis, sql
@@ -8,13 +8,13 @@ from katta import ConnectionError, OperationalError
 router = APIRouter()
 db = sql("scores_db")
 cache = redis("list_cache")
-# Why 100: the length of a top list (problem.yaml).
+# Why 100: the length of a top list.
 LIST_SIZE = 100
 # Why 4 s: a list may be 5 seconds old; the second left over is for a replica that is behind.
 LIST_SECONDS = 4
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class Score(BaseModel):
     player_id: str
     score: int
@@ -58,7 +58,7 @@ def read_list(game_id):
 
 @router.get("/games/{game_id}/top")
 def top_list(game_id: str):
-    """Why: everyone keeps their game's list open (problem.yaml)."""
+    """Why: everyone keeps their game's list open."""
     key = f"top:{game_id}"
     hit = cached(key)
     if hit is not None:
@@ -70,7 +70,7 @@ def top_list(game_id: str):
 
 @router.post("/games/{game_id}/scores")
 def submit(game_id: str, body: Score):
-    """Why one upsert: a player has one score in one game, and the new row replaces both (problem.yaml)."""
+    """Why one upsert: a player has one score in one game, and the new row replaces both."""
     # Why before the write: a refused score must change nothing.
     if body.score < 0:
         fail(400, "invalid_score")

@@ -37,6 +37,7 @@ const graph = (component) => {
 
 // The part with the file it starts from: the row's own, else the generic one of its block under the name the service allows
 const GENERIC = {
+  'key-value-store': (n) => `tables:\n  ${n}:\n    partition_key: {name: id, type: S}\n`,
   'object-storage': (n) => `buckets:\n  ${n}:\n    versioning: false\n`,
   'event-stream': (n) => `topics:\n  ${n}:\n    retention_hours: 24\n`,
   pubsub: (n) => `topics:\n  ${n}:\n    subscriptions: []\n`,
@@ -117,7 +118,8 @@ for (const component of SERVICES) {
   if (blockOf(component) !== 'scheduler') test(`${component}: the generic client the note names works on the part too`, async () => {
     const also = notes.of('app').parts[NAME].find((l) => l.includes('Also works:')).split('Also works: ')[1]
     const [imports, open] = also.split('; ')
-    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': 'get_item(Key={"PartitionKey": "a", "RowKey": "1"})', queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")' }[blockOf(component)]
+    const key = component.startsWith('azure.') ? '{"PartitionKey": "a", "RowKey": "1"}' : '{"id": "a"}'
+    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': `get_item(Key=${key})`, queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")' }[blockOf(component)]
     const trace = await inWorld(component, [`${NAME}.${call}`], [], [imports, open])
     assert.equal(trace.error, null, trace.error?.message)
   })

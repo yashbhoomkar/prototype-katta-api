@@ -1,0 +1,130 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-wc-01
+  title: Phone and laptop show one cart
+  why: "The story: what is put in on one device is there on the other."
+  kind: example
+  catches: [ wrong/not-saved ]
+  steps:
+    - { send: PUT /carts/c-1/items/milk, body: { count: 2 }, expect: { status: 200, body: { product_id: milk, count: 2 } } }
+    - { send: GET /carts/c-1, expect: { status: 200, body: { items: [ { product_id: milk, count: 2 } ] } } }
+
+- id: L-S-wc-02
+  title: A count is set, not added
+  why: "The rules: setting a count twice leaves that count."
+  kind: example
+  catches: [ wrong/adds-up, wrong/not-saved ]
+  steps:
+    - { send: PUT /carts/c-1/items/milk, body: { count: 2 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/milk, body: { count: 5 }, expect: { status: 200, body: { count: 5 } } }
+    - { send: GET /carts/c-1, expect: { status: 200, body: { items: [ { product_id: milk, count: 5 } ] } } }
+
+- id: L-S-wc-03
+  title: A removed product is gone
+  why: Removing is the second way to change the cart, and removing twice is fine.
+  kind: example
+  catches: [ wrong/keeps-removed ]
+  steps:
+    - { send: PUT /carts/c-1/items/milk, body: { count: 2 }, expect: { status: 200 } }
+    - { send: DELETE /carts/c-1/items/milk, expect: { status: 200 } }
+    - { send: DELETE /carts/c-1/items/milk, expect: { status: 200 } }
+    - { send: GET /carts/c-1, expect: { status: 200, body: { items: [] } } }
+
+- id: L-S-wc-04
+  title: Counts outside 1 to 20 are refused
+  why: The endpoint lists 400 invalid_count; the edges are where checks go wrong.
+  kind: example
+  catches: [ wrong/no-count-check ]
+  steps:
+    - { send: PUT /carts/c-1/items/milk, body: { count: 0 }, expect: { status: 400, body: { error: invalid_count } } }
+    - { send: PUT /carts/c-1/items/milk, body: { count: 21 }, expect: { status: 400, body: { error: invalid_count } } }
+    - { send: PUT /carts/c-1/items/milk, body: { count: 20 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/milk, body: { count: 1 }, expect: { status: 200 } }
+
+- id: L-S-wc-05
+  title: The 31st product is refused, a change of the 30 is not
+  why: The limit is on different products, not on requests.
+  kind: example
+  catches: [ wrong/no-limit, wrong/not-saved ]
+  steps:
+    - { send: PUT /carts/c-1/items/p-1, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-2, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-3, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-4, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-5, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-6, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-7, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-8, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-9, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-10, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-11, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-12, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-13, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-14, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-15, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-16, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-17, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-18, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-19, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-20, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-21, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-22, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-23, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-24, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-25, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-26, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-27, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-28, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-29, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-30, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-31, body: { count: 1 }, expect: { status: 409, body: { error: cart_full } } }
+    - { send: PUT /carts/c-1/items/p-7, body: { count: 3 }, expect: { status: 200, body: { count: 3 } } }
+
+- id: L-S-wc-08
+  title: Everyone has their own cart
+  why: Two customers put the same product in.
+  kind: example
+  catches: [ wrong/not-saved, wrong/one-cart ]
+  steps:
+    - { send: PUT /carts/c-1/items/milk, body: { count: 2 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-2/items/milk, body: { count: 5 }, expect: { status: 200 } }
+    - { send: DELETE /carts/c-1/items/milk, expect: { status: 200 } }
+    - { send: GET /carts/c-2, expect: { status: 200, body: { items: [ { product_id: milk, count: 5 } ] } } }
+
+- id: L-S-wc-09
+  title: A removed product makes room
+  why: The limit counts what is in the cart now.
+  kind: example
+  catches: [ wrong/keeps-removed ]
+  steps:
+    - { send: PUT /carts/c-1/items/p-1, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-2, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-3, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-4, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-5, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-6, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-7, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-8, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-9, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-10, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-11, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-12, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-13, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-14, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-15, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-16, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-17, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-18, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-19, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-20, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-21, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-22, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-23, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-24, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-25, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-26, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-27, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-28, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-29, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-30, body: { count: 1 }, expect: { status: 200 } }
+    - { send: DELETE /carts/c-1/items/p-7, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-31, body: { count: 1 }, expect: { status: 200 } }

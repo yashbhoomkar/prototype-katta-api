@@ -1,0 +1,37 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: cdn-cache-aside-sql
+title: A CDN and a short cache in front of a SQL table
+summary: >-
+  Keep the score in SQL, but answer almost every read from a copy that lives only a few seconds: first at the
+  CDN, then in a cache.
+how:
+  - >-
+    A read is answered by the CDN when it has a copy. `cdn.yaml` keeps a score for 3 seconds and keeps errors
+    for none.
+  - >-
+    On a CDN miss, `score_server_a.py` or `score_server_b.py` looks in `score_cache`, where a score lives 2
+    seconds, and then reads `scores_db`.
+  - >-
+    A match nobody has scored gives 404 and is not cached anywhere, so the first score shows as soon as it
+    exists.
+  - >-
+    An update is one insert-or-update in `scores_db`, and the scorer gets the answer only after the database has
+    it.
+why:
+  - >-
+    There are only a handful of matches, so nearly every read asks for the same few scores. A copy that lives
+    for seconds removes most of the load.
+  - >-
+    3 seconds at the CDN plus 2 in the cache stays within the 5 seconds a score may be old, so nothing has to be
+    cleared when the score changes.
+  - >-
+    If the cache is down or has just restarted, reads go to the database, which has read replicas.
+tradeoffs:
+  - >-
+    A new ball can take up to 5 seconds to reach a screen. A tighter limit would need shorter lifetimes or a
+    push to the phones.
+  - >-
+    When a copy runs out, several servers can miss together and read the database at once.
+  - >-
+    Two layers of copies mean two lifetimes that must be changed together.

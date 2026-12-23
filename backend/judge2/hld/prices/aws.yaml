@@ -253,3 +253,24 @@ kinds:
     read_on: "2026-12-21"
     note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
     lines: []
+
+  notification:
+    canvas_kind: notification
+    service: Amazon SNS (push) and Amazon SES (email)
+    source: https://aws.amazon.com/sns/pricing/
+    read_on: "2026-12-23"
+    note: "Mobile push $0.50 per million from the price data behind the SNS pricing page (US East); outbound email $0.10 per 1,000 from https://aws.amazon.com/ses/pricing/. The free allowances are not taken off."
+    lines:
+      - { id: push, bill: ops, ops: [push], per_ops: 1000000, unit: "million mobile push notifications", usd: 0.50 }
+      - { id: email, bill: ops, ops: [email], per_ops: 1000, unit: "1,000 emails sent", usd: 0.10 }
+      - { id: sms, bill: not_counted, unit: "SMS", usd: null, why: "the price of a text message depends on the country it is sent to" }
+
+  workflow:
+    canvas_kind: workflow
+    service: AWS Step Functions (Standard)
+    source: https://aws.amazon.com/step-functions/pricing/
+    read_on: "2026-12-23"
+    note: "The page gives $0.000025 per state transition in US East. A run is counted as one transition, so this is the least it costs; the free 4,000 a month are not taken off."
+    lines:
+      - { id: starts, bill: ops, ops: [start], per_ops: 1000, unit: "1,000 state transitions (one for each run started)", usd: 0.025 }
+      - { id: more_steps, bill: not_counted, unit: "1,000 further state transitions", usd: 0.025, why: "the drawing does not say how many steps a run has" }

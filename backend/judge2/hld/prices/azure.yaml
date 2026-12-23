@@ -257,3 +257,25 @@ kinds:
     read_on: "2026-12-21"
     note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
     lines: []
+
+  notification:
+    canvas_kind: notification
+    service: Azure Notification Hubs (Basic) and Azure Communication Services email
+    source: https://azure.microsoft.com/en-us/pricing/details/notification-hubs/
+    read_on: "2026-12-23"
+    note: "East US figures read from the Azure Retail Prices API: Basic namespace $10 a month with 10 million pushes, then $1 per million; email $0.00025 each."
+    lines:
+      - { id: namespace, bill: part_month, unit: "Basic namespace per month (10 million pushes included)", usd: 10.00 }
+      - { id: pushes, bill: not_counted, unit: "million pushes above the first 10 million", usd: 1.00, why: "a monthly allowance comes with the tier and is not worked out here" }
+      - { id: email, bill: ops, ops: [email], per_ops: 1, unit: "email sent", usd: 0.00025 }
+      - { id: sms, bill: not_counted, unit: "SMS", usd: null, why: "the price of a text message depends on the country it is sent to" }
+
+  workflow:
+    canvas_kind: workflow
+    service: Azure Logic Apps (Consumption)
+    source: https://azure.microsoft.com/en-us/pricing/details/logic-apps/
+    read_on: "2026-12-23"
+    note: "East US, built-in action $0.000025, read from the Azure Retail Prices API. A run is counted as one action, so this is the least it costs; the free 4,000 a month are not taken off."
+    lines:
+      - { id: starts, bill: ops, ops: [start], per_ops: 1, unit: "action execution (one for each run started)", usd: 0.000025 }
+      - { id: more_steps, bill: not_counted, unit: "further action execution", usd: 0.000025, why: "the drawing does not say how many steps a run has" }

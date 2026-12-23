@@ -37,7 +37,7 @@ drawing:
     - { file: links_cosmos.yaml, part: { id: links_cosmos, kind: document-database }, from: [link_server] }
     - { file: link_clicks.yaml, part: { id: link_clicks, kind: queue }, from: [link_server] }
     - { file: click_counter.py, part: { id: click_counter, kind: worker, settings: { source: link_clicks } }, from: [link_clicks] }
-    - { file: clicks_table.yaml, part: { id: clicks_table, kind: key-value-store }, from: [click_counter] }
+    - { file: clicks_table.yaml, part: { id: clicks_table, kind: key-value-store }, from: [click_counter, click_recorder] }
     # Why: the parts of the Google Cloud design
     - { file: link_opens.yaml, part: { id: link_opens, kind: pubsub }, from: [link_server] }
     - { file: click_logger.py, part: { id: click_logger, kind: worker, settings: { source: link_opens } }, from: [link_opens] }

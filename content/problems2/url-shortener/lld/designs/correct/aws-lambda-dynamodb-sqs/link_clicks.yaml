@@ -1,0 +1,6 @@
+# link_clicks.yaml -- the SQS queue of the opens.
+# Why 30 s: writing a batch of clicks takes milliseconds and the function's timeout is 30 s, so a message never returns
+# while a run still holds it.
+queues:
+  link-clicks:
+    visibility_timeout_seconds: 30

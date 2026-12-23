@@ -283,6 +283,8 @@ class World:
             self.sandbox.bind_public(name, value)
         # Why set by katta.azure when a file names it: a function file may then make a FunctionApp
         self.function_host = None
+        # Why set by katta.aws: what Lambda does around a function (cloud/aws/lambda_host.py)
+        self.lambda_host = None
         # Why only when a file names it: a design without a cloud library loads none of that code
         for dotted in CLOUD_MODULES:
             if dotted.count(".") == 1 and any(dotted in text for path, text in files.items() if path.endswith(".py")):
@@ -323,6 +325,7 @@ class World:
         # Why kept apart from the parts: only the cloud libraries and their build check ask which cloud a part is
         self._providers = {spec.get("name"): part_provider(spec) for spec in specs}
         self._components = {spec.get("name"): spec.get("component") for spec in specs}
+        aws = self.sandbox.names("katta.aws")
         for spec in specs:
             name = spec.get("name")
             try:
@@ -331,7 +334,8 @@ class World:
                 cls = part_class(spec["kind"])
                 if spec["kind"] not in latency:
                     raise ValueError(f"no latency numbers for part kind {spec['kind']!r}")
-                env = PartEnv(self.clock, self.rand, latency[spec["kind"]], datetime_cls, date_cls, self.cause)
+                env = PartEnv(self.clock, self.rand, latency[spec["kind"]], datetime_cls, date_cls, self.cause,
+                              aws and self._providers[name] in (None, "aws"))
                 self._parts[name] = cls(name, spec, env)
             except PartConfigError as err:
                 self._failed.add(name)
@@ -489,6 +493,17 @@ class World:
             self._caller = previous
             if outer:
                 self._reader_depth = None
+
+    def contained(self, thunk):
+        """Run `thunk` without its reader errors becoming the request's. Why: a Lambda invoke answers its caller with
+        the function's error, and the caller's own request has not failed."""
+        trace = self._trace
+        before = None if trace is None else trace.error
+        try:
+            return thunk()
+        finally:
+            if trace is not None:
+                trace.error = before
 
     # ---- sessions (SQL transactions, 23 section 14) ----------------------------------------------------------------
     @contextlib.contextmanager

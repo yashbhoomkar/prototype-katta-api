@@ -14,7 +14,9 @@ _TABLE_NAME = re.compile(r"^[A-Za-z0-9_.-]{3,255}$")
 # Why: the Python type of a key attribute of each declared type, as boto3 returns it
 KEY_TYPES = {"S": str, "N": Decimal, "B": bytes}
 # Why: the fields 24 section 3.5 defines; any other is a typo to report
-_TABLE_FIELDS = frozenset({"partition_key", "sort_key", "ttl_attribute", "indexes"})
+_TABLE_FIELDS = frozenset({"partition_key", "sort_key", "ttl_attribute", "indexes", "stream"})
+# Why these four: DynamoDB's StreamViewType values (developerguide, Streams.html)
+STREAM_VIEWS = ("KEYS_ONLY", "NEW_IMAGE", "OLD_IMAGE", "NEW_AND_OLD_IMAGES")
 
 def _key_spec(value, where, lines, path):
     """`{name: x, type: S}` from the file, or a PartConfigError at its line."""
@@ -31,13 +33,15 @@ class Table:
     _Partition, so `query` reads one partition in sort-key order.
     """
 
-    __slots__ = ("name", "pk", "pk_type", "sk", "sk_type", "ttl", "indexes", "data", "count")
+    __slots__ = ("name", "pk", "pk_type", "sk", "sk_type", "ttl", "indexes", "data", "count", "index_keys", "stream")
 
     # Why the counts and types are kept: every request validates its key against them.
-    def __init__(self, name, pk, pk_type, sk, sk_type, ttl, indexes):
+    def __init__(self, name, pk, pk_type, sk, sk_type, ttl, indexes, index_keys, stream):
         self.name, self.pk, self.pk_type, self.sk, self.sk_type = name, pk, pk_type, sk, sk_type
         self.ttl = ttl
         self.indexes = indexes
+        self.index_keys = index_keys   # {index: (pk, type, sk, type)}; only boto3's client reads them (kv_dynamo.py)
+        self.stream = stream           # StreamViewType, or None
         self.data = {}
         self.count = 0
 
@@ -89,15 +93,22 @@ def parse_tables(config, lines):
         indexes = t.get("indexes") or []
         if not isinstance(indexes, list):
             raise PartConfigError(f"table {tname!r}: indexes must be a list", config_line(lines, *at, "indexes"))
+        index_keys = {}
         for i, ix in enumerate(indexes):
             ip = at + ("indexes", i)
             if not isinstance(ix, dict) or not isinstance(ix.get("name"), str) or set(ix) - {"name", "partition_key", "sort_key"} \
                     or "partition_key" not in ix:
                 raise PartConfigError(f"table {tname!r}: each index is {{name, partition_key, sort_key?}}", config_line(lines, *ip))
-            _key_spec(ix["partition_key"], f"index {ix['name']!r} partition_key", lines, ip + ("partition_key",))
+            keys = _key_spec(ix["partition_key"], f"index {ix['name']!r} partition_key", lines, ip + ("partition_key",))
+            ranged = (None, None)
             if ix.get("sort_key") is not None:
-                _key_spec(ix["sort_key"], f"index {ix['name']!r} sort_key", lines, ip + ("sort_key",))
-        out[tname] = Table(tname, pk, pk_type, sk, sk_type, ttl, [ix["name"] for ix in indexes])
+                ranged = _key_spec(ix["sort_key"], f"index {ix['name']!r} sort_key", lines, ip + ("sort_key",))
+            index_keys[ix["name"]] = (*keys, *ranged)
+        stream = t.get("stream")
+        if stream is not None and stream not in STREAM_VIEWS:
+            raise PartConfigError(f"table {tname!r}: stream must be one of {', '.join(STREAM_VIEWS)}",
+                                  config_line(lines, *at, "stream"))
+        out[tname] = Table(tname, pk, pk_type, sk, sk_type, ttl, [ix["name"] for ix in indexes], index_keys, stream)
     return out
 
 

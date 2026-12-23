@@ -116,10 +116,10 @@ function batchParts(parts, reader) {
 function burstRun({ runtime, setup, workload, kinds, prepare }, reader, plans, distinct, apart) {
   const { setup: records, sends } = burstSteps(workload, plans, distinct)
   const drain = { drain_ms: 900000 }
-  const steps = [...records, drain, ...sends.flatMap((s) => (apart ? [s, { advance_ms: SETTLE_MS }] : [s])), drain]
+  const steps = [...records, ...sends.flatMap((s) => (apart ? [s, { advance_ms: SETTLE_MS }] : [s])), drain]
   const out = runtime.runTest({ ...setup, parts: batchParts(setup.parts, reader), seed: workload.seed, meter: true, steps })
   if (!out.ok || out.stopped) return { ok: false }
-  const results = out.steps.slice(records.length + 1)
+  const results = out.steps.slice(records.length)
   const ids = new Set(results.flatMap((r) => (r.trace ? [r.trace.request_id] : [])))
   const deliveries = results.flatMap((r) => r.deliveries || [])
   // Why its own names: these deliveries are of another world than the sample's, whose ids they would repeat

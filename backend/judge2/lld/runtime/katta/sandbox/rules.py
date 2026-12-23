@@ -267,3 +267,14 @@ BLOCKED_MODULES["azure.functions"] = ("is the real Azure SDK; write `from katta.
                                       "instead")
 BLOCKED_MODULES["azure"] = ("is the real Azure SDK; write `from katta.azure import ...` instead (the same class names, "
                             "and no credentials)")
+
+# Why apart: `from katta.aws import boto3` stands for `import boto3`; `botocore` holds the exceptions and Config, and
+# the other names stand for the imports from boto3's and botocore's submodules
+CLOUD_MODULES["katta.aws"] = frozenset((
+    "boto3 botocore Config Key Attr Binary TypeSerializer TypeDeserializer TransferConfig BotoCoreError ClientError "
+    "ParamValidationError ReadTimeoutError EndpointConnectionError NoCredentialsError NoRegionError "
+    "ConnectTimeoutError WaiterError UnknownServiceError OperationNotPageableError UnknownClientMethodError "
+    "PaginationError "
+).split())
+for _module in ("boto3", "botocore"):
+    BLOCKED_MODULES[_module] = "is the real AWS SDK; write `from katta.aws import ...` instead (boto3, botocore, and no credentials)"

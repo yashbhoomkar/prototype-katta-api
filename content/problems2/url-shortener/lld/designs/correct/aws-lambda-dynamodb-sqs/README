@@ -1,0 +1,5 @@
+Correct: links in DynamoDB through boto3, with ElastiCache for Redis in front of the opens; every open sends a click to an SQS queue, and a Lambda function writes each batch of clicks as one DynamoDB item.
+Drawing: marketing and customer -> lb (Application Load Balancer) -> link_server -> links_table (DynamoDB), link_cache and link_clicks (SQS) -> click_recorder (Lambda) -> clicks_table (DynamoDB).
+Why one conditional put for both creates: DynamoDB checks and writes one item in one step, so a picked code is never reused and two creates never both win an alias.
+Why one item a batch: one write and one run a click would need more runs at rush hour than an account has. The item lists each click under its message id, so a report counts a message that was handed out twice once.
+Sizes: drawing.yaml.

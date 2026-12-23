@@ -139,6 +139,8 @@ class Timeline:
             except PartConfigError as err:
                 errors.append({"file": spec.get("file") or str(name), "line": err.line, "column": 0,
                                "rule": "wiring", "message": err.message})
+        if world.lambda_host is not None:
+            self._apps.append(world.lambda_host.queued())
         return errors
 
     def _resolve_source(self, owner, spec, worker_file=None):
@@ -205,6 +207,10 @@ class Timeline:
         """A function's event source mapping. Why a queue only: the stream trigger's event shape is unverified (24 12.2
         "optional second step"), so a stream arrow to a function is refused until it is read."""
         kind, source, inner = self._resolve_source(part.name, spec)
+        lambdas = self._world.lambda_host
+        if kind == "event-stream" and lambdas is not None and self._world.provider_of(part.name) in (None, "aws"):
+            self._apps.append(lambdas.stream(part.name, source, inner))
+            return
         if kind != "queue":
             raise PartConfigError(f"function {part.name!r}: a stream trigger is not available yet; read it with a "
                                   "worker, or put a queue between them")
@@ -569,8 +575,13 @@ class Timeline:
                 return
             with self._delivery(None) as trace:
                 try:
-                    reply = client.receive_message(MaxNumberOfMessages=batch, WaitTimeSeconds=0,
-                                                   AttributeNames=_ATTRIBUTES)
+                    if fn.partial_batches:
+                        # Why imported here: only a Lambda of katta.aws gets message and system attributes in its event
+                        from .cloud.aws.sqs import lambda_receive
+                        reply = lambda_receive(world, source.name, client.queue_name, batch)
+                    else:
+                        reply = client.receive_message(MaxNumberOfMessages=batch, WaitTimeSeconds=0,
+                                                       AttributeNames=_ATTRIBUTES)
                 except Exception:  # noqa: BLE001  (queue down or slow: the poller tries again next step)
                     return
                 messages = reply.get("Messages", [])
@@ -581,7 +592,16 @@ class Timeline:
                 with world.cause.of([c for m in messages for c in source.cause_of(m["MessageId"])]):
                     res = world.live_call(fname, "QUEUE_BATCH", (client.queue_name, messages), {})
                     trace.response = {"outcome": res["outcome"], "messages": len(messages), "error": res.get("error")}
-                    for handle in res["delete"]:
+                    handles = res["delete"]
+                    # Why one call for a Lambda of katta.aws: its mapping deletes a batch with DeleteMessageBatch
+                    if fn.partial_batches and handles:
+                        try:
+                            world.live_call(source.name, "sqs.DeleteBatch", (), {"Entries": handles,
+                                                                                 "QueueName": client.queue_name})
+                        except Exception:  # noqa: BLE001  (a late delete: the messages simply come back)
+                            pass
+                        handles = ()
+                    for handle in handles:
                         try:
                             client.delete_message(ReceiptHandle=handle)
                         except Exception:  # noqa: BLE001  (a late delete: the message simply comes back)

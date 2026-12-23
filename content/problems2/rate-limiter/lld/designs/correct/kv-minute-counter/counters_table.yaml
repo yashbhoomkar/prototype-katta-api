@@ -4,5 +4,5 @@ tables:
     # Why this key: the user spreads the writes over the partitions, the minute gives each window its own item.
     partition_key: {name: user_id, type: S}
     sort_key: {name: minute, type: N}
-    # Why: an old minute's count is of no use (problem.yaml), so the table removes it.
+    # Why: an old minute's count is of no use, so the table removes it.
     ttl_attribute: expires_at

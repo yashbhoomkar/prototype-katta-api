@@ -9,6 +9,7 @@
     "backfill:stats": "node scripts/backfill-stats.js",
     "test": "node --test \"test/*.test.js\"",
     "check:problems": "node scripts/check-problem.js",
+    "check:solutions": "node scripts/check-solutions.js",
     "build:judge2:hld": "node scripts/build-hld-browser-data.js",
     "judge2:hld:calibrate": "node scripts/hld-calibrate.js",
     "judge2:lld:check": "node judge2/lld/load/problemFiles.js",

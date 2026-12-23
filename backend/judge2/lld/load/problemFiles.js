@@ -427,9 +427,27 @@ function checkSample(lld, problem, err) {
   const known = listed.map((e) => `${e && e.method} ${e && e.path}`)
   const at = ['sample_workload', 'endpoints']
   for (const name of known) if (!endpoints[name]) err(at, `no requests for ${name}`)
-  for (const name of [...Object.keys(endpoints), record.send]) if (!known.includes(name)) err(at, `${name} is not an endpoint of problem.yaml`)
+  // Why the set-up requests too: a typo there would show only as "could not be sent" deep in a result
+  const setUps = Object.values(endpoints).flat().flatMap((t) => (t.before || []).map((b) => b.send))
+  for (const name of new Set([...Object.keys(endpoints), record.send, ...setUps])) if (!known.includes(name)) err(at, `${name} is not an endpoint of problem.yaml`)
   for (const name of known) {
-    for (const [, field] of name.matchAll(/\{(\w+)\}/g)) if (!record.keep.includes(field)) err(['sample_workload', 'record'], `keep must hold ${field}, which ${name} needs`)
+    for (const [, field] of name.matchAll(/\{(\w+)\}/g)) {
+      // Why any variant: when all of them fill the field themselves, the record need not keep it
+      const own = (endpoints[name] || []).map((t) => Object.hasOwn(t.paths || {}, field) || (t.before || []).some((b) => (b.keep || []).includes(field)))
+      if (!record.keep.includes(field) && !(own.length && own.every(Boolean))) err(['sample_workload', 'record'], `keep must hold ${field}, which ${name} needs`)
+    }
+  }
+  // Why in order: a set-up request can use only what the record, its path's group or an earlier set-up gives; a field left
+  // open would be sent as the text "{field}"
+  const groups = [...record.send.matchAll(/\{(\w+)\}/g)].map(([, field]) => field)
+  for (const [name, templates] of Object.entries(endpoints)) for (const template of templates) {
+    const has = new Set([...record.keep, ...groups])
+    for (const b of template.before || []) {
+      for (const [, field] of b.send.matchAll(/\{(\w+)\}/g)) {
+        if (!has.has(field) && !Object.hasOwn(b.paths || {}, field)) err([...at, name], `nothing fills ${field} of its set-up request ${b.send}`)
+      }
+      for (const field of b.keep || []) has.add(field)
+    }
   }
 }
 

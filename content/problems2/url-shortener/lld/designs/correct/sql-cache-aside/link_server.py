@@ -1,6 +1,6 @@
 # link_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): the SQL design of sql-unique-catch with a cache in front of the opens (cache-aside).
-# A found link is cached for at most 1 day and never past its expiry; refusals are not cached (problem.yaml's cache rule).
+# The design: one SQL table whose key is the code, with a cache in front of the opens (cache-aside).
+# A found link is cached for at most 1 day and never past its expiry; refusals are not cached (the problem's cache rule).
 import json
 import re
 import secrets
@@ -13,11 +13,11 @@ from katta import ConnectionError, OperationalError
 router = APIRouter()
 db = sql("links_db")
 cache = redis("link_cache")
-# Why 1 day: problem.yaml lets a found link be kept until it expires; a day keeps the links of today's SMS in the cache
+# Why 1 day: the problem lets a found link be kept until it expires; a day keeps the links of today's SMS in the cache
 # and lets old campaigns go.
 CACHE_SECONDS = 24 * 60 * 60
 
-# Why the description's own patterns: the 400s must be given exactly when problem.yaml says.
+# Why the description's own patterns: the 400s must be given exactly when the problem says.
 URL_RE = re.compile(r"^https?://[^/\s]+")
 CODE_RE = re.compile(r"^[A-Za-z0-9]{4,16}$")
 # Why 7 letters and digits: 62**7 is about 3.5 million million codes, so a random pick almost never collides.
@@ -27,7 +27,7 @@ CODE_LENGTH = 7
 MAX_TRIES = 5
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class CreateLink(BaseModel):
     url: str
     alias: str | None = None
@@ -35,12 +35,12 @@ class CreateLink(BaseModel):
 
 
 def fail(status, code):
-    """The description's error body, {"error": code} (21 section 3.2)."""
+    """The description's error body, {"error": code}."""
     raise HTTPException(status, detail={"error": code})
 
 
 def iso(moment):
-    """UTC ISO 8601 with Z, as problem.yaml shows expires_at."""
+    """UTC ISO 8601 with Z, as the problem shows expires_at."""
     return moment.isoformat().replace("+00:00", "Z")
 
 
@@ -54,7 +54,7 @@ def cached(code):
 
 @router.get("/links/{code}")
 def open_link(code: str):
-    """Why: customers open a code (problem.yaml, GET /links/{code}); 200, 400, 404 or 410."""
+    """Why: customers open a code (GET /links/{code}); 200, 400, 404 or 410."""
     if not CODE_RE.match(code):
         fail(400, "invalid_code")
     now = datetime.now(UTC)
@@ -88,7 +88,7 @@ def open_link(code: str):
 
 @router.post("/links", status_code=201)
 def create_link(body: CreateLink):
-    """Why: marketing creates a link (problem.yaml, POST /links); 201, 400 or 409."""
+    """Why: marketing creates a link (POST /links); 201, 400 or 409."""
     if not URL_RE.match(body.url) or len(body.url) > 2048:
         fail(400, "invalid_url")
     if body.alias is not None and not CODE_RE.match(body.alias):
@@ -123,7 +123,7 @@ def claim_alias(alias, url, expires):
         # Why one conditional UPDATE: of two creates racing for an expired alias only one statement can match the
         # row while it is still expired, so exactly one wins.
         # Why NOT picked: a code the service picked is never given to a second link, even once its link expired
-        # (problem.yaml: "no code is ever given to two links"); only an alias may be taken again.
+        # (the problem says "no code is ever given to two links"); only an alias may be taken again.
         cur = db.execute("UPDATE links SET url = %s, expires_at = %s "
                          "WHERE code = %s AND NOT picked AND expires_at <= now()", (url, expires, alias))
         if cur.rowcount == 1:
