@@ -5,7 +5,9 @@ part simulators here: the world builds them from the problem's files, hands the 
 path every call to a part takes, so the clock moves and the trace records in one place.
 """
 
+import ast
 import contextlib
+import importlib
 import sys
 
 from . import parts as _parts  # noqa: F401  (importing registers every simulator)
@@ -15,6 +17,7 @@ from .clients.docs import make_docs_client
 from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
 from .clients.search import make_search_client
+from .cloud import part_provider
 from .clients.sql import make_sql_client
 from .clients.queue import make_queue_client
 from .clients.pubsub import make_topic_client
@@ -33,6 +36,7 @@ from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
 from .sandbox.errors import RaceSignal, ReaderError
+from .sandbox.rules import CLOUD_MODULES
 from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
@@ -179,6 +183,9 @@ class World:
         # milliseconds; the remainder is kept, so time stays exact over many calls and still deterministic.
         self._carry_us = 0
         self._parts = {}
+        # Why: a cloud client that sends later (a buffered producer) is run by the timeline as time passes
+        self.flushers = []
+        self._files = files
         self.part_errors = []
         # Why a hook and a depth (L5): the race runner (race.py) must see every call a racing request makes to a part,
         # to pause it there or answer it from its record; only calls made by the request itself (depth 0) are switch
@@ -241,6 +248,11 @@ class World:
         self.sandbox.bind_public("httpx", make_httpx_namespace({"Timeout": _HttpTimeout}))
         for name, value in _FRONT_NAMES.items():
             self.sandbox.bind_public(name, value)
+        # Why only when a file names it: a design without a cloud library loads none of that code
+        for dotted in CLOUD_MODULES:
+            if any(dotted in text for path, text in files.items() if path.endswith(".py")):
+                library = importlib.import_module(f".cloud.{dotted.rpartition('.')[2]}", __package__)
+                self.sandbox.bind_module(dotted, library.build(self))
         # Why after every name is bound and only when the files are clean: importing runs the reader's code, which
         # imports katta names and must never run code the static check refused.
         # Why a wiring error does not stop the import (L7): the build stage must still see every import and handler
@@ -268,6 +280,9 @@ class World:
         # Why the names that failed are kept (L7): main.py's entry check must not report a part that is on the canvas
         # but whose file was refused; its own error already says what to fix.
         self._failed = set()
+        # Why kept apart from the parts: only the cloud libraries and their build check ask which cloud a part is
+        self._providers = {spec.get("name"): part_provider(spec) for spec in specs}
+        self._components = {spec.get("name"): spec.get("component") for spec in specs}
         for spec in specs:
             name = spec.get("name")
             try:
@@ -362,6 +377,35 @@ class World:
             if inst is not None and inst.table is table and inst.generation == holder.generation:
                 out.extend(table.values())
         return out
+
+    # Why: a cloud library works only on its own cloud's parts; None when the canvas did not say
+    def provider_of(self, name):
+        return self._providers.get(name)
+
+    # Why: two Azure services share one kind (Queue Storage and Service Bus are both queues)
+    def component_of(self, name):
+        return self._components.get(name)
+
+    # Why: a part of the world must not know which library has something to send later
+    def add_flusher(self, flusher):
+        self.flushers.append(flusher)
+
+    def message_shape(self, file, kind, source, inner):
+        """What a worker's on_message is given instead of the generic item, or None (katta/cloud/azure/worker.py).
+        Why only for a file that imports the library: generic code on an Azure drawing keeps its dicts."""
+        text = self._files.get(file, "")
+        if "katta.azure" not in text or self.provider_of(source.name) not in (None, "azure"):
+            return None
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:   # Why: the static check has already refused the file; the world must still build
+            return None
+        from .cloud.azure import worker
+        from .cloud.azure.messaging import times
+        names = {a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+                 and node.module == "katta.azure" for a in node.names}
+        return worker.shape(kind, source, inner, self.component_of(source.name), names,
+                            times(self.sandbox.facade_attr("datetime", "datetime")))
 
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):
@@ -724,6 +768,8 @@ class World:
                              "causes": list(ctx.causes or self.cause.ids)}
                     if ctx.cache is not None:
                         facts["cache"] = ctx.cache
+                    if ctx.units is not None:
+                        facts["units"] = ctx.units
                     hop.detail = {**(hop.detail or {}), "meter": facts}
 
     # Why the nearest reader frame: L-G14 names the line of the reader's own file that made the query, even when the

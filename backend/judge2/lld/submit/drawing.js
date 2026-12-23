@@ -71,7 +71,8 @@ function canvasFromDrawing({ drawing, names, blockOf }) {
     judged.set(p.id, { id: name, block })
     const sizes = Object.fromEntries(SIZE_KEYS.filter((k) => p.sizes?.[k] !== undefined).map((k) => [k, p.sizes[k]]))
     // Why left out when empty: the hash reads no sizes and {} as one drawing, so both must give one canvas
-    parts.push({ id: name, kind: block, file: `${name}${fileExtension(block)}`, ...(Object.keys(sizes).length && { sizes }), ...(p.zone && { zone: p.zone }) })
+    // Why the drawing's kind too: it is the component ("azure.blob-storage"), which says the part's cloud; the hash covers it
+    parts.push({ id: name, kind: block, component: p.kind, file: `${name}${fileExtension(block)}`, ...(Object.keys(sizes).length && { sizes }), ...(p.zone && { zone: p.zone }) })
   }
   // Why refused: a name for a part the drawing does not have would be a part the reader added
   if (Object.keys(names).some((id) => !judged.has(id) || judged.get(id).block === CLIENT_KIND)) return { error: 'names has a part that the drawing does not have' }

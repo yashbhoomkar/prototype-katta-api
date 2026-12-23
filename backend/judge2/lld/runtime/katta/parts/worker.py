@@ -135,6 +135,7 @@ class WorkerPart(Part, Failable):
         self.group_id = spec.get("group_id") or name
         self._overhead_us = ms_to_us(lat["per_message_ms"], "per_message_ms")
         self._kind = self._client = self._source = self._handler = None
+        self.shape = None                   # a cloud library's message object for the handler, set with the source
         self._qname = None
         self._fifo = False
         self._rows = None                   # (clock ms, deliverable rows): read once per moment, dropped after a call
@@ -309,7 +310,8 @@ class WorkerPart(Part, Failable):
         outcome = "ok"
         try:
             with self._cause.of(self._causes_of(item)):
-                self._handler(item if self._kind == "queue" else item[1], c)
+                message = item if self._kind == "queue" else item[1]
+                self._handler(message if self.shape is None else self.shape(message), c)
         except Exception:  # noqa: BLE001  (24 11.4: the runtime catches any Exception and keeps the message)
             outcome = "error"
         if c.down or c.generation != generation:

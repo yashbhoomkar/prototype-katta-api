@@ -56,7 +56,8 @@ def _etag_matches(header, etag):
 class StoredObject:
     """One object: its bytes and the facts every read returns, computed once at write time."""
 
-    __slots__ = ("body", "etag", "content_type", "metadata", "modified_ms", "last_modified")
+    # Why `native` last and empty: what only a cloud library keeps about a blob (parts/blob_native.py)
+    __slots__ = ("body", "etag", "content_type", "metadata", "modified_ms", "last_modified", "native")
 
     # Why everything is fixed at write: a read is a lookup, never a hash or a date conversion per request.
     def __init__(self, body, etag, content_type, metadata, modified_ms, last_modified):
@@ -66,6 +67,7 @@ class StoredObject:
         self.metadata = metadata
         self.modified_ms = modified_ms
         self.last_modified = last_modified
+        self.native = None
 
 
 # Why: one simulated S3 endpoint holding the buckets of its file; Failable (kill, restart, slow) and Stateful (flush,
@@ -90,14 +92,24 @@ class BlobPart(Part, Failable, Stateful):
         self._ops = {"PutObject": (self._put, True), "GetObject": (self._get, False),
                      "HeadObject": (self._head, False), "DeleteObject": (self._delete, True),
                      "ListObjectsV2": (self._list, False)}
+        # Why None until a cloud library calls: leases, block blobs and the rest live in parts/blob_native.py
+        self._native = None
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
         op = request.op
-        ctx.operation = op
         found = self._ops.get(op)
+        if found is None and op.startswith("az."):
+            # Why here: a design that uses no cloud library never loads the file
+            from .blob_native import BlobNative
+            self._native = BlobNative(self)
+            self._ops.update(self._native.table())
+            found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the object storage part has no operation {op!r}")
+        handler, is_write, *label = found
+        # Why a label: a cloud library's operation is priced and shown under the name of the call it is like
+        ctx.operation = label[0] if label else op
         params = request.kwargs
         if self.down:
             # Why 503 at once: S3 is a managed endpoint that answers ServiceUnavailable when it cannot serve (24 6.4);
@@ -105,18 +117,18 @@ class BlobPart(Part, Failable, Stateful):
             ctx.latency_us = self._refused_us
             self._stats["errors"] += 1
             raise self._error(op, "ServiceUnavailable", "Service Unavailable", 503)
-        handler, is_write = found
         total_us = (self._write_us if is_write else self._read_us) + self.extra_latency_ms * 1000
         if total_us > self._timeout_ms * 1000:
             # Why not applied: the deterministic rule of every part (a request the client gave up on did not happen).
             ctx.latency_us = self._timeout_ms * 1000
             self._stats["errors"] += 1
-            raise ReadTimeoutError(f"https://{params['Bucket']}.s3.amazonaws.com/{params.get('Key', '')}")
+            raise ReadTimeoutError(f"https://{params.get('Bucket', self.name)}.s3.amazonaws.com/{params.get('Key', '')}")
         ctx.latency_us = total_us
         self._purge()
         self._stats["requests"] += 1
         self._stats["writes" if is_write else "reads"] += 1
-        bucket = self.buckets[params["Bucket"]]   # the client resolved the name; a missing one never gets here
+        # Why get: the client resolved the name, and an account-wide call of a cloud library names none
+        bucket = self.buckets.get(params.get("Bucket"))
         try:
             return handler(bucket, params, ctx, op)
         except ClientError:
@@ -166,6 +178,8 @@ class BlobPart(Part, Failable, Stateful):
         obj = bucket.objects.pop(key)
         bucket.bytes -= len(obj.body)
         del bucket.keys[bisect_left(bucket.keys, key)]
+        if self._native is not None:
+            self._native.forget(bucket.name, key)
 
     # ---- operations -------------------------------------------------------------------------------------------
     # Why: PutObject, after its conditions; a replacement keeps the sorted key list untouched (no second insort)
@@ -184,25 +198,32 @@ class BlobPart(Part, Failable, Stateful):
                 raise self._no_such_key(op, key)
             if not _etag_matches(params["IfMatch"], old.etag):
                 raise self._precondition(op, "If-Match")
+        obj = self._save(bucket, key, body, params.get("ContentType", _DEFAULT_CONTENT_TYPE),
+                         dict(params.get("Metadata") or {}))
+        self._stats["bytes_written"] += len(body)
+        return _ok({"ETag": obj.etag})
+
+    # Why apart from _put: every write, a cloud library's too, stores through this one place
+    def _save(self, bucket, key, body, content_type, metadata):
+        """Store an object's bytes under `key`: its ETag, time, size count and lifecycle age."""
+        old = bucket.objects.get(key)
         # Why MD5 of the bytes in quotes: S3's ETag for a simple upload (24 6.2), and deterministic by construction.
         etag = '"%s"' % hashlib.md5(body).hexdigest()
         now_ms = self._clock.epoch_ms
-        obj = StoredObject(body, etag, params.get("ContentType", _DEFAULT_CONTENT_TYPE),
-                           dict(params.get("Metadata") or {}), now_ms, self._modified(now_ms))
+        obj = StoredObject(body, etag, content_type, metadata, now_ms, self._modified(now_ms))
         if old is None:
             insort(bucket.keys, key)
         else:
             bucket.bytes -= len(old.body)
         bucket.objects[key] = obj
         bucket.bytes += len(body)
-        self._stats["bytes_written"] += len(body)
         days = bucket.expiry_days(key)
         if days is None:
             self._expiry.remove((bucket.name, key))
         else:
             # Why from this write: a lifecycle age counts from the object's LastModified, which an overwrite resets.
             self._expiry.set((bucket.name, key), now_ms + days * DAY_MS)
-        return _ok({"ETag": etag})
+        return obj
 
     def _modified(self, epoch_ms):
         """LastModified as the reader's own aware datetime. Why whole seconds: S3 sends it in an HTTP date (and in
@@ -320,6 +341,8 @@ class BlobPart(Part, Failable, Stateful):
             b.keys.clear()
             b.bytes = 0
         self._expiry.clear()
+        if self._native is not None:
+            self._native.clear()
 
     def snapshot(self):
         """Every live object of every bucket in key order, as plain JSON (a body as text when it is UTF-8)."""

@@ -103,14 +103,24 @@ class KvPart(Part, Failable, Stateful):
         self._ops = {"GetItem": (self._get_item, False), "PutItem": (self._put_item, True),
                      "UpdateItem": (self._update_item, True), "DeleteItem": (self._delete_item, True),
                      "Query": (self._query, False)}
+        # Why None until a cloud library calls: per-entity ETags and batches live in parts/kv_native.py
+        self._native = None
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
         op = request.op
-        ctx.operation = op
         found = self._ops.get(op)
+        if found is None and op.startswith("az."):
+            # Why here: a design that uses no cloud library never loads the file
+            from .kv_native import KvNative
+            self._native = KvNative(self)
+            self._ops.update(self._native.table())
+            found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the key-value part has no operation {op!r}")
+        handler, is_write, *label = found
+        # Why a label: a cloud library's operation is priced and shown under the name of the call it is like
+        ctx.operation = label[0] if label else op
         if self.down:
             # Why ServiceUnavailable (not a refused socket): DynamoDB is a managed endpoint; when it cannot serve, it
             # answers 503 (24 section 3.4). boto3's own retries are not simulated: the reader sees the final error.
@@ -118,7 +128,6 @@ class KvPart(Part, Failable, Stateful):
             self._stats["errors"] += 1
             raise ClientError({"Error": {"Code": "ServiceUnavailable", "Message": "Service Unavailable"},
                                "ResponseMetadata": {"HTTPStatusCode": 503}}, op)
-        handler, is_write = found
         total_us = (self._write_us if is_write else self._read_us) + self.extra_latency_ms * 1000
         if total_us > self._timeout_ms * 1000:
             # Why the request is not applied: a client that gave up is told nothing, and a deterministic judge picks
@@ -128,7 +137,8 @@ class KvPart(Part, Failable, Stateful):
             raise ReadTimeoutError(f"http://{self.name}:8000/")
         ctx.latency_us = total_us
         params = request.args[0]
-        table = self.tables[params["TableName"]]   # the client resolved the name; a missing one never gets here
+        # Why get: the client resolved the name, and an account-wide call of a cloud library names none
+        table = self.tables.get(params.get("TableName"))
         self._purge()
         self._stats["requests"] += 1
         self._stats["writes" if is_write else "reads"] += 1
@@ -194,11 +204,12 @@ class KvPart(Part, Failable, Stateful):
             return part
         return part.items.get(sk)
 
-    def _store(self, table, pk, sk, item, op):
+    def _store(self, table, pk, sk, item, op, limit=MAX_ITEM_BYTES):
         """Write `item` under its key (a new item or a replacement), enforcing the 400 KB limit."""
         # Why here: every write (put and update) stores through this one place, so no empty set reaches the table.
         check_no_empty_sets(item, op)
-        if item_size(item) > MAX_ITEM_BYTES:
+        # Why a parameter: an Azure entity may be 1 MiB (parts/kv_native.py)
+        if item_size(item) > limit:
             raise validation("Item size has exceeded the maximum allowed size", op)
         if table.sk is None:
             if pk not in table.data:
@@ -491,6 +502,8 @@ class KvPart(Part, Failable, Stateful):
             t.data.clear()
             t.count = 0
         self._expiry.clear()
+        if self._native is not None:
+            self._native.clear()
 
     # Why the live count only: L-G14 asks which tables grow, not what they hold.
     # Why `.items` with a sort key: a Partition has no length of its own, and asking for one ended the whole judging.

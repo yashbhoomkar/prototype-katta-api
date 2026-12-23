@@ -26,7 +26,7 @@ from .rewrite import rewrite_attribute_stores
 from .errors import RaceSignal, ReaderError, SandboxLimitError, SandboxViolation
 from .guard import RequestGuard, checked_response
 from .limits import Limits
-from .rules import PUBLIC_NAMES
+from .rules import CLOUD_MODULES, PUBLIC_NAMES
 from .restricted_builtins import make_builtins
 from . import counted as _counted
 
@@ -97,6 +97,14 @@ class Sandbox:
         if name not in PUBLIC_NAMES:
             raise ValueError(f"{name!r} is not a public katta name")
         self._facades["katta"].__dict__[name] = value
+
+    # Why apart from the facades built for every world: a cloud library exists only in a world whose files name it
+    def bind_module(self, name, names):
+        """Make `from <name> import ...` work, with `names` as the module's content (only rules.CLOUD_MODULES)."""
+        if name not in CLOUD_MODULES:
+            raise ValueError(f"{name!r} is not a cloud library")
+        module = self._facades[name] = types.ModuleType(name)
+        module.__dict__.update(names)
 
     def facade_attr(self, module, name):
         """An attribute of one of this world's allowed modules (e.g. the simulated `datetime.datetime` class).

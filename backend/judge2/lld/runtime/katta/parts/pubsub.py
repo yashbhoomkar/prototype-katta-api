@@ -15,6 +15,12 @@ The file is `<name>.yaml` (24 section 9.5):
             filter: {kind: [paid, shipped]} # string attributes: one value or one of a list
             dead_letter: {queue: events_dlq}  # optional: where failed pushes go (used by the consumer runtime)
           - to: audit_q
+
+One subscription setting exists for Azure Event Grid's pull delivery, where the consumer asks for the events
+(`filter` and `dead_letter` work there too):
+          - pull: billing              # a subscription the topic holds; EventGridConsumerClient receives from it
+            lock_seconds: 60           # how long a received event is locked
+            max_delivery_count: 10     # then it goes to dead_letter, or is dropped
 """
 
 import hashlib
@@ -26,7 +32,9 @@ from ..errors import (ClientError, EndpointConnectionError, InvalidParameterExce
                       ReadTimeoutError)
 from .base import Failable, Linked, Part, PartConfigError, PushSource, Stateful, WorkSource, config_line, ms_to_us
 from .queue import find_queues
-from .queue_schema import DEDUP_WINDOW_MS, ID_CHARS, OK_META, SEQ_BASE
+from .queue_schema import (DEDUP_WINDOW_MS, ID_CHARS, OK_META, RECEIVE_COUNT_MAX, SEQ_BASE, SERVICE_BUS_MAX_DELIVERY,
+                           QueueSettings)
+from .queue_store import Msg, QueueState
 from .registry import register
 
 # Why the endpoint text: botocore's connection and timeout errors name the URL the client was talking to.
@@ -37,7 +45,10 @@ TOPIC_ARN_PREFIX = "arn:aws:sns:us-east-1:000000000000:"
 _TOPIC_NAME = re.compile(r"^(?=.{1,256}$)[A-Za-z0-9_-]+(\.fifo)?$")
 # Why: the fields 24 section 9.5 defines for a topic and a subscription; any other is a typo to report.
 _TOPIC_FIELDS = frozenset({"type", "subscriptions"})
-_SUB_FIELDS = frozenset({"to", "filter", "dead_letter"})
+_SUB_FIELDS = frozenset({"to", "filter", "dead_letter", "pull", "lock_seconds", "max_delivery_count"})
+# Why Event Grid namespace's numbers: a 60 s lock unless set (60 to 300 allowed), events kept one day
+_PULL_LOCK_S = (60, 1, 300)
+_PULL_RETENTION_MS = 86_400_000
 # Why 5 keys: SNS's limit on attribute names in one filter policy; a longer policy would be refused by the service.
 _FILTER_KEYS_MAX = 5
 # Why 10: SNS refuses more message attributes than this (and raw delivery to SQS carries at most 10, [S135]).
@@ -72,7 +83,7 @@ def _invalid_value(message):
 class Subscription:
     """One subscription: its target name and filter from the file; the resolved target after linking."""
 
-    __slots__ = ("index", "to", "policy", "dlq_name", "to_line", "dlq_line", "queue", "push_target", "dlq")
+    __slots__ = ("index", "to", "policy", "dlq_name", "to_line", "dlq_line", "queue", "push_target", "dlq", "store")
 
     # Why the lines are kept: a bad target is only known at link time and must still name its line.
     def __init__(self, index, to, policy, dlq_name, to_line, dlq_line):
@@ -85,6 +96,7 @@ class Subscription:
         self.queue = None              # (queue part, QueueState) for a queue subscription
         self.push_target = None        # the part name for a push subscription
         self.dlq = None
+        self.store = None              # the QueueState of a pull subscription
 
     def matches(self, attributes):
         """SNS's attribute filter: every key of the policy must be a String attribute with one of its values [S132].
@@ -151,8 +163,9 @@ def _subscriptions(value, tname, lines, at):
         if unknown:
             raise PartConfigError(f"topic {tname!r}: unknown subscription setting {unknown[0]!r}; known: dead_letter, "
                                   "filter, to", config_line(lines, *sat, unknown[0]))
-        to = sub.get("to")
-        if not isinstance(to, str) or not to:
+        pull = sub.get("pull")
+        to = sub.get("to") if pull is None else pull
+        if not isinstance(to, str) or not to or (pull is not None and "to" in sub):
             raise PartConfigError(f"topic {tname!r}: a subscription needs `to:` naming a queue or a function",
                                   config_line(lines, *sat, "to"))
         policy = None if sub.get("filter") is None else _policy(sub["filter"], tname, lines, sat + ("filter",))
@@ -164,8 +177,26 @@ def _subscriptions(value, tname, lines, at):
                 raise PartConfigError(f"topic {tname!r}: dead_letter must be {{queue: <a queue name>}}", dlq_line)
             dlq_name = dl["queue"]
             dlq_line = config_line(lines, *sat, "dead_letter", "queue")
-        subs.append(Subscription(i, to, policy, dlq_name, config_line(lines, *sat, "to"), dlq_line))
+        entry = Subscription(i, to, policy, dlq_name, config_line(lines, *sat, "to"), dlq_line)
+        if pull is not None:
+            entry.store = _pull_store(sub, f"{tname}/{to}", lines, sat)
+        elif "lock_seconds" in sub or "max_delivery_count" in sub:
+            raise PartConfigError(f"topic {tname!r}: lock_seconds and max_delivery_count are settings of a `pull:` "
+                                  "subscription", config_line(lines, *sat))
+        subs.append(entry)
     return subs
+
+
+# Why: a pull subscription needs locks and counts, which a queue's structures already do
+def _pull_store(sub, name, lines, at):
+    """A pull subscription's events, held as a queue holds messages: locked, counted and kept for a day."""
+    default, low, high = _PULL_LOCK_S
+    lock, most = sub.get("lock_seconds", default), sub.get("max_delivery_count", SERVICE_BUS_MAX_DELIVERY)
+    for key, value, lo, hi in (("lock_seconds", lock, low, high), ("max_delivery_count", most, 1, RECEIVE_COUNT_MAX)):
+        if type(value) is not int or not lo <= value <= hi:
+            raise PartConfigError(f"{name}: {key} must be a whole number from {lo} to {hi}",
+                                  config_line(lines, *at, key))
+    return QueueState(QueueSettings(name, False, lock * 1000, 0, _PULL_RETENTION_MS, 0, None, most, False, None))
 
 
 def parse_topics(config, lines, part_name):
@@ -229,6 +260,10 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         self.topics = parse_topics(spec.get("config"), spec.get("lines"), name)
         self._rng = env.rand.stream(f"pubsub:{name}")
         self._push = deque()   # pending push deliveries, in publish order
+        # Why its own counter and causes: events held for pull consumers are told apart and billed to their publisher
+        self._next_iid, self._causes = 0, {}
+        # Why None until a cloud library calls: publishing a batch and pull delivery live in pubsub_native.py
+        self._native = None
         self._stats = {"publishes": 0, "queue_deliveries": 0, "push_deliveries": 0, "filtered_out": 0,
                        "deduplicated": 0, "errors": 0}
 
@@ -244,8 +279,10 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         for topic in self.topics.values():
             for sub in topic.subs:
                 what = f"topic {topic.name!r}, subscription to {sub.to!r}"
-                target = _one_queue(queue_parts, sub.to, what, sub.to_line)
-                if target is not None:
+                target = None if sub.store is not None else _one_queue(queue_parts, sub.to, what, sub.to_line)
+                if sub.store is not None:
+                    pass   # Why: a pull subscription is held here and delivers to nothing on the canvas
+                elif target is not None:
                     if target[1].s.fifo != topic.fifo:
                         # Why refused (24 9.2): a FIFO topic delivers to FIFO queues only, and a standard topic cannot
                         # keep a FIFO queue's group order.
@@ -273,13 +310,19 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
-        if op != "Publish":
+        if op != "Publish" and not op.startswith("az."):
             raise ValueError(f"the pub/sub part has no operation {op!r}")
         if self.down:
             ctx.latency_us = self._refused_us
             self._stats["errors"] += 1
             raise EndpointConnectionError(_ENDPOINT)
         params = request.kwargs
+        handler = self._publish
+        if op != "Publish":
+            if self._native is None:
+                from .pubsub_native import PubSubNative
+                self._native = PubSubNative(self)
+            handler = self._native.table()[op]
         topic = self.topics[params["TopicName"]]   # the client resolved the name
         total_us = self._publish_us + self.extra_latency_ms * 1000
         if total_us > self._timeout_ms * 1000:
@@ -288,7 +331,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
             raise ReadTimeoutError(_ENDPOINT)
         ctx.latency_us = total_us
         try:
-            return self._publish(topic, params, ctx)
+            return handler(topic, params, ctx)
         except ClientError:
             self._stats["errors"] += 1
             raise
@@ -376,13 +419,33 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
             times.append((now + DEDUP_WINDOW_MS, dedup_id))
         topic.published += 1
         self._stats["publishes"] += 1
+        delivered, pushed, skipped = self.fan_out(topic, params, message_id, seq, attrs)
+        ctx.detail = {"topic": topic.name, "message_id": message_id, "bytes": size, "queues": delivered,
+                      "pushes": pushed, "filtered_out": skipped}
+        out = {"MessageId": message_id}
+        if seq is not None:
+            out["SequenceNumber"] = seq
+        return _ok(out)
+
+    def fan_out(self, topic, params, message_id, seq, attrs):
+        """Copy one checked message to every matching subscription; (queues, pushes, filtered out). Why apart from
+        _publish: a cloud library publishes a batch through the same fan-out."""
+        now = self._clock.now_ms
+        message, group, dedup_id = params["Message"], params.get("MessageGroupId"), params.get("MessageDeduplicationId")
         delivered, pushed, skipped = [], [], 0
         md5 = hashlib.md5(message.encode("utf-8")).hexdigest()
         for sub in topic.subs:
             if not sub.matches(attrs):
                 skipped += 1
                 continue
-            if sub.queue is not None:
+            if sub.store is not None:
+                # Why no delivery delay: a pull consumer asks when it likes
+                sub.store.process(now)
+                self._next_iid += 1
+                sub.store.store(Msg(self._next_iid, message_id, message, md5, now, None, None), now, 0)
+                self._causes[message_id] = self._cause.ids
+                delivered.append(sub.store.s.name)
+            elif sub.queue is not None:
                 # Why stored even when the queue part is killed: SNS keeps retrying an SQS subscriber until it answers,
                 # so the message is there once the queue is back; the publisher never sees a subscriber's outage
                 # (24 9.4). Retry timing is not simulated (unverified how long SNS retries an SQS endpoint).
@@ -405,12 +468,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         self._stats["queue_deliveries"] += len(delivered)
         self._stats["push_deliveries"] += len(pushed)
         self._stats["filtered_out"] += skipped
-        ctx.detail = {"topic": topic.name, "message_id": message_id, "bytes": size, "queues": delivered,
-                      "pushes": pushed, "filtered_out": skipped}
-        out = {"MessageId": message_id}
-        if seq is not None:
-            out["SequenceNumber"] = seq
-        return _ok(out)
+        return delivered, pushed, skipped
 
     # ---- PushSource and WorkSource ------------------------------------------------------------------------------
     def pending_push_deliveries(self, target=None):
@@ -448,9 +506,19 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         for t in self.topics.values():
             t.dedup.clear()
             t.dedup_times.clear()
+            for s in t.subs:
+                if s.store is not None:
+                    s.store.clear()
+
+    # Why only for a topic that has one: a topic of push subscriptions shows what it always showed
+    def _pull_snapshot(self, topic):
+        held = {s.to: [m.body for m in sorted(s.store.messages.values(), key=lambda m: m.iid)]
+                for s in topic.subs if s.store is not None}
+        return {"pull": held} if held else {}
 
     # Why: tests assert what was published and what waits to be pushed
     def snapshot(self):
         return {"topics": {t.name: {"type": "fifo" if t.fifo else "standard", "published": t.published,
-                                    "subscriptions": [s.to for s in t.subs]} for t in self.topics.values()},
+                                    "subscriptions": [s.to for s in t.subs],
+                                    **self._pull_snapshot(t)} for t in self.topics.values()},
                 "pending_push": self.pending_push_deliveries()}
