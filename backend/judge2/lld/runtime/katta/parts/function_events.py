@@ -132,8 +132,8 @@ def queue_event(queue_name, messages):
     """The SQS trigger's `{"Records": [...]}` from the messages a receive returned (24 12.2, [S159]).
 
     Why the receive's own dicts as input: the world takes them with the queue's public ReceiveMessage, so the record's
-    ids and receipt handle are the ones a delete must name. `messageAttributes` is always empty (Decision 1: the queue
-    subset has none); `attributes` holds what the receive reported (ApproximateReceiveCount when asked for).
+    ids and receipt handle are the ones a delete must name. `messageAttributes` and `attributes` hold what the receive
+    reported: only a katta.aws function's receive asks for more than ApproximateReceiveCount.
     """
     arn = QUEUE_ARN_PREFIX + queue_name
     return {"Records": [{
@@ -141,12 +141,20 @@ def queue_event(queue_name, messages):
         "receiptHandle": m["ReceiptHandle"],
         "body": m["Body"],
         "attributes": dict(m.get("Attributes") or {}),
-        "messageAttributes": {},
+        "messageAttributes": {k: _sqs_attribute(v) for k, v in (m.get("MessageAttributes") or {}).items()},
+        **({"md5OfMessageAttributes": m["MD5OfMessageAttributes"]} if "MD5OfMessageAttributes" in m else {}),
         "md5OfBody": m["MD5OfBody"],
         "eventSource": "aws:sqs",
         "eventSourceARN": arn,
         "awsRegion": REGION,
     } for m in messages]}
+
+
+def _sqs_attribute(attr):
+    """One messageAttributes entry as Lambda's SQS event writes it (lower camel). Why base64: the event is JSON."""
+    if "BinaryValue" in attr:
+        return {"binaryValue": base64.b64encode(attr["BinaryValue"]).decode("ascii"), "dataType": attr["DataType"]}
+    return {"stringValue": attr["StringValue"], "dataType": attr["DataType"]}
 
 
 def push_event(delivery):

@@ -172,7 +172,7 @@ def service(world):
                     "Data": bytes(r["value"]) if r["value"] is not None else b"",
                     "PartitionKey": (r["key"] or b"").decode("utf-8", "replace")} for r in got["records"]]
         # Why only when more is coming: 0 means the reader has caught up
-        behind = max(0, world.clock.epoch_ms - got["records"][-1]["time"]) if records and got["pending"] else 0
+        behind = max(0, world.clock.epoch_ms - got["records"][-1]["time"]) if records and got["more"] else 0
         return {"Records": records, "NextShardIterator": iterator(name, partition, got["offset"]),
                 "MillisBehindLatest": behind}
 

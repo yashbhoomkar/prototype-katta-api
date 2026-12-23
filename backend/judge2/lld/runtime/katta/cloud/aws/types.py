@@ -3,7 +3,30 @@
 Why here and not with the DynamoDB client: code imports them on their own, to build items for transactions.
 """
 
-from ...parts.kv_values import DYNAMODB_CONTEXT, dtype, serialize
+from ...parts.kv_conditions import Attr as _Attr, AttributeBase, ConditionBase, _const
+from ...parts.kv_values import DYNAMODB_CONTEXT, Binary, dtype, serialize
+
+
+class Size(AttributeBase):
+    """What Attr("a").size() gives: compared like an attribute. Why the path node replaced: every comparison built on it
+    then tests the size, which the store's evaluator already knows."""
+
+    __slots__ = ()
+
+    def __init__(self, path):
+        self._path = ("size", path)
+
+
+class Attr(_Attr):
+    """boto3's Attr with size() and attribute_type(). Why a subclass: `from katta import Attr` stays as it was."""
+
+    __slots__ = ()
+
+    def size(self):
+        return Size(self._path)
+
+    def attribute_type(self, value):
+        return ConditionBase(("fn", "attribute_type", (self._path, _const(value))))
 
 
 def _typed(value):
@@ -36,8 +59,10 @@ class TypeDeserializer:
         if not isinstance(value, dict) or len(value) != 1:
             raise TypeError("Value must be a nonempty dictionary whose key is a valid dynamodb type.")
         (kind, data), = value.items()
-        if kind in ("S", "B", "BOOL"):
+        if kind in ("S", "BOOL"):
             return data
+        if kind == "B":
+            return Binary(data)
         if kind == "N":
             return DYNAMODB_CONTEXT.create_decimal(data)
         if kind == "NULL":
@@ -46,8 +71,10 @@ class TypeDeserializer:
             return [self.deserialize(v) for v in data]
         if kind == "M":
             return {k: self.deserialize(v) for k, v in data.items()}
-        if kind in ("SS", "BS"):
+        if kind == "SS":
             return set(data)
+        if kind == "BS":
+            return {Binary(v) for v in data}
         if kind == "NS":
             return {DYNAMODB_CONTEXT.create_decimal(v) for v in data}
         raise TypeError(f"Dynamodb type {kind} is not supported")

@@ -452,13 +452,22 @@ class BlobS3:
         return _ok(out)
 
     # ---- listings ---------------------------------------------------------------------------------------------
+    # Why all three tests: a marker ending in the delimiter is a returned group only when it starts with the prefix and
+    # holds no earlier delimiter after it; StartAfter="photos/" under Prefix="photos/" is just a key to start after
+    @staticmethod
+    def is_group(marker, prefix, delimiter):
+        if not delimiter or not marker.startswith(prefix):
+            return False
+        cut = marker.find(delimiter, len(prefix))
+        return cut >= 0 and cut + len(delimiter) == len(marker)
+
     @staticmethod
     def walk(keys, prefix, delimiter, after, most):
         """([(key or common prefix, is a prefix)], truncated, last): one page of a sorted key list. Why from a bisect
         and jumping over each group: a page costs its entries, not the bucket."""
         i = bisect_left(keys, prefix)
         if after:
-            if delimiter and after.endswith(delimiter):
+            if BlobS3.is_group(after, prefix, delimiter):
                 after += "\U0010ffff"
             i = max(i, bisect_right(keys, after))
         items, last = [], None
@@ -558,7 +567,7 @@ class BlobS3:
         truncated = False
         i = bisect_left(keys, prefix)
         if key_marker:
-            skip_group = delimiter and key_marker.endswith(delimiter)
+            skip_group = self.is_group(key_marker, prefix, delimiter)
             find = bisect_left if version_marker else bisect_right
             i = max(i, find(keys, key_marker + "\U0010ffff" if skip_group else key_marker))
         while i < len(keys) and keys[i].startswith(prefix) and not truncated:

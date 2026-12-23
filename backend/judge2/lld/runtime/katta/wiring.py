@@ -335,7 +335,7 @@ def _sdk_calls(node, clouds, consts, bound):
             sdk = _gcp().call(node, names, consts)
             found = [sdk] if sdk else []
         elif cloud == "aws":
-            found = _aws().calls(node, names, consts)
+            found = _aws().calls(node, names, consts, bound)
         else:
             sdk = _cloud_call(node, names, consts, bound)
             found = [sdk] if sdk else _account_calls(node, names)

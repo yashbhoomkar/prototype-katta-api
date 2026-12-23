@@ -494,8 +494,13 @@ class Timeline:
                 return
             with self._delivery(None) as trace:
                 try:
-                    reply = client.receive_message(MaxNumberOfMessages=batch, WaitTimeSeconds=0,
-                                                   AttributeNames=_ATTRIBUTES)
+                    if fn.partial_batches:
+                        # Why imported here: only a Lambda of katta.aws gets message and system attributes in its event
+                        from .cloud.aws.sqs import lambda_receive
+                        reply = lambda_receive(world, source.name, client.queue_name, batch)
+                    else:
+                        reply = client.receive_message(MaxNumberOfMessages=batch, WaitTimeSeconds=0,
+                                                       AttributeNames=_ATTRIBUTES)
                 except Exception:  # noqa: BLE001  (queue down or slow: the poller tries again next step)
                     return
                 messages = reply.get("Messages", [])

@@ -88,6 +88,31 @@ def _wanted(names, name):
     return any(n in ("All", ".*", name) or (n.endswith(".*") and name.startswith(n[:-1])) for n in names)
 
 
+def system_attributes(full):
+    """A received message's system attributes, as ReceiveMessage and Lambda's event name them."""
+    out = {"ApproximateReceiveCount": str(full["count"]), "SentTimestamp": str(full["sent"]),
+           "ApproximateFirstReceiveTimestamp": str(full["first"]), "SenderId": "AIDAKATTAEXAMPLE"}
+    for name, value in (("MessageGroupId", full["group"]), ("SequenceNumber", full["seq"]),
+                        ("MessageDeduplicationId", full["dedup"]), ("DeadLetterQueueSourceArn", full["source"]),
+                        ("AWSTraceHeader", full["system"].get("AWSTraceHeader", {}).get("StringValue"))):
+        if value is not None:
+            out[name] = value
+    return out
+
+
+def lambda_receive(world, part, queue, batch):
+    """The receive of Lambda's SQS mapping: one ReceiveMessage that asks for every attribute, system and message."""
+    reply = world.call_part(part, "ReceiveMessage", (), {"MaxNumberOfMessages": batch, "WaitTimeSeconds": 0,
+                                                         "QueueName": queue, "Full": True})
+    for item in reply.get("Messages", ()):
+        full = item.pop("Full")
+        item["Attributes"] = system_attributes(full)
+        if full["attributes"]:
+            item["MessageAttributes"] = {n: dict(a) for n, a in full["attributes"].items()}
+            item["MD5OfMessageAttributes"] = _digest(full["attributes"])
+    return reply
+
+
 def service(world):
     """The SQS service of one world."""
     queue_parts = world.parts_of_kind("queue")
@@ -233,14 +258,7 @@ def service(world):
         custom = params.get("MessageAttributeNames", ())
         for item in reply.get("Messages", ()):
             full = item.pop("Full")
-            attributes = {"ApproximateReceiveCount": str(full["count"]), "SentTimestamp": str(full["sent"]),
-                          "ApproximateFirstReceiveTimestamp": str(full["first"]), "SenderId": "AIDAKATTAEXAMPLE"}
-            for name, value in (("MessageGroupId", full["group"]), ("SequenceNumber", full["seq"]),
-                                ("MessageDeduplicationId", full["dedup"]),
-                                ("DeadLetterQueueSourceArn", full["source"]),
-                                ("AWSTraceHeader", full["system"].get("AWSTraceHeader", {}).get("StringValue"))):
-                if value is not None:
-                    attributes[name] = value
+            attributes = system_attributes(full)
             asked = {n: v for n, v in attributes.items() if _wanted(system, n)}
             if asked:
                 item["Attributes"] = asked

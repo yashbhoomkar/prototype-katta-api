@@ -248,7 +248,7 @@ BLOCKED_MODULES["azure"] = ("is the real Azure SDK; write `from katta.azure impo
 # Why apart: `from katta.aws import boto3` stands for `import boto3`; `botocore` holds the exceptions and Config, and
 # the other names stand for the imports from boto3's and botocore's submodules
 CLOUD_MODULES["katta.aws"] = frozenset((
-    "boto3 botocore Config Key Attr TypeSerializer TypeDeserializer TransferConfig BotoCoreError ClientError "
+    "boto3 botocore Config Key Attr Binary TypeSerializer TypeDeserializer TransferConfig BotoCoreError ClientError "
     "ParamValidationError ReadTimeoutError EndpointConnectionError NoCredentialsError NoRegionError "
     "ConnectTimeoutError WaiterError UnknownServiceError OperationNotPageableError UnknownClientMethodError "
     "PaginationError "

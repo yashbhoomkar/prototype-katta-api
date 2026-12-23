@@ -15,7 +15,7 @@ from .types import TypeDeserializer, _typed
 # Why: the request members that may hold a built condition
 _CONDITIONS = ("KeyConditionExpression", "ConditionExpression", "FilterExpression")
 # Why: the comparisons a built condition writes as themselves
-_FUNCTIONS = ("begins_with", "contains", "attribute_exists", "attribute_not_exists")
+_FUNCTIONS = ("begins_with", "contains", "attribute_exists", "attribute_not_exists", "attribute_type")
 _PIECE = re.compile(r"[^.\[\]]+|\[\d+\]")
 _LOAD = TypeDeserializer().deserialize
 
@@ -33,6 +33,8 @@ class _Builder:
             self.vs += 1
             self.values[key] = _typed(node[1])
             return key
+        if kind == "size":
+            return f"size({self.operand(node[1])})"
         out = ""
         # Why split: boto3 reads "a.b[0]" in Attr("a.b[0]") as a path into maps and lists
         for piece in _PIECE.findall(node[1][0][1]):

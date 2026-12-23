@@ -160,7 +160,8 @@ class StreamNative:
         ctx.causes = tuple(c for r in records for c in self.p.cause_of(topic.name, partition, r.offset))
         ctx.detail = {"topic": topic.name, "partition": partition, "returned": len(records)}
         pending = not records and log.next_visible_ms(offset) is not None
-        return {"offset": after, "pending": pending, "records": [self.record(topic.name, partition, r) for r in records]}
+        # Why `more`: records past the returned position, so a reader can tell it has not caught up
+        return {"offset": after, "pending": pending, "more": after < log.end, "records": [self.record(topic.name, partition, r) for r in records]}
 
     # Why plain values: the client makes the reader's objects from them
     def record(self, topic, partition, r):

@@ -41,6 +41,12 @@ def _message(entry):
     if "MessageAttributes" in out:
         # Why copied: the part keeps the attributes for pushes; the reader's later edits must not change them
         out["MessageAttributes"] = {k: dict(v) for k, v in out["MessageAttributes"].items()}
+        for attribute in out["MessageAttributes"].values():
+            value = attribute.get("BinaryValue")
+            if value is not None:
+                attribute["BinaryValue"] = value.encode("utf-8") if isinstance(value, str) else bytes(value)
+        # Why: only a katta.aws publish hands its attributes to a queue subscriber (raw message delivery)
+        out["Carry"] = True
     return out
 
 

@@ -487,6 +487,12 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         message, group, dedup_id = params["Message"], params.get("MessageGroupId"), params.get("MessageDeduplicationId")
         delivered, pushed, skipped = [], [], 0
         md5 = hashlib.md5(message.encode("utf-8")).hexdigest()
+        # Why only the field its type names: the receiver digests and returns exactly that one
+        carried = None
+        if params.get("Carry") and attrs:
+            carried = {"attributes": {
+                n: {"DataType": a["DataType"], f: a[f]} for n, a in attrs.items()
+                for f in ("BinaryValue" if a["DataType"].startswith("Binary") else "StringValue",)}}
         for sub in topic.subs:
             if not sub.matches(attrs):
                 skipped += 1
@@ -512,10 +518,10 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                 # (24 9.4). Retry timing is not simulated (unverified how long SNS retries an SQS endpoint).
                 qpart, qstate = sub.queue
                 qpart._process(qstate, now)
-                # Why the raw body and no attributes (24 Decision 6): the queue subset has no message attributes, so
-                # the subscriber gets exactly the published text; the delivery time is capacity.yaml's.
+                # Why the raw body (24 Decision 6): the subscriber gets exactly the published text; attributes travel
+                # only for katta.aws, as SQS message attributes. The delivery time is capacity.yaml's.
                 qpart.store_message(qstate, message, now, self._delivery_ms + qstate.s.delay_ms,
-                                    group if topic.fifo else None, dedup_id if topic.fifo else None, md5)
+                                    group if topic.fifo else None, dedup_id if topic.fifo else None, md5, extra=carried)
                 delivered.append(qstate.s.name)
             else:
                 self._push.append({

@@ -69,7 +69,32 @@ def _inside(node, consts, how):
                     yield _KEYWORDS[key.value], _named(key.value, value, consts), how
 
 
-def calls(node, names, consts):
+# Why: the managed transfers whose resource form, with ExtraArgs written by position, is as long as the client form
+_TRANSFERS = frozenset(("upload_file", "upload_fileobj", "download_file", "download_fileobj", "copy"))
+
+
+def _is_resource(node, bound, seen=()):
+    """Whether an expression is a Bucket or Object resource (True), a client (False) or unknown (None)."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return True if node.func.attr in ("Bucket", "Object") else False if node.func.attr == "client" else None
+    if not isinstance(node, ast.Name) or node.id in seen:
+        return None
+    found = {None if v is None else _is_resource(v, bound, (*seen, node.id)) for v in bound.get(node.id, ())}
+    return found.pop() if len(found) == 1 else None
+
+
+def _resource_transfer(node, bound):
+    """Why both tests: the receiver says it when it is bound in this file; a bucket passed in as a parameter is known
+    only by a dict in ExtraArgs' place, which the client form never has there."""
+    known = _is_resource(node.func.value, bound) if isinstance(node.func, ast.Attribute) else None
+    if known is not None:
+        return known
+    third = node.args[2]
+    values = bound.get(third.id, ()) if isinstance(third, ast.Name) else (third,)
+    return bool(values) and all(isinstance(v, ast.Dict) for v in values)
+
+
+def calls(node, names, consts, bound):
     """[(client, the name as text or None, the call as written)] of one call. `names`: local name -> what it imports
     from katta.aws."""
     func = node.func
@@ -111,6 +136,9 @@ def calls(node, names, consts):
     # Why never on the reader's own objects: `self.copy(...)` or `self.Object(...)` is theirs
     own = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls")
     if found is None or own or "boto3" not in names.values():
+        return out
+    # Why nothing to add: a resource's bucket was named where the resource was made
+    if how in _TRANSFERS and len(node.args) >= 3 and _resource_transfer(node, bound):
         return out
     client, at, keyword, fewest = found
     if keyword in _KEYWORDS:
