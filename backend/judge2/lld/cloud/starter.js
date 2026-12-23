@@ -23,7 +23,8 @@ const settings = (about, lines) => ({ about, lines })
 
 const AZURE = 'katta.azure'
 // Why one shape for the library's services: `uses` are the imports of the starting line (as Microsoft's quickstart has them), `open` that line for the
-// variable v, `rows` the calls of the note with what comes back, `block` lines that only run together, `down` and `slow` what a call raises then
+// variable v, `rows` the calls of the note with what comes back, `block` lines that only run together, `down` and `slow` what a call raises then.
+// `needs`: the [key, value] pairs the settings file must say, besides the name, for the library's calls to work on it (notes.js hasShape)
 const azure = (row) => Object.freeze({ module: AZURE, ...row })
 
 // Why these two once: the credential every quickstart passes, and the namespace client a sender and a receiver are both made from
@@ -57,6 +58,8 @@ const CLOUDS = Object.freeze({
       [`${v}.delete_entity("a", "1")`, 'no error if it is not there'],
     ],
     down: ['HttpResponseError'], slow: ['ServiceResponseTimeoutError'],
+    // Why: every entity call names these two keys, so a table with other keys is opened with katta's client instead
+    needs: [['name', 'PartitionKey'], ['name', 'RowKey']],
     settings: (self) => settings('the table of this account. Every entity has a PartitionKey and a RowKey.', [
       'tables:', `  ${self.name}:`, '    partition_key: {name: PartitionKey, type: S}', '    sort_key: {name: RowKey, type: S}',
     ]),
@@ -181,6 +184,8 @@ const CLOUDS = Object.freeze({
       [`${v}.delete_item("a1", partition_key="a1")`, 'a missing one raises CosmosResourceNotFoundError'],
     ],
     down: ['CosmosHttpResponseError'], slow: ['CosmosHttpResponseError'],
+    // Why: a container's items are spread by it; katta's document collections have none
+    needs: [['partition_key']],
     settings: (self) => settings('containers and their partition keys.', ['collections:', `  ${self.name}:`, '    partition_key: /id']),
     file: (self) => ({
       does: 'the containers and their keys.',
@@ -199,6 +204,8 @@ const CLOUDS = Object.freeze({
       [`${v}.delete_documents([{"id": "a1"}])`, 'removes by key'],
     ],
     down: ['HttpResponseError'], slow: ['ServiceResponseTimeoutError'],
+    // Why: documents are read and deleted by the key field, which katta's indexes do not name
+    needs: [['key']],
     settings: (self) => settings('search indexes. `key` names the field that identifies a document.', [
       'indexes:', `  ${self.name}:`, '    key: id', '    fields:', '      id: {type: keyword}', '      name: {type: text}',
     ]),
@@ -211,6 +218,8 @@ const CLOUDS = Object.freeze({
   'azure.functions': azure({
     kind: 'Azure Functions app',
     app: {
+      // Why: a file whose code makes this class is already an app (notes.js hasShape)
+      class: 'FunctionApp',
       imports: 'from katta.azure import functions as func',
       setup: 'app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)',
       route: (method, path) => ({ decorator: `@app.route(route="${path.replace(/^\//, '')}", methods=["${method}"])`, param: 'req: func.HttpRequest', returns: 'func.HttpResponse' }),

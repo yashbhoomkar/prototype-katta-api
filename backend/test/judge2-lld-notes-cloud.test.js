@@ -246,6 +246,28 @@ test('a part fed by a service with no trigger starts from the plain handler', ()
   assert.match(notes.of('w').lines[0], /^handler runs/)
 })
 
+// Why: the shape is read from the reader's own file, so every way of writing a key must be seen, and a comment must not count
+test('an edited part, or one next to it, keeps the shape its own file has', () => {
+  const shape = (component, block, stem, text, edited = true) => {
+    const notes = drawingNotes({ parts: [{ stem, block, component, name: stem, text, edited }], arrows: [], endpoints: [] })
+    return [notes.nameOf(stem), Boolean(notes.start(stem).settings || notes.start(stem).app)]
+  }
+  const table = (text, edited) => shape('azure.table-storage', 'key-value-store', 'link_counts', text, edited)
+  const keys = '    partition_key:\n      name: PartitionKey\n      type: S\n    sort_key: {type: S, name: "RowKey"}\n'
+  for (const name of ['linkCounts:', '"linkCounts":']) assert.deepEqual(table(`tables:\n  ${name}\n${keys}`), ['linkCounts', true], name)
+  // another name, or one only a comment declares
+  for (const name of ['# linkCounts:', 'linkCounts2:']) assert.deepEqual(table(`tables:\n  ${name}\n${keys}`), ['link_counts', false], name)
+  // the cloud's name with other keys: katta's client, which must still find the table
+  assert.deepEqual(table('tables: {linkCounts: {partition_key: {name: id, type: S}}}\n'), ['linkCounts', false])
+  // not the reader's, and nothing edited around it: the cloud's, whatever it holds
+  assert.deepEqual(table('tables: {}\n', false), ['linkCounts', true])
+  assert.deepEqual(table(undefined, false), ['linkCounts', true])
+  // a function is its cloud's app when its code makes one, not when a comment names it
+  const fn = (text) => shape('azure.functions', 'function', 'w', text)[1]
+  assert.equal(fn('app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)\n'), true)
+  assert.equal(fn('# app = func.FunctionApp()\ndef handler(event, context=None):\n    pass\n'), false)
+})
+
 // Why: an empty route is "not written", not a wrong answer, as an empty handler of a server is
 test('an empty route of a function app a caller reaches counts as not written', async () => {
   const { notWritten } = require('../judge2/lld/browser')

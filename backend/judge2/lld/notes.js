@@ -206,12 +206,40 @@ const partBlock = (to, { byStem, out, endpoints }) => {
 
 // Why own keys only: a component id is the reader's text, and "constructor" must not find a row
 const rowOf = (p) => (p && Object.hasOwn(CLOUDS, p.component) ? CLOUDS[p.component] : null)
+// A file without its comments. Why: the note at the top names keys and classes too
+const bare = (text) => text.replace(/#.*$/gm, '')
+// Whether a settings file says `key:`, with that value when one is given
+const declares = (text, key, value) => new RegExp(`(?:^[ \\t]*(?:-[ \\t]+)?|[{,][ \\t]*)["']?${key}["']?[ \\t]*:${value ? `[ \\t]*["']?${value}(?![\\w-])` : ''}`, 'm').test(bare(text))
+// Whether a part's own file is in its cloud's shape: code that makes the app, or settings with the name and keys the library's calls need
+const hasShape = (row, p, name) => (row.app
+  ? new RegExp(`\\b${row.app.class}[ \\t]*\\(`).test(bare(p.text))
+  : declares(p.text, name) && (row.needs || []).every(([key, value]) => declares(p.text, key, value)))
+
+// The one answer to which shape a part has, read from what is there and never guessed. A part drawn as a cloud service is that service, unless it has a
+// file and the reader edited it or one of `around` (the parts with an arrow to or from it): then it stays what its own file is now, so code and settings
+// the reader wrote keep working. `kept` marks a file that is already the cloud's; a generic part has no component, so everything treats it as its kind
+const shaped = (p, around) => {
+  const row = rowOf(p)
+  if (!row) return p
+  const name = row.name?.(p.stem) ?? p.name
+  if (p.text === undefined || !(p.edited || around.some((other) => other.edited))) return { ...p, name }
+  if (hasShape(row, p, name)) return { ...p, name, kept: true }
+  // Why the cloud's name when the file declares only that one (its keys differ): katta's client must still find it
+  return { ...p, component: undefined, name: !declares(p.text, p.name) && declares(p.text, name) ? name : p.name }
+}
+
 // What reaches a function over HTTP: a client, or any part that sends a request on
 const sendsHttp = (p) => p.block === 'client' || p.block === 'server' || p.block === 'function' || p.block === 'worker' || p.block === 'dns' || HTTP.has(p.block)
 
-// Whether a function part starts as its cloud's app of declared functions. Why every arrow into it must have a trigger: the app does not build with one
-// that has none, so a part fed by a service with no trigger (a generic queue) starts from the plain handler
-const isApp = (self, from) => self.block === 'function' && Boolean(rowOf(self)?.app) && from.every((p) => sendsHttp(p) || p.block === 'scheduler' || Boolean(rowOf(p)?.trigger))
+// The settings key that names whom a schedule or a subscription calls
+const TARGET_KEY = Object.freeze({ scheduler: 'target', pubsub: 'to' })
+// Why: an edited file is never rewritten, and a trigger for a function it does not name is refused
+const isNamed = (self, feed) => !feed.edited || !TARGET_KEY[feed.block] || declares(feed.text, TARGET_KEY[feed.block], self.stem)
+
+// Whether a function part is its cloud's app of declared functions. A file that already is one stays one. Why every arrow into a new one must have a
+// trigger: the app does not build with one that has none, so a part fed by a service with no trigger (a generic queue) starts from the plain handler
+const isApp = (self, from) => self.block === 'function' && Boolean(rowOf(self)?.app) &&
+  (self.kept || from.every((p) => sendsHttp(p) || (isNamed(self, p) && (p.block === 'scheduler' || Boolean(rowOf(p)?.trigger)))))
 
 // The functions of an app: its HTTP routes, one per feed and one timer. Why every endpoint when it serves none: the callers that reach it must find a route
 const appOf = (self, from, endpoints) => {
@@ -421,29 +449,35 @@ const usedBy = (self, from) => from.map((p) => {
 // The judge's order of a part's feeds: by drawing part id, compared by code unit (submit/drawing.js byText)
 const byDrawingId = (a, b) => ((a.id ?? a.stem) < (b.id ?? b.stem) ? -1 : 1)
 
-// parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out), component (the drawing part's, optional) }],
-// a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
+// parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out), component (the drawing part's, optional),
+// text (its file, when it has one), edited (the reader changed that file) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
 // endpoints: problem.yaml's. Why one pass for the whole drawing: each file's note needs its neighbours, and the lookups are built once.
-// Returns { of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } }, the lines without comment marks;
-//   nameOf(stem) -> what a call names inside the part; start(stem) -> what a cloud part changes in the file it starts from (see below) }
+// Returns { shape (text that changes when a cloud part's shape does); of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } },
+//   the lines without comment marks; nameOf(stem) -> what a call names inside the part; start(stem) -> what a cloud part changes in the file it starts from (see below) }
 function drawingNotes({ parts, arrows, endpoints }) {
-  // Why renamed once here: every note, starting file and settings file must use the name the service allows
-  const byStem = new Map(parts.map((p) => [p.stem, rowOf(p)?.name ? { ...p, name: rowOf(p).name(p.stem) } : p]))
+  const drawn = new Map(parts.map((p) => [p.stem, p]))
   const out = new Map()
   const into = new Map()
   for (const a of arrows) {
-    if (!byStem.has(a.from) || !byStem.has(a.to)) continue
+    if (!drawn.has(a.from) || !drawn.has(a.to)) continue
     if (!out.has(a.from)) out.set(a.from, [])
     if (!into.has(a.to)) into.set(a.to, [])
     out.get(a.from).push(a.to)
     into.get(a.to).push(a.from)
   }
+  // Why once here: every note, starting file and settings file must agree on each part's shape and use the name its service allows
+  const byStem = new Map(parts.map((p) => [p.stem, shaped(p, [...(out.get(p.stem) || []), ...(into.get(p.stem) || [])].map((s) => drawn.get(s)))]))
   const ctx = { byStem, out, endpoints }
   // Why sorted by name: the same drawing must give the same text, or an untouched file would be rewritten for nothing
   const near = (map, stem) => [...new Set(map.get(stem) || [])].sort().map((s) => byStem.get(s))
   const options = (p) => optionsOf(p, byStem, out, into)
   const noteOf = (p) => (rowOf(p)?.open ? cloudBlock(p, rowOf(p), options(p)) : partBlock(p, ctx))
   return {
+    // Why: the page rewrites its untouched files when the shape of a part drawn as a cloud service changes (or a generic one's name), and only then
+    shape: parts.filter(rowOf).map(({ stem }) => {
+      const p = byStem.get(stem)
+      return `${p.component ? stem : `=${p.name}`}${isApp(p, near(into, stem)) ? '()' : ''}`
+    }).join(),
     nameOf: (stem) => byStem.get(stem).name,
     // For a code file: { clients: { <stem>: { module, names, line } } for the parts opened with a library, worker: { module, type } or null (the message it
     // is handed), app: { imports, setup, routes, feeds, timer } or null }. For any other file: { settings: { about, lines } or null }
