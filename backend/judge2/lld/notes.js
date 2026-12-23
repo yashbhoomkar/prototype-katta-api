@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', workflow: 'workflow',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -129,6 +129,49 @@ const CLIENTS = Object.freeze({
     tip: () => 'Its tasks run when time passes, not inside start_execution.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
+  'vector-database': {
+    call: 'vector',
+    rows: (v) => [
+      [`${v}.Index("articles").upsert(vectors=[{"id": "a1", "values": [0.1, 0.2, 0.3], "metadata": {"lang": "en"}}])`, `adds or replaces; up to 500; a collection ${v}.yaml lists`],
+      [`found = ${v}.Index("articles").query(vector=[0.1, 0.2, 0.3], top_k=3, filter={"lang": {"$eq": "en"}}, include_metadata=True)`, 'found["matches"]: id, score, metadata'],
+      [`${v}.Index("articles").fetch(ids=["a1"])`, '{"vectors": {"a1": ...}}'],
+      [`${v}.Index("articles").delete(ids=["a1"])`, 'also delete_all=True or filter={...}'],
+    ],
+    tip: () => 'Search is exact: every vector of the namespace is compared, so a bigger collection answers more slowly.',
+    down: ['ServiceException'], slow: ['ServiceException'],
+  },
+  'time-series-database': {
+    call: 'timeseries',
+    rows: (v) => [
+      [`${v}.write("metrics", {"measurement": "cpu", "tags": {"host": "a"}, "fields": {"usage": 0.5}})`, `a bucket ${v}.yaml lists; a list of points writes a batch; time is now`],
+      [`rows = ${v}.query("metrics", "cpu", start="-1h", tags={"host": "a"})`, 'rows[0]["_value"], rows[0]["_time"]'],
+      [`means = ${v}.query("metrics", "cpu", start="-1h", every="5m", fn="mean")`, 'also sum, min, max, count, last; a row per window'],
+    ],
+    tip: () => 'Tags are what you filter by; fields are the values. Every distinct set of tags is a series.',
+    down: ['ApiException'], slow: ['ApiException'],
+  },
+  'graph-database': {
+    call: 'graph',
+    rows: (v) => [
+      [`${v}.execute_query("MERGE (a:User {id: $a}) MERGE (b:User {id: $b}) MERGE (a)-[:FOLLOWS]->(b)", a=1, b=2)`, 'one statement is one transaction'],
+      [`records, summary, keys = ${v}.execute_query("MATCH (:User {id: $id})-[:FOLLOWS*1..2]->(f) RETURN f.id AS id ORDER BY id LIMIT 10", id=1)`, 'records[0]["id"]'],
+      [`n = ${v}.session().run("MATCH (u:User) RETURN count(u) AS n").single()["n"]`, 'the other way, as in the Neo4j driver; also SET, DELETE, DETACH DELETE'],
+    ],
+    tip: () => 'A path pattern needs an upper bound (*1..3). A unique property (see the file) makes finding a node by it direct.',
+    down: ['ServiceUnavailable'], slow: ['ServiceUnavailable'],
+  },
+  'file-storage': {
+    call: 'files',
+    rows: (v) => [
+      [`${v}.open("hello.txt", "w").write("hi")`, `under ${v}.mount of ${v}.yaml; also with ${v}.open(...) as f:`],
+      [`text = ${v}.open("hello.txt").read()`, 'modes "r", "w", "a", "x" (only if new); add "b" for bytes'],
+      [`names = ${v}.listdir(".")`, 'also exists, stat(path).st_size, makedirs, remove'],
+      [`${v}.rename("hello.txt", "done.txt")`, 'atomic; replaces the target'],
+      [`${v}.flock(${v}.open("job.lock", "w"), ${v}.LOCK_EX | ${v}.LOCK_NB)`, 'BlockingIOError when another holds it; LOCK_UN or close lets go'],
+    ],
+    tip: () => 'Write a temporary file and rename it, so a reader never sees half a file.',
+    down: ['OSError'], slow: ['TimeoutError'], builtinErrors: true,
+  },
   queue: {
     call: 'queue',
     rows: (v) => [
@@ -228,7 +271,8 @@ const partBlock = (to, { byStem, out, endpoints }) => {
     const errors = [...new Set([...client.down, ...client.slow])]
     return [
       head,
-      `  from katta import ${[client.call, ...errors].join(', ')}`,
+      // Why: some clients raise Python's own errors, which are not imported
+      `  from katta import ${[client.call, ...(client.builtinErrors ? [] : errors)].join(', ')}`,
       `  ${to.stem} = ${client.call}("${to.name}")${client.pick ? client.pick(to.name) : ''}`,
       ...client.rows(to.stem, to.name).map(codeLine),
       ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),
@@ -500,6 +544,22 @@ const FILES = Object.freeze({
         : ['StartAt: Pause   # draw an arrow to a function, a queue or a topic to add a Task', 'States:', '  Pause: {Type: Wait, Seconds: 60, Next: Done}', '  Done: {Type: Succeed}'],
     }
   },
+  'vector-database': () => ({
+    does: 'the collections.',
+    lines: ['collections:', '  articles: {dimension: 3, metric: cosine}   # cosine, dot or euclidean'],
+  }),
+  'time-series-database': () => ({
+    does: 'the buckets and how long they keep points.',
+    lines: ['buckets:', '  metrics: {retention: 30d}   # s, m, h or d; left out: for ever'],
+  }),
+  'graph-database': () => ({
+    does: 'the uniqueness constraints.',
+    lines: ['constraints:', '  - {label: User, property: id}'],
+  }),
+  'file-storage': (self) => ({
+    does: 'where the file system is mounted.',
+    lines: [`mount: /mnt/${self.stem}   # the default`],
+  }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',
     lines: ['indexes:', `  ${self.name}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],

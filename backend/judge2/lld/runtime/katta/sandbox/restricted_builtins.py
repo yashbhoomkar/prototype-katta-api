@@ -25,7 +25,7 @@ IndexError KeyError LookupError MemoryError ModuleNotFoundError NameError NotImp
 OverflowError RecursionError ReferenceError RuntimeError StopIteration SyntaxError TypeError UnboundLocalError
 UnicodeDecodeError UnicodeEncodeError UnicodeError ValueError ZeroDivisionError TimeoutError
 ConnectionError ConnectionResetError ConnectionRefusedError ConnectionAbortedError BrokenPipeError
-PermissionError FileNotFoundError
+PermissionError FileNotFoundError FileExistsError IsADirectoryError NotADirectoryError BlockingIOError
 """.split()
 
 

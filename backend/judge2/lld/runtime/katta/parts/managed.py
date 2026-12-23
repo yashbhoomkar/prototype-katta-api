@@ -41,17 +41,24 @@ class ManagedPart(Part, Failable, Stateful):
         self._datetime = env.datetime_cls
         self._call_us = ms_to_us(call_ms, "call")
 
+    # Why methods: a kind whose library is not boto3 raises that library's error when the service cannot answer
+    def _down_error(self, url):
+        return EndpointConnectionError(url)
+
+    def _slow_error(self, url):
+        return ReadTimeoutError(url)
+
     def _open(self, ctx):
         """Charge the call's time, or raise what boto3 raises when the service cannot answer. Why nothing is done on a
         timeout: the deterministic rule of every part (a request the client gave up on did not happen)."""
         url = f"https://{self.name}.amazonaws.com"
         if self.down:
             ctx.latency_us = 1000
-            raise EndpointConnectionError(url)
+            raise self._down_error(url)
         total = self._call_us + self.extra_latency_ms * 1000
         if total > _TIMEOUT_MS * 1000:
             ctx.latency_us = _TIMEOUT_MS * 1000
-            raise ReadTimeoutError(url)
+            raise self._slow_error(url)
         ctx.latency_us = total
 
     def _date(self, sim_ms):

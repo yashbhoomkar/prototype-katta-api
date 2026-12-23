@@ -238,6 +238,18 @@ MANAGED['notification'] = (data) => ({ send_ms: leaf(data, 'notification', 'late
 // L16b: workflow
 MANAGED['workflow'] = (data) => ({ call_ms: leaf(data, 'workflow', 'latency', 'call_ms'), starts_per_s: leaf(data, 'workflow', 'throughput', 'starts_per_s'), history_max: leaf(data, 'workflow', 'limits', 'history_max'), payload_max_bytes: leaf(data, 'workflow', 'limits', 'payload_max_kib') * 1024 })
 
+// L16b: vector-database
+MANAGED['vector-database'] = (data) => ({ query_ms: leaf(data, 'vector-database', 'latency', 'query_ms'), read_ms: leaf(data, 'vector-database', 'latency', 'read_ms'), write_ms: leaf(data, 'vector-database', 'latency', 'write_ms'), compare_ms: leaf(data, 'vector-database', 'latency', 'compare_ms'), dimension_max: leaf(data, 'vector-database', 'limits', 'dimension_max'), upsert_max: leaf(data, 'vector-database', 'limits', 'upsert_max'), get_max: leaf(data, 'vector-database', 'limits', 'get_max'), top_k_max: leaf(data, 'vector-database', 'limits', 'top_k_max'), metadata_max_bytes: leaf(data, 'vector-database', 'limits', 'metadata_max_kb') * 1024 })
+
+// L16b: time-series-database
+MANAGED['time-series-database'] = (data) => ({ read_ms: leaf(data, 'time-series-database', 'latency', 'read_ms'), write_ms: leaf(data, 'time-series-database', 'latency', 'write_ms'), batch_max: leaf(data, 'time-series-database', 'limits', 'batch_max') })
+
+// L16b: graph-database
+MANAGED['graph-database'] = (data) => ({ read_ms: leaf(data, 'graph-database', 'latency', 'read_ms'), write_ms: leaf(data, 'graph-database', 'latency', 'write_ms') })
+
+// L16b: file-storage
+MANAGED['file-storage'] = (data) => ({ read_ms: leaf(data, 'file-storage', 'latency', 'read_ms'), write_ms: leaf(data, 'file-storage', 'latency', 'write_ms'), name_max_bytes: leaf(data, 'file-storage', 'limits', 'name_max_bytes'), locks_max: leaf(data, 'file-storage', 'limits', 'locks_max') })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {

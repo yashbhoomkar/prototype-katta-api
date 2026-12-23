@@ -134,6 +134,15 @@ BLOCKED_MODULES["httpx"] = "is the network library itself; use `from katta impor
 # L16b: the clients of the managed services
 PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"realtime", "notify", "workflow"}
 PUBLIC_NAMES = PUBLIC_NAMES | {"realtime", "notify", "workflow"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"vector"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"vector"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"timeseries"}
+PUBLIC_HELPERS = PUBLIC_HELPERS | {"Point"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"timeseries", "Point"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"graph"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"graph"}
+PUBLIC_CLIENTS = PUBLIC_CLIENTS | {"files"}
+PUBLIC_NAMES = PUBLIC_NAMES | {"files"}
 
 # Why appended (L6): the FastAPI subset a server file imports (24-FORMATS.md 14.1, 14.2): `from katta import APIRouter,
 # BaseModel, Field, HTTPException, Request, Response, JSONResponse, RedirectResponse`. They are classes, bound per world

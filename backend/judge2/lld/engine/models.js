@@ -193,6 +193,19 @@ const MODELS = Object.freeze({
   // Why a pool per channel: each channel has its own provider quota
   notification: { ...managed('notification', 'push_per_s', num('notification', 'send_ms')), pool: (operation) => NOTIFY_POOL[operation] || 'push', rate: { push: num('notification', 'push_per_s'), email: num('notification', 'email_per_s'), sms: num('notification', 'sms_per_s'), all: num('notification', 'push_per_s') }, nouns: same('messages') },
   workflow: { ...managed('workflow', 'starts_per_s', num('workflow', 'call_ms')), nouns: same('executions') },
+  // Why by nodes: the canvas sizes it so; each node is taken as one index with its own query and write rates
+  'vector-database': { ...managed('vector-database', 'queries_per_s', num('vector-database', 'query_ms')), layout: stateless('nodes'), pool: readsAre(/^(query|fetch|describe)/), rate: split(num('vector-database', 'queries_per_s'), num('vector-database', 'vectors_written_per_s')), typical: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), p99: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), nouns: split('queries', 'vectors') },
+  'time-series-database': { ...managed('time-series-database', 'queries_per_s', num('time-series-database', 'read_ms')), layout: stateless('nodes'), pool: readsAre(/^query/), rate: split(num('time-series-database', 'queries_per_s'), num('time-series-database', 'points_per_s')), typical: split(num('time-series-database', 'read_ms'), num('time-series-database', 'write_ms')), p99: split(num('time-series-database', 'read_ms'), num('time-series-database', 'write_ms')), nouns: split('queries', 'points') },
+  // Why like SQL's layout: one primary writes, each replica adds reads
+  'graph-database': {
+    layout: sharded('shards'), data: true, database: true, store: true, pool: readsAre(/^(match|return)/i),
+    rate: split(num('graph-database', 'reads_per_s'), num('graph-database', 'writes_per_s')),
+    typical: split(num('graph-database', 'read_ms'), num('graph-database', 'write_ms')),
+    p99: split(num('graph-database', 'read_ms'), num('graph-database', 'write_ms')),
+    failoverS: num('graph-database', 'failover_s'), groupBytes: num('graph-database', 'storage_max_tib') * 2 ** 40,
+    nouns: split('reads', 'writes'),
+  },
+  'file-storage': { ...managed('file-storage', 'reads_per_s', num('file-storage', 'read_ms')), pool: readsAre(/^(open|read|listdir|stat|flock|close)/), rate: split(num('file-storage', 'reads_per_s'), num('file-storage', 'writes_per_s')), typical: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), p99: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), nouns: split('reads', 'writes') },
 })
 
 module.exports = { MODELS, timeOf }

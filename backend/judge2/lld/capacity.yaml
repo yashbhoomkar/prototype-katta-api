@@ -2112,3 +2112,275 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Largest input or output of a state or execution."
+
+  vector-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One node of a vector database, taken to do what one Amazon S3 Vectors index does. The canvas sizes the block by nodes."
+      size:
+        index:
+          value: 1
+          unit: "index per node"
+          source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+          read: "2026-12-23"
+          estimate: true
+          why: "The unit itself."
+          reasoning: "The canvas sizes a vector database by nodes; the rates published are per index."
+    throughput:
+      queries_per_s:
+        value: 100
+        unit: "queries/s per index"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Searches one unit answers a second."
+        reasoning: "The page says hundreds of requests a second per index; the low end is taken."
+      vectors_written_per_s:
+        value: 2500
+        unit: "vectors/s per index"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Vectors inserted or deleted a second."
+    latency:
+      query_ms:
+        value: 100
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one warm query."
+      read_ms:
+        value: 15
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of a fetch by id."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      write_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-best-practices.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of an upsert or delete call."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      compare_ms:
+        value: 0.00078
+        unit: "ms per vector compared"
+        source: https://www.postgresql.org/docs/current/using-explain.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Exact search compares every vector, so a query grows with what it compares."
+        reasoning: "The sql-database cost_model's cpu_ms_per_row_scanned: one comparison per stored row. Vectors of many dimensions cost more."
+    limits:
+      dimension_max:
+        value: 4096
+        unit: "dimensions"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Longest vector."
+      upsert_max:
+        value: 500
+        unit: "vectors per call"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Vectors of one write call."
+      get_max:
+        value: 100
+        unit: "ids per call"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Ids of one fetch."
+      top_k_max:
+        value: 10000
+        unit: "results"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Most results of one query."
+      metadata_max_kb:
+        value: 40
+        unit: "KB per vector"
+        source: https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Metadata kept with a vector."
+
+  time-series-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One node of a time-series database, taken as a db.influx.large instance (2 vCPU) of Amazon Timestream for InfluxDB."
+      size:
+        vcpu:
+          value: 2
+          unit: "vCPU per node"
+          source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one unit."
+    throughput:
+      points_per_s:
+        value: 50000
+        unit: "points (lines)/s per node"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Points one unit stores a second."
+      queries_per_s:
+        value: 400
+        unit: "queries/s per node"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Range and window queries one unit answers a second."
+        reasoning: "2 vCPU / 5 ms per short query. The sizing table says under 10 a second for queries that run hundreds of milliseconds, which this is not."
+    latency:
+      read_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one query."
+        reasoning: "The page says single-digit millisecond query response; 5 is taken."
+      write_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one write call."
+        reasoning: "No published figure: the same as a query."
+    limits:
+      batch_max:
+        value: 5000
+        unit: "points per write"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Points of one write call: the batch size the page gives as optimal."
+
+  graph-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One instance of an Amazon Neptune cluster of class db.r6g.large (2 vCPU): the primary writes, and the read replicas the canvas adds answer reads."
+      size:
+        vcpu:
+          value: 2
+          unit: "vCPU per instance"
+          source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one unit."
+    throughput:
+      reads_per_s:
+        value: 400
+        unit: "queries/s per instance"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Read queries one instance answers a second."
+        reasoning: "4 query threads (2 per vCPU, as the page states) / 10 ms per query."
+      writes_per_s:
+        value: 200
+        unit: "statements/s on the primary"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Write statements the primary takes a second."
+        reasoning: "4 query threads / 20 ms per write."
+    latency:
+      read_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one read query."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      write_ms:
+        value: 20
+        unit: "ms"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one write statement."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      failover_s:
+        value: 60
+        unit: "s"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/backup-restore-overview-fault-tolerance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Writes fail while a replica is promoted: often less than this."
+    limits:
+      storage_max_tib:
+        value: 128
+        unit: "TiB per cluster"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest cluster volume."
+
+  file-storage:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One Regional Amazon EFS file system with Elastic throughput. It has no unit the reader sizes; its limits are quotas."
+      size:
+        file_system:
+          value: 1
+          unit: "file system"
+          source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      reads_per_s:
+        value: 250000
+        unit: "read operations/s"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Reads of frequently accessed data a second, by default."
+      writes_per_s:
+        value: 50000
+        unit: "write operations/s"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Writes a second, by default."
+    latency:
+      read_ms:
+        value: 1
+        unit: "ms"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one read operation."
+      write_ms:
+        value: 2.7
+        unit: "ms"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one write operation."
+    limits:
+      name_max_bytes:
+        value: 255
+        unit: "bytes"
+        source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Longest file or folder name."
+      locks_max:
+        value: 512
+        unit: "locks per file"
+        source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Locks held on one file at once."
