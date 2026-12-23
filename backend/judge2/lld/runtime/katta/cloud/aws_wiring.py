@@ -14,7 +14,7 @@ import ast
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
 _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic",
              "FunctionName": "function", "EventBusName": "topic",
-             "StreamName": "stream", "StreamARN": "stream"}
+             "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -132,12 +132,13 @@ def _of(kind, attr):
 
 
 NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function",
-         "scheduler": "schedule", "stream": "stream"}
+         "scheduler": "schedule", "stream": "stream", "cdn": "distribution"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
           # Why by part name: a function's name is its part's
+          "cdn": lambda world, name: [n for n, _ in world.parts_of_kind("cdn") if n == name],
           "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name],
           "scheduler": lambda world, name: [n for n, p in world.parts_of_kind("scheduler")
                                             if any(s == name for s, _, _ in p.targets())]}
 # Why empty: the generic client of each has the client's own key (`blob`)
-GENERIC = {"function": None, "scheduler": None}
+GENERIC = {"function": None, "scheduler": None, "cdn": None}

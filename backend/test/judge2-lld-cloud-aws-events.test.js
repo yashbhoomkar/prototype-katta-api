@@ -102,3 +102,30 @@ test('put_record leaves the same records, calls and times as stream().send()', a
   const aws = await footprint('from katta.aws import boto3\ndef handle():\n    boto3.client("kinesis").put_record(StreamName="clicks", Data="a", PartitionKey="u1")\n')
   assert.deepStrictEqual(aws, generic)
 })
+
+const cdn = () => ({ ...K.kvPart('edge', 'cdn:\n  origin: web\n  behaviors:\n    - path: "/*"\n      cache: true\n'), kind: 'cdn', component: 'aws.cloudfront', arrows: ['web'] })
+const web = () => ({ name: 'web', kind: 'server', file: 'web.py', copies: 1 })
+const WEB = 'from katta import APIRouter\nrouter = APIRouter()\n@router.get("/a")\ndef a():\n    return {"v": 1}\n'
+
+test('every listed CloudFront operation exists or says where to set it', async () => {
+  listed(['aws.cloudfront'], { 'aws.cloudfront': 'cloudfront' }, [], ['cloudfront.GetInvalidation', 'cloudfront.ListInvalidations'])
+})
+
+test('an invalidation drops what the edge holds, once per caller reference', async () => {
+  const code = `from katta import http
+from katta.aws import boto3
+def handle():
+    edge, cf = http("edge"), boto3.client("cloudfront")
+    hits = [edge.get("/a").headers["x-cache"]]
+    hits.append(edge.get("/a").headers["x-cache"])
+    made = cf.create_invalidation(DistributionId="edge", InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": "r1"})
+    again = cf.create_invalidation(DistributionId="edge", InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": "r1"})
+    cf.get_waiter("invalidation_completed").wait(DistributionId="edge", Id=made["Invalidation"]["Id"])
+    hits.append(edge.get("/a").headers["x-cache"])
+    return [hits, made["Invalidation"]["Id"] == again["Invalidation"]["Id"], cf.list_invalidations(DistributionId="edge")["InvalidationList"]["Quantity"]]
+`
+  const { trace, result } = await K.runWorld({ code, parts: [cdn(), web()], extraFiles: { 'web.py': WEB } })
+  assert.ok(result.ok, JSON.stringify(result.violations))
+  assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
+  assert.deepStrictEqual(trace.response, [['MISS', 'HIT', 'MISS'], true, 1])
+})

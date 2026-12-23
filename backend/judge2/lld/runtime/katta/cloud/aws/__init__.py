@@ -10,17 +10,18 @@ operations in scripts/cloud-ops/shapes_aws.py and itself in FINISHED.
 from types import SimpleNamespace
 
 from ...parts.kv_conditions import Attr, Key
-from . import dynamodb, errors, events, kinesis, lambda_api, lambda_host, s3, s3_transfer, scheduler, sns, sqs
+from . import cloudfront, dynamodb, errors, events, kinesis, lambda_api, lambda_host, s3, s3_transfer, scheduler, sns, sqs
 from .config import Config
 from .types import TypeDeserializer, TypeSerializer
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/aws.json) to the clients
 FINISHED = ("aws.s3", "aws.dynamodb", "aws.sqs", "aws.sns", "aws.lambda", "aws.eventbridge",
-            "aws.eventbridge-scheduler", "aws.kinesis-data-streams")
+            "aws.eventbridge-scheduler", "aws.kinesis-data-streams", "aws.cloudfront")
 # Why: boto3's service name -> what makes its answer for one world
 SERVICES = {"dynamodb": dynamodb.service, "dynamodbstreams": dynamodb.streams, "s3": s3.service, "sqs": sqs.service, "sns": sns.service,
             "lambda": lambda_api.service, "events": events.service,
-            "scheduler": scheduler.service, "kinesis": kinesis.service}
+            "scheduler": scheduler.service, "kinesis": kinesis.service,
+            "cloudfront": cloudfront.service}
 
 
 def build(world):

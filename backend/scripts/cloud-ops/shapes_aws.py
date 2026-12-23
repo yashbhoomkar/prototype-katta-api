@@ -33,6 +33,7 @@ SERVICES = {
     'events': '',
     'scheduler': '',
     'kinesis': 'DescribeStream ListStreams',
+    'cloudfront': 'GetInvalidation ListInvalidations',
 }
 
 # WHY by hand: SQS's JSON model names no error codes, yet the service still answers the codes of its query protocol
