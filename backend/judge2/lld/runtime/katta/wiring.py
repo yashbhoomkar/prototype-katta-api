@@ -14,7 +14,7 @@ fixes it, so the screen can offer it.
 import ast
 
 from .clients.http import HTTP_KINDS
-from .cloud import topic_of, wrong_provider
+from .cloud import CLOUD_NAMES, topic_of, wrong_provider
 from .parts.base import PartConfigError, config_line
 from .parts.function import check_queue_timeout
 from .parts.queue import find_queues
@@ -74,15 +74,39 @@ _CLOUD_CLASSES = {"ContainerClient": ("blob", 1, "container_name"), "BlobClient"
 # Why: `get_container_client` is both Blob's and Cosmos DB's; the classes a module imports say which it means
 _BLOB_CLASSES = frozenset(("BlobServiceClient", "ContainerClient", "BlobClient"))
 _COSMOS_CLASSES = frozenset(("CosmosClient", "DatabaseProxy", "ContainerProxy", "PartitionKey", "exceptions"))
-# Why: what a finding calls the thing named, for each client
-_NOUNS = {"blob": "container", "cosmos": "container", "container": "container", "index": "search index",
-          "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub",
-          "topic": "topic"}
-_HOLDS = {"blob": ("object-storage", "buckets"), "cosmos": ("document-database", "collections"),
-          "kv": ("key-value-store", "tables"), "queue": ("queue", "queues"), "bus_topic": ("queue", "bus_topics"),
-          "stream": ("event-stream", "topics"), "topic": ("pubsub", "topics"), "index": ("search-engine", "indexes")}
-# Why: the generic client a wrong-provider message names, where it is not the table's own key
-_GENERIC = {"bus_topic": "topic", "index": "search"}
+
+
+def _held(kind, attr):
+    """Who holds `name` among the `attr` of the parts of `kind`."""
+    return lambda world, name: _owners(world, kind, attr, name)
+
+
+# Why per cloud: each library calls the thing by its own word, and the same client key may sit on other parts
+_AZURE_OWNERS = {"blob": _held("object-storage", "buckets"), "cosmos": _held("document-database", "collections"),
+                 "kv": _held("key-value-store", "tables"), "queue": _held("queue", "queues"),
+                 "bus_topic": _held("queue", "bus_topics"), "stream": _held("event-stream", "topics"),
+                 "topic": _held("pubsub", "topics"), "index": _held("search-engine", "indexes")}
+# Why "container": Blob Storage's and Cosmos DB's `get_container_client` look the same, so both are asked
+_AZURE_OWNERS["container"] = lambda world, name: (_AZURE_OWNERS["blob"](world, name) +
+                                                  _AZURE_OWNERS["cosmos"](world, name))
+_AZURE_TABLES = ({"blob": "container", "cosmos": "container", "container": "container", "index": "search index",
+                  "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub", "topic": "topic"},
+                 _AZURE_OWNERS, {"bus_topic": "topic", "index": "search"})
+
+
+def _gcp():
+    """Why imported on use: a design that names no cloud library loads nothing of any."""
+    from .cloud import gcp_wiring
+    return gcp_wiring
+
+
+def _tables(cloud):
+    """(what a finding calls the thing, who holds it, the generic client a wrong-provider message names when that is
+    not the client's own key) of one cloud's library."""
+    if cloud == "azure":
+        return _AZURE_TABLES
+    found = _gcp()
+    return found.NOUNS, found.OWNERS, found.GENERIC
 
 
 def _cloud_call(node, names, consts):
@@ -142,13 +166,13 @@ def scan_module(source, local_modules):
     tree = ast.parse(source)
     consts = _module_constants(tree)
     aliases = {}
-    cloud, classes = None, {}
+    # cloud -> {local name: what it imports from that cloud's library}
+    clouds = {}
     imports = set()
     # Why two passes: an import may come after the function that uses it, as Python allows.
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in CLOUD_MODULES:
-            cloud = node.module.rpartition(".")[2]
-            classes.update((a.asname or a.name, a.name) for a in node.names)
+            clouds.setdefault(node.module.split(".")[1], {}).update((a.asname or a.name, a.name) for a in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "katta":
             for a in node.names:
                 if a.name in PUBLIC_CLIENTS:
@@ -167,12 +191,19 @@ def scan_module(source, local_modules):
             arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
             found = (client, None if arg is None else _text(arg, consts), client, None)
         else:
-            sdk = _cloud_call(node, classes, consts) if cloud else None
-            if sdk is None:
+            found = None
+            for cloud, names in clouds.items():
+                sdk = (_gcp().call if cloud == "gcp" else _cloud_call)(node, names, consts)
+                if sdk is not None:
+                    found = (*sdk, cloud)
+                    break
+            if found is None:
                 continue
-            found = (*sdk, cloud)
         client, name, how, provider = found
         calls.append((client, name, node.lineno, node.col_offset, provider, how))
+    if "gcp" in clouds:
+        calls.extend((client, name, node.lineno, node.col_offset, "gcp", "resource name")
+                     for client, name, node in _gcp().resource_names(tree, consts))
     # Why sorted: ast.walk is breadth-first, and findings must come in the file's own order.
     calls.sort(key=lambda c: (c[2], c[3]))
     return calls, imports
@@ -320,9 +351,10 @@ def _check_calls(world, specs, sources, found):
             if name is None:
                 # Why refused (Decided by Claude, owner to confirm): a name made while running cannot be checked
                 # against the arrows, and 21 section 7.1 asks that every call follows one.
-                what = "part" if provider is None else _NOUNS[client]
-                found.add(path, line, f"{how}(...) must name its {what} with text, like {how}(\"name\"), so its "
-                                      "arrow can be checked", column=col)
+                what = "part" if provider is None else _tables(provider)[0][client]
+                said = f'{how}(...) must name its {what} with text, like {how}("name")' if how != "resource name" else \
+                    f"a resource name must end in the {what}'s name written as text"
+                found.add(path, line, f"{said}, so its arrow can be checked", column=col)
                 continue
             if provider is None:
                 target, why = resolve[client](name)
@@ -330,7 +362,7 @@ def _check_calls(world, specs, sources, found):
                 owners, mine = _cloud_owners(world, client, name, provider)
                 if owners and not mine:
                     continue  # Why: check_providers has reported it as a build finding
-                target, why = _one(mine, _NOUNS[client], name)
+                target, why = _one(mine, _tables(provider)[0][client], name)
             if target is None:
                 found.add(path, line, f"{how}({name!r}): {why}", column=col)
                 continue
@@ -344,8 +376,7 @@ def _cloud_owners(world, client, name, provider):
     if client == "queue":
         owners = [p.name for p, _ in find_queues(world.parts_of_kind("queue"), name)]
     else:
-        holds = (_HOLDS["blob"], _HOLDS["cosmos"]) if client == "container" else (_HOLDS[client],)
-        owners = [p for kind, attr in holds for p in _owners(world, kind, attr, name)]
+        owners = _tables(provider)[1][client](world, name)
     return owners, [p for p in owners if world.provider_of(p) in (None, provider)]
 
 
@@ -364,11 +395,17 @@ def check_providers(world, sources):
                 continue
             owners, mine = _cloud_owners(world, client, name, provider)
             if owners and not mine:
-                generic = _GENERIC.get(client, client)
+                nouns, _, generics = _tables(provider)
+                generic = generics.get(client, client)
                 if generic in ("cosmos", "container"):
                     generic = "docs" if world.has_part(owners[0], "document-database") else "blob"
-                message = wrong_provider(provider, f"{_NOUNS[client]} {name!r}", owners[0], world.provider_of(owners[0]),
-                                         generic)
+                what = f"{nouns[client]} {name!r}"
+                if generic is None:
+                    cloud = CLOUD_NAMES[provider].split(" ", 1)[1]
+                    message = f"{what} is in {owners[0]}, another cloud's part: draw {CLOUD_NAMES[provider]} part " \
+                              f"for {cloud} libraries"
+                else:
+                    message = wrong_provider(provider, what, owners[0], world.provider_of(owners[0]), generic)
                 out.append({"file": path, "line": line, "column": col, "rule": "provider",
                             "message": f"{how}({name!r}): {message}"})
     return out

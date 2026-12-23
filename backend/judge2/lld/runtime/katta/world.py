@@ -255,9 +255,14 @@ class World:
         self.function_host = None
         # Why only when a file names it: a design without a cloud library loads none of that code
         for dotted in CLOUD_MODULES:
-            if any(dotted in text for path, text in files.items() if path.endswith(".py")):
+            if dotted.count(".") == 1 and any(dotted in text for path, text in files.items() if path.endswith(".py")):
                 library = importlib.import_module(f".cloud.{dotted.rpartition('.')[2]}", __package__)
-                self.sandbox.bind_module(dotted, library.build(self))
+                names = library.build(self)
+                self.sandbox.bind_module(dotted, names)
+                # Why: `from katta.gcp.exceptions import NotFound` imports a module of the library by its name
+                for sub in CLOUD_MODULES:
+                    if sub.startswith(dotted + "."):
+                        self.sandbox.bind_module(sub, vars(names[sub.rpartition(".")[2]]))
         # Why after every name is bound and only when the files are clean: importing runs the reader's code, which
         # imports katta names and must never run code the static check refused.
         # Why a wiring error does not stop the import (L7): the build stage must still see every import and handler

@@ -179,6 +179,22 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
     "SearchItemPaged "
 ).split())}
+# Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
+CLOUD_MODULES["katta.gcp"] = frozenset((
+    "storage exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account compute_engine "
+).split())
+# Why a module of its own: `from google.api_core.exceptions import NotFound` is how much code takes one error
+CLOUD_MODULES["katta.gcp.exceptions"] = frozenset((
+    "GoogleAPIError GoogleAPICallError RetryError Redirection MovedPermanently NotModified TemporaryRedirect "
+    "ResumeIncomplete ClientError BadRequest InvalidArgument FailedPrecondition OutOfRange Unauthorized "
+    "Unauthenticated Forbidden PermissionDenied NotFound MethodNotAllowed Conflict AlreadyExists Aborted "
+    "LengthRequired PreconditionFailed RequestRangeNotSatisfiable TooManyRequests ResourceExhausted Cancelled "
+    "ServerError InternalServerError Unknown DataLoss MethodNotImplemented BadGateway ServiceUnavailable "
+    "GatewayTimeout DeadlineExceeded "
+).split())
+# Why a message of its own: copied code starts with the real imports
+BLOCKED_MODULES["google"] = ("is the real Google SDK; write `from katta.gcp import ...` instead (the same module "
+                             "names, and no credentials)")
 # Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs
 BLOCKED_MODULES["azure.functions"] = ("is the real Azure SDK; write `from katta.azure import functions as func` "
                                       "instead")

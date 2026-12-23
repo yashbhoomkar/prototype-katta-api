@@ -63,6 +63,13 @@ const RUNTIME_FILES = [
   'katta/parts/scheduler.py',
   // Cloud libraries (plan section 13): loaded only by a design that imports one
   'katta/cloud/__init__.py',
+  'katta/cloud/common.py',
+  'katta/cloud/gcp_wiring.py',
+  'katta/cloud/gcp/__init__.py',
+  'katta/cloud/gcp/errors.py',
+  'katta/cloud/gcp/common.py',
+  'katta/cloud/gcp/storage.py',
+  'katta/parts/blob_gcs.py',
   'katta/cloud/azure/__init__.py',
   'katta/cloud/azure/errors.py',
   'katta/cloud/azure/common.py',
