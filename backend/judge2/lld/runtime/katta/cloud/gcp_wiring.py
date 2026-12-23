@@ -21,7 +21,10 @@ _METHODS = {"bucket": ("blob", 0, "bucket_name", True), "lookup_bucket": ("blob"
             "message_bus_path": ("topic", 2, "message_bus", True),
             "channel_connection_path": ("topic", 2, "channel_connection", True),
             "table": ("table", 0, "table_id", True), "get_table": ("table", 1, "table_id", True),
-            "database": ("spanner", 0, "database_id", True)}
+            "database": ("spanner", 0, "database_id", True),
+            "serving_config_path": ("datastore", 2, "data_store", True),
+            "data_store_path": ("datastore", 2, "data_store", True),
+            "branch_path": ("datastore", 2, "data_store", True)}
 # Why: what a file that uses Bigtable imports; `table(...)` is too plain a word to be read without it
 _BIGTABLE = frozenset(("bigtable", "data", "BigtableDataClient"))
 # Why: what a file that uses Spanner imports; `.database(...)` is read only there
@@ -31,10 +34,11 @@ _CLASSES = {"Bucket": ("blob", 1, "name", True)}
 # Why: these take a "gs://bucket/object" URL; an object in its place was checked where it was made
 _URL_CALLS = frozenset(("from_string", "from_uri", "download_blob_to_file"))
 # Why: a full resource name in text is how copied code often names a topic or queue without the helper
-_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?/(topics|subscriptions|queues|jobs|channels|messageBuses|"
-                       r"channelConnections)/([^/]+)")
+_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?(?:/collections/[^/]+)?/(topics|subscriptions|queues|"
+                       r"jobs|channels|messageBuses|channelConnections|dataStores|engines)/([^/]+)")
 _COLLECTIONS = {"topics": "topic", "subscriptions": "subscription", "queues": "queue", "jobs": "job",
-                "channels": "topic", "messageBuses": "topic", "channelConnections": "topic"}
+                "channels": "topic", "messageBuses": "topic", "channelConnections": "topic", "dataStores": "datastore",
+                "engines": "datastore"}
 # Why the SDK's own word for a client that names no database
 _DEFAULT = "(default)"
 # Why a character no name holds: it marks the part of an f-string that is only known while running
@@ -178,16 +182,22 @@ def _spanner(world, name):
     return [n for n, _ in world.parts_of_kind("sql-database") if name in (n, n.replace("_", "-"))]
 
 
+def _datastore(world, name):
+    """An Agent Search data store is an index of a search part, also written with hyphens."""
+    return [n for n, p in world.parts_of_kind("search-engine") if name in p.indexes or name.replace("-", "_") in p.indexes]
+
+
 def _jobs(world, name):
     """A Cloud Scheduler job is a schedule of a scheduler part's file."""
     return [n for n, p in world.parts_of_kind("scheduler") if any(s == name for s, _, _ in p.targets())]
 
 
 NOUNS = {"blob": "bucket", "topic": "topic", "subscription": "subscription", "queue": "queue", "job": "job",
-         "database": "database", "table": "table", "spanner": "database"}
+         "database": "database", "table": "table", "spanner": "database", "datastore": "data store"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "topic": _of("pubsub", "topics"), "subscription": _subscriptions,
           "queue": _of("queue", "queues"), "job": _jobs, "database": _databases,
-          "table": _of("wide-column-database", "tables"), "spanner": _spanner}
+          "table": _of("wide-column-database", "tables"), "spanner": _spanner,
+          "datastore": _datastore}
 # Why: the generic client a wrong-provider message names; a scheduler has none
 GENERIC = {"blob": "blob", "topic": "topic", "subscription": "topic", "queue": "queue", "job": None,
-           "database": "docs", "table": "cql", "spanner": "sql"}
+           "database": "docs", "table": "cql", "spanner": "sql", "datastore": "search"}

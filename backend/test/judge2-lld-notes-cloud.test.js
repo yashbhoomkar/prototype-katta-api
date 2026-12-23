@@ -138,6 +138,7 @@ test('what the notes say comes back does come back', async () => {
   assert.equal(await value('azure.ai-search', { after: 3, read: 'doc["name"]' }), 'Asha')
   assert.equal(await value('gcp.cloud-storage', { after: 3, read: '[data.decode(), names]' }).then(String), 'hello,a1.txt')
   assert.equal(await value('gcp.firestore', { after: 4, read: '[doc["name"], names]' }).then(String), 'Asha,a1')
+  assert.equal(await value('gcp.agent-search', { after: 3, read: 'doc["title"]' }), 'Asha')
   assert.equal(await value('gcp.spanner', { after: 3, read: '[row[0], rows[0][1]]' }).then(String), 'Asha,Asha')
   assert.equal(await value('gcp.bigtable', { after: 4, read: '[row.get_cells("cf", "name")[0].value.decode(), [r.row_key.decode() for r in rows]]' }).then(String), 'Asha,a1')
 })

@@ -75,6 +75,7 @@ const RUNTIME_FILES = [
   'katta/cloud/gcp/spanner.py',
   'katta/cloud/gcp/spanner_sql.py',
   'katta/cloud/gcp/batch.py',
+  'katta/cloud/gcp/discoveryengine.py',
   'katta/cloud/gcp/pubsub.py',
   'katta/cloud/gcp/worker.py',
   'katta/cloud/gcp/tasks.py',
@@ -113,6 +114,7 @@ const RUNTIME_FILES = [
   // L16: Azure AI Search's query languages and operations on the search part
   'katta/parts/search_syntax.py',
   'katta/parts/search_native.py',
+  'katta/parts/search_gcp.py',
   'katta/parts/queue_native.py',
   'katta/parts/stream_native.py',
   'katta/parts/pubsub_native.py',
