@@ -1,0 +1,1 @@
+Wrong: a second delivery finds no draft and writes an empty photo over the good one. Must fail L-G07.

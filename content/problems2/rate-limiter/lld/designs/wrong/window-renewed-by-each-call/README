@@ -1,0 +1,1 @@
+Wrong: every call starts the 60 seconds again, so a user who keeps calling is never counted from zero. Must fail L-S-rl-07 and L-G11.

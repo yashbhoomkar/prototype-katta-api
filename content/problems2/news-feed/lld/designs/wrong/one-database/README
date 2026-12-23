@@ -1,0 +1,1 @@
+Wrong: the database shards have no replica. Must fail L-G15g and L-G15h: a lost shard has nothing to take over.

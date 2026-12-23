@@ -1,0 +1,5 @@
+# move_jobs.yaml -- the queue of new photos to move.
+queues:
+  move_jobs:
+    # Why 30 s: a move takes well under a second, so a message is only seen again if its worker died.
+    visibility_timeout_seconds: 30

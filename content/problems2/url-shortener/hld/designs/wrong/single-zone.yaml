@@ -29,7 +29,7 @@ parts:
     name: Load balancer
     zone: null
     sizes: { nodes: 3 }
-  # All the servers in one zone: the flaw. 64 copies is the most one part may have.
+  # All the servers in one zone: the flaw.
   - id: api_a
     kind: server
     name: API servers (zone a)

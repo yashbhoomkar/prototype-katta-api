@@ -1,4 +1,4 @@
-# Wrong design: more servers in one part than the cap.
+# Wrong design: the load balancer has more nodes than the cap.
 # Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
 # managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
 # a managed database).
@@ -7,7 +7,8 @@
 expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: each server part has 50 copies, over the cap of 40.
+  Same as correct design A except for the one flaw: the load balancer has 100 nodes, above the cap of 16 for one part.
+  Must fail the caps check (a Design Error), whatever else is true.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -22,32 +23,32 @@ parts:
     kind: client
     name: "Restaurant app"
     caller: restaurant_app
-  # The one entry; 3 nodes (10,000 requests a second each), so rush hour (10,000) still fits with one lost.
+  # 100 nodes, above the cap of 16: the flaw. Why nodes: the canvas itself stops copies at their cap.
   - id: lb
     kind: load-balancer
     name: "Load balancer"
     zone: null
-    sizes: { nodes: 3 }
-  # 50 servers in zone a: the flaw, over the cap of 40 copies in one part.
+    sizes: { nodes: 100 }
+  # Within the cap and more than enough, so that nothing else fails.
   - id: api_a
     kind: server
     name: "API servers (zone a)"
     zone: zone-a
-    sizes: { copies: 50 }
+    sizes: { copies: 100 }
     serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
-  # 50 servers in zone b: the flaw, over the cap of 40 copies in one part.
+  # Within the cap and more than enough, so that nothing else fails.
   - id: api_b
     kind: server
     name: "API servers (zone b)"
     zone: zone-b
-    sizes: { copies: 50 }
+    sizes: { copies: 100 }
     serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
-  # 50 servers in zone c: the flaw, over the cap of 40 copies in one part.
+  # Within the cap and more than enough, so that nothing else fails.
   - id: api_c
     kind: server
     name: "API servers (zone c)"
     zone: zone-c
-    sizes: { copies: 50 }
+    sizes: { copies: 100 }
     serves: ["GET /restaurants/search", "PUT /restaurants/{restaurant_id}", "PUT /restaurants/{restaurant_id}/open"]
   # Keeps the answer for popular words in an area for up to a minute; 2 nodes, so one lost node leaves one.
   - id: cache

@@ -1,0 +1,1 @@
+Wrong: after the last try the result is recorded as sent, whatever happened. Must fail L-S-ns-14: a push that never gets through reads failed.

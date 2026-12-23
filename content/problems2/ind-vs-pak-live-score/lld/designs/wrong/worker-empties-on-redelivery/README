@@ -1,0 +1,1 @@
+Wrong: the update waits in a column that the worker moves and empties without a condition. Must fail L-G07: the second delivery empties the score.

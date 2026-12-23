@@ -1,0 +1,5 @@
+buckets:
+  photos:
+    # Wrong on purpose: a day is how long a copy may be kept, not the photo.
+    lifecycle:
+      - { prefix: "", expire_after_days: 1 }

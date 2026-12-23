@@ -17,6 +17,11 @@ class Limits:
     # (measured: ~3M traced statements per second).
     MAX_STATEMENTS_PER_REQUEST = 200_000
 
+    # Why 5_000 calls to parts: a call runs the simulator's code, which no statement budget counts, and one line can
+    # make hundreds of thousands of them (`[table.get_item(...) for i in ...]`): ten minutes of judging. At about a
+    # millisecond a call this stops such a request within seconds; an honest handler makes a few dozen.
+    MAX_CALLS_PER_REQUEST = 5_000
+
     # Why a separate, larger budget for loading modules: importing a module runs its top level once per world
     # (class bodies, constant tables), which is legitimately heavier than one request.
     MAX_STATEMENTS_PER_LOAD = 1_000_000

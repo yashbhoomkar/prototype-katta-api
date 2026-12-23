@@ -1,0 +1,149 @@
+# The leaderboard's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule or an error the reader can read in problem.yaml, so Run in the browser shows the
+# request, the expected and the actual response. Requests alternate between server copies (L-G03 is always on).
+# Why 6 s before most reads: a list may be 5 seconds old, so only then must a new score show.
+
+# Why first: the main path, submit and then read.
+- id: L-S-lb-01
+  title: A submitted score shows in its game's list
+  why: problem.yaml says an accepted score shows in the list of its game within 5 seconds.
+  kind: example
+  catches: [wrong/in-memory-scores, wrong/created-201]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1001, score: 120 }
+      expect: { status: 200, body: { player_id: player-1001, game_id: game-7, score: 120 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1001, score: 120 } ] } }
+
+# Why second: L-G10 sends its first pairs from here, two scores of one player at once.
+- id: L-S-lb-02
+  title: A new score replaces the old one, even a lower one
+  why: problem.yaml says a player has one score, and a new one replaces the old, even a lower one.
+  kind: example
+  catches: [wrong/keeps-best-score, wrong/scores-added-up]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 50 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 50 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 80 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 80 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1, score: 80 } ] } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 30 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 30 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1, score: 30 } ] } }
+
+# Why player-9 before player-10 in the submits: it tells the text order from the order they came in and from number order.
+- id: L-S-lb-03
+  title: Highest score first, equal scores by player id
+  why: problem.yaml says highest score first, and on equal scores the lower player id first, compared as text.
+  kind: example
+  catches: [wrong/ties-in-reverse, wrong/ties-by-arrival]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-2, score: 90 }
+      expect: { status: 200, body: { player_id: player-2, game_id: game-7, score: 90 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-9, score: 70 }
+      expect: { status: 200, body: { player_id: player-9, game_id: game-7, score: 70 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 40 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 40 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-10, score: 70 }
+      expect: { status: 200, body: { player_id: player-10, game_id: game-7, score: 70 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-3, score: 100 }
+      expect: { status: 200, body: { player_id: player-3, game_id: game-7, score: 100 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-3, score: 100 }, { player_id: player-2, score: 90 }, { player_id: player-10, score: 70 }, { player_id: player-9, score: 70 }, { player_id: player-1, score: 40 } ] } }
+
+# Why the read at the end: a refusal that still writes would pass the first two steps.
+- id: L-S-lb-04
+  title: A score below zero gets invalid_score and changes nothing
+  why: problem.yaml lists 400 invalid_score; nothing is stored and the player's old score stays.
+  kind: example
+  catches: [wrong/no-score-check, wrong/other-error-code]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 50 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 50 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: -5 }
+      expect: { status: 400, body: { error: invalid_score } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1, score: 50 } ] } }
+
+# Why two games: one list for every game would pass with one. Why 1 minute: L-G12 needs a clock move this long for its wait.
+- id: L-S-lb-05
+  title: Each game has its own list, empty if nobody scored
+  why: problem.yaml says scores are read per game, and a game nobody has scored in has an empty list, not an error.
+  kind: example
+  catches: [wrong/one-list-for-all-games, wrong/empty-game-not-found]
+  steps:
+    - send: GET /games/game-9/top
+      expect: { status: 200, body: { game_id: game-9, entries: [] } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 50 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 50 } }
+    - send: POST /games/game-8/scores
+      body: { player_id: player-2, score: 60 }
+      expect: { status: 200, body: { player_id: player-2, game_id: game-8, score: 60 } }
+    - advance: 1m
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1, score: 50 } ] } }
+    - send: GET /games/game-8/top
+      expect: { status: 200, body: { game_id: game-8, entries: [ { player_id: player-2, score: 60 } ] } }
+
+# Why a read in between: it fills any kept copy of the list just before the new score.
+- id: L-S-lb-06
+  title: A new score shows within 5 seconds
+  why: problem.yaml says a top list may be at most 5 seconds old.
+  kind: example
+  catches: [wrong/list-cached-too-long]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 50 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 50 } }
+    - send: GET /games/game-7/top
+      expect: { status: 200 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-2, score: 90 }
+      expect: { status: 200, body: { player_id: player-2, game_id: game-7, score: 90 } }
+    - advance: 5s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-2, score: 90 }, { player_id: player-1, score: 50 } ] } }
+
+# Why the read before the move: a list kept with the old player in it must be gone 6 seconds later.
+- id: L-S-lb-07
+  title: A player who starts another game leaves the first game's list
+  why: problem.yaml says a player who starts another game leaves the first game's list.
+  kind: example
+  catches: [wrong/row-per-player-and-game]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 50 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 50 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-2, score: 40 }
+      expect: { status: 200, body: { player_id: player-2, game_id: game-7, score: 40 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1, score: 50 }, { player_id: player-2, score: 40 } ] } }
+    - send: POST /games/game-8/scores
+      body: { player_id: player-1, score: 10 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-8, score: 10 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-2, score: 40 } ] } }
+    - send: GET /games/game-8/top
+      expect: { status: 200, body: { game_id: game-8, entries: [ { player_id: player-1, score: 10 } ] } }

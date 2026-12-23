@@ -56,7 +56,12 @@
             "send": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /\\S*$" },
             "body": { "type": "object" },
             "query": { "type": "object" },
-            "keep": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" } }
+            "keep": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" } },
+            "stand_in": {
+              "description": "The body field whose text stands for the whole record (a short photo for a 200 KB one); the meter counts it at the record's size. Why stated: a text written out at its longest is not always a stand-in.",
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "endpoints": {
@@ -68,6 +73,16 @@
             "items": { "type": "object", "additionalProperties": false, "properties": { "body": { "type": "object" }, "query": { "type": "object" } } }
           }
         }
+      }
+    },
+    "outside_service": {
+      "description": "The figures of the outside service this problem calls. The judge holds every design to them; what the stand-in's own file says is ignored. Without this, the capacity table's default.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests_per_second"],
+      "properties": {
+        "requests_per_second": { "description": "Calls a second the service takes, all stand-ins together.", "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "file": { "description": "The outside service's file, shown to the reader read-only. The judge puts it on every outside-service part, whatever the reader sent.", "type": "string", "minLength": 1, "maxLength": 20000 }
       }
     },
     "generic": {

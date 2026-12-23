@@ -1,0 +1,1 @@
+Wrong: the id of a new post is the last number plus one, so two posts at once get the same id. Must fail L-G10.

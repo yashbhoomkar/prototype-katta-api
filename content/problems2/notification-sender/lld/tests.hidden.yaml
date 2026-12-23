@@ -1,0 +1,198 @@
+# The hidden problem tests of the notification sender (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of rules the reader can read in problem.yaml; showing their inputs would let code
+# special-case them. The reader sees only the title of a hidden test that fails.
+
+# Why the same user and text: only the key differs, as for two orders in one day.
+- id: L-S-ns-06
+  title: Two keys are two notifications
+  why: problem.yaml ties a notification to its key, not to who gets it or what it says.
+  kind: invariant
+  catches: [wrong/id-from-user-and-text]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Your order is on the way", idempotency_key: "a-1" }
+      expect: { status: 202, body: { id: "$a", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Your order is on the way", idempotency_key: "a-2" }
+      expect: { status: 202, body: { id: "$b", status: queued } }
+  check: { name: distinct, params: { values: ["$a", "$b"] } }
+
+# Why a day: a result kept only for speed is gone by then.
+- id: L-S-ns-07
+  title: A repeat a day later is still the same notification
+  why: problem.yaml says one key is one notification and a sent one stays sent; no time limit is given.
+  kind: example
+  catches: [wrong/results-in-cache]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Match starts at 8", idempotency_key: "late-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 1d
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Match starts at 8", idempotency_key: "late-1" }
+      expect: { status: 202, body: { id: "$n" } }
+
+# Why no status on the early read: the push may or may not be out by then.
+- id: L-S-ns-08
+  title: A status read early does not stay queued
+  why: problem.yaml says the status is queued only until the result is recorded.
+  kind: example
+  catches: [wrong/status-cached-long]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Match starts at 8", idempotency_key: "early-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n" } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+
+# Why matches_model: it wants one id for the key, whichever send is first.
+- id: L-S-ns-09
+  title: Two sends with one key at the same moment
+  why: problem.yaml says a repeated key is the same notification, also when both arrive at once.
+  kind: race
+  catches: [wrong/check-then-insert]
+  steps:
+    - at_once:
+        - send: POST /notifications
+          body: { user_id: u1, body: "Match starts at 8", idempotency_key: twin-1 }
+          expect: { status: 202 }
+        - send: POST /notifications
+          body: { user_id: u1, body: "Match starts at 8", idempotency_key: twin-1 }
+          expect: { status: 202 }
+  check: matches_model
+
+# Why one user and twelve keys: a worker that skips "a user already told" loses eleven of them.
+- id: L-S-ns-10
+  title: Many sends to one user all go out
+  why: problem.yaml says every accepted send is delivered and none is lost.
+  kind: example
+  catches: [wrong/one-push-per-user]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 1", idempotency_key: "offer-1" }
+      expect: { status: 202, body: { id: "$n1", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 2", idempotency_key: "offer-2" }
+      expect: { status: 202, body: { id: "$n2", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 3", idempotency_key: "offer-3" }
+      expect: { status: 202, body: { id: "$n3", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 4", idempotency_key: "offer-4" }
+      expect: { status: 202, body: { id: "$n4", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 5", idempotency_key: "offer-5" }
+      expect: { status: 202, body: { id: "$n5", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 6", idempotency_key: "offer-6" }
+      expect: { status: 202, body: { id: "$n6", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 7", idempotency_key: "offer-7" }
+      expect: { status: 202, body: { id: "$n7", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 8", idempotency_key: "offer-8" }
+      expect: { status: 202, body: { id: "$n8", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 9", idempotency_key: "offer-9" }
+      expect: { status: 202, body: { id: "$n9", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 10", idempotency_key: "offer-10" }
+      expect: { status: 202, body: { id: "$n10", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 11", idempotency_key: "offer-11" }
+      expect: { status: 202, body: { id: "$n11", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u7", body: "Offer 12", idempotency_key: "offer-12" }
+      expect: { status: 202, body: { id: "$n12", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n1
+      expect: { status: 200, body: { id: "$n1", status: sent } }
+    - send: GET /notifications/$n2
+      expect: { status: 200, body: { id: "$n2", status: sent } }
+    - send: GET /notifications/$n3
+      expect: { status: 200, body: { id: "$n3", status: sent } }
+    - send: GET /notifications/$n4
+      expect: { status: 200, body: { id: "$n4", status: sent } }
+    - send: GET /notifications/$n5
+      expect: { status: 200, body: { id: "$n5", status: sent } }
+    - send: GET /notifications/$n6
+      expect: { status: 200, body: { id: "$n6", status: sent } }
+    - send: GET /notifications/$n7
+      expect: { status: 200, body: { id: "$n7", status: sent } }
+    - send: GET /notifications/$n8
+      expect: { status: 200, body: { id: "$n8", status: sent } }
+    - send: GET /notifications/$n9
+      expect: { status: 200, body: { id: "$n9", status: sent } }
+    - send: GET /notifications/$n10
+      expect: { status: 200, body: { id: "$n10", status: sent } }
+    - send: GET /notifications/$n11
+      expect: { status: 200, body: { id: "$n11", status: sent } }
+    - send: GET /notifications/$n12
+      expect: { status: 200, body: { id: "$n12", status: sent } }
+
+# Why long and not English: work done per character shows only on such a text.
+- id: L-S-ns-11
+  title: A long message in another language goes out
+  why: problem.yaml puts no limit on the text of a notification.
+  kind: example
+  catches: [wrong/scans-body-slowly]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u1", body: "आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त। आज रात आठ बजे मैच है, हर ऑर्डर पर रायता मुफ़्त।", idempotency_key: "long-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+
+# Why one refusal: the usual trouble of a provider, gone on the next try.
+- id: L-S-ns-12
+  title: A refused push is tried again
+  why: problem.yaml says the push service can refuse a push and the notification is tried again.
+  kind: example
+  catches: [wrong/refused-push-not-retried]
+  steps:
+    - stand_in: { refuse: 1 }
+    - send: POST /notifications
+      body: { user_id: "u2", body: "Your refund is done", idempotency_key: "refund-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+  check: { name: outside_calls, params: { done: 1, calls: { at_least: 2 } } }
+
+# Why a time out: the push service did send, and the worker cannot know, so only a try it can recognise is safe.
+- id: L-S-ns-13
+  title: A push with no answer is not shown twice
+  why: problem.yaml says a user gets one push per notification, also when the push service times out.
+  kind: example
+  catches: [wrong/push-without-key]
+  steps:
+    - stand_in: { timeout: 1 }
+    - send: POST /notifications
+      body: { user_id: "u3", body: "Your table is ready", idempotency_key: "table-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+  check: { name: outside_calls, params: { done: 1 } }
+
+# Why 1000 refusals: more than any honest design tries; 10 minutes: past any wait between its tries.
+- id: L-S-ns-14
+  title: A push that never gets through is recorded as failed
+  why: problem.yaml says a notification whose push never gets through is recorded as failed.
+  kind: example
+  catches: [wrong/failed-push-reads-sent]
+  steps:
+    - stand_in: { refuse: 1000 }
+    - send: POST /notifications
+      body: { user_id: "u4", body: "Your coupon ends tonight", idempotency_key: "coupon-1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 10m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: failed } }
+  check: { name: outside_calls, params: { done: 0, calls: { at_least: 2 } } }

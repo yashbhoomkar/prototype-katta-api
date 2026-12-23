@@ -1,0 +1,3 @@
+Correct: servers only put the send on an event stream. Workers push it with the notification's id as Idempotency-Key, so the push service itself drops a repeat, and then keep the first result in a document database.
+Drawing: sender -> lb -> notify_server -> send_stream -> send_worker -> notes_docs and push_service; notify_server -> notes_docs.
+Sizes: drawing.yaml.

@@ -23,7 +23,7 @@ import uuid
 
 from ..errors import (CommitFailedError, IllegalStateError, KafkaTimeoutError, MessageSizeTooLargeError,
                       NoOffsetForPartitionError)
-from .base import CLOCK, Failable, Part, PartConfigError, Stateful, WorkSource, ms_to_us
+from .base import CLOCK, Duplicating, Failable, Part, PartConfigError, Stateful, WorkSource, ms_to_us
 from .registry import register
 from .stream_log import Record, partition_for_key
 from .stream_schema import HOUR_MS, RETENTION_DEFAULT_H, Group, StreamTopic, parse_stream
@@ -42,7 +42,7 @@ class Member:
     must commit other members' positions (eager protocol with auto commit), which needs every member's positions."""
 
     __slots__ = ("mid", "topic", "group", "generation", "positions", "reset", "auto_commit", "interval_ms",
-                 "next_commit_ms", "max_interval_ms", "last_poll_ms", "rotate")
+                 "next_commit_ms", "max_interval_ms", "last_poll_ms", "rotate", "replayed")
 
     # Why every field is set here: the request path reads them and never re-checks
     def __init__(self, mid, topic, group, config, now):
@@ -58,12 +58,13 @@ class Member:
         self.max_interval_ms = config["max_poll_interval_ms"]
         self.last_poll_ms = now
         self.rotate = 0                        # which assigned partition a fetch starts from, so none starves
+        self.replayed = {}                     # partition -> offset up to which records were handed out twice
 
 
 # Why: one simulated Kafka cluster holding the topics of its file; Failable (kill, restart, slow), Stateful (flush,
 #   snapshot) and WorkSource (each group's lag, for the "deliver queued messages" step)
 @register("event-stream")
-class StreamPart(Part, Failable, Stateful, WorkSource):
+class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
     # Why everything is checked here: a broken file stops the world with its line before any request runs.
     def __init__(self, name, spec, env):
         self.name = name
@@ -263,6 +264,15 @@ class StreamPart(Part, Failable, Stateful, WorkSource):
             m.generation = 0
         return m
 
+    def keep_alive(self, mid, now):
+        """What an idle consumer's poll does for its membership, without the poll: True while it is still a member.
+        Why: the worker runtime uses it for copies with nothing to read, so days of a test cost no polls."""
+        m = self._members.get(mid)
+        if self.down or m is None or m.group is None or mid not in self.topics[m.topic].groups[m.group].members:
+            return False
+        m.last_poll_ms = now
+        return True
+
     def _sync(self, topic, m):
         """Take a new assignment after a rebalance: every assigned partition restarts from the committed offset."""
         if m.group is None:
@@ -327,7 +337,12 @@ class StreamPart(Part, Failable, Stateful, WorkSource):
                 batch = self._fetch(topic, m, parts, limit, at)
         if params["update_offsets"]:
             for p, recs in batch:
-                m.positions[p] = recs[-1].offset + 1
+                end = recs[-1].offset + 1
+                if self.duplicate_delivery and end > m.replayed.get(p, 0):
+                    # Why the position goes back to the batch's start: the next poll hands out the same records at the
+                    # same offsets once more, as to a consumer that stopped before its commit
+                    m.replayed[p], end = end, recs[0].offset
+                m.positions[p] = end
         m.last_poll_ms = at
         ctx.latency_us += (at - now) * 1000
         ctx.causes = tuple(c for p, recs in batch for r in recs for c in self.cause_of(topic.name, p, r.offset))

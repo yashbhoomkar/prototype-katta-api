@@ -1,0 +1,3 @@
+Correct: a post goes to a queue and is answered; a worker writes one item for each post into a key-value table; an open queries the newest 20 of the user. A message delivered twice writes the same item.
+Drawing: reader, poster -> lb -> api_a -> post_jobs -> post_writer -> feeds_table; the servers read feeds_table.
+Sizes: drawing.yaml.

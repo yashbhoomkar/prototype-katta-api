@@ -1,0 +1,105 @@
+# The notification sender's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what
+# hidden tests catch, so it is never bundled for the browser.
+drawing:
+  parts:
+    - { id: sender, kind: client, caller: sender_app }
+    - { id: lb, kind: load-balancer }
+    - { id: notify_server, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [sender, lb]
+    - [lb, notify_server]
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: notify_server
+        target_groups:
+          notify_server: {}
+  optional:
+    - { file: send_stream.yaml, part: { id: send_stream, kind: event-stream }, from: [notify_server] }
+    - { file: send_worker.py, part: { id: send_worker, kind: worker, settings: { source: send_stream } }, from: [send_stream] }
+    - { file: notes_table.yaml, part: { id: notes_table, kind: key-value-store }, from: [notify_server, send_worker, queue_worker] }
+    - { file: notes_db.cql, part: { id: notes_db, kind: wide-column-database }, from: [notify_server, send_worker] }
+    - { file: notes_docs.yaml, part: { id: notes_docs, kind: document-database }, from: [notify_server, send_worker] }
+    - { file: send_cache.yaml, part: { id: send_cache, kind: cache }, from: [notify_server, send_worker] }
+    - { file: send_queue.yaml, part: { id: send_queue, kind: queue }, from: [notify_server] }
+    - { file: queue_worker.py, part: { id: queue_worker, kind: worker, settings: { source: send_queue } }, from: [send_queue] }
+    - { file: notes_sql.sql, part: { id: notes_sql, kind: sql-database }, from: [notify_server, send_worker] }
+    - { file: push_service.yaml, part: { id: push_service, kind: external-service }, from: [send_worker, queue_worker] }
+    # Why a second push part: only wrong/push-inside-request draws an arrow from the server to the outside service.
+    - { file: push_now.yaml, part: { id: push_now, kind: external-service }, from: [notify_server, send_worker] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/answers-200:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-ns-01, L-S-ns-02, L-S-ns-03, L-S-ns-06, L-S-ns-07, L-S-ns-08, L-S-ns-09, L-S-ns-10, L-S-ns-11, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12, L-S-ns-12, L-S-ns-13, L-S-ns-14]
+  wrong/check-then-insert:
+    verdict: Wrong Answer
+    fails: [L-S-ns-09, L-G10]
+  wrong/checks-user-only:
+    verdict: Wrong Answer
+    fails: [L-S-ns-04, L-G04, L-G06, L-G07, L-G08, L-G12]
+  wrong/duplicate-marked-failed:
+    verdict: Wrong Answer
+    fails: [L-S-ns-02, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12]
+  wrong/failed-push-reads-sent:
+    verdict: Wrong Answer
+    fails: [L-S-ns-14]
+  wrong/push-without-key:
+    verdict: Wrong Answer
+    fails: [L-S-ns-13]
+  wrong/refused-push-not-retried:
+    verdict: Wrong Answer
+    fails: [L-S-ns-12, L-S-ns-13, L-S-ns-14]
+  wrong/id-from-user-and-text:
+    verdict: Wrong Answer
+    fails: [L-S-ns-06, L-G11]
+  wrong/ids-in-server-memory:
+    verdict: Wrong Answer
+    fails: [L-S-ns-02, L-S-ns-09, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12]
+  wrong/key-claimed-before-check:
+    verdict: Wrong Answer
+    fails: [L-S-ns-03, L-G04, L-G06, L-G07, L-G08, L-G12]
+  wrong/never-records-result:
+    verdict: Wrong Answer
+    fails: [L-S-ns-01, L-S-ns-02, L-S-ns-03, L-S-ns-07, L-S-ns-08, L-S-ns-10, L-S-ns-11, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-S-ns-12, L-S-ns-13, L-S-ns-14]
+  wrong/no-index-on-id:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/one-load-balancer:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/one-push-per-user:
+    verdict: Wrong Answer
+    fails: [L-S-ns-10]
+  wrong/other-error-code:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-ns-03, L-S-ns-04, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12]
+  wrong/push-inside-request:
+    verdict: "Doesn't Scale"
+    fails: [L-G15b, L-G15c]
+  wrong/queue-too-few-workers:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]
+  wrong/random-id-per-send:
+    verdict: Wrong Answer
+    fails: [L-S-ns-02, L-S-ns-07, L-S-ns-09, L-G04, L-G06, L-G07, L-G08, L-G10, L-G11, L-G12]
+  wrong/results-in-cache:
+    verdict: Wrong Answer
+    fails: [L-S-ns-07, L-G05, L-G09, L-G15f]
+  wrong/scans-body-slowly:
+    verdict: Time Limit Exceeded
+    fails: [L-S-ns-11]
+  wrong/status-cached-long:
+    verdict: Wrong Answer
+    fails: [L-S-ns-08, L-G11]
+  wrong/store-error-500:
+    verdict: Runtime Error
+    fails: [L-G08]
+  wrong/too-few-workers:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]
+  wrong/unknown-is-404:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-ns-05, L-S-ns-08, L-G06, L-G11, L-G12]

@@ -4,8 +4,8 @@
 # Source: the old statement content/problems/ind-vs-pak-live-score.json (story, rules and figures are kept from it,
 # with the real last-over peak). Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
-# Why 1: the first version of this problem here; a judge records which description it judged against.
-version: 1
+# Why 2: updated_at now says its unit; a judge records which description it judged against.
+version: 2
 slug: ind-vs-pak-live-score
 title: Design the IND vs PAK live score
 # Why hard: the old statement's level.
@@ -51,7 +51,8 @@ endpoints:
         fields:
           match_id: { type: string, description: The match that was asked for }
           score: { type: string, description: "The score as text, such as IND 187/4 (19.2)" }
-          updated_at: { type: number, description: When the score was last set }
+          # Why the unit: the judge compares the time with the moment of the update, so the reader must know which to send.
+          updated_at: { type: number, description: "When the score was last set, in whole Unix seconds" }
     errors:
       - { status: 404, code: not_found, when: nobody has scored this match yet }
     examples:
@@ -92,7 +93,7 @@ endpoints:
         fields:
           match_id: { type: string, description: The match that was updated }
           score: { type: string, description: The score as it is now }
-          updated_at: { type: number, description: When it was set }
+          updated_at: { type: number, description: "When it was set, in whole Unix seconds" }
     # Why none: the old statement names no error for an update.
     errors: []
     examples:
@@ -142,8 +143,9 @@ targets:
 # Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
 # Claude's choice, owner to confirm.
 caps:
-  # Why 40: with 12 parts, servers alone stay far below 5 lakh reads a second.
-  copies: 40
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   replicas: 5
   nodes: 16
   shards: 24

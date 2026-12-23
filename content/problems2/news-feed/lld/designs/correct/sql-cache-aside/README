@@ -1,0 +1,3 @@
+Correct: one row for each post in SQL, the feed is built when it is opened (newest 20 by an index), cache-aside for 30 seconds.
+Drawing: reader, poster -> lb -> api_a -> posts_db and feed_cache.
+Sizes: drawing.yaml.

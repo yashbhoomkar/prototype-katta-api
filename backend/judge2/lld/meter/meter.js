@@ -87,6 +87,20 @@ function collect(steps, results) {
   return { samples, traces, background, deliveries, counts, seconds: elapsed / 1000 }
 }
 
+// Counts a stand-in text at the size it stands for (workload.js standInOf), in the bytes of each call and the weight of
+// each cache entry, so node memory and bandwidth are asked for what the real data needs. A value at least as long as
+// the text holds it, once for each whole length. Why in place: every row and cache number is read from these hops
+function restate(traces, standIn) {
+  if (!standIn) return
+  const grow = (n) => n + Math.floor(n / standIn.length) * (standIn.bytes - standIn.length)
+  for (const hop of traces.flatMap((t) => t.hops)) {
+    const meter = hop.detail && hop.detail.meter
+    if (!meter) continue
+    if (meter.bytes) meter.bytes = grow(meter.bytes)
+    if (meter.cache && meter.cache.entry_bytes) meter.cache.entry_bytes = grow(meter.cache.entry_bytes)
+  }
+}
+
 // Which calls went together: each distinct set of [part, operation] that one request made, before and after its answer,
 // with the numbers of the distinct requests that made it. The engine reads from it whether a request meets one of two
 // stores or both, and how many keys went to each. Why a batch's shared hops left out: they are several requests' work,
@@ -294,6 +308,7 @@ function measure({ runtime, setup, workload, smallTableRows = settingsFor(null, 
   }
   const kinds = Object.fromEntries(setup.parts.map((p) => [p.name, p.kind]))
   const run = collect(steps, out.steps)
+  restate(run.traces, workload.standIn)
   const endpoints = workload.endpoints.map((e) => {
     const samples = run.samples.get(e.name) || []
     return { ...e, samples, caches: cachesOf(samples) }

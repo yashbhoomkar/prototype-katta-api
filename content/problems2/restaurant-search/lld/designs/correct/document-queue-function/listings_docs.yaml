@@ -1,0 +1,4 @@
+# listings_docs.yaml -- the document database. Sizes (replicas) are set on the canvas.
+# Why nothing more than the collection: every read and write is by _id, which is always indexed.
+collections:
+  listings: {}

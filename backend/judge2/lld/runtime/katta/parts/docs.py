@@ -17,7 +17,7 @@ The file is `<name>.yaml` (24 section 4.5):
 
 import datetime as _dt
 
-from ..errors import BulkWriteError, DocumentTooLarge, DuplicateKeyError, ExecutionTimeout, NetworkTimeout, \
+from ..errors import AutoReconnect, BulkWriteError, DocumentTooLarge, DuplicateKeyError, ExecutionTimeout, NetworkTimeout, \
     OperationFailure, ServerSelectionTimeoutError, WriteError
 from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
 from .cache_eviction import LazyHeap
@@ -83,6 +83,7 @@ class DocsPart(Part, Failable, Stateful):
         self._write_us = ms_to_us(lat["write_ms"], "write_ms")
         self._timeout_ms = lat["timeout_ms"]
         self._selection_us = ms_to_us(lat["server_selection_ms"], "server_selection_ms")
+        self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
         self.collections = parse_collections(spec.get("config"), spec.get("lines"))
         self._expiry = LazyHeap()   # (collection, doc key) -> epoch ms at which the document is gone
         self._stats = {"operations": 0, "reads": 0, "writes": 0, "docs_examined": 0, "docs_returned": 0,
@@ -103,13 +104,22 @@ class DocsPart(Part, Failable, Stateful):
         found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the document part has no operation {op!r}")
+        # Why taken out of the arguments: it is the client's setting, not part of the operation
+        wait_ms = request.kwargs.pop("serverSelectionTimeoutMS", None)
+        if self.down and ctx.one_call:
+            # Why at once and AutoReconnect: pymongo raises it for a connection that drops under a call. Only a database
+            # with no server at all is waited for.
+            ctx.latency_us = self._refused_us
+            self._stats["errors"] += 1
+            raise AutoReconnect(f"{self.name}:27017: connection closed")
         if self.down:
-            # Why after serverSelectionTimeoutMS: pymongo waits that long for a server before giving up, so a stopped
-            # database costs the request 30 s of simulated time, as at work.
-            ctx.latency_us = self._selection_us
+            # Why after serverSelectionTimeoutMS: pymongo waits that long for a server before giving up, 30 s unless the
+            # reader set docs(name, serverSelectionTimeoutMS=...).
+            selection_us = self._selection_us if wait_ms is None else max(self._refused_us, round(wait_ms * 1000))
+            ctx.latency_us = selection_us
             self._stats["errors"] += 1
             raise ServerSelectionTimeoutError(f"{self.name}:27017: [Errno 111] Connection refused, "
-                                              f"Timeout: {self._selection_us / 1e6:.1f}s")
+                                              f"Timeout: {selection_us / 1e6:.1f}s")
         handler, is_write = found
         total_us = (self._write_us if is_write else self._read_us) + self.extra_latency_ms * 1000
         if total_us > self._timeout_ms * 1000:

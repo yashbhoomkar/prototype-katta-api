@@ -1,0 +1,3 @@
+buckets:
+  # Why no lifecycle rule: a photo is never removed.
+  photos: {}

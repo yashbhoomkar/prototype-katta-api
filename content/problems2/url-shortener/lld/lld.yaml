@@ -71,4 +71,4 @@ generic:
     L-G15i: [wrong/lazy-health-check]
     L-G15j: [wrong/no-cache-one-replica]
     L-G15k: [wrong/miss-runs-many-queries]
-    L-G15l: [wrong/writer-one-row-per-day]
+    L-G15l: [wrong/writer-waits-each-message]

@@ -1,0 +1,1 @@
+Wrong: each server copy counts in its own memory. Must fail L-G03, L-G04 and L-S-rl-01: another copy, or a restarted one, does not have the count.

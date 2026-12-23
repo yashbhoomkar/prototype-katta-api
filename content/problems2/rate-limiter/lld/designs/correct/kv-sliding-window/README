@@ -1,0 +1,3 @@
+Correct: the last 60 seconds, counted back from each call. One item for each user holds a count for each second; a check reads it, adds one and writes it back only if rev is unchanged, else it reads again. No cache, nothing kept in a server.
+Drawing: partner and dashboard -> lb -> api_a / api_b -> counters_table (key-value).
+Sizes: drawing.yaml.

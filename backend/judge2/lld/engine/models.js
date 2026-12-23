@@ -12,6 +12,19 @@ const size = (v, otherwise = 1) => (Number.isInteger(v) && v >= 1 ? v : otherwis
 const stateless = (field, min = 1) => (sizes) => ({ groups: 1, perGroup: Math.max(min, size(sizes[field], min)) })
 // Why groups and replicas: a key lives on one shard, and only that shard's units can serve it (row 79)
 const sharded = (...fields) => (sizes) => ({ groups: size(fields.map((f) => sizes[f]).find(Boolean)), perGroup: 1 + size(sizes.replicas, 0) })
+// Why the shards first: a wide-column or search part's "nodes" box on the canvas is sent as `shards`, which is what the HLD
+// judge counted when it accepted the drawing; `nodes` is read for a drawing written by hand
+const slices = (sizes) => size(sizes.shards ?? sizes.nodes)
+// Why no replicas: capacity.yaml says a replication factor adds no capacity beyond N nodes, and the HLD judge counts shards
+const columnNodes = (sizes) => ({ groups: 1, perGroup: slices(sizes) })
+// Why nodes are every copy of every shard: each is a machine that holds data, can die and is paid for (HLD units_from
+// search_units). Why a share of a node's rate: a search costs one shard-search on every shard and a document is written
+// to every copy of its shard (capacity.yaml), so all nodes together search `copies` x and index `shards` x one node's rate
+const searchNodes = (sizes) => {
+  const shards = slices(sizes)
+  const copies = 1 + size(sizes.replicas, 0)
+  return { groups: 1, perGroup: shards * copies, copies, share: { read: 1 / shards, write: 1 / copies } }
+}
 // Why one: a managed service spread over the region has no unit the reader sizes or loses
 const regional = () => ({ groups: 1, perGroup: 1 })
 
@@ -23,7 +36,9 @@ const one = () => 'all'
 const same = (value) => ({ read: value, write: value, all: value })
 const split = (read, write) => ({ read, write })
 // A managed kind that is one rate and one latency
-const managed = (kind, rate, typical, p99 = typical) => ({ layout: regional, regional: true, pool: one, rate: same(num(kind, rate)), typical: same(typical), p99: same(p99) })
+// Why `quota`: its rate is the provider's published request limit, which a slow spell does not shrink: calls only take
+// longer. A rate that comes from a unit's cores or connections does shrink (steady.js slowRate).
+const managed = (kind, rate, typical, p99 = typical) => ({ layout: regional, regional: true, quota: true, pool: one, rate: same(num(kind, rate)), typical: same(typical), p99: same(p99) })
 
 // Why a function: the document database starts from the same shape and changes its numbers
 const sql = () => ({
@@ -52,7 +67,12 @@ const MODELS = Object.freeze({
   },
   worker: {
     layout: stateless('copies'), pool: one, consumer: true,
-    // Why from the message: a copy holds one batch and waits for its calls (design.js adds the calls)
+    // Why both limits: a copy holds one batch of messages at once while it waits for their calls, and each message also
+    // costs CPU, which the waiting does not hide (capacity.yaml, messages_in_flight_per_copy and per_message_cpu_overhead_ms)
+    inFlight: num('worker', 'messages_in_flight_per_copy'),
+    cpuMsPerS: 1000 * num('worker', 'cpu_seconds_per_s'),
+    cpuMs: num('worker', 'per_message_cpu_overhead_ms'),
+    // Why from the message: the copy's own work and queue calls; steady.js adds the handler's calls
     baseMs: num('worker', 'per_message_cpu_overhead_ms') + num('worker', 'queue_calls_ms'),
     typical: same(num('worker', 'per_message_cpu_overhead_ms')), p99: same(num('worker', 'per_message_cpu_overhead_ms')),
     failoverS: 0, replaceS: num('worker', 'replace_copy_s'),
@@ -94,7 +114,7 @@ const MODELS = Object.freeze({
     nouns: same('commands'),
   },
   'key-value-store': {
-    layout: regional, regional: true, database: true, store: true,
+    layout: regional, regional: true, quota: true, database: true, store: true,
     pool: readsAre(/^(get|query|scan|batch_?get|transact_?get)/i),
     rate: same(num('key-value-store', 'table_max_on_demand_units_per_s')),
     typical: split(num('key-value-store', 'read_typical_ms'), num('key-value-store', 'write_typical_ms')),
@@ -105,43 +125,44 @@ const MODELS = Object.freeze({
     nouns: split('reads', 'writes'),
   },
   'wide-column-database': {
-    layout: stateless('nodes'), database: true, store: true,
+    layout: columnNodes, database: true, store: true,
     pool: readsAre(/^select/i),
     rate: split(num('wide-column-database', 'reads_per_s'), num('wide-column-database', 'writes_per_s')),
     typical: split(num('wide-column-database', 'point_read_typical_ms'), num('wide-column-database', 'write_typical_ms')),
     p99: split(num('wide-column-database', 'point_read_p99_ms'), num('wide-column-database', 'write_typical_ms')),
     failoverS: num('server', 'replace_copy_s'),
-    groupBytes: num('wide-column-database', 'node_storage_tb') * 1e12,
+    groupBytes: num('wide-column-database', 'node_storage_tb') * 1e12, spreadsData: true,
     nouns: split('reads', 'writes'),
   },
   'object-storage': {
-    layout: regional, regional: true, store: true,
+    layout: regional, regional: true, quota: true, store: true,
     pool: readsAre(/^(get|head|list)/i),
     rate: split(num('object-storage', 'reads_per_s'), num('object-storage', 'writes_per_s')),
     typical: same(num('object-storage', 'small_object_median_ms')), p99: split(num('object-storage', 'small_object_read_p99_ms'), num('object-storage', 'small_object_write_p99_ms')),
     nouns: split('reads', 'writes'),
   },
   'search-engine': {
-    layout: stateless('nodes'), database: true, store: true,
+    layout: searchNodes, database: true, store: true,
     pool: readsAre(/^(search|get|count|msearch|mget|exists)/i),
     rate: split(num('search-engine', 'shard_searches_per_s'), num('search-engine', 'documents_indexed_per_s')),
     typical: split(num('search-engine', 'search_typical_ms'), num('search-engine', 'index_typical_ms')),
     p99: split(num('search-engine', 'search_p99_ms'), num('search-engine', 'index_typical_ms')),
     failoverS: num('server', 'replace_copy_s'),
-    groupBytes: num('search-engine', 'node_storage_tib') * 2 ** 40,
+    groupBytes: num('search-engine', 'node_storage_tib') * 2 ** 40, spreadsData: true,
     nouns: split('searches', 'writes'),
   },
   queue: { ...managed('queue', 'standard_messages_per_s', num('queue', 'send_typical_ms'), num('queue', 'receive_p99_ms')), nouns: same('messages') },
   pubsub: { ...managed('pubsub', 'standard_publishes_per_s_account', num('pubsub', 'publish_call_ms')), nouns: same('messages') },
   'event-stream': {
-    layout: sharded('shards'), regional: true,
+    layout: sharded('shards'), regional: true, quota: true,
     pool: readsAre(/^(poll|fetch|get|consume|commit)/i),
     rate: split(num('event-stream', 'read_records_s'), num('event-stream', 'write_records_s')),
     typical: same(num('event-stream', 'append_call_ms')), p99: same(num('event-stream', 'append_call_ms')),
     nouns: split('reads', 'records'),
   },
   'api-gateway': { ...managed('api-gateway', 'steady_requests_per_s', num('api-gateway', 'added_typical_ms'), num('api-gateway', 'added_p99_ms')), nouns: same('requests') },
-  cdn: { ...managed('cdn', 'requests_per_s', num('cdn', 'edge_hit_ms')), optional: true, nouns: same('requests') },
+  // Why copies: the requests_per_s figure is the quota of one distribution, and the drawing sizes a CDN by how many it has, as the HLD judge reads it
+  cdn: { ...managed('cdn', 'requests_per_s', num('cdn', 'edge_hit_ms')), layout: stateless('copies'), optional: true, nouns: same('requests') },
   waf: { ...managed('waf', 'inspected_requests_per_s', num('waf', 'added_typical_ms')), nouns: same('requests') },
   dns: { ...managed('dns', 'queries_per_s', num('dns', 'uncached_answer_ms')), nouns: same('queries') },
   scheduler: { ...managed('scheduler', 'fires_per_s', num('scheduler', 'fire_delay_ms')), nouns: same('fires') },

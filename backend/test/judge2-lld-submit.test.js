@@ -56,7 +56,7 @@ test('signed out, another origin and an unknown problem are refused', async () =
   assert.equal((await submit(url, null)).status, 401)
   const cookie = await signIn(url)
   assert.equal((await submit(url, cookie, BODY, { origin: 'https://evil.example' })).status, 403)
-  for (const slug of ['nope', '..%2F..%2Fetc', 'order-status-updates']) {
+  for (const slug of ['nope', '..%2F..%2Fetc']) {
     assert.equal((await call(url, 'POST', `/problems/${slug}/lld/submissions`, { cookie, body: BODY })).status, 404, slug)
   }
   assert.equal(await LldSubmission.countDocuments(), 0)

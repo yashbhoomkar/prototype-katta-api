@@ -1,0 +1,3 @@
+Correct: the bytes go to object storage first, then one SQL row (name, restaurant) makes the photo exist. Views are cache-aside and a CDN keeps them for a day.
+Drawing: customer -> CDN -> lb -> photo_server -> photo_cache, photos_db and photo_files.
+Sizes: drawing.yaml.

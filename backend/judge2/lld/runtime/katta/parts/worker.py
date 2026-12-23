@@ -235,8 +235,9 @@ class WorkerPart(Part, Failable):
 
     # ---- the loop -----------------------------------------------------------------------------------------------
     def next_work_ms(self, now_ms):
-        """The earliest time a tick can do anything (timeline.py). Why an idle stream copy says its next keep-alive:
-        it polls then and not before, so stepping every 100 ms through days of a test changed nothing and took minutes."""
+        """The earliest time a tick can do anything (timeline.py). Why an idle copy needs no step of its own: with nothing
+        to read, its keep-alive can wait for the next step (_keep_idle_alive), so days of a test are one jump. A step for
+        each copy's keep-alive made a two-day advance take seconds, and a test with many of them over a minute."""
         if self._handler is None or self._kind is None:
             return float("inf")
         busy = self._kind == "queue" or self.has_work()
@@ -250,9 +251,9 @@ class WorkerPart(Part, Failable):
                 return now_ms
             if c.current is not None:
                 wake = min(wake, c.current.finish_us // 1000)
-            elif self._kind != "queue":
+            elif self._kind != "queue" and c.last_poll_ms is None:
                 # Why now for a copy that never polled: it joins its group at the first step
-                wake = min(wake, now_ms if c.last_poll_ms is None else c.last_poll_ms + _KEEPALIVE_MS)
+                wake = now_ms
         return wake
 
     def tick(self, now_ms):
@@ -264,6 +265,8 @@ class WorkerPart(Part, Failable):
         """
         if self._handler is None or self._kind is None:
             return
+        if self._kind != "queue":
+            self._keep_idle_alive()
         for c in self.copies:
             took = False
             while not c.down:
@@ -278,6 +281,22 @@ class WorkerPart(Part, Failable):
                     break
                 else:
                     took = True
+
+    def _keep_idle_alive(self):
+        """Keep the idle copies of a stream in their group without polling, when there is nothing to read.
+
+        Why all of them before any copy polls: after a long jump every member is past max_poll_interval_ms, and the
+        first real poll would remove the others. Why not a down copy: it is silent, so the group drops it, as at work.
+        """
+        now = self._clock.now_ms
+        due = [c for c in self.copies if not c.down and c.current is None and not c.in_hand
+               and c.last_poll_ms is not None and now - c.last_poll_ms >= _KEEPALIVE_MS]
+        if not due or self.has_work():
+            return
+        for c in due:
+            # Why left due when refused (removed from the group, or the stream is down): the real poll then rejoins
+            if self._source.keep_alive(c.consumer._member, now):
+                c.last_poll_ms = now
 
     def _start(self, c, item):
         """Run the handler on one item and work out when the copy is done with it and how the attempt ended.

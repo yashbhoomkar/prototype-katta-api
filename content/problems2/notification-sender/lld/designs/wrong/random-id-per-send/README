@@ -1,0 +1,1 @@
+Wrong: every send gets a new id, so a repeat is a second notification. Must fail L-G06 and L-S-ns-02.

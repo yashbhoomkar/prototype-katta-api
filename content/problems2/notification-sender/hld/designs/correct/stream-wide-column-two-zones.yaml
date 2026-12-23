@@ -29,14 +29,14 @@ parts:
     name: "API servers (zone a)"
     zone: zone-a
     sizes: { copies: 32 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # 32 servers in zone b; 64 in all do 12,800 requests a second.
   - id: api_b
     kind: server
     name: "API servers (zone b)"
     zone: zone-b
     sizes: { copies: 32 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # Holds accepted sends until a worker has handled them; 14 partitions take 14,000 sends a second.
   - id: stream
     kind: event-stream

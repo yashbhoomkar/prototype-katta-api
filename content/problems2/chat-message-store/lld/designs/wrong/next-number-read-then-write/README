@@ -1,0 +1,1 @@
+Wrong: a message gets the number after the last one of its chat; two sends at once get one number and one is overwritten. Must fail L-S-cm-11.

@@ -1,0 +1,5 @@
+# notes_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  notes:
+    # Why the id: a result is written and read only by its notification's id.
+    partition_key: {name: id, type: S}

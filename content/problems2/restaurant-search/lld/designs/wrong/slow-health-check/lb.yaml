@@ -1,0 +1,9 @@
+load_balancer:
+  rules:
+    - forward_to: [api_a, api_b]
+  target_groups:
+    # Wrong on purpose: a dead copy is noticed after 50 minutes.
+    api_a:
+      health_check: { interval_seconds: 300, unhealthy_threshold: 10 }
+    api_b:
+      health_check: { interval_seconds: 300, unhealthy_threshold: 10 }

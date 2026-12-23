@@ -1,0 +1,11 @@
+# lb.yaml -- the load balancer.
+load_balancer:
+  rules:
+    - forward_to: [api_a, api_b]
+  target_groups:
+    api_a:
+      # Wrong on purpose: a dead copy gets traffic for two minutes.
+      health_check: { interval_seconds: 60 }
+    api_b:
+      # Wrong on purpose: a dead copy gets traffic for two minutes.
+      health_check: { interval_seconds: 60 }

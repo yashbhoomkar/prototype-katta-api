@@ -1,0 +1,5 @@
+# changes.yaml -- the queue of status changes still to be pushed.
+queues:
+  changes:
+    # Why 30 s: a push takes well under a second, so a message is only seen again if its worker died or the push failed.
+    visibility_timeout_seconds: 30

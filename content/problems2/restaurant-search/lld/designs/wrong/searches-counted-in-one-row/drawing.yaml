@@ -1,0 +1,10 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas.
+# Why sized: its mistake is found by the design re-test (L-G15), which needs a sized drawing.
+# Why the sizes of the correct design: only the code is wrong.
+lb: { nodes: 3 }
+api_a: { copies: 33 }
+api_b: { copies: 33 }
+search_cache: { nodes: 2 }
+restaurant_index: { shards: 2, replicas: 15 }
+listings_db: { replicas: 2 }
+indexer: { copies: 16 }

@@ -1,0 +1,8 @@
+# lb.yaml -- the load balancer's rules.
+load_balancer:
+  rules:
+    - forward_to: api_a
+  target_groups:
+    api_a:
+      # Wrong: two failed checks 60 s apart are 2 minutes.
+      health_check: { interval_seconds: 60 }

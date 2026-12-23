@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+version: 2
 slug: notification-sender
 title: Design a notification sender
 # Why medium: the level of the problem it replaces.
@@ -79,7 +79,7 @@ endpoints:
 
   - title: Check a notification
     method: GET
-    path: /notifications/{notification_id}
+    path: /notifications/{id}
     called_by: [sender_app]
     # Why 0.001: the old statement's 1 status check a second.
     traffic_share: 0.001
@@ -87,7 +87,7 @@ endpoints:
     target: { p99_ms: 200 }
     request:
       path_params:
-        notification_id: { type: string, description: The id that a send gave back }
+        id: { type: string, description: The id that a send gave back }
     response:
       status: 200
       body:
@@ -99,7 +99,7 @@ endpoints:
     errors: []
     examples:
       - name: a delivered notification
-        request: { path: { notification_id: n7Qp2x } }
+        request: { path: { id: n7Qp2x } }
         response: { status: 200, body: { id: n7Qp2x, status: sent } }
     safe_to_retry: true
     rules:
@@ -142,10 +142,12 @@ targets:
   # after it keeps every send within the 3 minutes.
   queue_drain_within_s: 120
 
-# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm.
 caps:
-  # Why 64: the spike needs about 60 servers and 47 workers, which several parts carry well under this.
-  copies: 64
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16

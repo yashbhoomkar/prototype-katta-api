@@ -1,0 +1,74 @@
+# The LLD judge's own settings for the rate limiter (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-rl-NN); the checker refuses an id with any other prefix.
+short: rl
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a check, a dashboard read), so a
+  # few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 100 first: a dashboard read must find users who have made calls.
+  warm_records: 100
+  record:
+    send: POST /users/{user_id}/check
+    # Why user_id: the warm-up makes the users (user_id-0 to user_id-9) that the dashboard reads ask about.
+    keep: [user_id]
+  endpoints:
+    "POST /users/{user_id}/check": [{}]
+    "GET /users/{user_id}/usage": [{}]
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences mix checks and reads over two users, and 20 seeds stay within
+    # the Submit time budget (23 section 12).
+    # Why these clock moves: 30 s stays inside a minute or crosses into the next one, 61 s is past a whole minute, and
+    # 1 d is past any count or cached copy.
+    L-G11:
+      reason: A count starts again each minute, so the sequences must move the clock inside a minute and past it.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["30s", "61s", "1d"]
+  skips:
+    # Why: the engine only makes a key "much read" on reads, and reads here are 60 a second in all.
+    - test: L-G15e
+      reason: The dashboard is read about 60 times a second in all, so one much-read user is never a load.
+    # Why: problem.yaml gives growth_per_day 0, and about 1 GB of counters in all.
+    - test: L-G15f
+      reason: Nothing piles up, because an old minute's count is of no use and the counters are about 1 GB in all.
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1). L-G02 has no row: the description
+  # lists no error.
+  catches:
+    L-G01: [wrong/usage-without-user-id]
+    L-G03: [wrong/counts-in-memory]
+    L-G04: [wrong/counts-in-memory]
+    L-G05: [wrong/counts-only-in-cache]
+    L-G06: [wrong/reading-counts-as-a-call]
+    L-G07: [wrong/worker-counts-twice]
+    L-G08: [wrong/db-error-lets-the-call-through]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/read-then-write]
+    L-G11: [wrong/weighted-previous-minute]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/walks-every-millisecond]
+    L-G14: [wrong/call-log-without-index]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    L-G15a: [wrong/one-sql-database]
+    L-G15b: [wrong/reads-a-counter-per-second]
+    L-G15c: [wrong/too-few-shards]
+    L-G15d: [wrong/too-few-shards]
+    L-G15g: [wrong/no-database-replica]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/too-few-shards]
+    L-G15k: [wrong/too-few-workers]
+    L-G15l: [wrong/too-few-workers]

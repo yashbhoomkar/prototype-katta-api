@@ -1,0 +1,3 @@
+Correct: the upload keeps the photo as a draft in a key-value table and queues its name; a worker moves it to object storage. A view reads the draft first, then the object, so a new photo is there at once. A CDN keeps views for a day.
+Drawing: customer -> CDN -> lb -> photo_server -> drafts, photo_files and move_jobs -> photo_mover -> drafts, photo_files.
+Sizes: drawing.yaml.

@@ -1,0 +1,3 @@
+Correct: the minute starts at the user's first call. One SQL row for each user, changed by one upsert that returns the count; the dashboard reads through a cache that keeps a count for 60 seconds, and reads the database when the cache is empty or down.
+Drawing: partner and dashboard -> lb -> api_a / api_b -> counters_db (SQL) and usage_cache.
+Sizes: drawing.yaml.

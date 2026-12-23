@@ -1,0 +1,3 @@
+Correct: each photo is one object, written only if its random name is free; views read the object and the CDN keeps the answer for a day. No cache and no database.
+Drawing: customer -> CDN -> lb -> photo_server -> photo_files; restaurant -> lb.
+Sizes: drawing.yaml.

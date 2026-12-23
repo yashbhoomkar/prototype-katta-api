@@ -7,7 +7,7 @@
 expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: no server serves GET /notifications/{notification_id}.
+  Same as correct design A except for the one flaw: no server serves GET /notifications/{id}.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G02]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.

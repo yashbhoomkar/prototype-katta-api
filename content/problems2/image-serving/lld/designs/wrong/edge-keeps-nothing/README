@@ -1,0 +1,1 @@
+Wrong: no copy is kept at the edge, so every view reaches the servers and the cache. Must fail L-G15a, and L-G15k when the cache is emptied.

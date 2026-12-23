@@ -6,7 +6,7 @@
 # Why 1: the first version of this problem's tests; raise it on every change to a test, a count or a hidden number.
 tests_version: 1
 # Why: the problem.yaml version these counts were written against.
-problem_version: 1
+problem_version: 2
 
 costs:
   # Why these rows: "find the score of the match and send it back" (problem.yaml).

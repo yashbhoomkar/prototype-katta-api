@@ -1,0 +1,8 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why two server groups of 64: the dinner rush is about 22,000 requests a second, one copy does 200 on the HLD judge and
+# one part may have 64. Why 24 shards: the HLD judge's sends must still be kept when the store is 5 x slower. Why a
+# replica of each: losing one node or a zone leaves every chat up.
+lb: { nodes: 3 }
+chat_server: { copies: 64 }
+chat_server_b: { copies: 64 }
+messages_db: { shards: 24, replicas: 1 }

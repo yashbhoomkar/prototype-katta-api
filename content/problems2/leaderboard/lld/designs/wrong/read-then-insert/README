@@ -1,0 +1,1 @@
+Wrong: the submit reads the row and then inserts or updates. Must fail L-G10 and L-S-lb-14: two first scores of a player both insert, and one crashes.

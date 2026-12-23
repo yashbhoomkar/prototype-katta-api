@@ -30,21 +30,21 @@ parts:
     name: "API servers (zone a)"
     zone: zone-a
     sizes: { copies: 8 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # The flaw: only 8 servers in zone b; 24 in all do 4,800 requests a second, far under the spike.
   - id: api_b
     kind: server
     name: "API servers (zone b)"
     zone: zone-b
     sizes: { copies: 8 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # The flaw: only 8 servers in zone c; 24 in all do 4,800 requests a second, far under the spike.
   - id: api_c
     kind: server
     name: "API servers (zone c)"
     zone: zone-c
     sizes: { copies: 8 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # Holds accepted sends until a worker has handled them, and hands them out again after a crash; 16 partitions
   # take 16,000 sends a second.
   - id: stream

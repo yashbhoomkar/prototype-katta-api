@@ -1,0 +1,7 @@
+# messages_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  messages:
+    # Why the chat as partition key: one query reads one chat. Why a text sort key: "msg#<time>" items are the chat in
+    # send order, and "send#<sender, client id>" items remember each send.
+    partition_key: {name: chat_id, type: S}
+    sort_key: {name: sk, type: S}

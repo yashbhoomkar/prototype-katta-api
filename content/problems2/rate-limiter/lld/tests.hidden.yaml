@@ -1,0 +1,741 @@
+# The rate limiter's problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of rules the reader can read in problem.yaml; showing their inputs would let code
+# special-case them. The reader sees only the title of a hidden test that fails.
+
+# Why 102 calls: the second refused one shows that the first was counted.
+- id: L-S-rl-04
+  title: "The 100th call is allowed, the 101st is refused, and refused calls still count"
+  why: "problem.yaml says the 100th call of a minute is allowed, the 101st refused with status 200, and both are counted."
+  kind: example
+  catches: [wrong/refused-at-the-100th, wrong/refused-calls-not-counted, wrong/refused-with-429]
+  steps:
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 3 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 4 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 5 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 6 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 7 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 8 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 9 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 10 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 11 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 12 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 13 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 14 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 15 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 16 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 17 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 18 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 19 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 20 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 21 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 22 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 23 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 24 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 25 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 26 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 27 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 28 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 29 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 30 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 31 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 32 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 33 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 34 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 35 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 36 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 37 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 38 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 39 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 40 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 41 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 42 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 43 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 44 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 45 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 46 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 47 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 48 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 49 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 50 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 51 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 52 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 53 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 54 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 55 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 56 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 57 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 58 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 59 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 60 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 61 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 62 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 63 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 64 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 65 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 66 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 67 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 68 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 69 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 70 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 71 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 72 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 73 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 74 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 75 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 76 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 77 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 78 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 79 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 80 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 81 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 82 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 83 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 84 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 85 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 86 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 87 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 88 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 89 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 90 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 91 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 92 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 93 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 94 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 95 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 96 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 97 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 98 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 99 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 100 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: false, calls: 101 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: false, calls: 102 } }
+    - advance: 40s
+    - send: GET /users/partner-42/usage
+      expect: { status: 200, body: { user_id: partner-42, calls: 102 } }
+
+# Why 99 calls first: one place is left. Why the model: it refuses two answers with the same number.
+- id: L-S-rl-05
+  title: "Two calls at the same moment for the last place: only one is allowed"
+  why: "problem.yaml says calls made at the same moment are each counted once, so the two get 100 and 101."
+  kind: race
+  catches: [wrong/read-then-write]
+  steps:
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 3 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 4 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 5 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 6 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 7 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 8 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 9 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 10 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 11 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 12 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 13 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 14 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 15 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 16 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 17 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 18 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 19 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 20 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 21 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 22 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 23 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 24 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 25 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 26 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 27 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 28 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 29 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 30 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 31 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 32 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 33 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 34 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 35 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 36 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 37 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 38 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 39 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 40 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 41 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 42 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 43 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 44 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 45 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 46 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 47 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 48 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 49 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 50 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 51 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 52 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 53 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 54 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 55 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 56 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 57 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 58 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 59 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 60 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 61 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 62 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 63 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 64 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 65 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 66 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 67 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 68 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 69 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 70 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 71 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 72 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 73 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 74 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 75 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 76 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 77 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 78 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 79 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 80 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 81 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 82 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 83 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 84 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 85 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 86 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 87 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 88 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 89 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 90 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 91 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 92 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 93 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 94 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 95 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 96 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 97 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 98 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 99 } }
+    - at_once:
+        - send: POST /users/partner-42/check
+          expect_any:
+            - { status: 200, body: { allowed: true, calls: 100 } }
+            - { status: 200, body: { allowed: false, calls: 101 } }
+        - send: POST /users/partner-42/check
+          expect_any:
+            - { status: 200, body: { allowed: true, calls: 100 } }
+            - { status: 200, body: { allowed: false, calls: 101 } }
+  check: matches_model
+
+# Why past the limit first: a design that remembers who it refused must forget them in time.
+- id: L-S-rl-06
+  title: "A refused user is allowed again in the next minute"
+  why: "problem.yaml says a user who made more than 100 calls is counted from zero in the next minute."
+  kind: example
+  catches: [wrong/refused-user-blocked-for-an-hour]
+  steps:
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 3 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 4 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 5 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 6 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 7 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 8 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 9 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 10 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 11 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 12 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 13 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 14 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 15 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 16 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 17 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 18 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 19 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 20 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 21 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 22 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 23 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 24 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 25 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 26 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 27 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 28 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 29 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 30 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 31 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 32 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 33 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 34 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 35 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 36 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 37 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 38 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 39 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 40 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 41 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 42 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 43 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 44 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 45 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 46 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 47 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 48 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 49 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 50 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 51 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 52 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 53 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 54 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 55 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 56 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 57 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 58 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 59 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 60 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 61 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 62 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 63 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 64 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 65 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 66 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 67 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 68 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 69 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 70 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 71 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 72 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 73 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 74 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 75 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 76 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 77 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 78 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 79 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 80 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 81 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 82 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 83 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 84 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 85 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 86 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 87 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 88 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 89 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 90 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 91 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 92 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 93 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 94 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 95 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 96 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 97 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 98 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 99 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 100 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: false, calls: 101 } }
+    - advance: 61s
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+
+# Why 1 or 2: a call every 35 s leaves at most the one before in the minute, whichever cut is used.
+- id: L-S-rl-07
+  title: "A user who calls often still loses the calls older than a minute"
+  why: "problem.yaml says calls made more than a minute ago do not count, also for a user who never stops calling."
+  kind: example
+  catches: [wrong/window-renewed-by-each-call, wrong/count-never-starts-again]
+  steps:
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - advance: 35s
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - advance: 35s
+    - send: POST /users/partner-42/check
+      expect_any:
+        - { status: 200, body: { allowed: true, calls: 1 } }
+        - { status: 200, body: { allowed: true, calls: 2 } }
+    - advance: 35s
+    - send: POST /users/partner-42/check
+      expect_any:
+        - { status: 200, body: { allowed: true, calls: 1 } }
+        - { status: 200, body: { allowed: true, calls: 2 } }
+    - advance: 35s
+    - send: POST /users/partner-42/check
+      expect_any:
+        - { status: 200, body: { allowed: true, calls: 1 } }
+        - { status: 200, body: { allowed: true, calls: 2 } }
+
+# Why a read right after the calls: a design that keeps a copy takes it then. Its number is not checked,
+# because even that one may be a minute old.
+- id: L-S-rl-08
+  title: "The dashboard never shows a count more than a minute old"
+  why: "problem.yaml says what the dashboard shows may be up to a minute old."
+  kind: example
+  catches: [wrong/usage-cached-too-long]
+  steps:
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - send: GET /users/partner-42/usage
+      expect: { status: 200, body: { user_id: partner-42 } }
+    - advance: 121s
+    - send: GET /users/partner-42/usage
+      expect: { status: 200, body: { user_id: partner-42, calls: 0 } }
+
+# Why 75 s: every cut counts 1 then; an estimate from the previous clock minute still adds part of it.
+- id: L-S-rl-09
+  title: "A quarter minute into a new minute, last minute's calls are gone"
+  why: "problem.yaml says calls made more than a minute ago do not count, so no share of them may be added."
+  kind: example
+  catches: [wrong/weighted-previous-minute]
+  steps:
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 3 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 4 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 5 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 6 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 7 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 8 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 9 } }
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 10 } }
+    - advance: 75s
+    - send: POST /users/partner-9/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+
+# Why two ids that differ only at the end: an id that is cut short would join them.
+- id: L-S-rl-10
+  title: "A long user id is a user like any other"
+  why: "problem.yaml says any text is taken as a user id."
+  kind: example
+  catches: [wrong/short-user-id-column]
+  steps:
+    - send: POST /users/partner-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-2/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - advance: 40s
+    - send: GET /users/partner-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1/usage
+      expect: { status: 200, body: { user_id: partner-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1, calls: 2 } }

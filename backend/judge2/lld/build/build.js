@@ -18,12 +18,29 @@ function sortViolations(list) {
     .map((x) => x.v)
 }
 
+// What each outside-service stand-in takes, in calls a second, written on its spec for the runtime and the engine.
+// Why not from its file: the file is the provider's side, and the reader can edit it, so a raised figure there would make
+// their own load fit. `outsideRate` is the problem's figure (lld.yaml outside_service); without one, the capacity table's.
+// Why shared out: the figure is what the provider takes in all, so drawing its stand-in twice buys nothing.
+function setOutsideRates(parts, outsideRate, latency) {
+  const outside = parts.filter((spec) => spec.kind === 'external-service')
+  for (const spec of outside) spec.rate_limit_per_s = outsideRate ? outsideRate / outside.length : latency['external-service'].rate_limit_per_s
+}
+
+// The reader's files with the problem's own file (lld.yaml outside_service.file) on every outside-service part.
+// Why over whatever was sent: it is the other side's contract, so a reader's copy is never read, on Run or on Submit
+function withOutsideFile(files, parts, outsideFile) {
+  if (!outsideFile) return files
+  return { ...files, ...Object.fromEntries(parts.filter((p) => p.kind === 'external-service').map((p) => [p.file, outsideFile])) }
+}
+
 // canvas: see build/canvas.js. files: { path: text }, the reader's files. problem: problem.yaml's data (its endpoints
 // and callers build main.py), or null for a design without a front door. runtime: { parseFiles, checkDesign }.
 // latency: the capacity table (load/latencyTable.js). Returns { ok, stage, errors, parts, frontdoor, files,
 // extraFiles, workspace, wiringFound }; `wiringFound` is what stage 2 reports, and is empty when the build failed.
-async function buildDesign({ canvas, files, problem = null, runtime, latency, seed = 0 }) {
+async function buildDesign({ canvas, files: given, problem = null, runtime, latency, seed = 0, outsideRate = null, outsideFile = null }) {
   const read = readCanvas(canvas)
+  const files = withOutsideFile(given, read.parts, outsideFile)
   const errors = [...read.errors]
   const partFiles = new Set(read.parts.map((p) => p.file))
   for (const p of read.parts) {
@@ -41,6 +58,7 @@ async function buildDesign({ canvas, files, problem = null, runtime, latency, se
   if (errors.length) return { ...result, errors: sortViolations(errors) }
 
   const parts = partSpecs(read.parts, read.arrows, workspace)
+  setOutsideRates(parts, outsideRate, latency)
   const sources = Object.fromEntries(Object.entries(workspace.python).map(([path, m]) => [path, m.source]))
   const checked = runtime.checkDesign({ seed, files: sources, parts, latency, frontdoor, arrows: read.arrows })
   const built = checked.build.map((v) => ({ kind: 'part', verdict: 'Compile Error', file: v.file ?? null, line: v.line ?? null, column: v.column ?? null, rule: v.rule, message: v.message }))

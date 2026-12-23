@@ -1,0 +1,1 @@
+Wrong: the key is kept before the send is checked, so a refused send uses it up. Must fail L-S-ns-03.

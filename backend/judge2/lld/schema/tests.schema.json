@@ -153,9 +153,19 @@
             "$ref": "#/$defs/at_once"
           },
           "else": {
-            "required": [
-              "send"
-            ]
+            "if": {
+              "required": [
+                "stand_in"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/stand_in"
+            },
+            "else": {
+              "required": [
+                "send"
+              ]
+            }
           }
         }
       }
@@ -169,9 +179,13 @@
       ],
       "properties": {
         "send": {
-          "description": "METHOD and the concrete path; a path segment may be a capture ('$code'). Why no query string: no problem uses one yet, and a later field is clearer than parsing it out of the path.",
+          "description": "METHOD and the concrete path; a path segment may be a capture ('$code'). Why no query string: it has its own field, which is clearer than parsing it out of the path.",
           "type": "string",
           "pattern": "^(GET|POST|PUT|PATCH|DELETE) /[A-Za-z0-9_.~$/-]*$"
+        },
+        "query": {
+          "description": "The query parameters, name to value (a search's words). Not checked against the shapes, as for the body.",
+          "type": "object"
         },
         "body": {
           "description": "The JSON body. Values are not checked against the shapes, because a test may send a wrong value on purpose (invalid_url).",
@@ -225,6 +239,63 @@
         "advance": {
           "type": "string",
           "pattern": "^[1-9][0-9]*(ms|s|m|h|d)$"
+        }
+      }
+    },
+    "stand_in": {
+      "description": "What the design's outside service does from here on (21 section 4.1). Why one of the three: each is one kind of trouble. refuse: the next n calls get an error status and nothing is done. timeout: the next n calls are done but answered too late. down: true until down: false, no call is taken.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stand_in"
+      ],
+      "properties": {
+        "stand_in": {
+          "type": "object",
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "refuse"
+              ]
+            },
+            {
+              "required": [
+                "timeout"
+              ]
+            },
+            {
+              "required": [
+                "down"
+              ]
+            }
+          ],
+          "dependentRequired": {
+            "status": [
+              "refuse"
+            ]
+          },
+          "properties": {
+            "refuse": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "status": {
+              "description": "The status of a refused call; 503 when not given.",
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 599
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "down": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },

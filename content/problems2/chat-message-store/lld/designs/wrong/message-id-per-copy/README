@@ -1,0 +1,1 @@
+Wrong: each copy numbers its own messages, so two copies give one id. Must fail L-G11.

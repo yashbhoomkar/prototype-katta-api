@@ -1,0 +1,1 @@
+Wrong: an update that changes nothing is refused with 409. Must fail L-S-ls-04 and L-G06: a retry is not safe.

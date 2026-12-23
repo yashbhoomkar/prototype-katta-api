@@ -1,0 +1,7 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas.
+# Why sized: its mistake is found by the design re-test (L-G15), which needs a sized drawing.
+cdn: { copies: 3 }
+# Why 12 balancer nodes: the views the CDN misses and the uploads carry about 375 MB a second at the peak, and twice
+# that must fit; one node moves 500 megabits a second (capacity.yaml).
+lb: { nodes: 12 }
+photo_server: { copies: 36, zone: zone-a }

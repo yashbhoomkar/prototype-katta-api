@@ -1,0 +1,73 @@
+# The LLD judge's own settings for the news feed (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-nf-NN); the checker refuses an id with any other prefix.
+short: nf
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a feed hit, a miss, a post), so a
+  # few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 200: they fall on 10 users, so every sampled feed is full (20 posts), which is about the 4 KB of problem.yaml.
+  warm_records: 200
+  record:
+    send: POST /feeds/{user_id}/posts
+    # Why written out and not {pad}: {pad} fills a text to 4 KB, the size of a whole feed; a post is about 170 characters,
+    # so 20 of them make a feed of about 4 KB.
+    body: { text: "Post {n} from Udupi Corner xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
+    # Why user_id too: the checker wants every path field named here. A post's answer does not give it back; the sample
+    # spreads the posts over 10 user ids of its own, and the opens ask for those.
+    keep: [id, user_id]
+  endpoints:
+    "GET /feeds/{user_id}": [{}]
+    "POST /feeds/{user_id}/posts":
+      - body: { text: "Post {n} from Udupi Corner xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences mix posts and opens of a few feeds, and 20 seeds stay within the
+    # Submit time budget (23 section 12). Why these clock moves: 1 s is inside the 30 s a feed may be old, 31 s is past
+    # it, and 1 h is past anything kept for speed.
+    L-G11:
+      reason: A feed may be 30 seconds old, so the sequences must move the clock past that.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["1s", "31s", "1h"]
+  skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1). No L-G02: the description names no error.
+  catches:
+    L-G01: [wrong/created-201]
+    L-G03: [wrong/feeds-in-memory]
+    L-G04: [wrong/feeds-in-memory]
+    L-G05: [wrong/posts-only-in-cache]
+    L-G06: [wrong/cached-answer-differs]
+    L-G07: [wrong/worker-gives-the-id]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/next-id-read-then-write]
+    L-G11: [wrong/id-per-copy]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/walks-back-hour-by-hour]
+    L-G14: [wrong/no-index-on-user]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    L-G15a: [wrong/feed-read-post-by-post]
+    L-G15b: [wrong/feed-read-post-by-post]
+    L-G15c: [wrong/too-few-copies]
+    L-G15d: [wrong/too-few-copies]
+    L-G15e: [wrong/view-count-on-the-feed]
+    L-G15f: [wrong/posts-only-in-cache]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/one-database-no-cache]
+    L-G15k: [wrong/miss-asks-post-by-post]
+    L-G15l: [wrong/one-slow-worker]

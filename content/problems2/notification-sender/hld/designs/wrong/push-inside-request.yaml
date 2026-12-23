@@ -30,21 +30,21 @@ parts:
     name: "API servers (zone a)"
     zone: zone-a
     sizes: { copies: 22 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # The flaw: these servers call the push service and write the record inside the request.
   - id: api_b
     kind: server
     name: "API servers (zone b)"
     zone: zone-b
     sizes: { copies: 22 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # The flaw: these servers call the push service and write the record inside the request.
   - id: api_c
     kind: server
     name: "API servers (zone c)"
     zone: zone-c
     sizes: { copies: 22 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # One record per idempotency key, written only if it is new; 8 partitions take 8,000 writes a second (500 bytes
   # is one write unit), more than the workers ask.
   - id: store

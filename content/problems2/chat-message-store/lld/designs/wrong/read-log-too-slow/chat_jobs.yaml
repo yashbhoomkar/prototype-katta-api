@@ -1,0 +1,5 @@
+# chat_jobs.yaml -- the queue of jobs for the worker.
+queues:
+  chat_jobs:
+    # Why 30 s: a job takes milliseconds, so it is only seen again if its worker died.
+    visibility_timeout_seconds: 30

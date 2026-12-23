@@ -1,0 +1,1 @@
+Wrong: the score column is text, so 9 ranks above 1000. Must fail L-S-lb-12.

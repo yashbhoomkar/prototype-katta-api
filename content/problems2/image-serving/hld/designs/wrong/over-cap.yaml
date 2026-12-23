@@ -1,4 +1,4 @@
-# Wrong design: a part above the cap.
+# Wrong design: the load balancer has more nodes than the cap.
 # Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
 # managed regional service whose copies the provider spreads over all zones.
 
@@ -6,7 +6,8 @@
 expect: wrong
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: one server group has 80 copies.
+  Same as correct design A except for the one flaw: the load balancer has 100 nodes, above the cap of 64 for one part.
+  Must fail the caps check (a Design Error), whatever else is true.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -27,18 +28,18 @@ parts:
     name: "CDN for reads"
     zone: null
     sizes: { copies: 3 }
-  # The one entry; 3 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  # 100 nodes, above the cap of 64: the flaw. Why nodes: the canvas itself stops copies at their cap.
   - id: lb
     kind: load-balancer
     name: "Load balancer"
     zone: null
-    sizes: { nodes: 3 }
-  # Above the cap of 40 copies for one part: the flaw.
+    sizes: { nodes: 100 }
+  # Within the cap and more than enough, so that nothing else fails.
   - id: api_a
     kind: server
     name: "API servers (zone a)"
     zone: zone-a
-    sizes: { copies: 80 }
+    sizes: { copies: 100 }
     serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
   # 24 servers in three zones: 600 view misses and 200 uploads are 17 % busy at the peak and 50 % at rush hour.
   - id: api_b
@@ -54,7 +55,7 @@ parts:
     zone: zone-c
     sizes: { copies: 8 }
     serves: ["GET /images/{image_id}", "POST /restaurants/{restaurant_id}/images"]
-  # The one store: 600 misses a second of 5,000 and 200 uploads of 1,000, so rush hour is 60 % and 5 x slower is just full.
+  # Within the cap and more than enough, so that nothing else fails.
   - id: photos
     kind: object-storage
     name: "Photos bucket"

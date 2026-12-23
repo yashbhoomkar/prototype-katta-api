@@ -1,0 +1,7 @@
+# push_service.yaml -- the outside service, read-only.
+outside_service:
+  name: push_service
+  endpoints:
+    - route: "POST /alerts"
+      request: { match_id: string, score: string }
+      success: { status: 200, body: { sent: true } }

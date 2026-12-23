@@ -83,12 +83,18 @@ function engineDesign(specs) {
     const model = MODELS[spec.kind]
     if (!model) continue
     const sizes = spec.sizes || {}
+    const layout = model.layout(sizes)
     parts.set(spec.name, {
       name: spec.name,
       kind: spec.kind,
       model,
       zone: spec.zone || null,
-      ...model.layout(sizes),
+      ...layout,
+      // Why by units for a store that spreads its data over them: every node adds room, and each extra copy of the data a
+      // search engine keeps (`copies`) takes it again. A sharded store holds a whole shard on each of its instances instead.
+      room: model.groupBytes ? model.groupBytes * (model.spreadsData ? layout.perGroup / (layout.copies || 1) : layout.groups) : null,
+      // Why only an outside service: its limit is the problem's figure for that provider (build/build.js standInRates)
+      rate: spec.rate_limit_per_s ?? null,
       // Why the account's default and never a canvas value: the HLD gate's hash covers no concurrency, so a number typed
       // here would be capacity the HLD judge never saw
       concurrency: model.slotsMax || null,

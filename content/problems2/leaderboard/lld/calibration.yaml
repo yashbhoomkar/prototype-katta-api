@@ -1,0 +1,165 @@
+# The leaderboard's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what hidden
+# tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why a CDN in front of the list reads: the same drawing must pass the HLD judge, where 64 copies of one server part
+  # cannot take rush hour alone. Whether the CDN keeps anything is each design's cdn.yaml.
+  parts:
+    - { id: viewer, kind: client, caller: viewer_app }
+    - { id: player, kind: client, caller: player_app }
+    - { id: cdn, kind: cdn, sizes: { copies: 2 } }
+    - { id: lb, kind: load-balancer }
+    - { id: score_server, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [viewer, cdn]
+    - [cdn, lb]
+    - [player, lb]
+    - [lb, score_server]
+  files:
+    # Why it keeps nothing by default: a design that keeps lists at the edge says so in its own cdn.yaml
+    cdn.yaml: |
+      cdn:
+        origin: lb
+        behaviors: []
+    # Why the default: round robin over the server's copies with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: score_server
+        target_groups:
+          score_server: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: scores_db.sql, part: { id: scores_db, kind: sql-database }, from: [score_server, list_builder] }
+    - { file: players_db.yaml, part: { id: players_db, kind: document-database }, from: [score_server] }
+    - { file: list_cache.yaml, part: { id: list_cache, kind: cache }, from: [score_server, list_builder] }
+    - { file: list_jobs.yaml, part: { id: list_jobs, kind: queue }, from: [score_server] }
+    - { file: list_builder.py, part: { id: list_builder, kind: worker, settings: { source: list_jobs } }, from: [list_jobs] }
+    - { file: cheat_check.yaml, part: { id: cheat_check, kind: external-service }, from: [score_server] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/builder-adds-the-change:
+    verdict: Wrong Answer
+    fails: [L-S-lb-06, L-S-lb-08, L-S-lb-09, L-S-lb-14, L-G04, L-G06, L-G07, L-G08, L-G11]
+  wrong/builder-too-slow:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15h, L-G15j, L-G15l]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-G02, L-S-lb-01, L-S-lb-02, L-S-lb-03, L-S-lb-04, L-S-lb-05, L-S-lb-06, L-S-lb-07, L-S-lb-09, L-S-lb-10, L-S-lb-11, L-S-lb-12, L-S-lb-13, L-S-lb-14, L-S-lb-15, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/empty-game-not-found:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-lb-05, L-S-lb-11, L-S-lb-14, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/in-memory-scores:
+    verdict: Wrong Answer
+    fails: [L-S-lb-01, L-S-lb-02, L-S-lb-03, L-S-lb-06, L-S-lb-07, L-S-lb-08, L-S-lb-09, L-S-lb-10, L-S-lb-11, L-S-lb-12, L-S-lb-13, L-S-lb-14, L-S-lb-15, L-G04, L-G11, L-G12]
+  wrong/keeps-best-score:
+    verdict: Wrong Answer
+    fails: [L-S-lb-02, L-S-lb-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11]
+  wrong/lazy-health-check:
+    verdict: Not Fault Tolerant
+    fails: [L-G15i]
+  wrong/leaves-old-game-first:
+    verdict: Wrong Answer
+    fails: [L-S-lb-11, L-G11]
+  wrong/list-cached-too-long:
+    verdict: Wrong Answer
+    fails: [L-S-lb-02, L-S-lb-06, L-S-lb-07, L-S-lb-09, L-S-lb-15, L-G04, L-G06, L-G08]
+  wrong/list-never-refilled:
+    verdict: Wrong Answer
+    fails: [L-S-lb-09]
+  wrong/list-rewritten-by-two:
+    verdict: Wrong Answer
+    fails: [L-S-lb-09, L-S-lb-15]
+  wrong/miss-runs-many-queries:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/moves-by-delete-then-insert:
+    verdict: Wrong Answer
+    fails: [L-S-lb-14]
+  wrong/new-score-starts-a-short-list:
+    verdict: Wrong Answer
+    fails: [L-S-lb-13, L-G11]
+  wrong/no-cache-one-replica:
+    verdict: Not Fault Tolerant
+    fails: [L-G15j]
+  wrong/no-index-on-game:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/no-score-check:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-lb-04, L-S-lb-11, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/one-list-for-all-games:
+    verdict: Wrong Answer
+    fails: [L-S-lb-05, L-S-lb-07, L-S-lb-11, L-S-lb-14, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/other-error-code:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-lb-04, L-S-lb-11, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/read-then-insert:
+    verdict: Runtime Error
+    fails: [L-S-lb-14, L-G10]
+  wrong/row-per-player-and-game:
+    verdict: Wrong Answer
+    fails: [L-S-lb-07, L-S-lb-14, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11]
+  wrong/scores-added-up:
+    verdict: Wrong Answer
+    fails: [L-S-lb-02, L-S-lb-07, L-S-lb-09, L-S-lb-14, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/scores-ranked-as-text:
+    verdict: Wrong Answer
+    fails: [L-S-lb-03, L-S-lb-08, L-S-lb-09, L-S-lb-12, L-G04, L-G05, L-G06, L-G09]
+  wrong/scores-read-one-by-one:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/sorted-set-is-the-only-copy:
+    verdict: Wrong Answer
+    fails: [L-S-lb-14, L-G05, L-G09]
+  wrong/submit-waits-for-cheat-check:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/ties-by-arrival:
+    verdict: Wrong Answer
+    fails: [L-S-lb-03, L-S-lb-08, L-G04, L-G05, L-G06, L-G09, L-G11]
+  wrong/ties-in-reverse:
+    verdict: Wrong Answer
+    fails: [L-S-lb-03, L-S-lb-08, L-G04, L-G05, L-G06, L-G09, L-G11]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15h]
+  wrong/view-count-on-the-game:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15e, L-G15j]
+  wrong/walks-every-score:
+    verdict: Time Limit Exceeded
+    fails: [L-S-lb-12]
+  wrong/whole-game-listed:
+    verdict: Wrong Answer
+    fails: [L-S-lb-08, L-S-lb-09]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]
+  wrong/zero-refused:
+    verdict: Wrong Answer
+    fails: [L-S-lb-09, L-S-lb-10, L-G14]

@@ -1,0 +1,3 @@
+Correct: one key-value table, partitioned by chat. A send first puts a mark for (sender, client id) only if it is not there, which decides the message once; it then writes the message under a sort key made of the send time, so an open reads the last 20 keys.
+Drawing: chat app -> lb -> chat_server, chat_server_b -> messages_table.
+Sizes: drawing.yaml.

@@ -6,7 +6,8 @@
 expect: wrong
 # Why: says in words what this drawing shows, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: one server group has 80 copies.
+  Same as correct design A except for the one flaw: the load balancer has 100 nodes, above the cap of 16 for one part.
+  Must fail the caps check (a Design Error), whatever else is true.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -21,32 +22,18 @@ parts:
     kind: client
     name: "Community app, posting"
     caller: poster_app
-  # The one entry; 4 nodes so that losing one still carries the traffic (one does 10,000 a second).
+  # 100 nodes, above the cap of 16: the flaw. Why nodes: the canvas itself stops copies at their cap.
   - id: lb
     kind: load-balancer
     name: "Load balancer"
     zone: null
-    sizes: { nodes: 4 }
-  # Above the cap of 64 copies for one part: the flaw.
+    sizes: { nodes: 100 }
+  # Within the cap and more than enough, so that nothing else fails.
   - id: api_a
     kind: server
-    name: "API servers (zone a)"
-    zone: zone-a
-    sizes: { copies: 80 }
-    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
-  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
-  - id: api_b
-    kind: server
-    name: "API servers (zone b)"
-    zone: zone-b
-    sizes: { copies: 56 }
-    serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
-  # 168 servers in three zones: 8,800 a second is 26 % busy at the peak and 26,400 is 79 % at rush hour.
-  - id: api_c
-    kind: server
-    name: "API servers (zone c)"
-    zone: zone-c
-    sizes: { copies: 56 }
+    name: "API servers"
+    zone: null
+    sizes: { copies: 300 }
     serves: ["GET /feeds/{user_id}", "POST /feeds/{user_id}/posts"]
   # Six nodes are 27 GB usable, so all 20 GB of feeds fit, even with one node lost.
   - id: cache
@@ -65,11 +52,5 @@ arrows:
   - { from: reader, to: lb }
   - { from: poster, to: lb }
   - { from: lb, to: api_a }
-  - { from: lb, to: api_b }
-  - { from: lb, to: api_c }
   - { from: api_a, to: cache }
   - { from: api_a, to: feeds }
-  - { from: api_b, to: cache }
-  - { from: api_b, to: feeds }
-  - { from: api_c, to: cache }
-  - { from: api_c, to: feeds }

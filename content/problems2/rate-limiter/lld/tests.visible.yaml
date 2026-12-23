@@ -1,0 +1,59 @@
+# The rate limiter's problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule the reader can read in problem.yaml, so Run in the browser shows the request, the
+# expected and the actual response. Requests alternate between server copies (L-G03 is always on).
+# Why the dashboard is read 50 s after the calls wherever a number is expected: what it shows may be a minute old, and
+# calls made at the start of a minute are still in it under every cut, with 10 s to spare for slow requests.
+
+# Why first: the main promise of the service, over two server copies.
+- id: L-S-rl-01
+  title: "Each check is counted, and the dashboard shows the count"
+  why: "problem.yaml says every check counts in the user's minute and the dashboard shows that count."
+  kind: example
+  catches: [wrong/counts-in-memory, wrong/reading-counts-as-a-call]
+  steps:
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - advance: 50s
+    - send: GET /users/partner-42/usage
+      expect: { status: 200, body: { user_id: partner-42, calls: 2 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 3 } }
+
+# Why the read first: a design that counts reads answers the check after it with 2.
+- id: L-S-rl-02
+  title: "Each user has their own count, and reading it is not a call"
+  why: "problem.yaml says each user is counted apart, a user with no calls shows 0 and reading is never counted."
+  kind: example
+  catches: [wrong/one-count-for-all-users, wrong/reading-counts-as-a-call]
+  steps:
+    - send: GET /users/partner-77/usage
+      expect: { status: 200, body: { user_id: partner-77, calls: 0 } }
+    - send: POST /users/partner-77/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - send: POST /users/partner-77/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+
+# Why one call before the 61 s: the judge's own waits (L-G12) land after the first call, and the answer must still be 1
+# under every cut. Why 121 s more: a copy a minute old must show 0 by then.
+- id: L-S-rl-03
+  title: "Calls made more than a minute ago are not counted"
+  why: "problem.yaml says a user's count starts again each minute."
+  kind: example
+  catches: [wrong/count-never-starts-again]
+  steps:
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - advance: 61s
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 1 } }
+    - send: POST /users/partner-42/check
+      expect: { status: 200, body: { allowed: true, calls: 2 } }
+    - advance: 121s
+    - send: GET /users/partner-42/usage
+      expect: { status: 200, body: { user_id: partner-42, calls: 0 } }

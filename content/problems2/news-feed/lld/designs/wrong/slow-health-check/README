@@ -1,0 +1,1 @@
+Wrong: the load balancer checks its servers every 300 s and needs 10 failures, so a dead copy keeps getting requests. Must fail L-G12.

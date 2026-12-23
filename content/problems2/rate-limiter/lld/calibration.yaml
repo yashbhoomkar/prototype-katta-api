@@ -1,0 +1,132 @@
+# The rate limiter's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what hidden
+# tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why two server parts: the designs split the servers in two, and each part has its own file with the same code.
+  parts:
+    - { id: partner, kind: client, caller: api_caller }
+    - { id: dash, kind: client, caller: dashboard }
+    - { id: lb, kind: load-balancer, sizes: { nodes: 2 } }
+    - { id: api_a, kind: server, sizes: { copies: 2 } }
+    - { id: api_b, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [partner, lb]
+    - [dash, lb]
+    - [lb, api_a]
+    - [lb, api_b]
+  files:
+    # Why the default: round robin over the copies of both parts with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: [api_a, api_b]
+        target_groups:
+          api_a: {}
+          api_b: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: counters_table.yaml, part: { id: counters_table, kind: key-value-store }, from: [api_a, api_b] }
+    - { file: dashboard_table.yaml, part: { id: dashboard_table, kind: key-value-store }, from: [api_a, api_b, usage_writer] }
+    - { file: counters_db.sql, part: { id: counters_db, kind: sql-database }, from: [api_a, api_b] }
+    - { file: usage_cache.yaml, part: { id: usage_cache, kind: cache }, from: [api_a, api_b] }
+    - { file: usage_jobs.yaml, part: { id: usage_jobs, kind: queue }, from: [api_a, api_b] }
+    - { file: usage_writer.py, part: { id: usage_writer, kind: worker, settings: { source: usage_jobs } }, from: [usage_jobs] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/call-log-without-index:
+    verdict: Wrong Answer
+    fails: [L-S-rl-05, L-G10, L-G14]
+  wrong/count-never-starts-again:
+    verdict: Wrong Answer
+    fails: [L-S-rl-03, L-S-rl-06, L-S-rl-07, L-S-rl-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/counts-in-memory:
+    verdict: Wrong Answer
+    fails: [L-S-rl-01, L-S-rl-02, L-S-rl-03, L-S-rl-04, L-S-rl-05, L-S-rl-06, L-S-rl-07, L-S-rl-08, L-S-rl-09, L-S-rl-10, L-G04, L-G06, L-G10, L-G11, L-G12]
+  wrong/counts-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-G05, L-G09]
+  wrong/db-error-lets-the-call-through:
+    verdict: Wrong Answer
+    fails: [L-G08]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15c, L-G15d, L-G15h, L-G15i]
+  wrong/no-database-replica:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h, L-G15i]
+  wrong/one-count-for-all-users:
+    verdict: Wrong Answer
+    fails: [L-S-rl-02, L-S-rl-10, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/one-sql-database:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/read-then-write:
+    verdict: Wrong Answer
+    fails: [L-S-rl-05, L-G10]
+  wrong/reading-counts-as-a-call:
+    verdict: Wrong Answer
+    fails: [L-S-rl-01, L-S-rl-02, L-S-rl-03, L-S-rl-04, L-S-rl-08, L-S-rl-10, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/reads-a-counter-per-second:
+    verdict: "Doesn't Scale"
+    fails: [L-G15b, L-G15c]
+  wrong/refused-at-the-100th:
+    verdict: Wrong Answer
+    fails: [L-S-rl-04, L-S-rl-05, L-S-rl-06]
+  wrong/refused-calls-not-counted:
+    verdict: Wrong Answer
+    fails: [L-S-rl-04, L-S-rl-05, L-S-rl-06]
+  wrong/refused-user-blocked-for-an-hour:
+    verdict: Wrong Answer
+    fails: [L-S-rl-05, L-S-rl-06]
+  wrong/refused-with-429:
+    verdict: Wrong Answer
+    fails: [L-S-rl-04, L-S-rl-05, L-S-rl-06]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/short-user-id-column:
+    verdict: Runtime Error
+    fails: [L-S-rl-10]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/too-few-shards:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15j]
+  wrong/too-few-workers:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
+  wrong/usage-cached-too-long:
+    verdict: Wrong Answer
+    fails: [L-S-rl-08]
+  wrong/usage-without-user-id:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-rl-01, L-S-rl-02, L-S-rl-03, L-S-rl-04, L-S-rl-08, L-S-rl-10, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/walks-every-millisecond:
+    verdict: Time Limit Exceeded
+    fails: [L-S-rl-04, L-S-rl-05, L-S-rl-06]
+  wrong/weighted-previous-minute:
+    verdict: Wrong Answer
+    fails: [L-S-rl-03, L-S-rl-06, L-S-rl-07, L-S-rl-09, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/window-renewed-by-each-call:
+    verdict: Wrong Answer
+    fails: [L-S-rl-07]
+  wrong/worker-counts-twice:
+    verdict: Wrong Answer
+    fails: [L-G07]

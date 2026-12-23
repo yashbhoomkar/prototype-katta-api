@@ -1,0 +1,3 @@
+Correct: the writes build the list. A submit saves the row and sends the game to a queue; a worker builds that game's top 100 and puts it in the cache for 4 seconds, so a read only picks it up. A list that is not there is built by the server. A message delivered twice builds the same list twice.
+Drawing: apps -> CDN (keeps nothing) -> lb -> score_server -> scores_db, list_cache and list_jobs -> list_builder -> scores_db and list_cache.
+Sizes: drawing.yaml.

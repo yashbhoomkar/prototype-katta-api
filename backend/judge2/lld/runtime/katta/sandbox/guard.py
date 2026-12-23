@@ -24,6 +24,26 @@ def _depth():
     return depth
 
 
+# Why a stack: a call that reaches another server runs that handler under its own guard, and each request's calls are
+# its own. One world runs at a time on one thread, so one stack serves the process.
+_ACTIVE = []
+
+
+def count_call():
+    """One call of the reader's code to a part: refuse the one past the request's budget (limits.py says why)."""
+    if not _ACTIVE:
+        return  # Why: a module's import-time code and the harness's own calls belong to no request
+    guard = _ACTIVE[-1]
+    guard.calls += 1
+    if guard.calls > guard._limits.MAX_CALLS_PER_REQUEST:
+        error = TimeLimitExceeded(
+            f"the request made more than {guard._limits.MAX_CALLS_PER_REQUEST:,} calls to your parts; check for a loop "
+            "that never ends, or read many records with one query")
+        # Why sticky: as for the statement limit, catching it cannot turn the request into a pass
+        guard._exceeded.append(error)
+        raise error
+
+
 class RequestGuard:
     def __init__(self, traced_files, trace, max_statements=None, limits=Limits):
         self._files = traced_files          # a set the sandbox keeps current as modules are loaded
@@ -31,6 +51,7 @@ class RequestGuard:
         self._limits = limits
         self._max_statements = max_statements or limits.MAX_STATEMENTS_PER_REQUEST
         self.statements = 0
+        self.calls = 0  # to parts, counted by count_call
         self._get_count = lambda: 0
         self.peak_bytes = 0
         self._exceeded = []  # limit errors the tracer raised, kept even if the reader swallows them
@@ -103,12 +124,14 @@ class RequestGuard:
         self._old_trace = sys.gettrace()
         sys.setrecursionlimit(_depth() + self._limits.MAX_RECURSION_DEPTH)
         tracer, self._get_count = self._build_tracer()
+        _ACTIVE.append(self)
         sys.settrace(tracer)
         return self
 
     def __exit__(self, exc_type, exc, tb):
         # Why tracing is switched off first: nothing the harness does afterwards may be counted or raise a limit.
         sys.settrace(self._old_trace)
+        _ACTIVE.pop()
         sys.setrecursionlimit(self._old_recursion)
         peak = tracemalloc.get_traced_memory()[1] - self._memory_base
         if self._started_tracemalloc:

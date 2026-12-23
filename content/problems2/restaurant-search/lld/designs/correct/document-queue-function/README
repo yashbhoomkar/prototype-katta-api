@@ -1,0 +1,3 @@
+Correct: listings as documents; each change puts the restaurant's id on a queue; a function reads the document and puts it in a search engine; the servers keep each answer 45 seconds.
+Drawing: apps -> lb -> api_a and api_b -> search_cache, restaurant_index, listings_docs, index_jobs; index_jobs -> index_fn -> listings_docs, restaurant_index.
+Sizes: drawing.yaml.
