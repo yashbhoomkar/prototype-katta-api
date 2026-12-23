@@ -14,7 +14,7 @@ The statement, the tests, the drawings, their sizes and the work per request com
 | File | What it holds |
 |---|---|
 | `spec.yaml` | story, callers, fields, `when` of each error, rules the statement lacks, sample requests, one line per design |
-| `model.py` | the rules as plain Python: one method per endpoint, named by `fn` |
+| `model.py` | the rules as plain Python: one method per endpoint, named by `fn`; helpers are called as `self.x()` |
 | `correct/<store>-<name>/` | the reader's files of 3 different good designs; `<store>` is `sql`, `kv`, `docs` or `wide` |
 | `wrong.yaml` | flawed designs as changes of a good one: `name: {base, subs: [{old, new, file?}]}` |
 
@@ -43,8 +43,9 @@ designs: {sql-card-row: one line on how it works, ...}
 
 - A field is `type limits = example | description`: `str 1..64`, `int 0..`, `num`, `bool`, `enum a,b`; `name?` may be missing;
   `{list: {...} or "str = a | x", max: 50, about: ...}`; `{object: {...}, about: ...}`. The examples of one endpoint must agree with each other.
-- `sample`: `{n}` is a number no other request has, `{field}` a field kept from a record; `keep` must hold every path parameter
-  of every endpoint (from the answer, the body or the path of `record.send`).
+- `sample`: `{n}` is a number no other request has, `{field}` a field kept from a record; `keep` holds every path parameter of every
+  endpoint. A kept field must be in the answer of `record.send`; its own path parameters are filled as `<name>-0` to `<name>-9`.
+  Every request of the sample must succeed, also the second time for the same record. If that cannot be, the problem waits (issue #210).
 - `advances: ["61s", "1d"]` with `advances_why`: clock moves past every time limit of the problem.
 - `edit: {drop: [ids], tests: {id: {steps: ...}}}` changes a test that the statement does not support. Say why in the report.
 - Rare: `costs`, `hidden`, `hld_designs`, `hld_generic`, `lld_generic`, `lld_skips`, `lld_sizes`, `lld_parts`, `caps`, `drain_s` go to the files as they are.
