@@ -61,7 +61,7 @@ class SqlNative:
         self.p = part
         self.reads = {}      # session key -> (the transaction, [(sqlite text, binding, committed rows)])
         self.blind = {}      # session key -> the internal transaction of a commit that waits for another's row lock
-        self.snapshots = {}  # (session key, begin ms) -> a copy of the database as it was at that time
+        self.snapshots = {}  # (session key, snapshot number) -> a copy of the database as it was at that time
         self._schema = None
 
     def handle(self, query, params, options, session, ctx):

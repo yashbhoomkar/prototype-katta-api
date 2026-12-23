@@ -12,6 +12,7 @@ does not end the transaction; mutations are applied at the commit, so the transa
 Not simulated, each with a message: queues (send, ack), arrays, NUMERIC, reads of old versions, the PostgreSQL dialect.
 """
 
+import itertools
 import json
 import re
 import types
@@ -238,6 +239,7 @@ def _param(name, value, kind, parse_time):
 
 def build(world, new_datetime, now_ms, sleep):
     """{name: module} of `spanner`, `spanner_v1` and `param_types` for one world."""
+    marks = itertools.count()  # which snapshot a read belongs to
 
     def databases(parts, name):
         return [(n, name) for n, _ in parts if name in (n, n.replace("_", "-"))]
@@ -568,6 +570,8 @@ def build(world, new_datetime, now_ms, sleep):
         # Why fixed at the first use: every read of the snapshot sees that moment
         def _start(self):
             self._begin = now_ms()
+            # Why a number beside the time: two snapshots begun in the same millisecond must not share one copy
+            self._mark = next(marks)
             if self._exact is not None:
                 self._time = self._begin - int(self._exact.total_seconds() * 1000)
             elif self._at is not None:
@@ -590,7 +594,7 @@ def build(world, new_datetime, now_ms, sleep):
         def _moment(self):
             options = {}
             if self._multi:
-                options["snapshot"] = self._begin
+                options["snapshot"] = self._mark
             if self._time is not None and self._time < now_ms():
                 options["stale"] = now_ms() - self._time
             return options or None

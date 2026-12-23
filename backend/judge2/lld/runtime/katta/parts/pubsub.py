@@ -292,6 +292,9 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         # Why None until a cloud library calls: publishing a batch and pull delivery live in pubsub_native.py
         # (Event Grid) and pubsub_gcp.py (Google Pub/Sub)
         self._native = self._gcp = None
+        # Why at once for a retaining subscription: what is published before the first pull must be kept for seek too
+        if any(sub.retain_acked for topic in self.topics.values() for sub in topic.subs):
+            self.gcp()
         self._stats = {"publishes": 0, "queue_deliveries": 0, "push_deliveries": 0, "filtered_out": 0,
                        "deduplicated": 0, "errors": 0}
 
