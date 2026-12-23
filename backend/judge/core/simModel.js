@@ -1,8 +1,5 @@
 'use strict'
-// Why this file exists: JUDGE.md 5.5 says the scale stage uses "the existing model's (API-DESIGN 3.3.3) capacity, utilisation, autoscale,
-// status and latency", not a second one. Those rules lived inside the simulator's closure, where only the simulator could reach them. They
-// are here as plain functions of (block spec, settings, load), so services/simulator.js and the judge's scale stage call the very same code and
-// a change to a teaching number or to the busy figure changes both at once. Plain JavaScript with no Node-only APIs, like the rest of core/.
+// The capacity, utilisation, status and latency rules (API-DESIGN 3.3.3) of services/simulator.js, as plain functions of (block spec, settings, load).
 
 // the thresholds of the contract: 70 % busy is "hot" (latency is already visibly rising), 100 % is "overloaded" (requests time out)
 const HOT_AT = 0.7
@@ -122,8 +119,6 @@ const queueingFactor = (u) => (u < OVERLOADED_AT ? Math.min(1 / (1 - u), MAX_QUE
 const statusOf = (u) => (u >= OVERLOADED_AT ? 'overloaded' : u >= HOT_AT ? 'hot' : 'ok')
 
 module.exports = {
-  HOT_AT,
-  OVERLOADED_AT,
   EPSILON,
   SPECIAL_LATENCY,
   capacityOf,

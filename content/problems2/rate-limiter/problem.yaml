@@ -11,7 +11,7 @@
 version: 2
 slug: rate-limiter
 title: Design a rate limiter
-# Why easy: it is the same level as the problem it replaces (content/judges/rate-limiter.json and the old statement).
+# Why easy: it is the same level as the problem it replaces.
 difficulty: easy
 
 # Why only the story here: a problem opens with its callers and endpoints, never with hints about the design.

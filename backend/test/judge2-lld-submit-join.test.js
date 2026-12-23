@@ -15,6 +15,7 @@ const { runLldJob } = require('../judge2/lld/submit/runner/job')
 const { canvasFromDrawing } = require('../judge2/lld/submit/drawing')
 const gates = require('../gates/hldPassed')
 const UserActivity = require('../models/UserActivity')
+const ProblemStat = require('../models/ProblemStat')
 const { backfillStats } = require('../services/statsBackfill')
 const { SLUG } = require('./judge2LldSubmitKit')
 const { LB_YAML } = require('./judge2LldDesignKit')
@@ -39,8 +40,8 @@ const NAMES = { n3: 'lb', n4: 'link_server', n5: 'links_db', n6: 'link_cache' }
 const PAYLOAD = { drawing: DRAWING, names: NAMES, files: { 'lb.yaml': LB_YAML, 'link_cache.yaml': read('link_cache.yaml'), 'link_server.py': read('link_server.py'), 'links_db.sql': read('links_db.sql') } }
 
 const servers = useDatabase()
-before(async () => { await Promise.all([HldSubmission.init(), gates.HldPassed.init(), LldSubmission.init(), LldPassed.init(), UserActivity.init()]) })
-beforeEach(async () => { await Promise.all([HldSubmission, gates.HldPassed, LldSubmission, LldPassed, UserActivity].map((m) => m.deleteMany({}))) })
+before(async () => { await Promise.all([HldSubmission.init(), gates.HldPassed.init(), LldSubmission.init(), LldPassed.init(), UserActivity.init(), ProblemStat.init()]) })
+beforeEach(async () => { await Promise.all([HldSubmission, gates.HldPassed, LldSubmission, LldPassed, UserActivity, ProblemStat].map((m) => m.deleteMany({}))) })
 
 // Both judges in one app. The runner stand-in hands the job the API built to the real worker, and keeps it for the asserts
 const makeApp = async () => {
@@ -111,6 +112,13 @@ test('an HLD pass opens the LLD gate for the same drawing, and the Submit is Acc
   await UserActivity.deleteMany({})
   await backfillStats()
   assert.deepEqual((await stats(url, cookie)).activity.days, activity.days)
+
+  // Why: the problems list's acceptance column would stand still without the new judge, and the HLD half must not count as a second solve
+  const column = async () => (await ProblemStat.find({}, { _id: 0, submissions: 1, accepted: 1 }).lean())
+  assert.deepEqual(await column(), [{ submissions: 1, accepted: 1 }])
+  await ProblemStat.deleteMany({})
+  await backfillStats()
+  assert.deepEqual(await column(), [{ submissions: 1, accepted: 1 }])
 })
 
 test('a failed HLD Submit counts its day but passes nothing', async () => {

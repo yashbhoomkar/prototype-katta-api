@@ -15,7 +15,8 @@ function paceOf(design, consumer, pools) {
     // Why passed over: a sleep is no part's work (meter/costs.js SLEEP); its time is already in the reader's pace
     if (!part) continue
     const pool = pools.find((p) => p.part === row.part && p.pool === part.model.pool(row.operation))
-    if (pool && row.count > 0) pace = Math.min(pace, Math.max(0, pool.capacity - pool.live) / row.count)
+    // Why units too: the pool's load is counted in them (steady.js demandAt), so what is left is as well
+    if (pool && row.count > 0) pace = Math.min(pace, Math.max(0, pool.capacity - pool.live) / (row.count * (row.units ?? 1)))
   }
   return pace
 }
@@ -41,4 +42,4 @@ function simulate(design, costs, goals, { events = [], multiplierAt = () => 1, s
   return { steps, backlog, last }
 }
 
-module.exports = { simulate, STEP_S, SECONDS }
+module.exports = { simulate, paceOf, STEP_S, SECONDS }

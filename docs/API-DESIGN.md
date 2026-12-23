@@ -57,7 +57,6 @@ From tech.katta.cc and the owner (2026-12-15):
 | `GET /problems/:slug/solution` | **Signed in only** (`401` otherwise, even for an unknown slug; `404` for an unknown slug or a problem with no solution file): `{ canvas, files, writeup }` (3.1.2). `no-store` | **built** |
 | `GET /components` | The canvas sidebar's components and services (3.3.2) | new |
 | `POST /simulate` | Runs a canvas: load, latency, flow and issues per part (3.3.3) | new |
-| `GET /problems/:slug/judge` | The problem's contract, file templates and visible tests (`JUDGE.md` §10). Each function in `functions` may carry an `http` endpoint (`{ method, path, status, errors: [{ code, status }] }`, `JUDGE.md` §8.1) that a reader may serve it as | planned |
 | `GET /daily` | `{ date, problem: { slug, title, difficulty }, article: { slug, title } }` | new |
 
 - **`number`:** a new required field in each problem file (1, 2, 3 ...), unique, shown as "Problem 01". The list
@@ -361,9 +360,8 @@ The routes of `JUDGE.md` 10, with the rules of its 6.1 and 13. All are under `/m
 
 | Route | Body / returns |
 |---|---|
-| `POST /me/problems/:slug/submissions` | Body `{ canvas, files, clientId, fromSolution?, phase? }` (3.1.2; `phase` is `"hld"` or `"lld"`, any other value `400`, stored and returned as `phase` in both submission reads); `202 { submission: { id, status: "queued" } }` |
-| `GET /me/problems/:slug/submissions` | `{ submissions: [{ id, status, verdict, passed, total, hiddenPassed, score, solvedWithSolution, createdAt }] }`, newest first, at most 50 |
-| `GET /me/problems/:slug/submissions/:id` | `{ submission }`: `{ id, status, createdAt }` while `queued` or `running`; when `done` also the verdict, the stored result, `canvas` and `files` |
+| `GET /me/problems/:slug/submissions` | The old judge's stored Submits, read only (L15 removed its `POST`): `{ submissions: [{ id, status, verdict, passed, total, hiddenPassed, score, solvedWithSolution, phase, createdAt }] }`, newest first, at most 50 |
+| `GET /me/problems/:slug/submissions/:id` | `{ submission }`: `{ id, status, createdAt }` for one never finished; when `done` also the verdict, the stored result, `canvas` and `files` |
 
 - **Order of checks** on `POST`: an unknown problem or one with no judge (`404`, before the body is read), the retry (a known `clientId`), the body (`400` names the path;
   `canvas` and `files` are checked by the same validators as the saves), one pending per reader (`429 submission_pending`), the waiting room

@@ -31,11 +31,11 @@ _NOT_ALIAS = {"FROM", "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "HAVING", "U
 class Translated:
     """The analysed form of one statement text (immutable after creation, shared by every call with that text)."""
 
-    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks", "reads")
+    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks", "reads", "targets")
 
     # Why: all fields are fixed here; the object is shared by every call with the same SQL text, so nothing may
     #   change it later
-    def __init__(self, sqlite, style, count, names, kind, origins, locks=(), reads=False):
+    def __init__(self, sqlite, style, count, names, kind, origins, locks=(), reads=False, targets=None):
         self.sqlite = sqlite    # the SQLite statement text, placeholders as `?`
         self.style = style      # "positional", "named" or None
         self.count = count      # how many placeholders
@@ -46,6 +46,8 @@ class Translated:
         # One ("wait" | "nowait" | "skip", `_probe`'s pieces) per FOR UPDATE clause.
         self.locks = locks
         self.reads = reads      # a write that also reads rows by SELECT: two can both read before either writes
+        # Why: a race asks which rows a failed write was after. (table, probe SQL, slices of the parameters) or None
+        self.targets = targets
 
 
 # Why one message per family: the reader learns what to do instead, not only that it is refused.
@@ -329,6 +331,48 @@ def _probe(tokens, first, end, of):
     return "".join(t.text for t in tokens[a:cut]), "".join(t.text for t in tokens[cut:b]), tuple(refs), holes[0], holes[1]
 
 
+def _targets(tokens, kind):
+    """How a race asks which rows a write is after: an UPDATE's or DELETE's table under its own WHERE; every row for an
+    upsert, whose conflicting row only the insert itself can find. None for a plain insert: it is after no row."""
+    sig = [t for t in significant(tokens) if t.text]
+    top = {}
+    for i, t in _depth_zero(sig):
+        if t.kind == "word":
+            top.setdefault(t.up, i)
+    verb = top.get(kind.upper())
+    if verb is None or (kind == "insert" and "UPDATE" not in top):
+        return None
+    at = verb + (1 if kind == "update" else 2)  # past INSERT INTO / DELETE FROM
+    if at >= len(sig):
+        return None
+    name = at + 2 if at + 2 < len(sig) and sig[at + 1].text == "." else at
+
+    # Why positions in the whole statement: the probe binds only the parameters of the pieces it keeps
+    def holes(upto):
+        return sum(t.kind in ("ppos", "pname") for t in tokens[:upto])
+
+    # Why from the final token texts, as `_probe`: the probe must read exactly what the statement reads
+    def text(a, b):
+        return "".join(t.text for t in tokens[a:b])
+
+    # Why the statement's end for a clause that is absent: slicing up to it then takes everything that is there
+    def start_of(word):
+        return tokens.index(sig[top[word]]) if word in top else len(tokens)
+
+    cte = tokens.index(sig[verb])  # Why kept in front: the WHERE may name a WITH list
+    with_list, slices = text(0, cte), [(0, holes(cte))]
+    if kind == "insert":
+        return _name_of(sig[name]), f"{with_list}SELECT _rowid_ FROM {sig[name].text}", tuple(slices)
+    if kind == "update" and "SET" not in top:
+        return None
+    end = start_of("SET") if kind == "update" else min(start_of("WHERE"), start_of("RETURNING"))
+    a, b = start_of("WHERE"), start_of("RETURNING")
+    slices.append((holes(a), holes(b if a < b else a)))
+    where = text(a, b)
+    return (_name_of(sig[name]), f"{with_list}SELECT _rowid_ FROM {text(tokens.index(sig[at]), end)} {where}",
+            tuple(slices))
+
+
 def translate_statement(text, params_given, schema_file):
     """Analyse one statement text; raise the psycopg error the reader would see when it is outside the subset."""
     tokens = tokenize(text)
@@ -410,4 +454,5 @@ def translate_statement(text, params_given, schema_file):
         raise REFUSED_STATEMENT_ERROR(r.message) from None
     probes = tuple((wait, _probe(tokens, start, end, of)) for start, end, of, wait in locks)
     reads = kind != "select" and any(t.up == "SELECT" for t in sig)
-    return Translated(render(tokens), style, count, tuple(names), kind, origins, probes, reads)
+    targets = None if kind == "select" else _targets(tokens, kind)
+    return Translated(render(tokens), style, count, tuple(names), kind, origins, probes, reads, targets)

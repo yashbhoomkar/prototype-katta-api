@@ -6,7 +6,6 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "build:judge": "node judge/build-python.js",
     "backfill:stats": "node scripts/backfill-stats.js",
     "test": "node --test \"test/*.test.js\"",
     "check:problems": "node scripts/check-problem.js",
