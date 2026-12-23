@@ -270,7 +270,7 @@ class Container:
 class Collection:
     """Documents of one collection by `_id`, in insertion order, plus its indexes."""
 
-    __slots__ = ("name", "docs", "indexes", "container")
+    __slots__ = ("name", "docs", "indexes", "container", "firestore")
 
     # Why the _id map is the dict itself: `_id_` is always there and always unique.
     def __init__(self, name):
@@ -278,6 +278,8 @@ class Collection:
         self.docs = {}       # hkey(_id) -> document
         self.indexes = []
         self.container = None   # a Container when the file declares a Cosmos DB partition key
+        # Why apart from `indexes`: what a Firestore query asks of an index: [(keys, scope, vector dimension or None)]
+        self.firestore = None
 
 
 def index_name(fields):
@@ -344,7 +346,7 @@ def _container(cname, c, lines, cosmos):
     return Container(partition, unique, ttl, composite)
 
 
-def parse_collections(config, lines, cosmos=False):
+def parse_collections(config, lines, cosmos=False, firestore=False):
     """The collections of `<name>.yaml`, each field checked, every refusal at its own line."""
     if config is None:
         return {}  # Why: the file starts empty (comments only), and collections may also appear on first insert
@@ -376,11 +378,23 @@ def parse_collections(config, lines, cosmos=False):
         for i, ix in enumerate(indexes):
             ip = at + ("indexes", i)
             line = config_line(lines, *ip)
-            if not isinstance(ix, dict) or not isinstance(ix.get("keys"), dict) or set(ix) - {"keys", "unique", "name"}:
+            allowed = {"keys", "unique", "name"}
+            if firestore:
+                allowed |= {"scope", "vector_dimension"}
+            if not isinstance(ix, dict) or not isinstance(ix.get("keys"), dict) or set(ix) - allowed:
                 raise PartConfigError(f"collection {cname!r}: each index is {{keys: {{field: 1}}, unique: true?}}", line)
             if type(ix.get("unique", False)) is not bool:
                 raise PartConfigError(f"collection {cname!r}: unique must be true or false", config_line(lines, *ip, "unique"))
             fields = check_fields(list(ix["keys"].items()), f"collection {cname!r}", config_line(lines, *ip, "keys"))
+            scope, dimension = ix.get("scope", "collection"), ix.get("vector_dimension")
+            if scope not in ("collection", "collection_group"):
+                raise PartConfigError(f"collection {cname!r}: scope is collection or collection_group",
+                                      config_line(lines, *ip, "scope"))
+            # Why 2048: the largest vector a Firestore index takes (vector-search)
+            if dimension is not None and (type(dimension) is not int or not 1 <= dimension <= 2048
+                                          or len(fields) != 1):
+                raise PartConfigError(f"collection {cname!r}: vector_dimension is 1 to 2048, on an index of one field",
+                                      config_line(lines, *ip, "vector_dimension"))
             name = ix.get("name") or index_name(fields)
             if name in seen or name == "_id_":
                 raise PartConfigError(f"collection {cname!r}: two indexes are called {name!r}", line)
@@ -391,6 +405,8 @@ def parse_collections(config, lines, cosmos=False):
                 raise PartConfigError(f"collection {cname!r}: index {name!r} has the same keys as {twin.name!r}", line)
             seen.add(name)
             col.indexes.append(Index(name, fields, ix.get("unique", False), None))
+            if firestore:
+                col.firestore = [*(col.firestore or []), (fields, scope, dimension)]
         ttl = c.get("ttl")
         if ttl is not None:
             tl = config_line(lines, *at, "ttl")

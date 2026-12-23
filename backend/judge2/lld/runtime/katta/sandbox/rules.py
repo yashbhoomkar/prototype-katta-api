@@ -183,8 +183,12 @@ CLOUD_MODULES = {"katta.azure": frozenset((
 CLOUD_MODULES["katta.gcp"] = frozenset((
     "storage pubsub_v1 tasks_v2 scheduler_v1 eventarc_publishing_v1 eventarc_v1 functions_v2 functions_framework "
     "flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account "
-    "compute_engine "
+    "compute_engine firestore firestore_v1 base_query field_path vector base_vector_query "
 ).split())
+# Why modules of their own: the Firestore docs import these names from the SDK's modules of the same names
+for _module, _names in (("base_query", "FieldFilter And Or BaseCompositeFilter"), ("field_path", "FieldPath"),
+                        ("vector", "Vector"), ("base_vector_query", "DistanceMeasure")):
+    CLOUD_MODULES[f"katta.gcp.{_module}"] = frozenset(_names.split())
 # Why a module of its own: `from google.api_core.exceptions import NotFound` is how much code takes one error
 CLOUD_MODULES["katta.gcp.exceptions"] = frozenset((
     "GoogleAPIError GoogleAPICallError RetryError Redirection MovedPermanently NotModified TemporaryRedirect "

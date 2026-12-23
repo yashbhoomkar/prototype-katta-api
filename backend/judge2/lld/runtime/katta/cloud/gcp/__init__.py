@@ -8,12 +8,12 @@ The names are the modules the docs import (`storage`, `pubsub_v1`, ...), so `sto
 from ...clients.http import HTTP_KINDS, make_http_client
 from ...parts.queue import find_queues
 from .. import common as shared
-from . import common, errors, eventarc, functions, functions_host, pubsub, scheduler, storage, tasks
+from . import common, errors, eventarc, firestore, functions, functions_host, pubsub, scheduler, storage, tasks
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/gcp.json) to the
 # modules below; a service is added when its library is done
 FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-scheduler", "gcp.eventarc",
-            "gcp.cloud-run-functions")
+            "gcp.cloud-run-functions", "gcp.firestore")
 
 
 def build(world):
@@ -37,11 +37,21 @@ def build(world):
     names["scheduler_v1"] = _scheduler(world, to_datetime)
     names.update(eventarc.build(*common.road(world, "pubsub", "topic", "topic", shared.holding("topics"))))
     names.update(functions.build(world.rand.uuid4))
+    names.update(firestore.modules(world, _databases(world), common.namespace, now_ms, sleep, new_datetime))
     # Why here: a function part whose file marks a function is run by this host; Azure's, built before, stays in line
     world.function_host = functions_host.Host(world, names["CloudEvent"], to_datetime, world.function_host)
     # Why: the docs' functions write their messages with `logging`
     world.sandbox.bind_logging()
     return names
+
+
+def _databases(world):
+    """The road to the document parts. A database is a part: found by its name, also written with hyphens, which is
+    how a Firestore database id is spelled."""
+    def databases(parts, name):
+        return [(n, name) for n, _ in parts if name in (n, n.replace("_", "-"))]
+
+    return common.road(world, "document-database", "database", "docs", databases)
 
 
 def _tasks(world, when):

@@ -20,7 +20,7 @@ import datetime as _dt
 from ..cloud import part_provider
 from ..errors import AutoReconnect, BulkWriteError, DocumentTooLarge, DuplicateKeyError, ExecutionTimeout, NetworkTimeout, \
     OperationFailure, ServerSelectionTimeoutError, WriteError
-from .base import Failable, Part, PartConfigError, Stateful, ms_to_us
+from .base import Failable, Part, PartConfigError, Stateful, Transactional, ms_to_us
 from .cache_eviction import LazyHeap
 from .docs_bson import ObjectIdBase, bson_size, copy_out, epoch_ms, hkey
 from .docs_query import (apply_update, check_filter, check_projection, check_update, equality_values, matches,
@@ -76,7 +76,7 @@ def _index_shell(name, fields, unique, ttl):
 # Why: one simulated MongoDB server (DocumentDB in the capacity file) with its collections and indexes; Failable and
 #   Stateful are the fault and test hooks
 @register("document-database")
-class DocsPart(Part, Failable, Stateful):
+class DocsPart(Part, Failable, Stateful, Transactional):
     # Why the file is read here: a broken file stops the world with its line before any request runs.
     def __init__(self, name, spec, env):
         self.name = name
@@ -87,8 +87,9 @@ class DocsPart(Part, Failable, Stateful):
         self._timeout_ms = lat["timeout_ms"]
         self._selection_us = ms_to_us(lat["server_selection_ms"], "server_selection_ms")
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
-        self.collections = parse_collections(spec.get("config"), spec.get("lines"),
-                                             part_provider(spec) in (None, "azure"))
+        provider = part_provider(spec)
+        self.collections = parse_collections(spec.get("config"), spec.get("lines"), provider in (None, "azure"),
+                                             provider in (None, "gcp"))
         self._expiry = LazyHeap()   # (collection, doc key) -> epoch ms at which the document is gone
         self._stats = {"operations": 0, "reads": 0, "writes": 0, "docs_examined": 0, "docs_returned": 0,
                        "index_lookups": 0, "collection_scans": 0, "duplicate_key_errors": 0, "expired_docs": 0,
@@ -100,13 +101,28 @@ class DocsPart(Part, Failable, Stateful):
                      "find_one_and_update": (self._find_one_and_update, True),
                      "delete_one": (self._delete, True), "delete_many": (self._delete, True),
                      "create_index": (self._create_index, True)}
-        # Why None until a cloud library calls: what only Cosmos DB does lives in parts/docs_native.py
-        self._native = None
+        # Why None until a cloud library calls: what only Cosmos DB does lives in parts/docs_native.py, what only
+        #   Firestore does in parts/docs_gcp.py
+        self._native = self._gcp = None
+        self._datetime = env.datetime_cls
+        # Why here: (collection, key) -> (created, updated) in microseconds, which Firestore answers with each document,
+        #   also for one `docs()` wrote; `_at` is the time of the Firestore commit being stored
+        self._stamps = {} if provider in (None, "gcp") else None
+        self._last_us, self._at, self._race = 0, None, None
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
+        if op == "abandon":
+            # Why before the down checks: the world's own rollback of what a session left open, never a failing call
+            if self._gcp is not None:
+                self._gcp.release(request.args[0])
+            return None
+        if op.startswith("gcp.") and self._gcp is None:
+            from .docs_gcp import DocsGcp
+            self._gcp = DocsGcp(self)
+            self._ops.update({name: (None, write) for name, (_, write, _label) in self._gcp.ops.items()})
         found = self._ops.get(op)
         if found is None and op.startswith("az."):
             # Why here and once: a design without a cloud library never loads it
@@ -149,6 +165,12 @@ class DocsPart(Part, Failable, Stateful):
             self._stats["errors"] += 1
             raise ExecutionTimeout("operation exceeded time limit", code=50)
         self._purge()
+        if handler is None:
+            # Why apart: a Firestore request may touch several collections, and counts itself (a wait is not a request)
+            return self._gcp.run(op, kw, ctx)
+        if self._gcp is not None and is_write and self._gcp.open:
+            raise OperationFailure("documents of this database are locked by an open Firestore transaction: write them "
+                                   "through the Firestore client")
         self._stats["operations"] += 1
         self._stats["writes" if is_write else "reads"] += 1
         col = self.collections.get(kw["collection"])
@@ -206,6 +228,8 @@ class DocsPart(Part, Failable, Stateful):
 
     # ---- indexes ----------------------------------------------------------------------------------------------
     def _index(self, col, key, doc):
+        if self._stamps is not None:
+            self._stamp((col.name, key))
         for ix in col.indexes:
             for k in ix.first_keys(doc):
                 ix.by_first.setdefault(k, {})[key] = None
@@ -214,6 +238,14 @@ class DocsPart(Part, Failable, Stateful):
                     ix.by_key[k] = key
         if col.container is not None:
             col.container.add(key, doc, self._clock.epoch_ms)
+
+    # Why: a replaced document keeps its creation time; every write is later than the last one
+    def _stamp(self, at):
+        now = self._at
+        if now is None:
+            now = self._last_us = max(self._clock.epoch_ms * 1000, self._last_us + 1)
+        old = self._stamps.get(at)
+        self._stamps[at] = (now if old is None else old[0], now)
 
     # Why: the mirror of _index: an emptied bucket is dropped so a lookup never sees stale keys
     def _unindex(self, col, key, doc):
@@ -237,6 +269,8 @@ class DocsPart(Part, Failable, Stateful):
         self._unindex(col, key, doc)
         del col.docs[key]
         self._expiry.remove((col.name, key))
+        if self._stamps is not None:
+            self._stamps.pop((col.name, key), None)
         if col.container is not None:
             col.container.forget(key)
 
@@ -544,11 +578,41 @@ class DocsPart(Part, Failable, Stateful):
             if col.container is not None:
                 col.container.clear()
         self._expiry.clear()
+        if self._stamps is not None:
+            self._stamps.clear()
 
     # Why the live count only: L-G14 asks which collections grow, not what they hold.
     def sizes(self):
         self._purge()
-        return {c.name: len(c.docs) for c in self.collections.values()}
+        if self._gcp is None:
+            return {c.name: len(c.docs) for c in self.collections.values()}
+        # Why by the last id: in Firestore "orders" under every user is one thing that grows
+        out = {}
+        for c in self.collections.values():
+            name = c.name.rsplit("/", 1)[-1]
+            out[name] = out.get(name, 0) + len(c.docs)
+        return out
+
+    # ---- Transactional: only a Firestore transaction holds anything across calls --------------------------------------
+    def leftover(self, key):
+        return self._gcp is not None and key in self._gcp.open
+
+    def disconnect(self, name, copy=None):
+        for key, held in list(self._gcp.open.items() if self._gcp else ()):
+            part, _, index = (held.host or "").partition(":")
+            if part == name and (copy is None or index == str(copy)):
+                self._gcp.release(key)
+
+    def begin_race(self, race):
+        self._race = race
+        if self._gcp is not None:
+            self._gcp.race = race
+
+    def end_race(self):
+        self.begin_race(None)
+
+    def open_sessions(self, request_id):
+        return [key for key in (self._gcp.open if self._gcp else ()) if key[0] == request_id]
 
     def snapshot(self):
         """Every live document of every collection in insertion order, plus each collection's index specs."""

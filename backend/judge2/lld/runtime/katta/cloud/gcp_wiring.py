@@ -29,6 +29,8 @@ _RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?/(topics|subscripti
                        r"channelConnections)/([^/]+)")
 _COLLECTIONS = {"topics": "topic", "subscriptions": "subscription", "queues": "queue", "jobs": "job",
                 "channels": "topic", "messageBuses": "topic", "channelConnections": "topic"}
+# Why the SDK's own word for a client that names no database
+_DEFAULT = "(default)"
 # Why a character no name holds: it marks the part of an f-string that is only known while running
 _UNKNOWN = "\x00"
 
@@ -54,6 +56,13 @@ def call(node, names, consts):
     """(client, the name as text or None, the call as written) of one call, or None. `names`: local name -> what it
     imports from katta.gcp."""
     func = node.func
+    # Why at the client: a Firestore client is bound to one database, which is the part; its later calls go there
+    if isinstance(func, ast.Attribute) and func.attr == "Client" and isinstance(func.value, ast.Name) \
+            and names.get(func.value.id) in ("firestore", "firestore_v1"):
+        given = next((k.value for k in node.keywords if k.arg == "database"), None)
+        if given is None or isinstance(given, ast.Constant) and given.value is None:
+            return "database", _DEFAULT, "firestore.Client"
+        return "database", _known(_text(given, consts)), "firestore.Client"
     if isinstance(func, ast.Name):
         how = names.get(func.id)
         found = _CLASSES.get(how)
@@ -145,13 +154,24 @@ def _subscriptions(world, name):
             if any(s.store is not None and s.to == name for t in p.topics.values() for s in t.subs)]
 
 
+def _databases(world, name):
+    """A database is a document part, found by its name, also written with hyphens. The default one is the first
+    Google Cloud document part, as in the client."""
+    parts = [n for n, _ in world.parts_of_kind("document-database")]
+    if name == _DEFAULT:
+        return [n for n in parts if world.provider_of(n) in (None, "gcp")][:1]
+    return [n for n in parts if name in (n, n.replace("_", "-"))]
+
+
 def _jobs(world, name):
     """A Cloud Scheduler job is a schedule of a scheduler part's file."""
     return [n for n, p in world.parts_of_kind("scheduler") if any(s == name for s, _, _ in p.targets())]
 
 
-NOUNS = {"blob": "bucket", "topic": "topic", "subscription": "subscription", "queue": "queue", "job": "job"}
+NOUNS = {"blob": "bucket", "topic": "topic", "subscription": "subscription", "queue": "queue", "job": "job",
+         "database": "database"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "topic": _of("pubsub", "topics"), "subscription": _subscriptions,
-          "queue": _of("queue", "queues"), "job": _jobs}
+          "queue": _of("queue", "queues"), "job": _jobs, "database": _databases}
 # Why: the generic client a wrong-provider message names; a scheduler has none
-GENERIC = {"blob": "blob", "topic": "topic", "subscription": "topic", "queue": "queue", "job": None}
+GENERIC = {"blob": "blob", "topic": "topic", "subscription": "topic", "queue": "queue", "job": None,
+           "database": "docs"}

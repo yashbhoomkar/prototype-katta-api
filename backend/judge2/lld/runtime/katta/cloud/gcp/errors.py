@@ -127,6 +127,7 @@ def translate(err, grpc=False):
     status = err.response["ResponseMetadata"]["HTTPStatusCode"]
     code, message = body.get("Code", ""), body.get("Message", "")
     # Why by name: the gRPC services tell these apart from a plain bad argument or a taken name
-    named = {"FailedPrecondition": FailedPrecondition, "Aborted": Aborted, "Forbidden": Forbidden}.get(code)
+    named = {"FailedPrecondition": FailedPrecondition, "Aborted": Aborted, "Forbidden": Forbidden,
+             "DeadlineExceeded": DeadlineExceeded}.get(code)
     cls = named or (_GRPC if grpc else _HTTP).get(status, GoogleAPICallError)
     return cls(message)
