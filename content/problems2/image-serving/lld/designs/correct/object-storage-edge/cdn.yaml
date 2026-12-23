@@ -3,7 +3,7 @@ cdn:
   behaviors:
     - path: "/images/*"
       cache: true
-      # Why at most 86,400 s: problem.yaml lets a copy keep a photo for one day at most.
+      # Why at most 86,400 s: the problem lets a copy keep a photo for one day at most.
       ttl: { min_seconds: 0, default_seconds: 86400, max_seconds: 86400 }
       # Why 0: a failed view must not be remembered, or a photo stays broken at the edge after the store is back.
       error_ttl_seconds: 0

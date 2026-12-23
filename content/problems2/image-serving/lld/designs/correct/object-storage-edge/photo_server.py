@@ -1,5 +1,5 @@
 # photo_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): each photo is one object under a random name, written only if the name is free; the CDN
+# The design: each photo is one object under a random name, written only if the name is free; the CDN
 # keeps a view for at most a day.
 import json
 import secrets
@@ -9,15 +9,15 @@ from katta import BotoCoreError, ClientError
 
 router = APIRouter()
 bucket = blob("photos")
-# Why problem.yaml's own limit: 413 must be given exactly past it.
+# Why the problem's own limit: 413 must be given exactly past it.
 PHOTO_MAX = 10_000
-# Why 9 bytes: 12 letters and digits, so a random name almost never collides among billions of photos.
+# Why 9 bytes: 12 characters, so a random name almost never collides among billions of photos.
 NAME_BYTES = 9
 # Why a few tries: a collision is rare; a loop without a bound would never end.
 MAX_TRIES = 5
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class Upload(BaseModel):
     photo: str
 
@@ -29,7 +29,7 @@ def fail(status, code):
 
 @router.get("/images/{image_id}")
 def view_photo(image_id: str):
-    """Why: customers view a photo on a menu page (problem.yaml, GET /images/{image_id}); 200 or 404."""
+    """Why: customers view a photo on a menu page (GET /images/{image_id}); 200 or 404."""
     # Why 503 for every other error: only NoSuchKey says the photo does not exist.
     try:
         stored = json.loads(bucket.get_object(Key=image_id)["Body"].read())
@@ -44,7 +44,7 @@ def view_photo(image_id: str):
 
 @router.post("/restaurants/{restaurant_id}/images")
 def upload_photo(restaurant_id: str, body: Upload):
-    """Why: a restaurant uploads a photo and gets its name (problem.yaml, POST); 200, 400 or 413."""
+    """Why: a restaurant uploads a photo and gets its name (POST); 200, 400 or 413."""
     photo = body.photo
     # Why before anything is kept: a refused photo must store nothing.
     if photo == "":

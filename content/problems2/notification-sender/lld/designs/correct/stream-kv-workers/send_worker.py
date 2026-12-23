@@ -1,5 +1,5 @@
 # send_worker.py -- the worker that pushes each accepted send and records the result. Copies are set on the canvas.
-# Calibration design (correct): a record handed out again finds the result and pushes nothing; one that stopped before
+# The design: a record handed out again finds the result and pushes nothing; one that stopped before
 # the result was written is pushed again with the same Idempotency-Key, so the push service sends it once.
 from katta import http, httpx, kv
 from katta import ClientError

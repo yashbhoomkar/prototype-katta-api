@@ -1,5 +1,5 @@
 # order_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): a SQL row per order, a change written only from the step before, a status cache that
+# The design: a SQL row per order, a change written only from the step before, a status cache that
 # only moves forward, and a queue for the pushes.
 import json
 import secrets
@@ -11,7 +11,7 @@ router = APIRouter()
 db = sql("orders_db")
 cache = redis("status_cache")
 changes = queue("changes")
-# Why in this order: problem.yaml's five steps; a status's seq is its place here, counted from 1.
+# Why in this order: the problem's five steps; a status's seq is its place here, counted from 1.
 STATUSES = ["placed", "preparing", "picked_up", "on_the_way", "delivered"]
 # Why 1 day: an order is delivered within the hour, and after that its status is hardly read.
 CACHE_SECONDS = 24 * 60 * 60
@@ -19,7 +19,7 @@ CACHE_SECONDS = 24 * 60 * 60
 ID_BYTES = 12
 
 
-# Why models: the bodies are declared as in FastAPI; main.py has already checked their types (24-FORMATS.md 14.2).
+# Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
 class NewOrder(BaseModel):
     customer_id: str
     restaurant_id: str

@@ -1,0 +1,37 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cache-aside
+title: One SQL database with a cache in front of the opens
+summary: >-
+  Keep every link in one SQL table whose primary key is the code, and keep links that were recently opened in a
+  cache. Most opens never reach the database.
+how:
+  - >-
+    An open goes to `link_server.py`, which first looks in `link_cache`. On a hit it checks the expiry stored in
+    the entry and answers the URL or 410.
+  - >-
+    On a miss it reads the row from `links_db`. A link that exists and has not expired is put in the cache for
+    at most 1 day, and never past its own expiry. 404 and 410 are not cached.
+  - >-
+    A create with an alias inserts the row. If the alias is taken, one conditional update takes it over only
+    when the old alias link has expired.
+  - >-
+    A create without an alias picks a random code and inserts it, trying again if the primary key says it is
+    already used. The server then deletes any cache entry for the code.
+why:
+  - >-
+    About 99 of every 100 requests open a link, and a promo link is opened by thousands of people in the same
+    hour, so a cache takes most of that load.
+  - >-
+    The primary key in `links_db.sql` makes the database pick one winner when two creates want the same code.
+    The servers do not have to agree among themselves.
+  - >-
+    If the cache cannot be reached, the open counts as a miss and the database still answers.
+tradeoffs:
+  - >-
+    You run a cache as well as a database, and you must size the database for the opens that miss, above all
+    when the cache has just restarted.
+  - >-
+    The expiry check and the time to live have to stay right, or an expired link keeps working.
+  - >-
+    With little traffic or no hot links, the database alone would do and the cache would be extra.

@@ -1,5 +1,5 @@
 # booking_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): no cache; the database refuses a taken seat, numbers the bookings and answers the maps
+# The design: no cache; the database refuses a taken seat, numbers the bookings and answers the maps
 # from its replicas.
 from katta import APIRouter, BaseModel, HTTPException, UniqueViolation, sql
 from katta import OperationalError
@@ -10,7 +10,7 @@ db = sql("bookings_db")
 BIGGEST = 2**63 - 1
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class Booking(BaseModel):
     seat_id: str
     fan_id: str
@@ -39,14 +39,14 @@ def number_of(booking_id):
 
 @router.get("/shows/{show_id}/seats")
 def seat_map(show_id: str):
-    """Why: fans see which seats of a show are sold (problem.yaml)."""
+    """Why: fans see which seats of a show are sold."""
     rows = run("SELECT seat_id FROM bookings WHERE show_id = %s ORDER BY seat_id", (show_id,))
     return {"show_id": show_id, "booked": [row[0] for row in rows]}
 
 
 @router.post("/shows/{show_id}/bookings")
 def book(show_id: str, body: Booking):
-    """Why: a fan takes a seat only if it is free (problem.yaml); 200 or 409."""
+    """Why: a fan takes a seat only if it is free; 200 or 409."""
     try:
         number = run("INSERT INTO bookings (show_id, seat_id, fan_id) VALUES (%s, %s, %s) RETURNING n",
                      (show_id, body.seat_id, body.fan_id))[0][0]
@@ -61,7 +61,7 @@ def book(show_id: str, body: Booking):
 
 @router.get("/bookings/{booking_id}")
 def get_booking(booking_id: str):
-    """Why: the id of a booking opens it (problem.yaml); 200 or 404."""
+    """Why: the id of a booking opens it; 200 or 404."""
     number = number_of(booking_id)
     rows = run("SELECT show_id, seat_id, fan_id FROM bookings WHERE n = %s", (number,)) if number is not None else []
     if not rows:

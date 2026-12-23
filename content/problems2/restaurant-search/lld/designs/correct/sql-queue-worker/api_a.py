@@ -1,6 +1,6 @@
 # api_a.py -- the server's handlers. api_b.py is the same code on a second group of servers, because one group can have
 # only so many copies. Copies are set on the canvas.
-# Calibration design (correct): listings in SQL, each change on a queue for the indexer, searches answered by a search
+# The design: listings in SQL, each change on a queue for the indexer, searches answered by a search
 # engine and kept in a cache for 45 seconds.
 import json
 
@@ -77,7 +77,7 @@ def find(words, area):
 
 @router.get("/restaurants/search")
 def search_restaurants(query: str, area: str):
-    """Why: customers search for a dish in their area (problem.yaml); 200 or 400."""
+    """Why: customers search for a dish in their area; 200 or 400."""
     words = clean(query)
     if not words:
         fail(400, "empty_query")
@@ -101,7 +101,7 @@ def publish(restaurant_id):
 
 @router.put("/restaurants/{restaurant_id}")
 def list_restaurant(restaurant_id: str, body: Listing):
-    """Why: a restaurant lists itself (problem.yaml); 200 or 400."""
+    """Why: a restaurant lists itself; 200 or 400."""
     dishes = sorted({clean(dish) for dish in body.dishes} - {""})
     # Why before anything is kept: a refused listing changes nothing.
     if not dishes:
@@ -123,7 +123,7 @@ def list_restaurant(restaurant_id: str, body: Listing):
 
 @router.put("/restaurants/{restaurant_id}/open")
 def open_or_close(restaurant_id: str, body: Opening):
-    """Why: a restaurant opens or closes (problem.yaml); 200 or 404."""
+    """Why: a restaurant opens or closes; 200 or 404."""
     try:
         # Why one update: it changes only a restaurant that exists, so a missing row means it was never listed.
         row = db.execute("UPDATE restaurants SET is_open = %s WHERE id = %s RETURNING dishes",

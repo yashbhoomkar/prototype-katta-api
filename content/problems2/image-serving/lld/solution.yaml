@@ -1,0 +1,34 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: object-storage-edge
+title: Object storage for the photos with a CDN in front
+summary: >-
+  Store each photo as one object under a random name and let the CDN keep what it serves for a day. There is no
+  database and no separate cache.
+how:
+  - >-
+    An upload goes to `photo_server.py`. It checks the size, then writes the photo and its restaurant id as one
+    object, only if the random name is free.
+  - >-
+    A view is answered by the CDN when it already has the photo. `cdn.yaml` lets it keep a photo for at most
+    86,400 seconds and keep errors for none.
+  - >-
+    On a CDN miss the server reads the object from `photo_files`. A missing name gives 404, any other storage
+    error gives 503.
+why:
+  - >-
+    A photo never changes, so a copy at the edge is never wrong, and a few famous dishes take most views from
+    all over India.
+  - >-
+    A database would add nothing: the only lookup is by name, and object storage is made for large values like a
+    200 KB photo.
+  - >-
+    Writing with a free-name condition means two uploads can never share a name, with no counter to keep.
+tradeoffs:
+  - >-
+    You cannot ask for all photos of one restaurant without adding a database that lists them.
+  - >-
+    If a photo ever had to be removed or replaced, the CDN could keep showing it for up to a day.
+  - >-
+    Rarely viewed photos miss the CDN and are read from storage each time, which is slower than a view from the
+    edge.
