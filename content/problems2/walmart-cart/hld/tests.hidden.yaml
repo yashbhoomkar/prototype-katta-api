@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-wc-03
+  title: Everybody fills the cart before dinner
+  why: Changes come at 4 times the peak for a minute and none may be refused.
+  kind: burst
+  load: { endpoint: "PUT /carts/{customer_id}/items/{product_id}", multiplier: 4, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/small-store-behind-cache, wrong/half-the-servers ]
+
+- id: H-S-wc-04
+  title: Everybody opens the cart at the same time
+  why: A message about free delivery goes out and carts are opened at 6 times the peak.
+  kind: burst
+  load: { endpoint: "GET /carts/{customer_id}", multiplier: 6, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]

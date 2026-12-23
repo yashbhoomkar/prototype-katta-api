@@ -1,0 +1,84 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/walmart-cart/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "walmart-cart",
+  "number": 13,
+  "title": "Design the Walmart cart",
+  "difficulty": "easy",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You fill a **Walmart** cart on the phone and finish on the laptop. Both must show the same cart."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the cart. The app puts products in, changes how many you want, takes products out, and shows the cart."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A cart holds at most 30 different products.",
+            "Setting a count twice leaves that count, not the sum.",
+            "A saved cart survives the loss of any one part.",
+            "Only what is in the cart now counts towards the 30."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "6,000 requests a second",
+              "note": "The hour before dinner. More than half of the requests only show the cart."
+            },
+            {
+              "label": "Put a product in the cart",
+              "value": "35 % of the requests",
+              "note": "`PUT /carts/{customer_id}/items/{product_id}`"
+            },
+            {
+              "label": "Take a product out of the cart",
+              "value": "10 % of the requests",
+              "note": "`DELETE /carts/{customer_id}/items/{product_id}`"
+            },
+            {
+              "label": "Show the cart",
+              "value": "55 % of the requests",
+              "note": "`GET /carts/{customer_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

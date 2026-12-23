@@ -1,0 +1,49 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-wc-06
+  title: Two phones add at the same moment
+  why: Both products must stay; the test takes one out and must find the other.
+  kind: race
+  catches: [ wrong/keeps-removed, wrong/not-saved, wrong/whole-cart-write ]
+  steps:
+    - { at_once: [ { send: PUT /carts/c-1/items/milk, body: { count: 1 } }, { send: PUT /carts/c-1/items/bread, body: { count: 1 } } ] }
+    - { send: DELETE /carts/c-1/items/milk, expect: { status: 200 } }
+    - { send: GET /carts/c-1, expect: { status: 200, body: { items: [ { product_id: $left } ] } } }
+  check: { name: equals, params: { values: [ $left, bread ] } }
+
+- id: L-S-wc-07
+  title: Two phones and one free place
+  why: The 30th place can be taken once, also at the same moment.
+  kind: race
+  catches: [ wrong/count-then-write, wrong/no-limit, wrong/not-saved, wrong/whole-cart-write ]
+  steps:
+    - { send: PUT /carts/c-1/items/p-1, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-2, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-3, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-4, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-5, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-6, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-7, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-8, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-9, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-10, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-11, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-12, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-13, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-14, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-15, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-16, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-17, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-18, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-19, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-20, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-21, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-22, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-23, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-24, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-25, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-26, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-27, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-28, body: { count: 1 }, expect: { status: 200 } }
+    - { send: PUT /carts/c-1/items/p-29, body: { count: 1 }, expect: { status: 200 } }
+    - { at_once: [ { send: PUT /carts/c-1/items/milk, body: { count: 1 } }, { send: PUT /carts/c-1/items/bread, body: { count: 1 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
