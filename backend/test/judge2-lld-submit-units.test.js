@@ -46,15 +46,20 @@ test('files: names inside the project, judged kinds only, size caps', () => {
 })
 
 // Intent: 21 section 7.4: a hidden test shows its title; nothing else of it may be stored or sent
-test('a hidden test keeps its title and outcome only', () => {
+test('a failed hidden test keeps its title, outcome, rule and endpoints only', () => {
   const secret = 'SECRET-hidden-input'
   const full = result({ verdict: 'Wrong Answer', stage: 'behaviour' })
   full.results = [{
     id: 'L-S-x', title: 'the title', layer: 'L-S', visibility: 'hidden', status: 'fail', verdict: 'Wrong Answer', kind: 'race', stage: 'behaviour',
-    endpoints: ['POST /links'], case: secret, generic: secret, limit: secret, summary: secret, details: { reason: secret, request: secret }, traces: [{ logs: [secret] }],
+    why: 'problem.yaml says an id is never given twice.', endpoints: ['POST /links'], case: secret, generic: secret, limit: secret, summary: secret, details: { reason: secret, request: secret }, traces: [{ logs: [secret] }],
   }, { id: 'no-visibility', title: 't', status: 'fail', details: { reason: secret } }]
   const out = redactResult(full)
-  assert.deepEqual(out.results[0], { id: 'L-S-x', layer: 'L-S', visibility: 'hidden', status: 'fail', verdict: 'Wrong Answer', title: 'the title', summary: 'the title' })
+  assert.deepEqual(out.results[0], { id: 'L-S-x', layer: 'L-S', visibility: 'hidden', status: 'fail', verdict: 'Wrong Answer', title: 'the title', summary: 'the title',
+    why: 'The problem says an id is never given twice.', endpoints: ['POST /links'] })
+  // Why: a passed hidden test has nothing to explain, so it shows no more than its title
+  const [passed] = redactResult({ ...full, results: [{ ...full.results[0], status: 'pass' }] }).results
+  assert.deepEqual([passed.why, passed.endpoints], [undefined, undefined])
+  assert.deepEqual(redactResult(out), out)
   assert.ok(!JSON.stringify(out).includes(secret))
 })
 

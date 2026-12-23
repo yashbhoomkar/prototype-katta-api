@@ -32,8 +32,10 @@ test('a job through the runner: judged in a fresh worker, hidden tests by title 
   const hidden = out.results.filter((t) => t.visibility === 'hidden')
   assert.ok(hidden.some((t) => t.status === 'fail'))
   for (const t of hidden) {
-    assert.deepEqual(Object.keys(t).filter((k) => !['id', 'layer', 'visibility', 'status', 'verdict', 'title', 'summary'].includes(k)), [])
+    assert.deepEqual(Object.keys(t).filter((k) => !['id', 'layer', 'visibility', 'status', 'verdict', 'title', 'summary', 'why', 'endpoints'].includes(k)), [])
     assert.equal(t.summary, t.title)
+    // Why: the reader must learn which rule broke, and only when it broke
+    assert.equal(typeof t.why === 'string', t.status === 'fail')
   }
 })
 
