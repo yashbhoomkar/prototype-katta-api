@@ -9,7 +9,9 @@ why: >-
   Same as correct design A except for the one flaw: all 60,000 views reach the servers, and a small cache sends
   them on to the store.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
-must_fail: [H-G06, H-G08, H-G09, H-S-is-03]
+# Why not H-G06: at the peak itself the servers and a file store that grows with load do keep up; the rush, the headroom and
+# the famous photo are what this drawing cannot carry.
+must_fail: [H-G08, H-G09, H-S-is-03]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
   # The caller customer_app.
@@ -97,7 +99,7 @@ parts:
     name: "Photo cache"
     zone: null
     sizes: { nodes: 2 }
-  # The one store: 600 misses a second of 5,000 and 200 uploads of 1,000, so rush hour is 60 % and 5 x slower is just full.
+  # The one store. It adds slices as load grows (capacity.yaml), so nearly every view reaching it is not what breaks.
   - id: photos
     kind: object-storage
     name: "Photos bucket"

@@ -12,12 +12,10 @@
 // no item size applies. It is worked out here, once per drawing, so no engine step repeats it.
 const { deepFreeze } = require('../load/freeze')
 const { hiddenValue, costRowsFor, HIT_RATIO_RE, HOT_SET, r12 } = require('../load/problemSpec')
-const { splitAtQueues, splitsAtQueue, arrowsFrom, READER_ROLES } = require('../shape/graph')
+const { splitsAtQueue, arrowsFrom } = require('../shape/graph')
+const { placeWork } = require('../shape/placement')
+const { OPTIONAL_ROLES } = require('../shape/optionalRoles')
 const { unitsFor } = require('../engine/ops')
-
-// Why optional: a cache or a CDN is an improvement, not a need. A drawing without one is still a complete answer, so a row
-// for it is dropped quietly (and listed in `skipped`). A missing database or queue is a real gap (H-G03), listed in `missing`.
-const OPTIONAL_ROLES = new Set(['cache', 'cdn'])
 
 // Why a function: the value of a row depends on the drawing. A fixed number is itself. A scaled row is times x the hidden
 // number, or times x (1 - the number) when `complement`. If the number is a role's hit ratio and the drawing has no part of
@@ -125,36 +123,20 @@ function costsForEndpoint(spec, ep, path, idx) {
     for (const e of edgesFrom.get(node.part) ?? []) arrive.set(e.to, (arrive.get(e.to) ?? 0) + passes * e.weight)
   }
 
-  // 2. Which parts play which role. `server` is the serving parts themselves; `cdn` is the CDN parts on the path; any other
-  //    role is the parts a serving part calls whose component has that role.
+  // 2. Which parts play which role. `server` is the serving parts themselves; `cdn` is the CDN parts on the path; for every other
+  //    row placement.js says which parts a serving part uses for it, and whether that is before or after the answer.
   const servingNodes = path.serving
   const cdnParts = path.nodes.filter((n) => byId.get(n.part).role === 'cdn').map((n) => n.part)
-  // Why two views per serving part: `now` is what the request reaches, `later` what happens behind a queue's reader. Only a
-  // problem with later work or a drawing with a queue makes the split (splitsAtQueue); every other counts all it reaches.
-  const reach = new Map(
-    servingNodes.map((s) => {
-      const calls = s.calls.map((c) => c.part)
-      if (!idx.out) return [s.part, { now: calls, readers: [], behind: [], read: [] }]
-      const split = splitAtQueues(idx.design, byId, idx.out, s.part, calls, onPath)
-      return [s.part, { now: split.direct, ...split }]
-    }),
-  )
-  // the parts a row of `role` may land on: readers do the reading, everything else later is what the readers call
-  const poolFor = (servingId, role, later) => {
-    const r = reach.get(servingId)
-    if (!later) return r.now
-    if (READER_ROLES.has(role)) return r.readers
-    // Why the read queues only as a fallback: a row for "a queue" means the next queue the readers write to, if there is one
-    return r.behind.some((id) => byId.get(id).role === role) ? r.behind : r.read
-  }
+  const work = new Map(servingNodes.map((s) => [s.part, placeWork(spec, ep.key, idx, s.part, s.calls.map((c) => c.part), onPath)]))
+  const poolFor = (servingId, later) => work.get(servingId)[later ? 'after' : 'now']
   const rolePresentFor = (servingId, later) => (role) => {
     if (role === 'cdn') return cdnParts.length > 0
     if (role === 'server') return true
-    return poolFor(servingId, role, later).some((id) => byId.get(id).role === role)
+    return poolFor(servingId, later).some((id) => byId.get(id).role === role)
   }
   // Why from the same pool: the cache that matters to a row is the one its own side of the queue calls
   const hotSetGb = hiddenValue(spec, HOT_SET)
-  const fitFor = (servingId, later) => (hotSetGb === null ? 1 : Math.min(1, memoryOf(poolFor(servingId, 'cache', later), byId) / hotSetGb))
+  const fitFor = (servingId, later) => (hotSetGb === null ? 1 : Math.min(1, memoryOf(poolFor(servingId, later), byId) / hotSetGb))
   // for a row about the path as a whole (a CDN row), "present" means anywhere on it
   const anywhere = (role) => (role === 'cdn' ? cdnParts.length > 0 : servingNodes.some((s) => rolePresentFor(s.part)(role)))
 
@@ -163,20 +145,26 @@ function costsForEndpoint(spec, ep, path, idx) {
   // Why the size is applied per contribution and not to the sum: two rows of one (part, op) may move items of different sizes
   // Why `later` is part of the key: one database may be written by the server now and by a worker later, and only the first
   // is in the request's time and errors
-  const bump = (part, op, source, value, note, bytes, later = false) => {
+  const bump = (part, op, source, value, note, bytes, later = false, reads = false) => {
     if (value === 0) return
     const { role, capKind } = byId.get(part)
-    const work = value * unitsFor(capKind, op, bytes)
+    const size = value * unitsFor(capKind, op, bytes)
     const key = `${part}\u0000${op}${later ? '\u0000later' : ''}`
     const prev = total.get(key)
     if (prev) {
       prev.count += value
-      prev.work += work
-    } else total.set(key, { part, role, op, source, count: value, work, note, later })
+      prev.work += size
+    } else total.set(key, { part, role, op, source, count: value, work: size, note, later, reads })
   }
 
+  // the serving part's requests that reach a store are shared over the parts it uses for the row by their units
+  const spread = (s, p) => {
+    const share = (arrive.get(s.part) ?? 0) * rowValue(p.count, spec, rolePresentFor(s.part, p.later), fitFor(s.part, p.later))
+    const units = p.ids.reduce((sum, id) => sum + byId.get(id).units, 0)
+    for (const id of p.ids) bump(id, p.op, 'declared', (share * byId.get(id).units) / units, p.note, p.bytes, p.later, p.reads)
+  }
   for (const row of rows) {
-    const { role, op, count, note, bytes, later = false } = row
+    const { role, op, count, note, bytes, later } = row
     if (role === 'cdn') {
       if (cdnParts.length === 0) {
         skipped.push({ role, op, reason: 'no_part_of_role' })
@@ -192,22 +180,18 @@ function costsForEndpoint(spec, ep, path, idx) {
       for (const s of servingNodes) bump(s.part, op, 'declared', rowValue(count, spec, rolePresentFor(s.part)) * (arrive.get(s.part) ?? 0), note, bytes)
     } else {
       let found = false
-      // the row's own role first, then the other kinds the problem says can do this work (`or`), in the order it lists them
-      const choices = [role, ...row.or]
+      // Why per serving part: each server uses what IT reaches, so one with a database and one with only an object store both count
       for (const s of servingNodes) {
-        // Why per serving part: each server uses what IT reaches, so one with a database and one with only an object store both count
-        const wanted = choices.find((r) => poolFor(s.part, r, later).some((id) => byId.get(id).role === r))
-        if (wanted === undefined) continue
-        const targets = poolFor(s.part, wanted, later).filter((id) => byId.get(id).role === wanted)
-        found = true
-        // the serving part's requests that reach the store are shared over the parts of that role by their units
-        const share = (arrive.get(s.part) ?? 0) * rowValue(count, spec, rolePresentFor(s.part, later), fitFor(s.part, later))
-        const units = targets.reduce((sum, id) => sum + byId.get(id).units, 0)
-        for (const id of targets) bump(id, op, 'declared', (share * byId.get(id).units) / units, note, bytes, later)
+        const p = work.get(s.part).placed.get(row)
+        if (p) spread(s, p)
+        found ||= p !== undefined
       }
-      if (!found) (OPTIONAL_ROLES.has(role) ? skipped : missing).push({ role, op, reason: servingNodes.length === 0 ? 'no_serving_part' : 'no_part_of_role', ...(later && { later: true }) })
+      // Why the second test: a row no serving part needs (nothing to hand on) is not a row that is missing
+      const wanted = servingNodes.length === 0 || servingNodes.some((s) => work.get(s.part).lacking.has(row))
+      if (!found && wanted) (OPTIONAL_ROLES.has(role) ? skipped : missing).push({ role, op, reason: servingNodes.length === 0 ? 'no_serving_part' : 'no_part_of_role', ...(later && { later: true }) })
     }
   }
+  for (const s of servingNodes) for (const p of work.get(s.part).extras) spread(s, p)
 
   // 4. A part that only forwards (load balancer, gateway, DNS, WAF, a CDN with no row of its own) still sees the traffic.
   //    The engine needs that load too (22 section 4: "lb: 20,200 a second"), so it is a row, marked as coming from the path.
@@ -217,7 +201,7 @@ function costsForEndpoint(spec, ep, path, idx) {
     bump(node.part, 'forward', 'path', arrive.get(node.part) ?? 0, null, null)
   }
 
-  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }) }))
+  const out = [...total.values()].map((r) => ({ part: r.part, role: r.role, op: r.op, source: r.source, count: r12(r.count), work: r12(r.work), note: r.note ?? null, ...(r.later && { later: true }), ...(r.reads && { reads: true }) }))
   // the share of the endpoint's requests that reach a server at all (1 without a CDN; the CDN's miss share with one)
   const originShare = r12(servingNodes.reduce((sum, s) => sum + (arrive.get(s.part) ?? 0), 0))
   return { endpoint: ep.key, rows: out, originShare, missing, skipped }
@@ -237,4 +221,4 @@ function costsFor(costs, endpointKey) {
   return costs.find((c) => c.endpoint === endpointKey) ?? null
 }
 
-module.exports = { computeCosts, costsFor, cacheShortfall, withoutLostMemory, warmthCaps, OPTIONAL_ROLES }
+module.exports = { computeCosts, costsFor, cacheShortfall, withoutLostMemory, warmthCaps, OPTIONAL_ROLES, rowValue }

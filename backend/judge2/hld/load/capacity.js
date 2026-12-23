@@ -85,7 +85,10 @@ function buildCapacity(doc) {
           ;(pool[budget] ??= []).push({ kind: kindId, limit: l.name, value: l.value, measure: measureOf(l.unit) })
         }
       } else if (l.pool_budget !== undefined) problems.add(`${lw}.pool_budget`, 'needs a shared_pool')
+      // Why a flag and not a number: some managed stores add capacity by themselves, so the value is one slice of many
+      if (l.grows_with_load !== undefined && (l.grows_with_load !== true || l.scope !== 'unit')) problems.add(`${lw}.grows_with_load`, 'expected true, on a limit with scope unit')
       limits[l.name] = {
+        grows: l.grows_with_load === true,
         name: l.name,
         value: l.value,
         unit: l.unit,
@@ -182,10 +185,12 @@ function capacityOf(capacity, kindId, limitName, sizes) {
   const limits = capacity.kinds[kindId].limits
   if (!Object.hasOwn(limits, limitName)) return null
   const l = limits[limitName]
-  const base = { kind: kindId, limit: l.name, unit: l.unit, scope: l.scope, estimate: l.estimate, perUnit: l.value }
+  const base = { kind: kindId, limit: l.name, unit: l.unit, scope: l.scope, estimate: l.estimate, perUnit: l.value, ...(l.grows && { grows: true }) }
   if (l.scope === 'unit') {
     const units = unitsFor(capacity, kindId, sizes, l.scalesWith)
-    return { ...base, units, total: l.value * units, shareKey: null }
+    // Why `everyShard`: a limit that only copies raise is spent on every shard by every call (a search looks in all of them),
+    // so both engines must not divide its demand by the shards
+    return { ...base, units, total: l.value * units, shareKey: null, ...(l.scalesWith === 'replicas' && { everyShard: true }) }
   }
   if (l.scope === 'shard') return { ...base, units: null, total: l.value * shardsOf(capacity, kindId, sizes), shareKey: null }
   if (l.scope === 'part' || l.scope === 'pop') return { ...base, units: null, total: l.value, shareKey: null }

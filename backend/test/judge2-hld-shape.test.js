@@ -6,7 +6,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const { computePaths } = require('../judge2/hld/route')
-const { computeCosts } = require('../judge2/hld/costs')
+const { computeCosts, costsFor } = require('../judge2/hld/costs')
 const { GENERIC_RULES, REQUIREMENT_RULES, runGenericRules } = require('../judge2/hld/shape')
 const { tinySpec, client, server, part, arrows, design, BOTH } = require('./judge2-hld-kit')
 
@@ -31,16 +31,16 @@ const good = (extra = []) => design(
 
 // ---------- H-G03 with a row that names other roles ----------
 
-// Intent: a row with `or` is served by any of its kinds, the message names every choice, and a row of the same role without `or`
-// still insists on its own role
-test('H-G03: a row with `or` accepts either kind and names both, a row without it still needs its own', () => {
+// Intent: a row with `or` is served by any of its kinds, the message names the work that cannot be done (never a part to add),
+// and a row of the same role without `or` still insists on its own role
+test('H-G03: a row with `or` accepts either kind, a row without it still needs its own', () => {
   const spec = tinySpec((p, h) => { h.costs[GET][2].or = ['object_store']; h.costs[POST][1].or = ['object_store'] })
   const mk = (store) => design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), store], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', store.id]))
   assert.deepStrictEqual(check('H-G03', mk(part('o', 'object-storage')), { spec }), [])
   assert.deepStrictEqual(check('H-G03', mk(part('db', 'sql-database')), { spec }), [])
   const none = check('H-G03', mk(part('c', 'cache')), { spec })
   assert.deepStrictEqual(none.map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
-  assert.match(none[0].message, /needs a database \(a durable store\) or an object store, but s does not reach one/)
+  assert.match(none[0].message, /s cannot keep or look up the data the request needs/)
   // only the read may use an object store: the write still needs a database
   const readOnly = tinySpec((p, h) => { h.costs[GET][2].or = ['object_store'] })
   assert.deepStrictEqual(check('H-G03', mk(part('o', 'object-storage')), { spec: readOnly }).map((x) => x.endpoint), [POST])
@@ -123,7 +123,7 @@ test('H-G03: servers that reach only a cache are missing a database for both end
   const d = design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('cache', 'cache')], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'cache']))
   const f = check('H-G03', d)
   assert.deepStrictEqual(f.map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
-  assert.match(f[0].message, /needs a database/)
+  assert.match(f[0].message, /cannot keep or look up the data/)
 })
 
 // Intent: every server that serves an endpoint must reach the store, not just one of them (the other would do its work with nothing to do it on)
@@ -139,16 +139,26 @@ test('H-G03: a drawing with a database and no cache passes (a cache is an improv
   assert.deepStrictEqual(check('H-G03', d), [])
 })
 
-// Intent: a booking or a message must be written before the answer. A database only a worker reaches is written after it, so no rule may count it,
-// even in a problem whose costs name no later work (the drawing brought the queue)
-test('H-G03 and atomic_write: a database behind a queue and worker does not do the request\'s own work', () => {
-  const parts = [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', 'queue'), part('w', 'worker'), part('db', 'sql-database')]
+// Intent: there is no one right way to write before the answer. A server may hand the write to a queue and wait for the worker's
+// answer (the queue decides per key and the reader writes), as long as the queue cannot lose the message. A topic can lose it
+test('H-G03 and atomic_write: a database behind a queue that keeps the message serves a request that waits; a topic does not', () => {
+  const parts = (kind) => [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', kind), part('w', 'worker'), part('db', 'sql-database')]
   const wires = [['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'q'], ['q', 'w'], ['w', 'db']]
-  const behind = design(parts, arrows(...wires))
-  assert.deepStrictEqual(check('H-G03', behind).map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
-  assert.strictEqual(check('atomic_write', behind, { params: { endpoint: POST } })[0].code, 'no_atomic_store')
-  const direct = design(parts, arrows(...wires, ['s', 'db']))
-  assert.deepStrictEqual([...check('H-G03', direct), ...check('atomic_write', direct, { params: { endpoint: POST } })], [])
+  const waits = design(parts('queue'), arrows(...wires))
+  assert.deepStrictEqual([...check('H-G03', waits), ...check('atomic_write', waits, { params: { endpoint: POST } })], [])
+  const forgets = design(parts('pubsub'), arrows(...wires))
+  assert.deepStrictEqual(check('H-G03', forgets).map((x) => [x.endpoint, x.role]), [[GET, 'db'], [POST, 'db']])
+  assert.strictEqual(check('atomic_write', forgets, { params: { endpoint: POST } })[0].code, 'no_atomic_store')
+})
+
+// Intent: the wait is not free. The queue, the worker and the database all count in the request, so a slow or small one of them
+// shows up in the speed and load tests
+test('costs: a request that waits for its queue counts the message, the reader and the store in the request', () => {
+  const spec = tinySpec()
+  const d = design([client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', 'queue'), part('w', 'worker'), part('db', 'sql-database')], arrows(['u', 'lb'], ['a', 'lb'], ['lb', 's'], ['s', 'q'], ['q', 'w'], ['w', 'db']))
+  const post = costsFor(computeCosts(spec, d, computePaths(spec, d)), POST)
+  assert.deepStrictEqual(post.rows.filter((r) => ['q', 'w', 'db'].includes(r.part)).map((r) => [r.part, r.op, r.count, r.later ?? false]), [['db', 'write', 1, false], ['q', 'write', 1, false], ['w', 'handle', 1, false]])
+  assert.deepStrictEqual(post.missing, [])
 })
 
 // ---------- H-G04 queues have readers ----------
@@ -268,7 +278,7 @@ test('a requirement rule reports nothing for an endpoint that no server serves',
 
 // Intent: the canvas does not say which way a reader's arrow goes, so no rule may answer differently for `q -> w` and `w -> q`; a
 // worker's write cannot decide who won a request; and a store behind a topic is not safe, because the topic can lose the message
-test('requirement rules see a reader drawn either way, only after a queue that keeps the message, and not for atomic writes', () => {
+test('requirement rules see a reader drawn either way, and count a store behind a queue only if the queue keeps the message', () => {
   const spec = tinySpec((p, h) => { h.costs['POST /items'].push({ role: 'worker', op: 'handle', count: 1, later: true }) })
   const mk = (kind, reversed, extra) => design(
     [client('u', 'user'), client('a', 'admin'), part('lb', 'load-balancer'), server('s', 8), part('q', kind), part('w', 'worker'), extra],
@@ -278,7 +288,9 @@ test('requirement rules see a reader drawn either way, only after a queue that k
   for (const reversed of [false, true]) {
     const stored = mk('queue', reversed, part('db', 'sql-database'))
     assert.deepStrictEqual(rule('durable_write', stored), [])
-    assert.deepStrictEqual(rule('atomic_write', stored), ['no_atomic_store'])
+    // the queue's one reader for a key decides, and the database keeps the result
+    assert.deepStrictEqual(rule('atomic_write', stored), [])
+    assert.deepStrictEqual(rule('atomic_write', mk('pubsub', reversed, part('db', 'sql-database'))), ['no_atomic_store'])
     assert.deepStrictEqual(rule('fanout_within', mk('queue', reversed, part('g', 'realtime-gateway'))), [])
     assert.deepStrictEqual(rule('durable_write', mk('pubsub', reversed, part('db', 'sql-database'))), ['no_durable_store'])
   }

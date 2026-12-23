@@ -28,7 +28,8 @@ module.exports = {
     const bad = []
     let checked = 0
     for (const p of report.parts) {
-      if (!QUEUE_LIKE.has(p.role)) continue
+      // Why `reader`: a server that takes its own work off a queue holds a backlog like a worker does
+      if (!QUEUE_LIKE.has(p.role) && !p.reader) continue
       checked++
       const t = drainTime(report, p, params.from_s)
       if (t !== null && t <= params.within_s + EPS) continue

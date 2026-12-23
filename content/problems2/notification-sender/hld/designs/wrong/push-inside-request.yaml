@@ -8,9 +8,9 @@ expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
   Same as correct design A except for the one flaw: there is no stream and no worker; the servers push and record
-  before they answer, so a send is lost if a server dies and the spike waits for the push service.
+  before they answer, so the caller waits for the push service and the answer is far later than 200 ms.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
-must_fail: [H-S-ns-01, H-G03]
+must_fail: [H-G07]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
   # The caller of both endpoints.
