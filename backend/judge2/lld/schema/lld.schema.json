@@ -56,7 +56,12 @@
             "send": { "type": "string", "pattern": "^(GET|POST|PUT|PATCH|DELETE) /\\S*$" },
             "body": { "type": "object" },
             "query": { "type": "object" },
-            "keep": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" } }
+            "keep": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z_][a-z0-9_]*$" } },
+            "stand_in": {
+              "description": "The body field whose text stands for the whole record (a short photo for a 200 KB one); the meter counts it at the record's size. Why stated: a text written out at its longest is not always a stand-in.",
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "endpoints": {
