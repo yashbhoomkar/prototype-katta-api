@@ -1,0 +1,178 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ywl-01
+  title: Places in the line
+  why: First come, first place; the state is seen on the phone.
+  kind: example
+  catches: [ wrong/same-place ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201, body: { guest_id: $a, place: 1 } } }
+    - { send: POST /restaurants/r-1/line, body: { name: ben, people: 4 }, expect: { status: 201, body: { guest_id: $b, place: 2 } } }
+    - { send: GET /line/$b, expect: { status: 200, body: { place: 2, called: false } } }
+
+- id: L-S-ywl-02
+  title: The first group that fits is called
+  why: Four people do not fit at a table for two.
+  kind: example
+  catches: [ wrong/called-again, wrong/first-anyway ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: ana, people: 4 }, expect: { status: 201, body: { guest_id: $a } } }
+    - { send: POST /restaurants/r-1/line, body: { name: ben, people: 2 }, expect: { status: 201, body: { guest_id: $b } } }
+    - { send: POST /restaurants/r-1/line, body: { name: eva, people: 1 }, expect: { status: 201, body: { guest_id: $c } } }
+    - { send: POST /restaurants/r-1/call, body: { seats: 2 }, expect: { status: 200, body: { guest_id: $b } } }
+    - { send: GET /line/$b, expect: { status: 200, body: { called: true } } }
+    - { send: GET /line/$a, expect: { status: 200, body: { place: 1, called: false } } }
+
+- id: L-S-ywl-03
+  title: Places move up when someone leaves
+  why: The line behind moves, the line before does not.
+  kind: example
+  catches: [ wrong/places-stay ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201, body: { guest_id: $a } } }
+    - { send: POST /restaurants/r-1/line, body: { name: ben, people: 2 }, expect: { status: 201, body: { guest_id: $b } } }
+    - { send: POST /restaurants/r-1/line, body: { name: eva, people: 2 }, expect: { status: 201, body: { guest_id: $c } } }
+    - { send: DELETE /line/$b, expect: { status: 200, body: { left: true } } }
+    - { send: GET /line/$a, expect: { status: 200, body: { place: 1 } } }
+    - { send: GET /line/$c, expect: { status: 200, body: { place: 2 } } }
+
+- id: L-S-ywl-04
+  title: A guest is called once
+  why: And nobody is called when nobody fits.
+  kind: example
+  catches: [ wrong/called-again, wrong/first-anyway ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201, body: { guest_id: $a } } }
+    - { send: POST /restaurants/r-1/call, body: { seats: 2 }, expect: { status: 200, body: { guest_id: $a } } }
+    - { send: POST /restaurants/r-1/call, body: { seats: 2 }, expect: { status: 404, body: { error: nobody_fits } } }
+    - { send: POST /restaurants/r-1/line, body: { name: ben, people: 6 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/call, body: { seats: 4 }, expect: { status: 404, body: { error: nobody_fits } } }
+
+- id: L-S-ywl-05
+  title: The line closes at 100 groups
+  why: The endpoint lists 409 line_closed; a call makes room.
+  kind: example
+  catches: [ wrong/called-again, wrong/no-limit, wrong/same-place ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: g1, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g2, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g3, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g4, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g5, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g6, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g7, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g8, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g9, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g10, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g11, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g12, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g13, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g14, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g15, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g16, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g17, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g18, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g19, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g20, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g21, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g22, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g23, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g24, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g25, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g26, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g27, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g28, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g29, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g30, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g31, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g32, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g33, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g34, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g35, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g36, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g37, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g38, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g39, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g40, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g41, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g42, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g43, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g44, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g45, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g46, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g47, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g48, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g49, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g50, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g51, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g52, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g53, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g54, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g55, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g56, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g57, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g58, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g59, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g60, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g61, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g62, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g63, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g64, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g65, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g66, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g67, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g68, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g69, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g70, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g71, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g72, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g73, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g74, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g75, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g76, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g77, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g78, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g79, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g80, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g81, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g82, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g83, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g84, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g85, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g86, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g87, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g88, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g89, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g90, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g91, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g92, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g93, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g94, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g95, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g96, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g97, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g98, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g99, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: g100, people: 2 }, expect: { status: 201 } }
+    - { send: POST /restaurants/r-1/line, body: { name: late, people: 2 }, expect: { status: 409, body: { error: line_closed } } }
+    - { send: POST /restaurants/r-1/call, body: { seats: 2 }, expect: { status: 200 } }
+    - { send: POST /restaurants/r-1/line, body: { name: late, people: 2 }, expect: { status: 201, body: { place: 100 } } }
+
+- id: L-S-ywl-06
+  title: Unknown guests give 404
+  why: Two endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: DELETE /line/no-guest, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /line/no-guest, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-ywl-09
+  title: Two restaurants do not mix
+  why: Each restaurant has its own line.
+  kind: example
+  catches: [ wrong/one-line ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201, body: { guest_id: $a, place: 1 } } }
+    - { send: POST /restaurants/r-2/line, body: { name: ben, people: 2 }, expect: { status: 201, body: { guest_id: $b, place: 1 } } }
+    - { send: POST /restaurants/r-2/call, body: { seats: 4 }, expect: { status: 200, body: { guest_id: $b } } }
+    - { send: GET /line/$a, expect: { status: 200, body: { place: 1, called: false } } }

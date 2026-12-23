@@ -1,0 +1,1 @@
+Correct: one row for each delivery; a check locks the row, so tries of one delivery are taken in turn.

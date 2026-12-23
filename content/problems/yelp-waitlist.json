@@ -1,0 +1,92 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/yelp-waitlist/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "yelp-waitlist",
+  "number": 52,
+  "title": "Design the Yelp Waitlist",
+  "difficulty": "easy",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "The restaurant is full. Guests join its **Yelp** Waitlist and see their place in the line on the phone."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the line. When a table gets free, the host asks for the next group that fits it."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The first group that fits the table is called.",
+            "A guest is called once.",
+            "Places move up when someone leaves.",
+            "The line closes at 100 groups.",
+            "A group that was called has left the line and has place 0.",
+            "Each restaurant has its own line.",
+            "A guest_id stays known for at least one day."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "2,000 requests a second",
+              "note": "Seven o'clock in the evening. Most requests are phones that look at the place."
+            },
+            {
+              "label": "Join the line",
+              "value": "10 % of the requests",
+              "note": "`POST /restaurants/{restaurant_id}/line`"
+            },
+            {
+              "label": "Call a group to a free table",
+              "value": "5 % of the requests",
+              "note": "`POST /restaurants/{restaurant_id}/call`"
+            },
+            {
+              "label": "Leave the line",
+              "value": "2 % of the requests",
+              "note": "`DELETE /line/{guest_id}`"
+            },
+            {
+              "label": "See the place in the line",
+              "value": "83 % of the requests",
+              "note": "`GET /line/{guest_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

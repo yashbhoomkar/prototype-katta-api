@@ -1,0 +1,4 @@
+# unread_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the person is the document's _id, and that is the only lookup.
+  people: {}

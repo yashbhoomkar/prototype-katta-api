@@ -1,0 +1,86 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: person
+      kind: client
+      caller: person
+    - id: lb
+      kind: load-balancer
+    - id: saved_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - person
+      - lb
+    - - lb
+      - saved_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: saved_server
+        target_groups:
+          saved_server: {}
+  optional:
+    - file: saved_db.sql
+      part:
+        id: saved_db
+        kind: sql-database
+      from:
+        - saved_server
+        - saved_worker
+    - file: saved_table.yaml
+      part:
+        id: saved_table
+        kind: key-value-store
+      from:
+        - saved_server
+        - saved_worker
+    - file: saved_docs.yaml
+      part:
+        id: saved_docs
+        kind: document-database
+      from:
+        - saved_server
+        - saved_worker
+    - file: saved_rows.yaml
+      part:
+        id: saved_rows
+        kind: wide-column-database
+      from:
+        - saved_server
+        - saved_worker
+    - file: saved_cache.yaml
+      part:
+        id: saved_cache
+        kind: cache
+      from:
+        - saved_server
+        - saved_worker
+    - file: saved_jobs.yaml
+      part:
+        id: saved_jobs
+        kind: queue
+      from:
+        - saved_server
+        - saved_worker
+    - file: saved_worker.py
+      part:
+        id: saved_worker
+        kind: worker
+        settings:
+          source: saved_jobs
+      from:
+        - saved_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/full-before-known: { verdict: "Wrong Answer", fails: [L-S-zsh-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/listed-twice: { verdict: "Wrong Answer", fails: [L-S-zsh-03, L-S-zsh-08, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-zsh-04, L-S-zsh-08, L-S-zsh-06, L-G04, L-G06, L-G08, L-G12] }
+  wrong/oldest-first: { verdict: "Wrong Answer", fails: [L-S-zsh-02, L-G04, L-G06] }
+  wrong/one-list: { verdict: "Wrong Answer", fails: [L-S-zsh-05, L-G04, L-G06, L-G12] }
+  wrong/slow-own-read: { verdict: "Wrong Answer", fails: [L-S-zsh-01, L-S-zsh-03, L-G06, L-G08, L-G11, L-G12] }
+  wrong/whole-list-write: { verdict: "Wrong Answer", fails: [L-S-zsh-06, L-S-zsh-07] }

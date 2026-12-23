@@ -1,0 +1,23 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ywl-07
+  title: Two tables and one group
+  why: Exactly one call gets the group.
+  kind: race
+  catches: [ wrong/called-again, wrong/read-then-write ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /restaurants/r-1/call, body: { seats: 2 } }, { send: POST /restaurants/r-1/call, body: { seats: 4 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-ywl-08
+  title: Two tables and two groups
+  why: Each table gets its own group, so both are called.
+  kind: race
+  catches: [ wrong/called-again, wrong/read-then-write ]
+  steps:
+    - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201, body: { guest_id: $a } } }
+    - { send: POST /restaurants/r-1/line, body: { name: ben, people: 2 }, expect: { status: 201, body: { guest_id: $b } } }
+    - { at_once: [ { send: POST /restaurants/r-1/call, body: { seats: 2 } }, { send: POST /restaurants/r-1/call, body: { seats: 2 } } ] }
+    - { send: GET /line/$a, expect: { status: 200, body: { called: $x } } }
+    - { send: GET /line/$b, expect: { status: 200, body: { called: $y } } }
+  check: { name: equals, params: { values: [ $x, $y, true ] } }

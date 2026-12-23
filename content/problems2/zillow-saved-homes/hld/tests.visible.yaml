@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-zsh-01
+  title: Two devices and the last free place
+  why: At most 50 homes, also when two devices save at the same moment.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "PUT /people/{person_id}/saved/{home_id}" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-zsh-02
+  title: A saved home survives the loss of a zone
+  why: People come back to their list after weeks.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /people/{person_id}/saved/{home_id}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

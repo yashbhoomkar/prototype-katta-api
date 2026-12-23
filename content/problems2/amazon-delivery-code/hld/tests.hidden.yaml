@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-adc-03
+  title: The vans are loaded
+  why: Deliveries are made at 10 times the peak for two minutes.
+  kind: burst
+  load: { endpoint: POST /deliveries, multiplier: 10, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/half-the-servers ]
+
+- id: H-S-adc-04
+  title: A store node is lost
+  why: The driver stands at the door; confirming must work again within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-zone-database, wrong/far-too-few-partitions ]

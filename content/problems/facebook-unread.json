@@ -1,0 +1,83 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/facebook-unread/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "facebook-unread",
+  "number": 66,
+  "title": "Design the Facebook unread number",
+  "difficulty": "easy",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "The red number on the **Facebook** bell says how many messages you have not read yet."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. Messages arrive for a person, the person reads them one at a time, and the app asks for the number."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "The number is never below zero and never wrong for longer than 5 seconds.",
+            "Reading a message twice counts once.",
+            "The number in an answer is the number right after this request's own change; requests for one person that arrive at once count as if they took turns."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "50,000 requests a second",
+              "note": "Evening. Three of every four requests only ask for the number."
+            },
+            {
+              "label": "A message arrives",
+              "value": "15 % of the requests",
+              "note": "`POST /people/{person_id}/messages`"
+            },
+            {
+              "label": "The person reads a message",
+              "value": "10 % of the requests",
+              "note": "`POST /people/{person_id}/read`"
+            },
+            {
+              "label": "Show the red number",
+              "value": "75 % of the requests",
+              "note": "`GET /people/{person_id}/unread`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

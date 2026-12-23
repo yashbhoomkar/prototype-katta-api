@@ -1,0 +1,267 @@
+# Problem 52, yelp-waitlist, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 52 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: yelp-waitlist
+title: Design the Yelp Waitlist
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  The restaurant is full. Guests join its **Yelp** Waitlist and see their place in the line on the phone.
+
+  Design the service behind the line. When a table gets free, the host asks for the next group that fits it.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: guest
+    name: Guest's phone
+    description: Joins the line, leaves it and looks at the place.
+  - id: host
+    name: Host's tablet
+    description: Calls the next group to a free table.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Join the line
+    method: POST
+    path: /restaurants/{restaurant_id}/line
+    called_by:
+      - guest
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        restaurant_id:
+          type: string
+          description: The restaurant
+      body:
+        type: object
+        fields:
+          name:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The name to call out
+          people:
+            type: integer
+            min: 1
+            max: 12
+            description: How many people are in the group
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          guest_id:
+            type: string
+            description: The group's place in this line, a new id each time
+          place:
+            type: integer
+            description: 1 is the next in the line
+    errors:
+      - status: 409
+        code: line_closed
+        when: 100 groups are already waiting at this restaurant
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            restaurant_id: r-1
+          body:
+            name: ana
+            people: 2
+        response:
+          status: 201
+          body:
+            guest_id: g-7Kq2
+            place: 1
+    safe_to_retry: false
+    rules:
+      - A new group stands at the end of the line. Its place is 1 plus the number of groups waiting before it.
+      - The line of a restaurant never holds more than 100 waiting groups.
+    work_per_request:
+      - Check that the line is open.
+      - Save the group at the end so that it survives the loss of any one machine or zone.
+  - title: Call a group to a free table
+    method: POST
+    path: /restaurants/{restaurant_id}/call
+    called_by:
+      - host
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        restaurant_id:
+          type: string
+          description: The restaurant
+      body:
+        type: object
+        fields:
+          seats:
+            type: integer
+            min: 1
+            max: 12
+            description: Seats at the free table
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          guest_id:
+            type: string
+            description: The group that was called
+    errors:
+      - status: 404
+        code: nobody_fits
+        when: no waiting group of this restaurant has at most that many people
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            restaurant_id: r-1
+          body:
+            seats: 4
+        response:
+          status: 200
+          body:
+            guest_id: g-7Kq2
+    safe_to_retry: false
+    rules:
+      - The group called is the one that joined first among the waiting groups whose people are at most the seats. It has left the line.
+      - A group is called once, also when two tables get free at the same moment; each table then gets its own group if two fit.
+    work_per_request:
+      - Find the first waiting group that fits.
+      - Mark it as called in one step.
+  - title: Leave the line
+    method: DELETE
+    path: /line/{guest_id}
+    called_by:
+      - guest
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        guest_id:
+          type: string
+          description: The group
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          left:
+            type: boolean
+            description: "Always true: the group is not waiting now"
+    errors:
+      - status: 404
+        code: not_found
+        when: no group ever had this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            guest_id: g-7Kq2
+        response:
+          status: 200
+          body:
+            left: true
+    safe_to_retry: true
+    rules:
+      - Leaving again, or after being called, answers 200 and changes nothing.
+    work_per_request:
+      - Take the group out of the line.
+  - title: See the place in the line
+    method: GET
+    path: /line/{guest_id}
+    called_by:
+      - guest
+    traffic_share: 0.83
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        guest_id:
+          type: string
+          description: The group
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          place:
+            type: integer
+            description: The place in the line now, 0 for a group that is not waiting
+          called:
+            type: boolean
+            description: True once the group was called
+    errors:
+      - status: 404
+        code: not_found
+        when: no group ever had this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            guest_id: g-7Kq2
+        response:
+          status: 200
+          body:
+            place: 2
+            called: false
+    safe_to_retry: true
+    rules:
+      - When a group leaves or is called, every group behind it moves up by one.
+      - A group that was called has place 0 and called true. A group that left has place 0 and called false.
+    work_per_request:
+      - Look up the group.
+      - Count the waiting groups before it.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 2000
+  note: Seven o'clock in the evening. Most requests are phones that look at the place.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: group
+      record_bytes: 150
+      initial_records: 2000000
+      growth_per_day: 10000
+      note: One group in one restaurant's line.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.1
+  top_share: 0.3
+  note: The busy restaurants have the long lines.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - The first group that fits the table is called.
+  - A guest is called once.
+  - Places move up when someone leaves.
+  - The line closes at 100 groups.
+  - A group that was called has left the line and has place 0.
+  - Each restaurant has its own line.
+  - A guest_id stays known for at least one day.

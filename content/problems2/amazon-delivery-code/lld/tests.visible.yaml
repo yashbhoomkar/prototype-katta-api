@@ -1,0 +1,58 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-adc-01
+  title: The right code delivers
+  why: And a second press with the right code is fine.
+  kind: example
+  catches: [ wrong/repeat-refused ]
+  steps:
+    - { send: POST /deliveries, body: { order_id: o-1 }, expect: { status: 201, body: { delivery_id: $d, code: $k } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 200, body: { delivered: true } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 200, body: { delivered: true } } }
+
+- id: L-S-adc-02
+  title: A wrong code is refused
+  why: The endpoint lists 403 wrong_code; one mistake does not block.
+  kind: example
+  catches: [ wrong/any-code ]
+  steps:
+    - { send: POST /deliveries, body: { order_id: o-1 }, expect: { status: 201, body: { delivery_id: $d, code: $k } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 200, body: { delivered: true } } }
+
+- id: L-S-adc-03
+  title: After 5 wrong codes even the right one is blocked
+  why: The endpoint lists 423 blocked.
+  kind: example
+  catches: [ wrong/any-code, wrong/blocks-wrong-only ]
+  steps:
+    - { send: POST /deliveries, body: { order_id: o-1 }, expect: { status: 201, body: { delivery_id: $d, code: $k } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: wrong }, expect: { status: 423, body: { error: blocked } } }
+    - { send: POST /deliveries/$d/confirm, body: { code: $k }, expect: { status: 423, body: { error: blocked } } }
+
+- id: L-S-adc-04
+  title: Each delivery has its own tries
+  why: Mistakes at one door do not block another.
+  kind: example
+  catches: [ wrong/any-code, wrong/one-counter ]
+  steps:
+    - { send: POST /deliveries, body: { order_id: o-1 }, expect: { status: 201, body: { delivery_id: $a, code: $x } } }
+    - { send: POST /deliveries, body: { order_id: o-2 }, expect: { status: 201, body: { delivery_id: $b, code: $y } } }
+    - { send: POST /deliveries/$a/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$a/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$a/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$a/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$a/confirm, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /deliveries/$b/confirm, body: { code: $y }, expect: { status: 200 } }
+
+- id: L-S-adc-05
+  title: An unknown delivery gives 404
+  why: The endpoint lists 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /deliveries/no-delivery/confirm, body: { code: abcd }, expect: { status: 404, body: { error: not_found } } }

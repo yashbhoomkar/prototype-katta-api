@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-fbu-03
+  title: News that everybody shares
+  why: Messages come at 6 times the peak for two minutes.
+  kind: burst
+  load: { endpoint: "POST /people/{person_id}/messages", multiplier: 6, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-fbu-04
+  title: The fast copy is lost
+  why: The app must still show the number.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_cache, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 5 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]

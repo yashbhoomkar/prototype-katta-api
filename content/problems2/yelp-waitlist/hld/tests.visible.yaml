@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ywl-01
+  title: Two tables become free together
+  why: One group must not be called twice.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /restaurants/{restaurant_id}/call" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ywl-02
+  title: A place in the line survives the loss of a zone
+  why: People went for a walk with that promise.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /restaurants/{restaurant_id}/line" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

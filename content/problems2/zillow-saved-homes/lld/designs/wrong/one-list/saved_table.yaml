@@ -1,0 +1,5 @@
+# saved_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  saved:
+    # Why the person: a list is always read and changed whole.
+    partition_key: {name: person_id, type: S}

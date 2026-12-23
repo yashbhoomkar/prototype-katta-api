@@ -1,0 +1,57 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-fbu-01
+  title: The number goes up and down
+  why: A new message and a read one.
+  kind: example
+  catches: [ wrong/read-not-counted ]
+  steps:
+    - { send: POST /people/ana/messages, body: { message_key: m-1 }, expect: { status: 201, body: { unread: 1 } } }
+    - { send: POST /people/ana/messages, body: { message_key: m-2 }, expect: { status: 201, body: { unread: 2 } } }
+    - { send: POST /people/ana/read, body: { message_key: m-1 }, expect: { status: 200, body: { unread: 1 } } }
+    - { advance: 6s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { unread: 1 } } }
+
+- id: L-S-fbu-02
+  title: A message counts once
+  why: Sent twice and read twice.
+  kind: example
+  catches: [ wrong/message-twice, wrong/read-not-counted ]
+  steps:
+    - { send: POST /people/ana/messages, body: { message_key: m-1 }, expect: { status: 201, body: { unread: 1 } } }
+    - { send: POST /people/ana/messages, body: { message_key: m-1 }, expect: { status: 201, body: { unread: 1 } } }
+    - { send: POST /people/ana/messages, body: { message_key: m-2 }, expect: { status: 201, body: { unread: 2 } } }
+    - { send: POST /people/ana/read, body: { message_key: m-1 }, expect: { status: 200, body: { unread: 1 } } }
+    - { send: POST /people/ana/read, body: { message_key: m-1 }, expect: { status: 200, body: { unread: 1 } } }
+
+- id: L-S-fbu-03
+  title: A message that was read does not come back
+  why: The chat service sends an old message again.
+  kind: example
+  catches: [ wrong/message-twice, wrong/read-not-counted, wrong/unread-again ]
+  steps:
+    - { send: POST /people/ana/messages, body: { message_key: m-1 }, expect: { status: 201, body: { unread: 1 } } }
+    - { send: POST /people/ana/read, body: { message_key: m-1 }, expect: { status: 200, body: { unread: 0 } } }
+    - { send: POST /people/ana/messages, body: { message_key: m-1 }, expect: { status: 201, body: { unread: 0 } } }
+
+- id: L-S-fbu-04
+  title: Nothing yet, and an unknown message
+  why: Zero for a new person; 404 not_found is listed.
+  kind: example
+  catches: [ wrong/below-zero ]
+  steps:
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { unread: 0 } } }
+    - { send: POST /people/ana/read, body: { message_key: m-9 }, expect: { status: 404, body: { error: not_found } } }
+    - { advance: 6s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { unread: 0 } } }
+
+- id: L-S-fbu-07
+  title: Two people do not mix
+  why: Each person has their own number, also with the same message_key.
+  kind: example
+  catches: [ wrong/key-for-all, wrong/read-not-counted ]
+  steps:
+    - { send: POST /people/ana/messages, body: { message_key: m-1 }, expect: { status: 201, body: { unread: 1 } } }
+    - { send: POST /people/ben/messages, body: { message_key: m-1 }, expect: { status: 201, body: { unread: 1 } } }
+    - { send: POST /people/ana/read, body: { message_key: m-1 }, expect: { status: 200, body: { unread: 0 } } }
+    - { advance: 6s }
+    - { send: GET /people/ben/unread, expect: { status: 200, body: { unread: 1 } } }

@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-agc-03
+  title: 24 December
+  why: Cards are sold at 10 times the peak.
+  kind: burst
+  load: { endpoint: POST /cards, multiplier: 10, duration_s: 300 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/one-cache-node-small-store ]
+
+- id: H-S-agc-04
+  title: The morning after
+  why: Everybody spends the card at 10 times the peak.
+  kind: burst
+  load: { endpoint: "POST /cards/{card_code}/spend", multiplier: 10, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/far-too-few-partitions ]
