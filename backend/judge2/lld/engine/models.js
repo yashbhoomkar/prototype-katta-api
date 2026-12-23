@@ -211,6 +211,8 @@ const MODELS = Object.freeze({
   // Why a pool per operation: Cognito has a quota for each category of call
   identity: { ...managed('identity', 'sign_ins_per_s', num('identity', 'call_ms')), pool: (operation) => IDENTITY_POOL[operation] || 'token', rate: { signup: num('identity', 'sign_ups_per_s'), auth: num('identity', 'sign_ins_per_s'), read: num('identity', 'user_reads_per_s'), token: num('identity', 'token_calls_per_s'), all: num('identity', 'token_calls_per_s') }, nouns: same('requests') },
   secrets: { ...managed('secrets', 'reads_per_s', num('secrets', 'call_ms')), pool: readsAre(/^get/), rate: split(num('secrets', 'reads_per_s'), num('secrets', 'writes_per_s')), nouns: split('reads', 'writes') },
+  // Why tokens: the quota is in tokens, and each call says how many it used (parts/mlmodel.py, ctx.units)
+  'ml-model': { ...managed('ml-model', 'tokens_per_s', num('ml-model', 'typical_ms')), nouns: same('tokens') },
 })
 
 module.exports = { MODELS, timeOf }

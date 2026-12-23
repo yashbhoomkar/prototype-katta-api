@@ -15,6 +15,7 @@ const KIND = Object.freeze({
   'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
   'identity': 'user pool (sign in)',
   'secrets': 'secret store',
+  'ml-model': 'model endpoint',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -215,6 +216,15 @@ const CLIENTS = Object.freeze({
       [`${v}.rotate_secret(SecretId="db_password")["VersionId"]`, 'a new version; also put_secret_value(SecretId=..., SecretString=...)'],
     ],
     tip: () => 'Keep the value in a variable of your server for a while: every read is a request, with a quota.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  'ml-model': {
+    call: 'ml_model',
+    rows: (v) => [
+      [`${v}.generate("How long do refunds take?", max_tokens=100)["text"]`, 'the answer the .yaml gives for a word in the prompt; ["usage"] counts the tokens'],
+      [`${v}.predict([{"age": 30}])["predictions"]`, 'one score for each instance'],
+    ],
+    tip: () => 'A call takes seconds and the quota is in tokens: keep answers you already have.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
 })
@@ -623,6 +633,10 @@ const FILES = Object.freeze({
   secrets: () => ({
     does: 'the secrets, with sample values. Never write a real one.',
     lines: ['secrets:', '  db_password: sample-password', 'rate_limit_per_s: 10000   # default; reads a second'],
+  }),
+  'ml-model': () => ({
+    does: 'the answers the model gives.',
+    lines: ['answers:', '  - {contains: refund, text: Refunds take five days.}', 'default_answer: I do not know.', 'predictions:', '  - {input: {age: 30}, output: 0.2}', 'default_prediction: 0.5'],
   }),
 })
 

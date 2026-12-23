@@ -251,6 +251,7 @@ MANAGED['graph-database'] = (data) => ({ read_ms: leaf(data, 'graph-database', '
 MANAGED['file-storage'] = (data) => ({ read_ms: leaf(data, 'file-storage', 'latency', 'read_ms'), write_ms: leaf(data, 'file-storage', 'latency', 'write_ms'), name_max_bytes: leaf(data, 'file-storage', 'limits', 'name_max_bytes'), locks_max: leaf(data, 'file-storage', 'limits', 'locks_max') })
 MANAGED.identity = (data) => ({ call_ms: leaf(data, 'identity', 'latency', 'call_ms'), password_min: leaf(data, 'identity', 'limits', 'password_min') })
 MANAGED.secrets = (data) => ({ call_ms: leaf(data, 'secrets', 'latency', 'call_ms'), reads_per_s: leaf(data, 'secrets', 'throughput', 'reads_per_s'), value_max: leaf(data, 'secrets', 'limits', 'value_max_bytes'), versions_max: leaf(data, 'secrets', 'limits', 'versions_max') })
+MANAGED['ml-model'] = (data) => ({ first_token_ms: leaf(data, 'ml-model', 'latency', 'first_token_ms'), ms_per_output_token: leaf(data, 'ml-model', 'latency', 'ms_per_output_token'), tokens_per_min: leaf(data, 'ml-model', 'limits', 'tokens_per_min'), requests_per_min: leaf(data, 'ml-model', 'limits', 'requests_per_min'), chars_per_token: leaf(data, 'ml-model', 'limits', 'chars_per_token') })
 
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null

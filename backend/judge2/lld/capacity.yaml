@@ -2496,3 +2496,79 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Versions kept for one secret."
+
+  ml-model:
+    chosen_cloud: "azure"
+    unit:
+      definition: "One Azure OpenAI deployment of gpt-4o-mini, Global Standard, at the first quota tier. It has no unit the reader sizes; its limits are quotas."
+      size:
+        deployment:
+          value: 1
+          unit: "deployment"
+          source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      tokens_per_s:
+        value: 33333
+        unit: "tokens/s"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "2,000,000 tokens a minute, input and output together: the unit of work."
+      requests_per_s:
+        value: 333
+        unit: "requests/s"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "20,000 requests a minute."
+    latency:
+      first_token_ms:
+        value: 500
+        unit: "ms"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "Time before the first token of an answer."
+        reasoning: "No published figure; a small hosted model commonly answers in about half a second."
+      ms_per_output_token:
+        value: 20
+        unit: "ms"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of each token written."
+        reasoning: "No published figure; about 50 tokens a second for one request."
+      typical_ms:
+        value: 2500
+        unit: "ms"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "A whole answer of about 100 tokens, for the engine."
+        reasoning: "first_token_ms plus 100 tokens of ms_per_output_token."
+    limits:
+      tokens_per_min:
+        value: 2000000
+        unit: "tokens/min"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "Quota of one deployment."
+      requests_per_min:
+        value: 20000
+        unit: "requests/min"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: false
+        why: "Quota of one deployment."
+      chars_per_token:
+        value: 4
+        unit: "characters"
+        source: https://learn.microsoft.com/en-us/azure/ai-services/openai/quotas-limits
+        read: "2026-12-23"
+        estimate: true
+        why: "How the judge counts tokens."
+        reasoning: "A common rule of thumb for English text."

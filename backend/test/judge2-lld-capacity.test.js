@@ -19,6 +19,7 @@ const KINDS = [
   'graph-database',
   'identity',
   'secrets',
+  'ml-model',
   'file-storage',
   'workflow',
   'notification',

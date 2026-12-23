@@ -26,6 +26,7 @@ from .clients.graph import make_graph_client
 from .clients.files import make_files_client
 from .clients.identity import make_identity_client
 from .clients.secrets import make_secrets_client
+from .clients.mlmodel import make_ml_client
 from .cloud import part_provider
 from .clients.sql import make_sql_client
 from .clients.queue import make_queue_client
@@ -261,6 +262,7 @@ class World:
         self.sandbox.bind_public("files", make_files_client(self))
         self.sandbox.bind_public("identity", make_identity_client(self))
         self.sandbox.bind_public("secrets_manager", make_secrets_client(self))
+        self.sandbox.bind_public("ml_model", make_ml_client(self))
         # Why kept (L6 part 2): the timeline makes the same reader-facing calls a framework makes, through these clients.
         clients = {"queue": make_queue_client(self), "topic": make_topic_client(self),
                    "stream": make_stream_client(self)}

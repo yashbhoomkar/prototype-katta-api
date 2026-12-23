@@ -478,6 +478,7 @@ def _resolvers(world):
         "vector": _by_part_name(world, "vector-database", "vector database"),
         "identity": _by_part_name(world, "identity", "user pool"),
         "secrets_manager": _by_part_name(world, "secrets", "secret store"),
+        "ml_model": _by_part_name(world, "ml-model", "model"),
     }
 
 
