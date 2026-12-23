@@ -6,11 +6,11 @@ The names are the modules the docs import (`storage`, `pubsub_v1`, ...), so `sto
 """
 
 from .. import common as shared
-from . import common, errors, storage
+from . import common, errors, pubsub, storage
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/gcp.json) to the
 # modules below; a service is added when its library is done
-FINISHED = ("gcp.cloud-storage",)
+FINISHED = ("gcp.cloud-storage", "gcp.pubsub")
 
 
 def build(world):
@@ -28,4 +28,23 @@ def build(world):
              **common.auth_modules()}
     names["storage"] = storage.build(*common.road(world, "object-storage", "bucket", "blob", shared.holding("buckets"),
                                                   grpc=False), now_ms)
+    sleep = world.sandbox.facade_attr("time", "sleep")
+    names.update(_pubsub(world, sleep, to_datetime))
     return names
+
+
+def _pubsub(world, sleep, when):
+    """`pubsub_v1` and the futures its publish samples wait with."""
+    outbox = pubsub.Outbox(lambda: world.clock.now_ms, world.cause)
+    # Why: the batches a request left behind go out when their latency has passed
+    world.add_flusher(outbox)
+
+    # Why: a subscription is named in the file under its topic
+    def subscriptions(parts, name):
+        return [(n, name) for n, part in parts
+                if any(s.store is not None and s.to == name for t in part.topics.values() for s in t.subs)]
+
+    topics = common.road(world, "pubsub", "topic", "topic", shared.holding("topics"))
+    subs = common.road(world, "pubsub", "subscription", "topic", subscriptions)
+    return {"pubsub_v1": pubsub.build(topics, subs, outbox, sleep, when, lambda: world.sandbox.loading),
+            "futures": pubsub.FUTURES}

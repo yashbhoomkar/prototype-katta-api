@@ -349,6 +349,10 @@ class WorkerPart(Part, Failable):
                 except Exception:  # noqa: BLE001  (the queue down or slow: the message simply comes back)
                     c.ack_errors += 1
                 self._rows = None
+            elif a.outcome == "error" and hasattr(self._client, "nack"):
+                # Why: a Pub/Sub consumer gives a message back at once when its callback raised
+                self._client.nack(ReceiptHandle=a.item["ReceiptHandle"])
+                self._rows = None
             elif self._fifo:
                 # Why the rest of the batch is left too (Decided by Claude, owner to confirm): FIFO order holds per
                 # group, and handling later messages after a failed one would break it; SQS hands them out again.

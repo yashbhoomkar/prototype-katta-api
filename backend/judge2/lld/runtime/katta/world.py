@@ -418,6 +418,18 @@ class World:
         return worker.shape(kind, source, inner, self.component_of(source.name), names,
                             times(self.sandbox.facade_attr("datetime", "datetime")))
 
+    def reads_subscription(self, file, part):
+        """Whether a worker may read a subscription of `part`: at work that is a Pub/Sub consumer process, so only a
+        file that imports the Google library, on a part drawn as Google Cloud or not told."""
+        return "katta.gcp" in self._files.get(file, "") and self.provider_of(part) in (None, "gcp")
+
+    def subscription_reader(self, part, sub):
+        """(client, source, message shape) of a worker that reads the pull subscription `sub` of `part`."""
+        from .cloud.gcp import common, worker
+        client, source = worker.reader(self, part, sub)
+        when = common.time_modules(self.sandbox.facade_attr("datetime", "datetime"), None)[2]
+        return client, source, worker.shape(client, when)
+
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):
         return self._parts.get(name)
