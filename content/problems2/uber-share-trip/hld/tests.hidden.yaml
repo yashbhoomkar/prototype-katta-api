@@ -1,0 +1,28 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-ust-02
+  title: One link in a large chat group
+  why: One link takes 5 % of the reads at 5 times the peak.
+  kind: hot_key
+  load: { endpoint: "GET /links/{token}", share: 0.05, multiplier: 5, minutes: 5 }
+  expect: { max_busy: 1, p99_within_target: true, max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/far-too-few-partitions ]
+
+- id: H-S-ust-03
+  title: Midnight on New Year
+  why: Trips are shared at 10 times the peak for a minute.
+  kind: burst
+  load: { endpoint: "POST /trips/{trip_id}/links", multiplier: 10, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/too-few-partitions ]
+
+- id: H-S-ust-04
+  title: The fast copy is lost
+  why: Family members keep looking; the links must still open.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_cache, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 5 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/one-cache-node-small-store ]

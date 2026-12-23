@@ -1,0 +1,72 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-str-01
+  title: The distance is the sum of the parts
+  why: Parts may arrive in any order.
+  kind: example
+  catches: [ wrong/last-part-only ]
+  steps:
+    - { send: POST /runs, body: { runner_id: r-1 }, expect: { status: 201, body: { run_id: $r } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 2, metres: 300 }, expect: { status: 201, body: { part_no: 2 } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 1, metres: 500 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/finish, body: { part_count: 2 }, expect: { status: 200, body: { metres: 800 } } }
+    - { send: GET /runs/$r, expect: { status: 200, body: { metres: 800, finished: true } } }
+
+- id: L-S-str-02
+  title: A part that comes twice counts once
+  why: The phone sends again when the network was bad.
+  kind: example
+  catches: [ wrong/part-twice ]
+  steps:
+    - { send: POST /runs, body: { runner_id: r-1 }, expect: { status: 201, body: { run_id: $r } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 1, metres: 500 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/parts, body: { part_no: 1, metres: 500 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/finish, body: { part_count: 1 }, expect: { status: 200, body: { metres: 500 } } }
+
+- id: L-S-str-03
+  title: A run with a hole does not finish
+  why: The endpoint lists 409 parts_missing; after the missing part it works.
+  kind: example
+  catches: [ wrong/counts-only, wrong/finish-anyway, wrong/last-part-only ]
+  steps:
+    - { send: POST /runs, body: { runner_id: r-1 }, expect: { status: 201, body: { run_id: $r } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 1, metres: 500 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/parts, body: { part_no: 3, metres: 100 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/finish, body: { part_count: 3 }, expect: { status: 409, body: { error: parts_missing } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 2, metres: 200 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/finish, body: { part_count: 3 }, expect: { status: 200, body: { metres: 800 } } }
+
+- id: L-S-str-04
+  title: After the finish nothing changes
+  why: The endpoint lists 409 finished.
+  kind: example
+  catches: [ wrong/late-part-counts ]
+  steps:
+    - { send: POST /runs, body: { runner_id: r-1 }, expect: { status: 201, body: { run_id: $r } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 1, metres: 500 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/finish, body: { part_count: 1 }, expect: { status: 200 } }
+    - { send: POST /runs/$r/parts, body: { part_no: 2, metres: 200 }, expect: { status: 409, body: { error: finished } } }
+    - { send: POST /runs/$r/finish, body: { part_count: 1 }, expect: { status: 200, body: { metres: 500 } } }
+    - { send: GET /runs/$r, expect: { status: 200, body: { metres: 500 } } }
+
+- id: L-S-str-05
+  title: An unknown run gives 404
+  why: Three endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /runs/no-run/parts, body: { part_no: 1, metres: 5 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /runs/no-run/finish, body: { part_count: 1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /runs/no-run, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-str-08
+  title: Two runs do not mix
+  why: Two runners send the same part numbers.
+  kind: example
+  catches: [ wrong/one-run ]
+  steps:
+    - { send: POST /runs, body: { runner_id: a }, expect: { status: 201, body: { run_id: $r } } }
+    - { send: POST /runs, body: { runner_id: b }, expect: { status: 201, body: { run_id: $s } } }
+    - { send: POST /runs/$r/parts, body: { part_no: 1, metres: 100 }, expect: { status: 201 } }
+    - { send: POST /runs/$s/parts, body: { part_no: 1, metres: 700 }, expect: { status: 201 } }
+    - { send: POST /runs/$r/finish, body: { part_count: 1 }, expect: { status: 200, body: { metres: 100 } } }
+    - { send: POST /runs/$s/finish, body: { part_count: 1 }, expect: { status: 200, body: { metres: 700 } } }

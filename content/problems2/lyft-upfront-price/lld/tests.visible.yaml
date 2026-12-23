@@ -1,0 +1,79 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-lup-01
+  title: The price is the fee plus the ride
+  why: The quote shows what will be paid.
+  kind: example
+  catches: [ wrong/fee-forgotten ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 300 }, expect: { status: 200, body: { cents: 300 } } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 1200 }, expect: { status: 201, body: { quote_id: $q, total_cents: 1500 } } }
+    - { send: POST /quotes/$q/use, body: { ride_id: r-1 }, expect: { status: 200, body: { total_cents: 1500 } } }
+
+- id: L-S-lup-02
+  title: A quote keeps its price when the fee changes
+  why: The rules.
+  kind: example
+  catches: [ wrong/fee-forgotten, wrong/price-at-use ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 300 }, expect: { status: 200 } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 1200 }, expect: { status: 201, body: { quote_id: $q } } }
+    - { send: PUT /areas/a-1/fee, body: { cents: 900 }, expect: { status: 200 } }
+    - { send: POST /quotes/$q/use, body: { ride_id: r-1 }, expect: { status: 200, body: { total_cents: 1500 } } }
+
+- id: L-S-lup-03
+  title: A new quote has the new fee
+  why: A change of the fee counts from the next quote on.
+  kind: example
+  catches: [ wrong/fee-forgotten, wrong/old-fee ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 300 }, expect: { status: 200 } }
+    - { send: PUT /areas/a-1/fee, body: { cents: 900 }, expect: { status: 200 } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 1200 }, expect: { status: 201, body: { total_cents: 2100 } } }
+
+- id: L-S-lup-04
+  title: A quote ends after 300 seconds
+  why: Still good at 299 seconds, over at 301.
+  kind: example
+  catches: [ wrong/ends-early, wrong/never-ends ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 0 }, expect: { status: 200 } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 500 }, expect: { status: 201, body: { quote_id: $q } } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 600 }, expect: { status: 201, body: { quote_id: $r } } }
+    - { advance: 299s }
+    - { send: POST /quotes/$q/use, body: { ride_id: r-1 }, expect: { status: 200 } }
+    - { advance: 2s }
+    - { send: POST /quotes/$r/use, body: { ride_id: r-2 }, expect: { status: 410, body: { error: expired } } }
+
+- id: L-S-lup-05
+  title: A quote pays for one ride, and a repeat is fine
+  why: The same ride again gets its answer; another ride is refused.
+  kind: example
+  catches: [ wrong/many-rides, wrong/repeat-refused ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 0 }, expect: { status: 200 } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 500 }, expect: { status: 201, body: { quote_id: $q } } }
+    - { send: POST /quotes/$q/use, body: { ride_id: r-1 }, expect: { status: 200, body: { total_cents: 500 } } }
+    - { send: POST /quotes/$q/use, body: { ride_id: r-1 }, expect: { status: 200, body: { total_cents: 500 } } }
+    - { send: POST /quotes/$q/use, body: { ride_id: r-2 }, expect: { status: 409, body: { error: already_used } } }
+
+- id: L-S-lup-06
+  title: Bad fees and unknown names
+  why: 400 invalid_fee and both 404 answers are listed.
+  kind: example
+  catches: [ wrong/no-fee-check, wrong/unknown-crash ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 5001 }, expect: { status: 400, body: { error: invalid_fee } } }
+    - { send: PUT /areas/a-1/fee, body: { cents: -1 }, expect: { status: 400, body: { error: invalid_fee } } }
+    - { send: POST /quotes, body: { area_id: no-area, ride_cents: 500 }, expect: { status: 404, body: { error: area_not_found } } }
+    - { send: POST /quotes/no-quote/use, body: { ride_id: r-1 }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-lup-09
+  title: Two areas have two fees
+  why: A fee belongs to its area.
+  kind: example
+  catches: [ wrong/fee-forgotten, wrong/one-fee ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 300 }, expect: { status: 200 } }
+    - { send: PUT /areas/a-2/fee, body: { cents: 900 }, expect: { status: 200 } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 1000 }, expect: { status: 201, body: { total_cents: 1300 } } }
+    - { send: POST /quotes, body: { area_id: a-2, ride_cents: 1000 }, expect: { status: 201, body: { total_cents: 1900 } } }

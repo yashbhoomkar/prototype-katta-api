@@ -1,0 +1,68 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-aco-01
+  title: A new order can be cancelled
+  why: The normal way, and the state is seen at once.
+  kind: example
+  catches: [ wrong/cancel-not-saved ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders/$o/cancel, expect: { status: 200, body: { status: cancelled } } }
+    - { send: GET /orders/$o, expect: { status: 200, body: { status: cancelled } } }
+
+- id: L-S-aco-02
+  title: A started order cannot be cancelled
+  why: The endpoint lists 409 started.
+  kind: example
+  catches: [ wrong/cancel-always ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders/$o/start, expect: { status: 200, body: { status: started } } }
+    - { send: POST /orders/$o/cancel, expect: { status: 409, body: { error: started } } }
+    - { send: GET /orders/$o, expect: { status: 200, body: { status: started } } }
+
+- id: L-S-aco-03
+  title: A cancelled order cannot be started
+  why: The endpoint lists 409 cancelled.
+  kind: example
+  catches: [ wrong/cancel-not-saved, wrong/start-always ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders/$o/cancel, expect: { status: 200 } }
+    - { send: POST /orders/$o/start, expect: { status: 409, body: { error: cancelled } } }
+    - { send: GET /orders/$o, expect: { status: 200, body: { status: cancelled } } }
+
+- id: L-S-aco-04
+  title: Repeating the winning call is fine
+  why: "The rules: the same answer again."
+  kind: example
+  catches: [ wrong/repeat-refused ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders/$o/cancel, expect: { status: 200, body: { status: cancelled } } }
+    - { send: POST /orders/$o/cancel, expect: { status: 200, body: { status: cancelled } } }
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $p } } }
+    - { send: POST /orders/$p/start, expect: { status: 200, body: { status: started } } }
+    - { send: POST /orders/$p/start, expect: { status: 200, body: { status: started } } }
+
+- id: L-S-aco-05
+  title: An unknown order gives 404
+  why: Three endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /orders/no-order/start, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /orders/no-order/cancel, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /orders/no-order, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-aco-07
+  title: One order does not change another
+  why: One customer has two orders.
+  kind: invariant
+  catches: [ wrong/whole-customer ]
+  steps:
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $o } } }
+    - { send: POST /orders, body: { customer_id: c-1 }, expect: { status: 201, body: { order_id: $p } } }
+    - { send: POST /orders/$o/cancel, expect: { status: 200, body: { status: cancelled } } }
+    - { send: POST /orders/$p/start, expect: { status: 200, body: { status: started } } }
+    - { send: GET /orders/$p, expect: { status: 200, body: { status: started } } }
+  check: { name: distinct, params: { values: [ $o, $p ] } }

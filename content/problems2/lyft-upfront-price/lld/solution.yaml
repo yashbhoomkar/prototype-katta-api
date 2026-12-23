@@ -1,0 +1,27 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-row-lock
+title: A saved price, and a lock on the quote while a ride takes it
+summary: >-
+  Work out the price once and save it on the row of the quote. A ride locks that row, so only one ride can take
+  it.
+how:
+  - >-
+    Setting a fee inserts or replaces the row of the area.
+  - >-
+    For a quote, `quote_server.py` reads the fee, adds the price of the ride and saves the total with the time at
+    which it ends, 300 seconds later.
+  - >-
+    A use locks the row of the quote. A free quote that has not ended gets the ride. The ride that has it gets the
+    same answer again, and another one gets 409.
+why:
+  - >-
+    The total is saved, so a later change of the fee does not change a promised price.
+  - >-
+    The look and the write of a use are one step under the lock, so two rides cannot both take a quote.
+tradeoffs:
+  - >-
+    Every quote is written, also the many that no ride uses. A signed quote that the app sends back would save that
+    write, but a use would still have to be saved.
+  - >-
+    Quotes older than one day stay until something deletes them.

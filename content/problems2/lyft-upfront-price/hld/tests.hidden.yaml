@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-lup-03
+  title: It starts to rain
+  why: Quotes come at 5 times the peak while the fees change.
+  kind: burst
+  load: { endpoint: POST /quotes, multiplier: 5, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/half-the-servers ]
+
+- id: H-S-lup-04
+  title: The fast copy of the fees is lost
+  why: Riders still get a price at twice the peak.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_cache, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 5 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]

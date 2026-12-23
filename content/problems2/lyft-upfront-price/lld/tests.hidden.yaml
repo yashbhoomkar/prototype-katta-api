@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-lup-07
+  title: Two rides use one quote at the same moment
+  why: Exactly one may pay with it.
+  kind: race
+  catches: [ wrong/many-rides, wrong/read-then-write ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 0 }, expect: { status: 200 } }
+    - { send: POST /quotes, body: { area_id: a-1, ride_cents: 500 }, expect: { status: 201, body: { quote_id: $q } } }
+    - { at_once: [ { send: POST /quotes/$q/use, body: { ride_id: r-1 } }, { send: POST /quotes/$q/use, body: { ride_id: r-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-lup-08
+  title: The largest allowed values are fine
+  why: A fee of 50 dollars, and also none.
+  kind: example
+  catches: [ wrong/limit-off-by-one ]
+  steps:
+    - { send: PUT /areas/a-1/fee, body: { cents: 5000 }, expect: { status: 200, body: { cents: 5000 } } }
+    - { send: PUT /areas/a-1/fee, body: { cents: 0 }, expect: { status: 200, body: { cents: 0 } } }

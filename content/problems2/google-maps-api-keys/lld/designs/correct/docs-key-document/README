@@ -1,0 +1,1 @@
+Correct: one document for each key with its counts; a use is one conditional update that also checks that the key is not revoked.

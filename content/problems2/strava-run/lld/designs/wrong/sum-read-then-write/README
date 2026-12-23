@@ -1,0 +1,2 @@
+Wrong: Reads the sum without a lock, adds and writes it back.
+Otherwise as correct/sql-running-total.

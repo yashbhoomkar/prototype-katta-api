@@ -1,0 +1,1 @@
+Correct: the cart is one document; an item is pushed into it by one update that asks for an open cart.

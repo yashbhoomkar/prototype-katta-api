@@ -1,0 +1,89 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/strava-run/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "strava-run",
+  "number": 39,
+  "title": "Design Strava run distance",
+  "difficulty": "medium",
+  "topics": [
+    "concurrency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A runner's watch counts metres and sends them to **Strava** in small parts, sometimes late after a tunnel."
+        },
+        {
+          "t": "p",
+          "x": "Design the service that adds up each run."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Each part counts once, in any order. A part sent again has the same part_no and metres and gets the same answer.",
+            "The distance of a run is the sum of the parts received for it.",
+            "A run may finish as soon as parts 1 to part_count are there; other parts that came before the finish count too.",
+            "After the finish the distance never changes, and every part is answered with finished. Finishing again gives the same answer."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "25,000 requests a second",
+              "note": "Sunday morning, when everybody runs."
+            },
+            {
+              "label": "Start a run",
+              "value": "2 % of the requests",
+              "note": "`POST /runs`"
+            },
+            {
+              "label": "Send one part",
+              "value": "90 % of the requests",
+              "note": "`POST /runs/{run_id}/parts`"
+            },
+            {
+              "label": "Finish a run",
+              "value": "2 % of the requests",
+              "note": "`POST /runs/{run_id}/finish`"
+            },
+            {
+              "label": "Look at a run",
+              "value": "6 % of the requests",
+              "note": "`GET /runs/{run_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

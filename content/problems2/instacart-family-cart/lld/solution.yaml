@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cart-row-lock
+title: A row for each item, and a lock on the cart that changes
+summary: >-
+  Keep the owner and the lock on a row for the cart, and each item on its own row. Adding and locking first lock
+  the row of the cart, so they happen one after the other.
+how:
+  - >-
+    Opening a cart inserts one row under a random id.
+  - >-
+    To add a product, `groupcart_server.py` locks the row of the cart. It looks for the item_key first, then
+    refuses a locked cart, then inserts the item.
+  - >-
+    Locking takes the same row lock, marks the cart and counts its items.
+  - >-
+    Looking at a cart is one query that joins the cart and its items.
+why:
+  - >-
+    An item and the lock can arrive at the same moment. With the row locked, either the item is in the count or
+    it is refused.
+  - >-
+    The key is checked before the lock, so a repeat of an added item gets its answer also after the lock.
+tradeoffs:
+  - >-
+    Adding takes several statements in a transaction. Keeping the whole cart in one record needs fewer, but the
+    record is rewritten as it grows.
+  - >-
+    Carts older than 30 days stay until something deletes them.

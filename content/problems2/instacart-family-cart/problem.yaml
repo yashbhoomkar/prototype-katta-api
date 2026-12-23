@@ -1,0 +1,266 @@
+# Problem 26, instacart-family-cart, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 26 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: instacart-family-cart
+title: Design the Instacart family cart
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A family fills one **Instacart** order together. One person opens the cart and shares its id; everyone adds
+  products until the owner locks it.
+
+  Design the service behind the shared cart.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: member
+    name: Family member's phone
+    description: Opens a cart, adds products, locks it and looks at it.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Open a cart
+    method: POST
+    path: /group-carts
+    called_by:
+      - member
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          owner:
+            type: string
+            description: Who opens the cart; only this person may lock it
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          cart_id:
+            type: string
+            description: The new cart
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            owner: ana
+        response:
+          status: 201
+          body:
+            cart_id: c-7Qx
+    safe_to_retry: false
+    work_per_request:
+      - Make a cart and save it so that it survives the loss of any one machine or zone.
+  - title: Add a product
+    method: POST
+    path: /group-carts/{cart_id}/items
+    called_by:
+      - member
+    traffic_share: 0.35
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        cart_id:
+          type: string
+          description: The cart
+      body:
+        type: object
+        fields:
+          person:
+            type: string
+            description: Who adds it
+          product_id:
+            type: string
+            description: The product
+          item_key:
+            type: string
+            description: The app's own id of this add, the same when it sends again
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          item_id:
+            type: string
+            description: The added item
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no cart with this id
+      - status: 409
+        code: locked
+        when: the cart is locked and this item_key was not added before
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            cart_id: c-7Qx
+          body:
+            person: ben
+            product_id: milk
+            item_key: k-1
+        response:
+          status: 201
+          body:
+            item_id: i-42
+    safe_to_retry: true
+    work_per_request:
+      - Check the cart and the item_key.
+      - Save the item so that it survives the loss of any one machine or zone.
+  - title: Lock the cart
+    method: POST
+    path: /group-carts/{cart_id}/lock
+    called_by:
+      - member
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        cart_id:
+          type: string
+          description: The cart
+      body:
+        type: object
+        fields:
+          person:
+            type: string
+            description: Who locks
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          locked:
+            type: boolean
+            description: Always true
+          item_count:
+            type: integer
+            description: The number of items in the cart, final
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no cart with this id
+      - status: 403
+        code: not_owner
+        when: person is not the owner of the cart
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            cart_id: c-7Qx
+          body:
+            person: ana
+        response:
+          status: 200
+          body:
+            locked: true
+            item_count: 2
+    safe_to_retry: true
+    work_per_request:
+      - Check the owner.
+      - Close the cart and count its items.
+  - title: Look at the cart
+    method: GET
+    path: /group-carts/{cart_id}
+    called_by:
+      - member
+    traffic_share: 0.55
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        cart_id:
+          type: string
+          description: The cart
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          locked:
+            type: boolean
+            description: No more products can be added
+          items:
+            type: list
+            description: The items in the order they were added
+            items:
+              type: object
+              fields:
+                person:
+                  type: string
+                  description: Who added it
+                product_id:
+                  type: string
+                  description: The product
+            max_items: 500
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no cart with this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            cart_id: c-7Qx
+        response:
+          status: 200
+          body:
+            locked: false
+            items:
+              - person: ben
+                product_id: milk
+    safe_to_retry: true
+    work_per_request:
+      - Read the cart and its items.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1500
+  note: Around six in the evening, when families shop for dinner.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: cart
+      record_bytes: 2000
+      initial_records: 15000000
+      growth_per_day: 10000
+      note: One cart with its items; kept 30 days.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: A cart that is being filled is looked at often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Nothing is added after the lock. The item_count in the lock answer is final.
+  - The same item_key in the same cart adds one item only. Sending it again gives the same item_id, also after the lock. The same item_key in another cart is another item.
+  - Locking a locked cart again, by its owner, gives the same answer. An empty cart can be locked.
+  - The list has the items in the order in which they were added.
+  - A cart is kept for 30 days.

@@ -1,0 +1,204 @@
+# Problem 42, uber-share-trip, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 42 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: uber-share-trip
+title: Design Uber trip sharing
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  "I'm on my way home, here is the link." You share your **Uber** trip with a friend who has no account.
+
+  Design the service behind the link. It makes a link for a trip, opens it while it is valid, and takes it back.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: rider
+    name: Rider's app
+    description: Makes a link for the trip and takes it back.
+  - id: friend
+    name: Friend's browser
+    description: Opens the link, again and again.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Share a trip
+    method: POST
+    path: /trips/{trip_id}/links
+    called_by:
+      - rider
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        trip_id:
+          type: string
+          description: The trip
+      body:
+        type: object
+        fields:
+          hours:
+            type: integer
+            min: 1
+            max: 24
+            description: How long the link works, 1 to 24 hours
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          token:
+            type: string
+            description: The secret part of the link; letters, digits, dot, dash and underscore
+    errors:
+      - status: 400
+        code: invalid_hours
+        when: hours is below 1 or above 24; no link is made
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            trip_id: t-1
+          body:
+            hours: 2
+        response:
+          status: 201
+          body:
+            token: kX9q-2mZ
+    safe_to_retry: false
+    rules:
+      - Every call makes a new link with its own token, also for a trip that has one.
+      - Nobody can work out a token from other tokens.
+      - The link ends the given number of hours after it was made.
+    work_per_request:
+      - Check the hours.
+      - Save the link so that it survives the loss of any one machine or zone.
+  - title: Take a link back
+    method: DELETE
+    path: /links/{token}
+    called_by:
+      - rider
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        token:
+          type: string
+          description: The link
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          revoked:
+            type: boolean
+            description: "Always true: the link does not open the trip any more"
+    errors:
+      - status: 404
+        code: not_found
+        when: no link with this token was ever made
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            token: kX9q-2mZ
+        response:
+          status: 200
+          body:
+            revoked: true
+    safe_to_retry: true
+    rules:
+      - A link that was revoked before or has ended answers 200 too.
+      - Only this link is closed; other links of the same trip keep working.
+    work_per_request:
+      - Mark the link as revoked.
+  - title: Open a link
+    method: GET
+    path: /links/{token}
+    called_by:
+      - friend
+    traffic_share: 0.88
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        token:
+          type: string
+          description: The link
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          trip_id:
+            type: string
+            description: The trip that the link shows
+    errors:
+      - status: 404
+        code: not_found
+        when: no link with this token was ever made
+      - status: 410
+        code: ended
+        when: the time of the link is over, or it was revoked
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            token: kX9q-2mZ
+        response:
+          status: 200
+          body:
+            trip_id: t-1
+    safe_to_retry: true
+    rules:
+      - A revoked link answers 410 at the latest 5 seconds after the revoke was answered.
+      - A link ends at its time or when it is revoked, whichever is first.
+    work_per_request:
+      - Look up the link.
+      - Check its time and whether it was revoked.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 6000
+  note: Late evening, when people travel home. Most requests are friends who look at the link again.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: link
+      record_bytes: 150
+      initial_records: 24000000
+      growth_per_day: 800000
+      note: "One link: its trip, its end and whether it was revoked, kept 30 days."
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: A link in a large chat group is opened by many people at once.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A link ends at its time or when it is revoked, whichever is first.
+  - A revoked link stops within 5 seconds.
+  - Tokens cannot be guessed from other tokens.
+  - An ended or revoked link answers 410, not 404, for at least 30 days after it was made.

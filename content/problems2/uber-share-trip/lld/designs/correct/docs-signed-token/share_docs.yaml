@@ -1,0 +1,6 @@
+# share_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why: one secret key, made once, that all copies of the server share.
+  keys: {}
+  # Why: a revoked token is the only thing that a signed token cannot say itself.
+  revoked: {}

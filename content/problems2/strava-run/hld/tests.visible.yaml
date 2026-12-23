@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-str-01
+  title: A late part and the finish at the same moment
+  why: After the finish the distance never changes, so one of the two comes first.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /runs/{run_id}/finish" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-str-02
+  title: A saved part survives the loss of a zone
+  why: The watch deletes a part as soon as it has the answer.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /runs/{run_id}/parts" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

@@ -1,0 +1,1 @@
+Correct: one row for each link and a cache that keeps it for 4 seconds; a revoke also deletes the copy.

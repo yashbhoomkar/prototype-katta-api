@@ -1,0 +1,88 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ifc-01
+  title: Two people fill one cart
+  why: Each line says who added it.
+  kind: example
+  catches: [ wrong/loses-person ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: GET /group-carts/$c, expect: { status: 200, body: { locked: false, items: [ { person: ben, product_id: milk } ] } } }
+
+- id: L-S-ifc-02
+  title: After the lock nothing is added
+  why: The rules, and 409 locked.
+  kind: example
+  catches: [ wrong/lock-ignored ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /group-carts/$c/lock, body: { person: ana }, expect: { status: 200, body: { locked: true, item_count: 1 } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: eggs, item_key: k-2 }, expect: { status: 409, body: { error: locked } } }
+    - { send: GET /group-carts/$c, expect: { status: 200, body: { locked: true, items: [ { product_id: milk } ] } } }
+
+- id: L-S-ifc-03
+  title: Only the owner locks
+  why: The endpoint lists 403 not_owner.
+  kind: example
+  catches: [ wrong/anyone-locks ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts/$c/lock, body: { person: ben }, expect: { status: 403, body: { error: not_owner } } }
+    - { send: GET /group-carts/$c, expect: { status: 200, body: { locked: false } } }
+
+- id: L-S-ifc-04
+  title: The same item_key adds one item
+  why: The app sends again when an answer is lost.
+  kind: example
+  catches: [ wrong/key-ignored ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /group-carts/$c/lock, body: { person: ana }, expect: { status: 200, body: { item_count: 1 } } }
+
+- id: L-S-ifc-05
+  title: A repeat after the lock still gets its answer
+  why: The item was added before the lock, so its repeat is not a new item.
+  kind: example
+  catches: [ wrong/key-ignored, wrong/repeat-locked ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 201, body: { item_id: $i } } }
+    - { send: POST /group-carts/$c/lock, body: { person: ana }, expect: { status: 200 } }
+    - { send: POST /group-carts/$c/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 201, body: { item_id: $i } } }
+
+- id: L-S-ifc-06
+  title: An unknown cart gives 404
+  why: Three endpoints list 404 not_found.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: POST /group-carts/no-cart/items, body: { person: ben, product_id: milk, item_key: k-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: POST /group-carts/no-cart/lock, body: { person: ana }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /group-carts/no-cart, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-ifc-08
+  title: Two carts do not mix
+  why: Two families shop at the same time, with the same item_key by chance.
+  kind: example
+  catches: [ wrong/key-for-all-carts, wrong/loses-person ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts, body: { owner: eva }, expect: { status: 201, body: { cart_id: $d } } }
+    - { send: POST /group-carts/$c/items, body: { person: ana, product_id: milk, item_key: k-1 }, expect: { status: 201 } }
+    - { send: POST /group-carts/$d/items, body: { person: eva, product_id: eggs, item_key: k-1 }, expect: { status: 201 } }
+    - { send: GET /group-carts/$d, expect: { status: 200, body: { items: [ { person: eva, product_id: eggs } ] } } }
+    - { send: POST /group-carts/$d/lock, body: { person: eva }, expect: { status: 200, body: { item_count: 1 } } }
+    - { send: POST /group-carts/$c/items, body: { person: ana, product_id: rice, item_key: k-2 }, expect: { status: 201 } }
+
+- id: L-S-ifc-09
+  title: An empty cart can be locked
+  why: Nobody added anything; the count is 0.
+  kind: example
+  catches: [ wrong/empty-lock-fails ]
+  steps:
+    - { send: POST /group-carts, body: { owner: ana }, expect: { status: 201, body: { cart_id: $c } } }
+    - { send: POST /group-carts/$c/lock, body: { person: ana }, expect: { status: 200, body: { locked: true, item_count: 0 } } }
+    - { send: GET /group-carts/$c, expect: { status: 200, body: { locked: true, items: [] } } }

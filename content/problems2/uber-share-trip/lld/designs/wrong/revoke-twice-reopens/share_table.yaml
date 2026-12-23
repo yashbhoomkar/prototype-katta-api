@@ -1,0 +1,5 @@
+# share_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  links:
+    # Why the token: every read and revoke names it, and random tokens spread the links evenly.
+    partition_key: {name: link_token, type: S}
