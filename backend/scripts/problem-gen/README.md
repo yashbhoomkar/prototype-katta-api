@@ -46,7 +46,9 @@ designs: {sql-card-row: one line on how it works, ...}
   `{list: {...} or "str = a | x", max: 50, about: ...}` (`more: [b, c]` adds values to its example, for a list whose rules want two or more); `{object: {...}, about: ...}`. The examples of one endpoint must agree with each other.
 - `sample`: `{n}` is a number no other request has, `{field}` a field kept from a record; `keep` holds every path parameter of every
   endpoint. A kept field must be in the answer of `record.send`; its own path parameters are filled as `<name>-0` to `<name>-9`.
-  Every request of the sample must succeed, also the second time for the same record. If that cannot be, the problem waits (issue #210).
+  Every request of the sample must succeed, also the second time for the same record. If a success uses
+  up its record or needs another request first, give the sample request `before: [{send, body, keep}]` (sent just before it, not measured;
+  `{n}` is the same number in all of them). A path that takes only a certain form gets `paths: {name: "name{n}"}`.
 - `query: {"GET /homes/{home_id}/reviews/after/{after}": [after]}` moves a value of the statement's path into the query string, in the
   endpoint and in all tests: the key is then `GET /homes/{home_id}/reviews`, with `query: {after: "str = 0 | ..."}` beside `params`, and the
   sample sends `{query: {after: "0"}}`. Do this for every page, day, range or other value that no answer of `record.send` holds. An id
