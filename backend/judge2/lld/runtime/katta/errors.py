@@ -733,3 +733,28 @@ class ApiException(Exception):
 
 
 PUBLIC_ERRORS["ApiException"] = ApiException
+
+
+# ---- graph database: the neo4j driver's names (L16b) -------------------------------------------------------------
+
+class Neo4jError(Exception):
+    # Why code and message: what the real exception carries
+    def __init__(self, code=None, message=None):
+        super().__init__(f"{{neo4j_code: {code}}} {{message: {message}}}")
+        self.code = code
+        self.message = message
+
+
+class CypherSyntaxError(Neo4jError):
+    pass
+
+
+class ConstraintError(Neo4jError):
+    pass
+
+
+class ServiceUnavailable(Exception):
+    pass
+
+
+PUBLIC_ERRORS.update({c.__name__: c for c in (Neo4jError, CypherSyntaxError, ConstraintError, ServiceUnavailable)})

@@ -14,3 +14,4 @@ from . import scheduler  # noqa: F401,E402
 from . import realtime, notification, workflow  # noqa: F401,E402
 from . import vector  # noqa: F401,E402
 from . import timeseries  # noqa: F401,E402
+from . import graph  # noqa: F401,E402

@@ -244,6 +244,9 @@ MANAGED['vector-database'] = (data) => ({ query_ms: leaf(data, 'vector-database'
 // L16b: time-series-database
 MANAGED['time-series-database'] = (data) => ({ read_ms: leaf(data, 'time-series-database', 'latency', 'read_ms'), write_ms: leaf(data, 'time-series-database', 'latency', 'write_ms'), batch_max: leaf(data, 'time-series-database', 'limits', 'batch_max') })
 
+// L16b: graph-database
+MANAGED['graph-database'] = (data) => ({ read_ms: leaf(data, 'graph-database', 'latency', 'read_ms'), write_ms: leaf(data, 'graph-database', 'latency', 'write_ms') })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {

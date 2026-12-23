@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -149,6 +149,16 @@ const CLIENTS = Object.freeze({
     ],
     tip: () => 'Tags are what you filter by; fields are the values. Every distinct set of tags is a series.',
     down: ['ApiException'], slow: ['ApiException'],
+  },
+  'graph-database': {
+    call: 'graph',
+    rows: (v) => [
+      [`${v}.execute_query("MERGE (a:User {id: $a}) MERGE (b:User {id: $b}) MERGE (a)-[:FOLLOWS]->(b)", a=1, b=2)`, 'one statement is one transaction'],
+      [`records, summary, keys = ${v}.execute_query("MATCH (:User {id: $id})-[:FOLLOWS*1..2]->(f) RETURN f.id AS id ORDER BY id LIMIT 10", id=1)`, 'records[0]["id"]'],
+      [`n = ${v}.session().run("MATCH (u:User) RETURN count(u) AS n").single()["n"]`, 'the other way, as in the Neo4j driver; also SET, DELETE, DETACH DELETE'],
+    ],
+    tip: () => 'A path pattern needs an upper bound (*1..3). A unique property (see the file) makes finding a node by it direct.',
+    down: ['ServiceUnavailable'], slow: ['ServiceUnavailable'],
   },
   queue: {
     call: 'queue',
@@ -520,6 +530,10 @@ const FILES = Object.freeze({
   'time-series-database': () => ({
     does: 'the buckets and how long they keep points.',
     lines: ['buckets:', '  metrics: {retention: 30d}   # s, m, h or d; left out: for ever'],
+  }),
+  'graph-database': () => ({
+    does: 'the uniqueness constraints.',
+    lines: ['constraints:', '  - {label: User, property: id}'],
   }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',

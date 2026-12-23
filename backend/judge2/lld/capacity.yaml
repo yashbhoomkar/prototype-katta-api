@@ -2264,3 +2264,65 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Points of one write call: the batch size the page gives as optimal."
+
+  graph-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One instance of an Amazon Neptune cluster of class db.r6g.large (2 vCPU): the primary writes, and the read replicas the canvas adds answer reads."
+      size:
+        vcpu:
+          value: 2
+          unit: "vCPU per instance"
+          source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one unit."
+    throughput:
+      reads_per_s:
+        value: 400
+        unit: "queries/s per instance"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Read queries one instance answers a second."
+        reasoning: "4 query threads (2 per vCPU, as the page states) / 10 ms per query."
+      writes_per_s:
+        value: 200
+        unit: "statements/s on the primary"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Write statements the primary takes a second."
+        reasoning: "4 query threads / 20 ms per write."
+    latency:
+      read_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one read query."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      write_ms:
+        value: 20
+        unit: "ms"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/instance-types.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one write statement."
+        reasoning: "No published figure: the canvas figure for this block (content/components.json)."
+      failover_s:
+        value: 60
+        unit: "s"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/backup-restore-overview-fault-tolerance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Writes fail while a replica is promoted: often less than this."
+    limits:
+      storage_max_tib:
+        value: 128
+        unit: "TiB per cluster"
+        source: https://docs.aws.amazon.com/neptune/latest/userguide/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest cluster volume."

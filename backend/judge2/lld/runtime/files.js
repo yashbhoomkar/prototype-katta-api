@@ -185,6 +185,9 @@ const RUNTIME_FILES = [
   'katta/clients/vector.py',
   'katta/parts/timeseries.py',
   'katta/clients/timeseries.py',
+  'katta/parts/graph_cypher.py',
+  'katta/parts/graph.py',
+  'katta/clients/graph.py',
 ]
 
 module.exports = { RUNTIME_DIR, RUNTIME_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }

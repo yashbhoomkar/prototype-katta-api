@@ -16,6 +16,7 @@ const KINDS = [
   'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'external-service',
   'vector-database',
   'time-series-database',
+  'graph-database',
   'workflow',
   'notification',
   'realtime-gateway',
