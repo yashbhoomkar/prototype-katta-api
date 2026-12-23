@@ -18,6 +18,7 @@ The file is `<name>.yaml` (24 section 7.5):
 import base64
 import json
 
+from ..cloud import part_provider
 from ..errors import (ConflictError, NotFoundError, RequestError, SearchConnectionError, SearchConnectionTimeout)
 from .base import Failable, Part, Stateful, ms_to_us
 from .registry import register
@@ -79,19 +80,28 @@ class SearchPart(Part, Failable, Stateful):
         default_refresh = lat["refresh_ms"]
         if type(default_refresh) not in (int, float) or default_refresh <= 0:
             raise ValueError("latency refresh_ms must be a positive number of milliseconds")
-        specs = parse_indexes(spec.get("config"), spec.get("lines"), int(default_refresh))
+        specs = parse_indexes(spec.get("config"), spec.get("lines"), int(default_refresh),
+                              part_provider(spec) in (None, "azure"))
         self.indexes = {n: SearchIndex(s) for n, s in specs.items()}
         self._stats = {"requests": 0, "searches": 0, "gets": 0, "writes": 0, "refreshes": 0, "docs_matched": 0,
                        "hits_returned": 0, "conflicts": 0, "errors": 0}
         # Why built once: the request path is one dict lookup; (handler, is_write) decides the latency.
         self._ops = {"index": (self._index, True), "get": (self._get, False), "delete": (self._delete, True),
                      "search": (self._search, False), "indices.refresh": (self._refresh, True)}
+        # Why None until a cloud library calls: what only Azure AI Search does lives in parts/search_native.py
+        self._native = None
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
         found = self._ops.get(op)
+        if found is None and op.startswith("az."):
+            # Why here and once: a design without a cloud library never loads it
+            from .search_native import SearchNative
+            self._native = SearchNative(self)
+            self._ops.update(self._native.table())
+            found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the search part has no operation {op!r}")
         if self.down:

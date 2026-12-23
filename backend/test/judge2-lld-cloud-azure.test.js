@@ -28,7 +28,9 @@ const MESSAGING = () => [
 
 // every service whose library is done; the Python side holds the same list (azure.FINISHED), plus azure.functions,
 // whose list is decorators rather than calls: judge2-lld-cloud-azure-functions.test.js holds it
-const FINISHED = ['azure.blob-storage', 'azure.table-storage', 'azure.queue-storage', 'azure.service-bus', 'azure.event-hubs', 'azure.event-grid']
+const FINISHED = ['azure.blob-storage', 'azure.table-storage', 'azure.queue-storage', 'azure.service-bus', 'azure.event-hubs', 'azure.event-grid', 'azure.cosmos-db', 'azure.ai-search']
+// these have a test file of their own that runs each of their operations
+const RUN_ELSEWHERE = new Set(['azure.cosmos-db', 'azure.ai-search'])
 
 // one request of reader code; fails the test on a world or request error
 async function respond(code, opts = {}) {
@@ -60,7 +62,9 @@ services = json.loads(${JSON.stringify(JSON.stringify(Object.fromEntries(Object.
 url = "https://katta.blob.core.windows.net"
 made = {"BlobServiceClient": (url,), "ContainerClient": (url, "images"), "BlobClient": (url, "images", "x"),
         "TableClient": (url, "people"), "TableServiceClient": (url,), "QueueClient": (url, "jobs"),
-        "QueueServiceClient": (url,), "ServiceBusAdministrationClient": ("ns", None)}
+        "QueueServiceClient": (url,), "ServiceBusAdministrationClient": ("ns", None), "CosmosClient": (url, "key"),
+        "DatabaseProxy": ("shop",), "ContainerProxy": ("orders",), "ScriptsProxy": ("orders",), "UserProxy": ("u",),
+        "SearchClient": (url, "hotels"), "SearchIndexClient": (url, "key"), "SearchIndexerClient": (url, "key")}
 wrong, counts = [], {"run-time": 0, "management": 0}
 for service in azure.FINISHED:
     if service == "azure.functions":
@@ -264,7 +268,7 @@ def handle():
 
 // Why: the signature check cannot see a method that crashes
 test('every run-time operation of the finished services runs', async () => {
-  const wanted = FINISHED.flatMap((id) => LIST[id].operations).filter((o) => o.use === 'run-time').map((o) => o.name)
+  const wanted = FINISHED.filter((id) => !RUN_ELSEWHERE.has(id)).flatMap((id) => LIST[id].operations).filter((o) => o.use === 'run-time').map((o) => o.name)
   assert.deepStrictEqual(Object.keys(CALLS).sort(), wanted.sort())
   await respond(`${PRELUDE}${Object.values(CALLS).map((line) => `    ${line}\n`).join('')}    return "ok"\n`, { parts: [...parts(), ...MESSAGING()] })
 })

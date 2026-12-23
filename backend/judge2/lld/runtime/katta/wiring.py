@@ -69,14 +69,20 @@ _CLOUD_CLASSES = {"ContainerClient": ("blob", 1, "container_name"), "BlobClient"
                   "EventHubConsumerClient": ("stream", 1, "eventhub_name"),
                   "BlobCheckpointStore": ("blob", 1, "container_name"),
                   "EventGridPublisherClient": ("topic", None, "namespace_topic"),
-                  "EventGridConsumerClient": ("topic", None, "namespace_topic")}
+                  "EventGridConsumerClient": ("topic", None, "namespace_topic"),
+                  "SearchClient": ("index", 1, "index_name")}
+# Why: `get_container_client` is both Blob's and Cosmos DB's; the classes a module imports say which it means
+_BLOB_CLASSES = frozenset(("BlobServiceClient", "ContainerClient", "BlobClient"))
+_COSMOS_CLASSES = frozenset(("CosmosClient", "DatabaseProxy", "ContainerProxy", "PartitionKey", "exceptions"))
 # Why: what a finding calls the thing named, for each client
-_NOUNS = {"blob": "container", "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub",
+_NOUNS = {"blob": "container", "cosmos": "container", "container": "container", "index": "search index",
+          "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub",
           "topic": "topic"}
-_HOLDS = {"blob": ("object-storage", "buckets"), "kv": ("key-value-store", "tables"), "queue": ("queue", "queues"),
-          "bus_topic": ("queue", "bus_topics"), "stream": ("event-stream", "topics"), "topic": ("pubsub", "topics")}
+_HOLDS = {"blob": ("object-storage", "buckets"), "cosmos": ("document-database", "collections"),
+          "kv": ("key-value-store", "tables"), "queue": ("queue", "queues"), "bus_topic": ("queue", "bus_topics"),
+          "stream": ("event-stream", "topics"), "topic": ("pubsub", "topics"), "index": ("search-engine", "indexes")}
 # Why: the generic client a wrong-provider message names, where it is not the table's own key
-_GENERIC = {"bus_topic": "topic"}
+_GENERIC = {"bus_topic": "topic", "index": "search"}
 
 
 def _cloud_call(node, names, consts):
@@ -96,6 +102,11 @@ def _cloud_call(node, names, consts):
                     len(node.args) + ("blob" in keywords) < 2:
                 return None
             client, at, keyword = _CLOUD_METHODS[how]
+            if how == "get_container_client":
+                imported = set(names.values())
+                blob, cosmos = imported & _BLOB_CLASSES, imported & _COSMOS_CLASSES
+                # Why "container" when both or neither are imported: the parts that hold the name decide
+                client = "cosmos" if cosmos and not blob else "blob" if blob and not cosmos else "container"
             arg = node.args[at] if len(node.args) > at else keywords.get(keyword)
             return client, None if arg is None else _text(arg, consts), how
         else:
@@ -330,8 +341,11 @@ def _check_calls(world, specs, sources, found):
 def _cloud_owners(world, client, name, provider):
     """(every part holding `name`, those a `provider` library may use): a part with no cloud told is anybody's."""
     # Why the queue's own rule: a queue is also found by its part's name
-    owners = [p.name for p, _ in find_queues(world.parts_of_kind("queue"), name)] if client == "queue" \
-        else _owners(world, *_HOLDS[client], name)
+    if client == "queue":
+        owners = [p.name for p, _ in find_queues(world.parts_of_kind("queue"), name)]
+    else:
+        holds = (_HOLDS["blob"], _HOLDS["cosmos"]) if client == "container" else (_HOLDS[client],)
+        owners = [p for kind, attr in holds for p in _owners(world, kind, attr, name)]
     return owners, [p for p in owners if world.provider_of(p) in (None, provider)]
 
 
@@ -350,8 +364,11 @@ def check_providers(world, sources):
                 continue
             owners, mine = _cloud_owners(world, client, name, provider)
             if owners and not mine:
+                generic = _GENERIC.get(client, client)
+                if generic in ("cosmos", "container"):
+                    generic = "docs" if world.has_part(owners[0], "document-database") else "blob"
                 message = wrong_provider(provider, f"{_NOUNS[client]} {name!r}", owners[0], world.provider_of(owners[0]),
-                                         _GENERIC.get(client, client))
+                                         generic)
                 out.append({"file": path, "line": line, "column": col, "rule": "provider",
                             "message": f"{how}({name!r}): {message}"})
     return out

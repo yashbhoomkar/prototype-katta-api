@@ -169,7 +169,15 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "EventGridPublisherClient EventGridConsumerClient BrokerProperties ReceiveDetails FailedLockToken "
     "AcknowledgeResult ReleaseResult RejectResult RenewLocksResult ReleaseDelay AzureKeyCredential "
     "functions FunctionApp Blueprint AuthLevel HttpMethod Cardinality HttpRequest HttpResponse Out Context "
-    "TimerRequest KafkaEvent InputStream"
+    "TimerRequest KafkaEvent InputStream "
+    "CosmosClient DatabaseProxy ContainerProxy ScriptsProxy UserProxy PartitionKey NonePartitionKeyValue "
+    "NullPartitionKeyValue CosmosDict CosmosList CosmosItemPaged exceptions CosmosHttpResponseError "
+    "CosmosResourceNotFoundError CosmosResourceExistsError CosmosAccessConditionFailedError CosmosBatchOperationError "
+    "CosmosClientTimeoutError "
+    "SearchClient SearchIndexClient SearchIndexerClient QueryType SearchMode AutocompleteMode IndexActionType "
+    "RequestEntityTooLargeError VectorizedQuery VectorizableTextQuery IndexingResult AutocompleteItem SuggestResult "
+    "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
+    "SearchItemPaged "
 ).split())}
 # Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs
 BLOCKED_MODULES["azure.functions"] = ("is the real Azure SDK; write `from katta.azure import functions as func` "
