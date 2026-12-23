@@ -632,7 +632,10 @@ def _check_consumers(world, specs, found):
             continue
         part = world.part(name)
         app = getattr(part, "app", None)
-        if app is not None and spec.get("source") is not None and not getattr(app, "reads_source", True):
+        # Why not for a Cloud Tasks queue: the page writes `source` for every arrow from a queue, and that arrow is right
+        # here: the queue itself sends each task to the function (the note of the queue asks for the arrow)
+        if app is not None and spec.get("source") is not None and not getattr(app, "reads_source", True) \
+                and world.component_of(spec["source"]) != "gcp.cloud-tasks":
             found.add(spec.get("file") or name, 1, f"{name} has a `source` on the canvas, but a Cloud Run function "
                                                    "reads no queue: give the queue a Cloud Tasks task with the "
                                                    "function's URL, or subscribe the function to a topic (`to:`)")

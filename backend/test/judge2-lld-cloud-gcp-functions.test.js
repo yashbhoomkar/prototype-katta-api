@@ -220,6 +220,20 @@ test('a function file builds; a missing entry point, two entry points and a buck
   assert.match(fed.wiringFound[0].message, /Cloud Storage event triggers are not simulated/)
 })
 
+// Why: the page writes `source` for every arrow from a queue; Cloud Tasks sends to the function itself, so that arrow is
+// the right drawing, while a queue with nobody to send its messages stays an error
+test('an arrow from a Cloud Tasks queue to a function builds; one from a queue nobody sends is told', async () => {
+  const fed = (component) => buildDesign({
+    canvas: { parts: [{ id: 'web', kind: 'function', component: 'gcp.cloud-run-functions', settings: { source: 'jobs' } }, { id: 'jobs', kind: 'queue', ...(component ? { component } : {}) }, { id: 'store', kind: 'key-value-store' }],
+      arrows: [{ from: 'jobs', to: 'web' }, { from: 'web', to: 'store' }] },
+    files: { 'web.py': WEB, 'jobs.yaml': 'queues:\n  jobs: {}\n', 'store.yaml': TABLES }, runtime, latency: K.loadLatencyTable(),
+  })
+  const tasks = await fed('gcp.cloud-tasks')
+  assert.deepStrictEqual([tasks.ok, tasks.errors, tasks.wiringFound], [true, [], []])
+  const plain = await fed(null)
+  assert.match(JSON.stringify([plain.errors, plain.wiringFound]), /reads no queue/)
+})
+
 // Why: copied code starts with the real imports
 test('functions code is taken with its imports changed only', () => {
   const found = runtime.parseFiles({ 'app.py': 'import functions_framework\nimport flask\nfrom cloudevents.http import CloudEvent\n' })['app.py'].violations
