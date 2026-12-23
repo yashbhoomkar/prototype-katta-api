@@ -46,6 +46,11 @@ designs: {sql-card-row: one line on how it works, ...}
 - `sample`: `{n}` is a number no other request has, `{field}` a field kept from a record; `keep` holds every path parameter of every
   endpoint. A kept field must be in the answer of `record.send`; its own path parameters are filled as `<name>-0` to `<name>-9`.
   Every request of the sample must succeed, also the second time for the same record. If that cannot be, the problem waits (issue #210).
+- `query: {"GET /homes/{home_id}/reviews/after/{after}": [after]}` moves a value of the statement's path into the query string, in the
+  endpoint and in all tests: the key is then `GET /homes/{home_id}/reviews`, with `query: {after: "str = 0 | ..."}` beside `params`, and the
+  sample sends `{query: {after: "0"}}`. Do this for every page, day, range or other value that no answer of `record.send` holds. An id
+  that is in the body of `record.send` can instead be answered by it: add it to its `out`.
+- A race takes exactly 2 requests: a test with more in one `at_once` is cut to 2 with `edit`, and what follows is counted again.
 - `advances: ["61s", "1d"]` with `advances_why`: clock moves past every time limit of the problem.
 - `edit: {drop: [ids], tests: {id: {steps: ...}}}` changes a test that the statement does not support. Say why in the report.
 - Rare: `costs`, `hidden`, `hld_designs`, `hld_generic`, `lld_generic`, `lld_skips`, `lld_sizes`, `lld_parts`, `caps`, `drain_s` go to the files as they are.

@@ -9,6 +9,7 @@ const os = require('os')
 const path = require('path')
 const YAML = require('yaml')
 const { readSource } = require('./source')
+const { toQuery } = require('./query')
 const w = require('./write')
 const { writeHld } = require('./hld')
 const { lbNodes } = require('./drawings')
@@ -33,6 +34,8 @@ async function main([author, ...only], log = console.log) {
   const spec = YAML.parse(fs.readFileSync(path.join(author, 'spec.yaml'), 'utf8'))
   const wrongs = YAML.parse(fs.readFileSync(path.join(author, 'wrong.yaml'), 'utf8')) || {}
   const source = readSource(CONTEXT, spec.no)
+  // Why before the edits: an edited test is then written with the paths that the page shows
+  if (spec.query) toQuery(source, spec.query)
   if (spec.edit) edit(source, spec.edit)
   // Why a scratch folder for named samples: trying one piece of code must never touch finished content
   const root = only.length ? fs.mkdtempSync(path.join(os.tmpdir(), 'problem-gen-')) : path.join(CONTENT, 'problems2'), dir = path.join(root, source.slug)

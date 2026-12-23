@@ -4,6 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert')
 const YAML = require('yaml')
 const { readStatement, readFirst, readTests, readDesign, readWork } = require('../scripts/problem-gen/source')
+const { toQuery } = require('../scripts/problem-gen/query')
 const { object } = require('../scripts/problem-gen/shapes')
 const { problemYaml, testsYaml, hldYaml } = require('../scripts/problem-gen/write')
 const { capsFor } = require('../scripts/problem-gen')
@@ -181,4 +182,20 @@ test('the load balancer is sized for a hot-key test, which raises all traffic', 
   // Why 4 x 60,000 with a node for 10,000: one node more than the 24 that carry it
   const s = { peak: 60000, endpoints: [{ key: 'GET /a', share: 0.1 }], hld: { visible: [], hidden: [{ kind: 'hot_key', load: { endpoint: 'GET /a', multiplier: 4 } }] } }
   assert.strictEqual(lbNodes(s), 25)
+})
+
+test('a value that is not an id moves from the path to the query, in the endpoint, the work and every test', () => {
+  const old = 'GET /homes/{home_id}/reviews/after/{after}', key = 'GET /homes/{home_id}/reviews'
+  const s = {
+    endpoints: [{ key: old, method: 'GET', path: '/homes/{home_id}/reviews/after/{after}' }], work: { [old]: ['w'] },
+    hld: { visible: [{ load: { endpoint: old } }], hidden: [] },
+    lld: { visible: [{ steps: [{ send: 'GET /homes/h-1/reviews/after/$next', expect: { status: 200 } }] }], hidden: [{ steps: [{ at_once: [{ send: 'GET /homes/h-1/reviews/after/0' }, { send: 'GET /homes/h-1' }] }] }] },
+  }
+  toQuery(s, { [old]: ['after'] })
+  assert.deepStrictEqual([s.endpoints[0].key, s.endpoints[0].query, s.work, s.hld.visible[0].load.endpoint], [key, ['after'], { [key]: ['w'] }, key])
+  assert.deepStrictEqual(s.lld.visible[0].steps[0], { send: 'GET /homes/h-1/reviews', query: { after: '$next' }, expect: { status: 200 } })
+  assert.deepStrictEqual(s.lld.hidden[0].steps[0].at_once, [{ send: 'GET /homes/h-1/reviews', query: { after: '0' } }, { send: 'GET /homes/h-1' }])
+  // Why refused: two endpoints with one path cannot both be served
+  const two = { endpoints: [{ key: 'GET /v/{day}' }, { key: 'GET /v/{from}/{to}' }], work: {} }
+  assert.throws(() => toQuery(two, { 'GET /v/{day}': ['day'], 'GET /v/{from}/{to}': ['from', 'to'] }), /same path/)
 })
