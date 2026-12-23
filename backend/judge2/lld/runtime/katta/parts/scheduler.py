@@ -41,6 +41,11 @@ class FireSource:
         """Remove and return every fire and dead-letter item produced so far, oldest first."""
         raise NotImplementedError
 
+    # Why: the timeline jumps from one fire to the next instead of stepping every 100 ms between them
+    def next_fire_ms(self):
+        """When the next fire or deadline is due (sim ms), or infinity when no schedule has a later date."""
+        raise NotImplementedError
+
     def pending_fires(self):
         """The items not yet taken, as copies, oldest first."""
         raise NotImplementedError
@@ -306,6 +311,13 @@ class SchedulerPart(Part, FireSource):
                 a.taken = True
                 self._push(now + self._deadline_ms, _DEADLINE, a.index, a.fire_id)
         return out
+
+    # Why now for a produced fire: it is due the moment it is produced (take_fires). A stale deadline in the heap only
+    # costs one step that does nothing.
+    def next_fire_ms(self):
+        if self._out:
+            return self._clock.now_ms
+        return self._heap[0][0] if self._heap else float("inf")
 
     # Why from the checked settings: the names are exactly what the file says, in file order
     def targets(self):

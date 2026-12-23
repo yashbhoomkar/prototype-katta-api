@@ -285,12 +285,17 @@ class Timeline:
     def _next_work_ms(self):
         """The earliest time a step can do anything: now = step the grid, infinity = nothing is coming.
 
-        Why so strict: a scheduler, a topic or a waiting push may act at any step between two grid points, and then
-        every step must run; only queue consumers can say when their next message comes."""
+        Why every kind of source is asked: one that could not say when it acts next would make every step run, and a
+        design with a topic or a schedule then spent minutes on a test's "advance: 1d" (each step asks every copy)."""
         now = self._clock.now_ms
-        if self._fire_sources or self._push_sources or self._pushes:
-            return now
-        wake = min((max(now, f.due_ms()) for f in self._world.flushers), default=float("inf"))
+        world = self._world
+        wake = min((max(now, f.due_ms()) for f in world.flushers), default=float("inf"))
+        for name in self._fire_sources:
+            wake = min(wake, max(now, world.part(name).next_fire_ms()))
+        for name in self._push_sources:
+            wake = min(wake, max(now, world.part(name).next_push_ms()))
+        # Why the retries too: a push that failed or waits for its function has its own next time
+        wake = min(wake, max(now, min((p[0] for p in self._pushes), default=float("inf"))))
         for part in self._workers:
             wake = min(wake, part.next_work_ms(now))
         for _, client, _, source in self._mappings:
