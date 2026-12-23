@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'vector-database': 'vector database', workflow: 'workflow',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -139,6 +139,16 @@ const CLIENTS = Object.freeze({
     ],
     tip: () => 'Search is exact: every vector of the namespace is compared, so a bigger collection answers more slowly.',
     down: ['ServiceException'], slow: ['ServiceException'],
+  },
+  'time-series-database': {
+    call: 'timeseries',
+    rows: (v) => [
+      [`${v}.write("metrics", {"measurement": "cpu", "tags": {"host": "a"}, "fields": {"usage": 0.5}})`, `a bucket ${v}.yaml lists; a list of points writes a batch; time is now`],
+      [`rows = ${v}.query("metrics", "cpu", start="-1h", tags={"host": "a"})`, 'rows[0]["_value"], rows[0]["_time"]'],
+      [`means = ${v}.query("metrics", "cpu", start="-1h", every="5m", fn="mean")`, 'also sum, min, max, count, last; a row per window'],
+    ],
+    tip: () => 'Tags are what you filter by; fields are the values. Every distinct set of tags is a series.',
+    down: ['ApiException'], slow: ['ApiException'],
   },
   queue: {
     call: 'queue',
@@ -506,6 +516,10 @@ const FILES = Object.freeze({
   'vector-database': () => ({
     does: 'the collections.',
     lines: ['collections:', '  articles: {dimension: 3, metric: cosine}   # cosine, dot or euclidean'],
+  }),
+  'time-series-database': () => ({
+    does: 'the buckets and how long they keep points.',
+    lines: ['buckets:', '  metrics: {retention: 30d}   # s, m, h or d; left out: for ever'],
   }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',

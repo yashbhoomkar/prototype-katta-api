@@ -195,6 +195,7 @@ const MODELS = Object.freeze({
   workflow: { ...managed('workflow', 'starts_per_s', num('workflow', 'call_ms')), nouns: same('executions') },
   // Why by nodes: the canvas sizes it so; each node is taken as one index with its own query and write rates
   'vector-database': { ...managed('vector-database', 'queries_per_s', num('vector-database', 'query_ms')), layout: stateless('nodes'), pool: readsAre(/^(query|fetch|describe)/), rate: split(num('vector-database', 'queries_per_s'), num('vector-database', 'vectors_written_per_s')), typical: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), p99: split(num('vector-database', 'query_ms'), num('vector-database', 'write_ms')), nouns: split('queries', 'vectors') },
+  'time-series-database': { ...managed('time-series-database', 'queries_per_s', num('time-series-database', 'read_ms')), layout: stateless('nodes'), pool: readsAre(/^query/), rate: split(num('time-series-database', 'queries_per_s'), num('time-series-database', 'points_per_s')), typical: split(num('time-series-database', 'read_ms'), num('time-series-database', 'write_ms')), p99: split(num('time-series-database', 'read_ms'), num('time-series-database', 'write_ms')), nouns: split('queries', 'points') },
 })
 
 module.exports = { MODELS, timeOf }

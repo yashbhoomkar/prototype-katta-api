@@ -15,6 +15,7 @@ const KINDS = [
   'search-engine', 'queue', 'pubsub', 'event-stream', 'worker', 'function', 'scheduler', 'server',
   'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'external-service',
   'vector-database',
+  'time-series-database',
   'workflow',
   'notification',
   'realtime-gateway',

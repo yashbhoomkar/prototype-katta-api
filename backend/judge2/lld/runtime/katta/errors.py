@@ -721,3 +721,15 @@ class ServiceException(PineconeApiException):
 
 PUBLIC_ERRORS.update({c.__name__: c for c in (PineconeException, PineconeApiException,
                                               PineconeNotFoundException, ServiceException)})
+
+
+# ---- time-series database: the influxdb client's name (L16b) -----------------------------------------------------
+
+class ApiException(Exception):
+    def __init__(self, status=None, reason=None):
+        super().__init__(f"({status}) {reason}")
+        self.status = status
+        self.reason = reason
+
+
+PUBLIC_ERRORS["ApiException"] = ApiException

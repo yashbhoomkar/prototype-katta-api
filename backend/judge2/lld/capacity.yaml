@@ -2210,3 +2210,57 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Metadata kept with a vector."
+
+  time-series-database:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One node of a time-series database, taken as a db.influx.large instance (2 vCPU) of Amazon Timestream for InfluxDB."
+      size:
+        vcpu:
+          value: 2
+          unit: "vCPU per node"
+          source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+          read: "2026-12-23"
+          estimate: false
+          why: "CPU of one unit."
+    throughput:
+      points_per_s:
+        value: 50000
+        unit: "points (lines)/s per node"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Points one unit stores a second."
+      queries_per_s:
+        value: 400
+        unit: "queries/s per node"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Range and window queries one unit answers a second."
+        reasoning: "2 vCPU / 5 ms per short query. The sizing table says under 10 a second for queries that run hundreds of milliseconds, which this is not."
+    latency:
+      read_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one query."
+        reasoning: "The page says single-digit millisecond query response; 5 is taken."
+      write_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one write call."
+        reasoning: "No published figure: the same as a query."
+    limits:
+      batch_max:
+        value: 5000
+        unit: "points per write"
+        source: https://docs.aws.amazon.com/timestream/latest/developerguide/timestream-for-influxdb.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Points of one write call: the batch size the page gives as optimal."
