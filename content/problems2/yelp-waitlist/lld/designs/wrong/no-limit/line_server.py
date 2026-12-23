@@ -1,6 +1,7 @@
 # line_server.py -- the server's handlers. Copies are set on the canvas.
 # Sample (wrong): Never closes the line.
 import secrets
+import time
 
 from katta import APIRouter, BaseModel, HTTPException, kv
 from katta import BotoCoreError, ClientError
@@ -11,8 +12,8 @@ table = kv("lines")
 MAX_WAITING = 100
 # Why 12 bytes: an id that nobody hits by chance, so nobody can look at another group.
 ID_BYTES = 12
-# Why 500: the groups that left or were called in the last day; the item must stay far below the size limit.
-MAX_GONE = 500
+# Why 2 days: problem.yaml promises that a guest_id stays known for one; the second covers servers whose clocks differ.
+KEEP_S = 2 * 86400
 # Why 8: a few phones and tablets change one line at a time; a loop without an end could never answer.
 MAX_TRIES = 8
 
@@ -44,7 +45,8 @@ def write(item):
     """True if saved. Why the condition: somebody else may have changed the line after our read."""
     version = item["version"]
     item["version"] = version + 1
-    item["gone"] = item["gone"][-MAX_GONE:]
+    # Why dropped by age: the item must not grow for ever, and a younger group is still promised an answer.
+    item["gone"] = [g for g in item["gone"] if g["at"] > time.time() - KEEP_S]
     try:
         if version == 0:
             table.put_item(Item=item, ConditionExpression="attribute_not_exists(restaurant_id)")
@@ -103,7 +105,7 @@ def call_next(restaurant_id: str, body: Table):
         for i, group in enumerate(item["line"]):
             if group["people"] <= body.seats:
                 del item["line"][i]
-                item["gone"].append({"guest_id": group["guest_id"], "called": True})
+                item["gone"].append({"guest_id": group["guest_id"], "called": True, "at": int(time.time())})
                 return True, group["guest_id"]
         return False, None
 
@@ -121,7 +123,7 @@ def leave(guest_id: str):
         for i, group in enumerate(item["line"]):
             if group["guest_id"] == guest_id:
                 del item["line"][i]
-                item["gone"].append({"guest_id": guest_id, "called": False})
+                item["gone"].append({"guest_id": guest_id, "called": False, "at": int(time.time())})
                 return True, True
         return False, any(g["guest_id"] == guest_id for g in item["gone"])
 

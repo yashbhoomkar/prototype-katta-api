@@ -1,6 +1,7 @@
 # line_server.py -- the server's handlers. Copies are set on the canvas.
 # Sample (correct): a document for each line; joining is one conditional push, calling and leaving check a version.
 import secrets
+import time
 
 from katta import APIRouter, BaseModel, HTTPException, ReturnDocument, docs
 from katta import ConnectionFailure, DuplicateKeyError
@@ -11,8 +12,8 @@ lines = docs("lines")
 MAX_WAITING = 100
 # Why 12 bytes: an id that nobody hits by chance, so nobody can look at another group.
 ID_BYTES = 12
-# Why 500: the groups that left or were called in the last day; the document must stay far below the size limit.
-MAX_GONE = 500
+# Why 2 days: problem.yaml promises that a guest_id stays known for one; the second covers servers whose clocks differ.
+KEEP_S = 2 * 86400
 
 
 # Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
@@ -67,7 +68,9 @@ def take_out(restaurant_id, pick, called):
         if group is None:
             return None, doc
         rest = [g for g in doc["line"] if g["guest_id"] != group["guest_id"]]
-        gone = (doc["gone"] + [{"guest_id": group["guest_id"], "called": called}])[-MAX_GONE:]
+        now = int(time.time())
+        # Why dropped by age: the document must not grow for ever, and a younger group is still promised an answer.
+        gone = [g for g in doc["gone"] if g["at"] > now - KEEP_S] + [{"guest_id": group["guest_id"], "called": called, "at": now}]
         if lines.update_one({"_id": restaurant_id, "version": doc["version"]},
                             {"$set": {"line": rest, "gone": gone, "size": len(rest)}, "$inc": {"version": 1}}).matched_count:
             return group["guest_id"], doc

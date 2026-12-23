@@ -121,7 +121,9 @@ function readFirst(text, no) {
     rules: [...page.matchAll(/^- Whole service: (.+)$/gm)].map((m) => m[1]).join(' '), numbers: /^\*\*Numbers:\*\* (.+)$/m.exec(page)[1],
     hld: { visible: block(hldText, 'hld/tests.visible.yaml'), hidden: block(hldText, 'hld/tests.hidden.yaml') },
     lld: { visible: block(lldText, 'lld/tests.visible.yaml'), hidden: block(lldText, 'lld/tests.hidden.yaml') },
-    flaws: [...flaws(hldText, 'hld'), ...flaws(lldText, 'lld')], peak, hitRatio: null, hidden: hld.hidden || {}, work: hld.costs,
+    flaws: [...flaws(hldText, 'hld'), ...flaws(lldText, 'lld')], peak, hitRatio: null, hidden: hld.hidden || {},
+    // Why without the server's own row: hldYaml adds it to every endpoint, and twice would charge each server double
+    work: Object.fromEntries(Object.entries(hld.costs).map(([key, rows]) => [key, rows.filter((r) => !(r.role === 'server' && r.op === 'handle'))])),
     designs: STARTS.map((d) => ({
       // Why these sizes: one partition for 500 requests a second and one server for 25 are near what the accepted designs of the other problems have; growing adds
       ...d, text: `${d.store}, ${d.zones} zones`, shards: Math.ceil(peak / 500), replicas: d.store === 'sql' ? 1 : 0, cache: hit ? 2 : 0, cdn: 0,

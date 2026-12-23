@@ -16,6 +16,7 @@ The statement, the tests, the drawings, their sizes and the work per request com
 | `spec.yaml` | story, callers, fields, `when` of each error, rules the statement lacks, sample requests, one line per design |
 | `model.py` | the rules as plain Python: one method per endpoint, named by `fn`; helpers are called as `self.x()` |
 | `correct/<store>-<name>/` | the reader's files of 3 different good designs; `<store>` is `sql`, `kv`, `docs` or `wide` |
+| `solution.yaml` | the text of the Solution tab about one of the good designs: `design, title, summary, how (3 to 5), why (2 to 4), tradeoffs (2 or 3)`; copy the form of `content/problems2/url-shortener/lld/solution.yaml` |
 | `wrong.yaml` | flawed designs as changes of a good one: `name: {base, subs: [{old, new, file?}]}` |
 
 ## spec.yaml
@@ -66,5 +67,7 @@ designs: {sql-card-row: one line on how it works, ...}
   tests lack one). One mistake each. A wrong name that is not in the table needs `flaw:` and `tests:`.
 - First lines of a server file: `# <name>_server.py -- the server's handlers. Copies are set on the canvas.` and
   `# Sample (correct): <store>; <how it works>.` (the generator changes this line in the flawed ones).
+- The code of the design in `solution.yaml` is shown to readers: no "judge", no test ids, no `problem.yaml` in it (write "the problem").
+  A number in the text must stand in the page or in that code. Pick the design an experienced engineer would build first.
 - Every function, table and chosen number has a short `Why`. Plain words, no em dashes, no company's real figures.
 - A judge fault: smallest example in the report, no workaround. Never change `judge2/`.

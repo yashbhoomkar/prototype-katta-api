@@ -2,13 +2,14 @@
 'use strict'
 // Why this file exists: `node scripts/problem-gen <author folder> [sample ...]` (from backend/) makes one new problem: it reads the
 // statement and the tests from the context repo, adds what only an author can say, writes every file and runs both judges.
-// The author folder holds: spec.yaml, model.py (the rules), correct/<store>-<name>/ (code), wrong.yaml (changes of a correct one).
+// The author folder holds: spec.yaml, solution.yaml, model.py (the rules), correct/<store>-<name>/ (code), wrong.yaml (changes of a correct one).
 // With sample names it only judges those, to try code out; CONTEXT and OUT change the context repo and the content folder.
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const YAML = require('yaml')
 const { readSource } = require('./source')
+const { checkSolutions } = require('../check-solutions')
 const { toQuery } = require('./query')
 const w = require('./write')
 const { writeHld } = require('./hld')
@@ -62,6 +63,9 @@ async function main([author, ...only], log = console.log) {
     return notes.length ? 1 : 0
   }
   tests()
+  // Why at the end: the text is checked against the finished problem and the files of the design it names
+  fs.copyFileSync(path.join(author, 'solution.yaml'), path.join(dir, 'lld', 'solution.yaml'))
+  notes.push(...require('./lld').fileErrors(root, source.slug), ...checkSolutions(root).filter((l) => l.startsWith(`${source.slug}:`)))
   fs.writeFileSync(path.join(CONTENT, 'problems', `${source.slug}.json`), `${JSON.stringify(w.listEntry(source, spec), null, 2)}\n`)
   log(notes.length ? `TO FIX:\n${notes.join('\n')}` : `${source.slug}: all as expected`)
   return notes.length ? 1 : 0

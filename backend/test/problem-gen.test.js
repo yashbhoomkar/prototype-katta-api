@@ -144,6 +144,7 @@ const FIRST = `## 1. Design a tally (\`tally\`, tests \`ta\`)
 \`\`\`yaml
 costs:
   "POST /tallies/{tally_id}/marks":
+    - {role: server, op: handle, count: 1}
     - {role: stream, op: write, count: 1}
     - {role: worker, op: handle, count: 1, later: true}
 hidden: {writes: {value: 0.1, unit: writes, why: w}}
@@ -174,6 +175,8 @@ test('a problem in the older layout is read into the same shape', () => {
   assert.deepStrictEqual([s.endpoints.length, s.endpoints[0].status, s.endpoints[0].errors[0].code, s.endpoints[0].share], [1, 201, 'invalid_count', 1])
   assert.deepStrictEqual([s.hld.visible[0].id, s.hld.hidden, s.lld.hidden[0].id, s.hidden.writes.value], ['H-S-ta-01', [], 'L-S-ta-02', 0.1])
   assert.deepStrictEqual(s.flaws, [{ judge: 'hld', name: 'too-few-workers', flaw: 'Four workers.', tests: ['H-S-ta-01'] }, { judge: 'lld', name: 'lost', flaw: 'Writes nothing.', tests: ['L-S-ta-01', 'L-S-ta-02'] }])
+  // Why two rows: the server's own row is added when the file is written, and must not be there twice
+  assert.deepStrictEqual(s.work[s.endpoints[0].key].map((r) => r.role), ['stream', 'worker'])
   // Why three: the work is done later, so every start needs workers, and the checker wants three good designs
   assert.deepStrictEqual(s.designs.map((d) => [d.store, d.workers > 0]), [['kv', true], ['sql', true], ['wide', true]])
 })

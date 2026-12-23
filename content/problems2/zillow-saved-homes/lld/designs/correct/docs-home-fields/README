@@ -1,1 +1,0 @@
-Correct: the list is one document; a save sets one field with its time, on the condition that there is room, and a read sorts by the time.

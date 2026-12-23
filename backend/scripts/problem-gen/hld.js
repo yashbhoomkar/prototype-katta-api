@@ -6,18 +6,24 @@ const fs = require('fs')
 const path = require('path')
 const { prepareProblem, judgeDesign } = require('../../judge2/hld')
 const { createNodeStore } = require('../../judge2/hld/load/nodeStore')
-const { draw, drawingYaml, FLAWS, HARSHER, nameOf, up } = require('./drawings')
+const { draw, drawingYaml, FLAWS, HARSHER, KINDS, nameOf, up } = require('./drawings')
 
 const failsOf = (r) => r.tests.filter((t) => t.status === 'fail')
 // Why these steps: small enough to stay near the size that is needed
 // (the large ones are for the first 12 problems, whose sizes are not in the context repo)
 const LARGER = [1, 1.25, 1.5, 2, 3, 4, 6, 9, 13]
 
+// The most units of a store that the page's canvas can set, from the same file the canvas reads
+const COMPONENTS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'content', 'components.json'), 'utf8')).components
+const UNITS = { sql: 'shards', docs: 'shards', kv: 'partitions', wide: 'nodes' }
+const most = (store) => COMPONENTS.find((c) => c.id === KINDS[store]).props.find((p) => p.key === UNITS[store]).max
+
 // The smallest step up from `d` that `accepted` says yes to, or null
 function grow(d, accepted) {
   for (const by of LARGER) {
     const bigger = { ...d, shards: up(d.shards, by), servers: up(d.servers, Math.min(by, 1.5)), cache: d.cache && Math.max(2, up(d.cache, by)), workers: d.workers && up(d.workers, by) }
-    if (accepted(bigger)) return bigger
+    // Why refused: a design that a reader cannot draw shows nobody that the problem can be solved
+    if (bigger.shards <= most(bigger.store) && accepted(bigger)) return bigger
   }
   return null
 }
@@ -50,6 +56,8 @@ async function writeHld(root, source, spec) {
     const d = grow(given, (x) => judge(x).verdict === 'design_accepted')
     // Why others are tried: the checker needs three good designs, and a judge that changed since may refuse one of the given ones
     if (given === listed.at(-1) && designs.length + (d ? 1 : 0) < 3) tries.push(...othersOf(d || (designs[0] || {}).d || given))
+    // Why no note while others are left to try: only fewer than three good designs is something to fix
+    if (!d && given.shards > most(given.store)) continue
     if (!d && !listed.includes(given)) continue
     if (!d) {
       notes.push(`HLD ${nameOf(given)} (${given.text}): not accepted: ${failsOf(judge(given)).map((t) => `${t.id} ${t.summary}`).join('; ')}`)
@@ -66,6 +74,8 @@ async function writeHld(root, source, spec) {
     if (!flaw.tests.length) { notes.push(`HLD flaw ${flaw.name}: none of its tests is left`); continue }
     const { from, change } = FLAWS[flaw.name] || {}
     if (!change) { notes.push(`HLD flaw ${flaw.name}: no drawing known`); continue }
+    // Why no note: a flaw of a kind of design that we do not have; a test left without any flaw is noted below
+    if (!designs.some((x) => from(x.d))) continue
     // Why every good design is tried: a flaw may be hidden by a large cache in one and show in another
     // and why the loop stops at the first hit: one run in the judge takes up to a second
     const found = firstNoticed(designs.filter((x) => from(x.d)), change, (d) => {
