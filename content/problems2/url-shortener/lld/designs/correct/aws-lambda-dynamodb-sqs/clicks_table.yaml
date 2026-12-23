@@ -1,0 +1,5 @@
+# clicks_table.yaml -- the DynamoDB table of the click log: one item for each batch of clicks.
+# Why the first message's id as the key: ids are random, so the writes spread over the partitions.
+tables:
+  clicks:
+    partition_key: {name: batch, type: S}

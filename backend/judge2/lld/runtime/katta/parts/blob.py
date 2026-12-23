@@ -84,7 +84,7 @@ class BlobPart(Part, Failable, Stateful):
         self._write_us = ms_to_us(lat["write_ms"], "write_ms")
         self._timeout_ms = lat["timeout_ms"]
         self._refused_us = ms_to_us(lat["refused_ms"], "refused_ms")
-        self.buckets = parse_buckets(spec.get("config"), spec.get("lines"), name)
+        self.buckets = parse_buckets(spec.get("config"), spec.get("lines"), name, env.aws)
         self._expiry = LazyHeap()   # (bucket, key) -> epoch ms at which the lifecycle rule removes the object
         self._stats = {"requests": 0, "reads": 0, "writes": 0, "lists": 0, "keys_listed": 0, "bytes_read": 0,
                        "bytes_written": 0, "not_found": 0, "precondition_failed": 0, "expired_objects": 0, "errors": 0}
@@ -94,7 +94,18 @@ class BlobPart(Part, Failable, Stateful):
                      "ListObjectsV2": (self._list, False)}
         # Why None until a cloud library calls: leases, block blobs and the rest live in parts/blob_native.py,
         # generations and soft delete in parts/blob_gcs.py
-        self._native = self._gcs = None
+        self._native = self._gcs = self._s3 = None
+        # Why at once for a versioned bucket (only a `katta.aws` design has one): the generic client's writes and
+        # deletes must keep versions too
+        if any(b.versioned for b in self.buckets.values()):
+            self._load_s3()
+            self._ops.update(self._s3.versioned_table())
+
+    def _load_s3(self):
+        """Why here: a design that uses no cloud library never loads the file."""
+        from .blob_s3 import BlobS3
+        self._s3 = BlobS3(self)
+        self._ops.update(self._s3.table())
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
@@ -110,6 +121,9 @@ class BlobPart(Part, Failable, Stateful):
             from .blob_gcs import BlobGcs
             self._gcs = BlobGcs(self)
             self._ops.update(self._gcs.table())
+            found = self._ops.get(op)
+        elif found is None and op.startswith("s3."):
+            self._load_s3()
             found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the object storage part has no operation {op!r}")
@@ -176,8 +190,12 @@ class BlobPart(Part, Failable, Stateful):
         for bname, key in self._expiry.pop_due(self._clock.epoch_ms):
             bucket = self.buckets[bname]
             if key in bucket.objects:
+                size = len(bucket.objects[key].body)
                 self._remove(bucket, key)
                 self._stats["expired_objects"] += 1
+                if bucket.versioned:
+                    # Why: expiry on a versioned bucket adds a delete marker and keeps the version
+                    self._s3.expired(bucket, key, size)
 
     def _remove(self, bucket, key):
         """Delete one object; the sorted list loses its key by bisect, so a delete never scans the bucket."""
@@ -223,6 +241,8 @@ class BlobPart(Part, Failable, Stateful):
             bucket.bytes -= len(old.body)
         bucket.objects[key] = obj
         bucket.bytes += len(body)
+        if bucket.versioned:
+            self._s3.added(bucket, key, obj, old)
         days = bucket.expiry_days(key)
         if days is None:
             self._expiry.remove((bucket.name, key))
@@ -347,7 +367,7 @@ class BlobPart(Part, Failable, Stateful):
             b.keys.clear()
             b.bytes = 0
         self._expiry.clear()
-        for extra in (self._native, self._gcs):
+        for extra in (self._native, self._gcs, self._s3):
             if extra is not None:
                 extra.clear()
 

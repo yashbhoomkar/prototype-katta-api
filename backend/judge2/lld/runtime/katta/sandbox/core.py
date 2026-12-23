@@ -155,6 +155,10 @@ class Sandbox:
             self._violations = violations
         return list(self._violations)
 
+    def names(self, text):
+        """Whether any of the reader's .py files holds `text`. Why: a cloud library is loaded only when one names it."""
+        return any(text in source for source in self._sources.values())
+
     def has_module(self, name):
         """Whether `name` is one of the reader's modules. Why: a part loads its handlers only when its file exists."""
         return name in self._local

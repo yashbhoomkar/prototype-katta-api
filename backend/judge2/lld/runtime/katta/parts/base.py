@@ -130,10 +130,12 @@ class PartEnv:
     meter's back; this object holds only what a simulator legitimately needs (dependency inversion, plan section 10).
     """
 
-    __slots__ = ("clock", "rand", "latency", "datetime_cls", "date_cls", "cause")
+    __slots__ = ("clock", "rand", "latency", "datetime_cls", "date_cls", "cause", "aws")
 
     # Why plain fields: the part reads them once at construction and never changes them.
-    def __init__(self, clock, rand, latency, datetime_cls, date_cls, cause=None):
+    def __init__(self, clock, rand, latency, datetime_cls, date_cls, cause=None, aws=False):
+        # Why: a part may allow a setting only when the design's code can use it (katta.aws)
+        self.aws = aws
         self.clock = clock
         self.rand = rand
         self.latency = latency            # this kind's numbers from capacity.yaml, loaded by the host (ms)
