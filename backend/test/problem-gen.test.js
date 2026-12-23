@@ -1,0 +1,123 @@
+// Why this file exists: scripts/problem-gen writes 128 problems, so a mistake in how it reads the context repo would be repeated
+// in all of them. The context repo is not here in CI, so a small problem in the same Markdown stands in for it.
+const test = require('node:test')
+const assert = require('node:assert')
+const YAML = require('yaml')
+const { readStatement, readTests, readDesign, readWork } = require('../scripts/problem-gen/source')
+const { object } = require('../scripts/problem-gen/shapes')
+const { problemYaml, testsYaml, hldYaml } = require('../scripts/problem-gen/write')
+const { capsFor } = require('../scripts/problem-gen')
+const { draw, FLAWS, lbNodes } = require('../scripts/problem-gen/drawings')
+
+const BANK = `### 90. Design a tally (\`tally\`)
+
+**Level:** easy. **Seen on:** our own. **Teaches:** adding.
+
+| Endpoint | Body | Success | Errors | Share |
+|---|---|---|---|---|
+| \`POST /tallies/{tally_id}/marks\` | count 1-20 | 201 total | 400 \`invalid_count\`<br>409 \`tally_full\` | 0.40 |
+| \`GET /tallies/{tally_id}\` | none | 200 total | none | 0.60 |
+
+- **Rules:** Marks add up. A tally holds at most 2.5 thousand marks.
+- **Numbers:** 1,000 requests a second.
+
+### 91. Design another one (\`other\`)
+`
+const block = (id) => `\`\`\`yaml
+- id: ${id}
+  title: 'A tally: adds'
+  why: The rules.
+  kind: example
+  catches: [wrong/lost]
+  steps:
+    - {send: POST /tallies/t-1/marks, body: {count: 2}, expect: {status: 201, body: {total: $n}}}
+\`\`\`
+`
+const TESTS = `## HLD, visible: x\n\n${block('H-S-ta-01')}\n## HLD, hidden: x\n\n${block('H-S-ta-02')}\n## LLD, visible: x\n\n${block('L-S-ta-01')}\n## LLD, hidden: x\n\n${block('L-S-ta-02')}
+## Samples with a known flaw to make
+
+| Sample | Its flaw | Test that must notice it |
+|---|---|---|
+| \`hld/designs/wrong/only-in-cache\` | Only a cache. | H-S-ta-01, H-S-ta-02 |
+| \`lld/designs/wrong/lost\` | Writes nothing. | L-S-ta-01 |
+
+## Designs that were run
+
+- key-value store with 1,200 partitions, cache of 2 nodes, 8 servers in each of 3 zones: accepted
+
+The work of one request, as it was given to the judge (our estimate; peak 1,000 requests a second, 30 % of the reads found in a cache if there is one):
+
+- \`POST /tallies/{tally_id}/marks\`: db write x 2 of 100 bytes
+- \`GET /tallies/{tally_id}\`: cache get + db read x misses of 1,000 bytes + cache set x misses
+`
+const SPEC = {
+  story: 'Count things.', callers: { app: 'The app | Counts.' }, topics: ['databases'], peak_note: 'Noon.', records: [], skew: { fraction: 0.1, share: 0.5, note: 'n' },
+  endpoints: {
+    'POST /tallies/{tally_id}/marks': { title: 'Add', by: 'app', params: { tally_id: 'str = t-1 | The tally' }, body: { count: 'int 1..20 = 2 | How many' }, out: { total: 'int = 2 | The total' }, errors: { invalid_count: 'the count is not 1 to 20', tally_full: 'no room' }, work: ['Add.'] },
+    'GET /tallies/{tally_id}': { title: 'Show', by: 'app', params: { tally_id: 'str = t-1 | The tally' }, out: { total: 'int = 2 | The total' }, work: ['Look up.'] },
+  },
+}
+const source = () => ({ ...readStatement(BANK, 90), ...readTests(TESTS) })
+
+test('a statement is read up to the next problem, with its endpoints, errors and rules', () => {
+  const s = readStatement(BANK, 90)
+  assert.deepStrictEqual([s.slug, s.title, s.difficulty, s.endpoints.length], ['tally', 'Design a tally', 'easy', 2])
+  assert.deepStrictEqual(s.endpoints[0].errors, [{ status: 400, code: 'invalid_count' }, { status: 409, code: 'tally_full' }])
+  assert.deepStrictEqual([s.endpoints[0].status, s.endpoints[1].share], [201, 0.6])
+  assert.strictEqual(readStatement(BANK, 92), null)
+})
+
+test('tests, flaws, designs and work are read from a test file', () => {
+  const t = readTests(TESTS)
+  assert.deepStrictEqual([t.hld.visible[0].id, t.hld.hidden[0].id, t.lld.visible[0].id, t.lld.hidden[0].id], ['H-S-ta-01', 'H-S-ta-02', 'L-S-ta-01', 'L-S-ta-02'])
+  assert.deepStrictEqual(t.flaws[0], { judge: 'hld', name: 'only-in-cache', flaw: 'Only a cache.', tests: ['H-S-ta-01', 'H-S-ta-02'] })
+  assert.deepStrictEqual([t.peak, t.hitRatio, t.designs[0].shards, t.designs[0].cache], [1000, 0.3, 1200, 2])
+  assert.deepStrictEqual(t.work['POST /tallies/{tally_id}/marks'], [{ role: 'db', op: 'write', count: 2, bytes: 100 }])
+  assert.throws(() => readWork('db juggle!'), /unknown work/)
+  assert.strictEqual(readDesign('- a pile of paper: accepted'), null)
+})
+
+test('a field line gives the shape, the description and the example', () => {
+  const o = object({ n: 'int 1..20 = 2 | How many', 'note?': 'str ..80 = hi = there | A note', state: 'enum open,closed = open | The state', rows: { list: { id: 'str = a | Id' }, max: 3, about: 'Rows' } })
+  assert.deepStrictEqual(o.example, { n: 2, note: 'hi = there', state: 'open', rows: [{ id: 'a' }] })
+  assert.deepStrictEqual(o.shape.fields.n, { type: 'integer', min: 1, max: 20, description: 'How many' })
+  assert.deepStrictEqual(o.shape.fields.note, { type: 'string', max_length: 80, description: 'A note', optional: true })
+  assert.throws(() => object({ n: 'int 1..20 | How many' }), /needs an example/)
+})
+
+test('the written files hold what was read', () => {
+  const s = source()
+  const p = YAML.parse(problemYaml(s, SPEC, { copies: 1 }))
+  assert.deepStrictEqual(p.rules, ['Marks add up.', 'A tally holds at most 2.5 thousand marks.'])
+  assert.deepStrictEqual(p.endpoints[0].examples[0], { name: 'a request that succeeds', request: { path: { tally_id: 't-1' }, body: { count: 2 } }, response: { status: 201, body: { total: 2 } } })
+  assert.strictEqual(p.endpoints[0].errors[1].when, 'no room')
+  assert.deepStrictEqual(YAML.parse(testsYaml(s.lld.visible, '# head')), s.lld.visible)
+  assert.strictEqual(YAML.parse(hldYaml(s, SPEC)).hidden.cache_hit_ratio.value, 0.3)
+  // an author who forgets when an error happens is told so, since the page builds the function's text from it
+  const bad = structuredClone(SPEC)
+  delete bad.endpoints['POST /tallies/{tally_id}/marks'].errors.tally_full
+  assert.throws(() => problemYaml(source(), bad, {}), /needs a "when" for tally_full/)
+})
+
+test('a drawing has each part once, and a flaw changes only its own part', () => {
+  const s = source()
+  const [d] = s.designs
+  const ids = draw(s, SPEC, d).parts.map((p) => p.id)
+  assert.deepStrictEqual(ids, ['app', 'lb', 'api_a', 'api_b', 'api_c', 'cache', 'store'])
+  assert.ok(!draw(s, SPEC, FLAWS['only-in-cache'].change(d, 1)).parts.some((p) => p.id === 'store'))
+  assert.strictEqual(FLAWS['half-the-servers'].change(d, 1).servers, 4)
+})
+
+// a test file may have no tests of one sort
+test('a section that says None is no tests, and a missing section is an error', () => {
+  assert.deepStrictEqual(readTests(TESTS.replace(/## HLD, visible: x\n\n```[\s\S]*?```/, '## HLD, visible: x\n\nNone.')).hld.visible, [])
+  assert.throws(() => readTests(TESTS.replace('## HLD, visible', '## Something')), /no section "HLD, visible"/)
+})
+
+test('the caps leave room for our own largest drawing, with all zones in one part', () => {
+  const s = source()
+  s.peak = 1_000_000
+  s.designs[0].servers = 5000
+  const caps = capsFor(s)
+  assert.ok(caps.nodes >= lbNodes(s) && caps.copies >= 1.5 * 15_000 && caps.shards >= 1.5 * 1200)
+})

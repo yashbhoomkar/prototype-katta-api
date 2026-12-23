@@ -1,0 +1,216 @@
+# the Walmart cart, as the reader sees it. Page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 25 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: walmart-cart
+title: Design the Walmart cart
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You fill a **Walmart** cart on the phone and finish on the laptop. Both must show the same cart.
+
+  Design the service behind the cart. The app puts products in, changes how many you want, takes products out, and shows the cart.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: shopper
+    name: Shopper's app
+    description: Fills the cart and shows it, on a phone or a laptop.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Put a product in the cart
+    method: PUT
+    path: /carts/{customer_id}/items/{product_id}
+    called_by:
+      - shopper
+    traffic_share: 0.35
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        customer_id:
+          type: string
+          description: The customer whose cart it is
+        product_id:
+          type: string
+          description: The product
+      body:
+        type: object
+        fields:
+          count:
+            type: integer
+            min: 1
+            max: 20
+            description: How many the customer wants, 1 to 20
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          product_id:
+            type: string
+            description: The product
+          count:
+            type: integer
+            description: The count that is in the cart now
+    errors:
+      - status: 400
+        code: invalid_count
+        when: the count is below 1 or above 20; the cart stays as it was
+      - status: 409
+        code: cart_full
+        when: the product is not in the cart yet and the cart already holds 30 different products
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            customer_id: c-1
+            product_id: milk
+          body:
+            count: 2
+        response:
+          status: 200
+          body:
+            product_id: milk
+            count: 2
+    safe_to_retry: true
+    rules:
+      - The count replaces the old count of this product.
+      - Two devices that change different products at the same moment must both be kept.
+    work_per_request:
+      - Check the count and the 30 products limit.
+      - Save the product and its count so that it survives the loss of any one machine or zone.
+  - title: Take a product out of the cart
+    method: DELETE
+    path: /carts/{customer_id}/items/{product_id}
+    called_by:
+      - shopper
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        customer_id:
+          type: string
+          description: The customer whose cart it is
+        product_id:
+          type: string
+          description: The product
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          removed:
+            type: boolean
+            description: "Always true: the product is not in the cart now"
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            customer_id: c-1
+            product_id: milk
+        response:
+          status: 200
+          body:
+            removed: true
+    safe_to_retry: true
+    rules:
+      - Taking out a product that is not in the cart gives the same answer.
+    work_per_request:
+      - Remove the product from the saved cart.
+  - title: Show the cart
+    method: GET
+    path: /carts/{customer_id}
+    called_by:
+      - shopper
+    traffic_share: 0.55
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        customer_id:
+          type: string
+          description: The customer whose cart it is
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          items:
+            type: list
+            description: The products in the cart, sorted by product_id
+            items:
+              type: object
+              fields:
+                product_id:
+                  type: string
+                  description: The product
+                count:
+                  type: integer
+                  description: How many the customer wants
+            max_items: 30
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            customer_id: c-1
+        response:
+          status: 200
+          body:
+            items:
+              - product_id: milk
+                count: 2
+    safe_to_retry: true
+    rules:
+      - A customer who never put anything in has an empty cart.
+      - The cart shows every change that was already answered.
+    work_per_request:
+      - One lookup of the whole cart.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 6000
+  note: The hour before dinner. More than half of the requests only show the cart.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: cart
+      record_bytes: 1000
+      initial_records: 20000000
+      growth_per_day: 10000
+      note: The products of one customer and their counts.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.2
+  top_share: 0.5
+  note: People who shop now open their cart again and again.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 48
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A cart holds at most 30 different products.
+  - Setting a count twice leaves that count, not the sum.
+  - A saved cart survives the loss of any one part.
+  - Only what is in the cart now counts towards the 30.
