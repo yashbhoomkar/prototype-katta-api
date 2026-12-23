@@ -41,14 +41,16 @@ function messageMs(design, state, consumer) {
     if (row.part === SLEEP) return ms + row.count
     const target = design.parts.get(row.part)
     return ms + row.count * timeOf(target.model, row.operation, 'typical') * state.parts.get(row.part).slow
-  }, part.model.baseMs * state.parts.get(part.name).slow)
+    // Why divided: a function's start-up is paid once for the batch it is handed (meter/batches.js)
+  }, (part.model.baseMs / (consumer.batch || 1)) * state.parts.get(part.name).slow)
 }
 
 // Messages a second the readers of one part can work through.
 function consumerCapacity(design, state, consumer) {
   const part = design.parts.get(consumer.part)
   const ms = messageMs(design, state, consumer)
-  if (part.model.slotsMax) return part.concurrency * Math.min(part.model.perSlot, 1000 / ms)
+  // Why times the batch: the limit is of runs a second, and one run takes several messages
+  if (part.model.slotsMax) return part.concurrency * Math.min(part.model.perSlot * (consumer.batch || 1), 1000 / ms)
   // Why the smaller: the messages a copy holds at once bound its waiting, its processor bounds its work
   const perCopy = Math.min((part.model.inFlight * 1000) / ms, part.model.cpuMsPerS / (part.model.cpuMs * state.parts.get(part.name).slow))
   return serving(part, state.parts.get(part.name), 'all').units * perCopy

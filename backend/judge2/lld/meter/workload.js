@@ -94,6 +94,39 @@ function interleave(plans) {
   return order
 }
 
+// How many different keys `n` draws by the problem's key skew touch, out of `keys`: its hot keys (skew.topFraction of
+// them) take skew.topShare of the draws. Why the problem's real count and not the sample's 100 records: a batch of 100
+// opens of 1 million hot links is about 100 links, and drawn over 100 records it would look like 10.
+function distinctKeys(n, keys, { topFraction, topShare }) {
+  const hot = Math.max(1, Math.round(topFraction * keys))
+  const cold = Math.max(0, keys - hot)
+  const touched = (count, share) => (count ? count * -Math.expm1(n * Math.log1p(-Math.min(share / count, 1 - 1e-12))) : 0)
+  const drawn = touched(hot, cold ? topShare : 1) + touched(cold, 1 - topShare)
+  return Math.min(n, Math.max(1, Math.round(drawn)))
+}
+
+// The steps of a batch run (meter/batches.js): `plans` is [{ name, template, count }] (which requests queue the work,
+// and how many of each), sent over `distinct` records. Returns { setup, sends }: the records made first, then the
+// requests, unmarked, in a mixed order. Why its own records and one group each (a {chat_id} per record, not the sample's
+// GROUPS): a batch must hold as many different keys as the skew says, and ten groups would make any batch look alike.
+function burstSteps(workload, plans, distinct) {
+  const { sample, bytes } = workload.burst
+  const groups = (sample.record.send.match(/(?<=\{)\w+(?=\})/g) || [])
+  const inGroup = (send, k) => groups.reduce((text, name) => text.replace(`{${name}}`, `${name}-${k}`), send)
+  const keptOf = (k) => Object.fromEntries(sample.record.keep.map((field) => [field, `${field}_${k}`]))
+  const setup = []
+  for (let k = 0; k < distinct; k++) {
+    const step = sendStep(inGroup(sample.record.send, k), sample.record, { n: k, padTo: bytes, kept: {} })
+    setup.push({ ...step, captures: sample.record.keep.map((field) => ({ name: `${field}_${k}`, path: [field] })) })
+  }
+  const sends = interleave(plans.map((p) => ({ ...p }))).map((plan, i) => {
+    const template = sample.endpoints[plan.name][plan.template]
+    // Why past the records' numbers: "{n}" must be new, or a create is refused as made before
+    return sendStep(inGroup(plan.name, i % distinct), template, { n: distinct + i, padTo: bytes, kept: keptOf(i % distinct) })
+  })
+  return { setup, sends }
+}
+
 // problem (problem.yaml's data), lld (lld.yaml's) -> { seed, steps, endpoints, peakRps, records, recordsToday, skew }.
 // Why two counts: query plans must hold as the data grows (`records`), a cache is sized for today's peak.
 // A step is { send, captures?, mark? } | { advance_ms } | { drain_ms } | { sizes: true } | { drop: true } |
@@ -140,18 +173,21 @@ function buildWorkload(problem, lld) {
   })
   for (const plan of interleave(plans)) {
     // Why in turn: every variant is then sent an equal number of times, so its share is exact
-    const template = plan.templates[plan.sent++ % plan.templates.length]
+    const variant = plan.sent++ % plan.templates.length
+    const template = plan.templates[variant]
+    // Why the variant too: a batch run sends again the requests that queued work (meter/batches.js)
+    const mark = { endpoint: plan.name, template: variant }
     const k = groups.length ? inTurn(plan.name) : pick()
     const step = sendStep(inGroup(plan.name, k), template, { n: n++, padTo: bytes, kept: keptOf(k) })
     if (!plan.read) {
-      steps.push({ ...step, mark: { endpoint: plan.name } }, { advance_ms: SETTLE_MS })
+      steps.push({ ...step, mark }, { advance_ms: SETTLE_MS })
       continue
     }
     // Why dropped first: the first send is then a miss and the second, the same request again, a hit
-    steps.push({ drop: true }, { ...step, mark: { endpoint: plan.name } }, { advance_ms: SETTLE_MS })
-    steps.push({ ...step, mark: { endpoint: plan.name } }, { advance_ms: SETTLE_MS })
+    steps.push({ drop: true }, { ...step, mark }, { advance_ms: SETTLE_MS })
+    steps.push({ ...step, mark }, { advance_ms: SETTLE_MS })
     // Why a place only: what is sent again here depends on how many caches the design has (meter.js stepsFor)
-    steps.push({ relevel: { ...step, mark: { endpoint: plan.name } } })
+    steps.push({ relevel: { ...step, mark } })
   }
   steps.push({ advance_ms: TIMER_WINDOW_MS }, { drain_ms: DRAIN_MS }, { sizes: true })
 
@@ -163,8 +199,10 @@ function buildWorkload(problem, lld) {
     records,
     recordsToday: today,
     standIn: standInOf(sample.record, bytes),
+    // Why the templates kept: meter/batches.js makes its batches of requests from them
+    burst: { sample, bytes },
     skew: { topFraction: keys.top_fraction, topShare: keys.top_share },
   }
 }
 
-module.exports = { buildWorkload, dataSize, standInOf, SETTLE_MS, GROUPS }
+module.exports = { buildWorkload, burstSteps, distinctKeys, dataSize, standInOf, SETTLE_MS, GROUPS }
