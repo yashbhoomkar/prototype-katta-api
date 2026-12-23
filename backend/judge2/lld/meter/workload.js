@@ -72,11 +72,14 @@ function fill(value, { n, padTo, kept }) {
 // still gets the rest of the sample measured.
 function sendStep(send, template, values) {
   const space = send.indexOf(' ')
-  // Why `paths` first: a path value of a certain form (a name with no dash) is written out in the template
-  const own = template.paths || {}
+  // Why this order: a path value of a certain form (a name with no dash) is written out in the template; then what the
+  // request's own set-up made, the record's group, and what the record kept
+  const paths = template.paths || {}
+  const { own = {}, groups = {}, kept } = values
   const path = send.slice(space + 1).replace(/\{(\w+)\}/g, (all, name) => {
-    if (Object.hasOwn(own, name)) return fill(own[name], values)
-    return values.kept[name] ? `$${values.kept[name]}` : all
+    if (Object.hasOwn(paths, name)) return fill(paths[name], values)
+    if (own[name]) return `$${own[name]}`
+    return groups[name] || (kept[name] ? `$${kept[name]}` : all)
   })
   const request = { method: send.slice(0, space), path }
   for (const key of ['body', 'query']) if (template[key] !== undefined) request[key] = fill(template[key], values)
@@ -86,16 +89,21 @@ function sendStep(send, template, values) {
 // One request of a template with the requests it needs first: { before, step }. `before` is for a success that uses up its
 // record or needs another request (a garage exit needs a ticket no exit has used): sent just before, never measured, and
 // what they keep is the request's own. Why the same {n} for all of them: one may name what the other made ("p-{n}").
+// Why a short wait after each: a worker may write what the next one needs, and a long one would let a hold expire.
 function requestSteps(name, template, values) {
-  let { kept } = values
-  const before = (template.before || []).map((b, i) => {
-    const step = sendStep(b.send, b, { ...values, kept })
+  let filled = values
+  const before = (template.before || []).flatMap((b, i) => {
+    const step = sendStep(b.send, b, filled)
     const captures = (b.keep || []).map((field) => ({ name: `${field}_b${values.n}_${i}`, path: [field] }))
-    kept = { ...kept, ...Object.fromEntries((b.keep || []).map((field, j) => [field, captures[j].name])) }
-    return captures.length ? { ...step, captures } : step
+    const own = { ...filled.own, ...Object.fromEntries(captures.map((c) => [c.path[0], c.name])) }
+    filled = { ...filled, own, kept: { ...filled.kept, ...own } }
+    return [captures.length ? { ...step, captures } : step, { advance_ms: SETTLE_MS }]
   })
-  return { before, step: sendStep(name, template, { ...values, kept }) }
+  return { before, step: sendStep(name, template, filled) }
 }
+
+// The group values of record `k`: the record's path values that nothing makes, as its own request cannot fill them
+const groupsOf = (sample, k) => Object.fromEntries((sample.record.send.match(/(?<=\{)\w+(?=\})/g) || []).map((name) => [name, `${name}-${k}`]))
 
 // The endpoints of the sample in a mixed order: each in proportion to its count, without chance.
 // Why not shuffled: exact shares make the averages the same for every seed.
@@ -125,24 +133,24 @@ function distinctKeys(n, keys, { topFraction, topShare }) {
 }
 
 // The steps of a batch run (meter/batches.js): `plans` is [{ name, template, count }] (which requests queue the work,
-// and how many of each), sent over `distinct` records. Returns { setup, sends }: the records made first, then the
-// requests, unmarked, in a mixed order. Why its own records and one group each (a {chat_id} per record, not the sample's
+// and how many of each), sent over `distinct` records. Returns { setup, sends }: the records made first with their work
+// done, then the requests, unmarked, in a mixed order. Why its own records and one group each (a {chat_id} per record, not the sample's
 // GROUPS): a batch must hold as many different keys as the skew says, and ten groups would make any batch look alike.
 function burstSteps(workload, plans, distinct) {
   const { sample, bytes } = workload.burst
-  const groups = (sample.record.send.match(/(?<=\{)\w+(?=\})/g) || [])
-  const inGroup = (send, k) => groups.reduce((text, name) => text.replace(`{${name}}`, `${name}-${k}`), send)
   const keptOf = (k) => Object.fromEntries(sample.record.keep.map((field) => [field, `${field}_${k}`]))
   const setup = []
   for (let k = 0; k < distinct; k++) {
-    const step = sendStep(inGroup(sample.record.send, k), sample.record, { n: k, padTo: bytes, kept: {} })
+    const step = sendStep(sample.record.send, sample.record, { n: k, padTo: bytes, kept: {}, groups: groupsOf(sample, k) })
     setup.push({ ...step, captures: sample.record.keep.map((field) => ({ name: `${field}_${k}`, path: [field] })) })
   }
+  setup.push({ drain_ms: DRAIN_MS })
   const sends = interleave(plans.map((p) => ({ ...p }))).map((plan, i) => {
     const template = sample.endpoints[plan.name][plan.template]
     // Why past the records' numbers: "{n}" must be new, or a create is refused as made before
-    const { before, step } = requestSteps(inGroup(plan.name, i % distinct), template, { n: distinct + i, padTo: bytes, kept: keptOf(i % distinct) })
-    // Why with the records: a batch is made of the requests alone, sent close together
+    const k = i % distinct
+    const { before, step } = requestSteps(plan.name, template, { n: distinct + i, padTo: bytes, kept: keptOf(k), groups: groupsOf(sample, k) })
+    // Why ahead of all sends: a batch is made of the requests alone, sent close together
     setup.push(...before)
     return step
   })
@@ -164,9 +172,7 @@ function buildWorkload(problem, lld) {
     ? Math.floor(draw() * hot)
     : hot + Math.floor(draw() * (sample.warm_records - hot)))
   const keptOf = (k) => Object.fromEntries(sample.record.keep.map((field) => [field, `${field}_${k}`]))
-  // The record's path values that nothing makes: the record's own request cannot fill them from another
-  const groups = (sample.record.send.match(/(?<=\{)\w+(?=\})/g) || [])
-  const inGroup = (send, k) => groups.reduce((text, name) => text.replace(`{${name}}`, `${name}-${k % GROUPS}`), send)
+  const grouped = /\{\w+\}/.test(sample.record.send)
   // Why in turn and not by the skew for such a description: the skew's few hot records would all sit in one group, and
   // the problem's hot shows are hundreds, spread over every shard (the one much-read key is tested apart, L-G15e)
   const turns = new Map()
@@ -177,7 +183,7 @@ function buildWorkload(problem, lld) {
   for (let k = 0; k < sample.warm_records; k++) {
     // Why sizes at the half: a table that grows between here and the end holds records or traffic (L-G14)
     if (k === Math.floor(sample.warm_records / 2)) steps.push({ advance_ms: SETTLE_MS }, { sizes: true })
-    const step = sendStep(inGroup(sample.record.send, k), sample.record, { n: n++, padTo: bytes, kept: {} })
+    const step = sendStep(sample.record.send, sample.record, { n: n++, padTo: bytes, kept: {}, groups: groupsOf(sample, k % GROUPS) })
     steps.push({ ...step, captures: sample.record.keep.map((field) => ({ name: `${field}_${k}`, path: [field] })) })
   }
   steps.push({ advance_ms: SETTLE_MS }, { drain_ms: DRAIN_MS })
@@ -199,10 +205,9 @@ function buildWorkload(problem, lld) {
     const template = plan.templates[variant]
     // Why the variant too: a batch run sends again the requests that queued work (meter/batches.js)
     const mark = { endpoint: plan.name, template: variant }
-    const k = groups.length ? inTurn(plan.name) : pick()
-    const { before, step } = requestSteps(inGroup(plan.name, k), template, { n: n++, padTo: bytes, kept: keptOf(k) })
-    // Why drained: a record made by a worker must be there before the request that opens it
-    if (before.length) steps.push(...before, { advance_ms: SETTLE_MS }, { drain_ms: DRAIN_MS })
+    const k = grouped ? inTurn(plan.name) : pick()
+    const { before, step } = requestSteps(plan.name, template, { n: n++, padTo: bytes, kept: keptOf(k), groups: groupsOf(sample, k % GROUPS) })
+    steps.push(...before)
     if (!plan.read) {
       steps.push({ ...step, mark }, { advance_ms: SETTLE_MS })
       continue

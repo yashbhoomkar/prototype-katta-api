@@ -127,6 +127,7 @@ test('lld.yaml: the sample workload covers every endpoint and keeps what paths n
   // a path's value may also be written out or kept by the request's own set-up (#210), and a set-up is checked like any request
   const swap = (to) => errorsAfter((lld) => { edit(path.join(lld, 'lld.yaml'), '"GET /links/{code}": [{}]', `"GET /links/{code}": [${to}]`); edit(path.join(lld, 'lld.yaml'), 'keep: [code]', 'keep: [url]') })
   assertError(swap('{ before: [{ send: GET /gone }] }'), 'lld/lld.yaml', 'GET /gone is not an endpoint')
+  assertError(swap('{ before: [{ send: "GET /links/{slug}" }] }'), 'lld/lld.yaml', 'nothing fills slug')
   for (const ok of ['{ paths: { code: "a{n}" } }', '{ before: [{ send: POST /links, keep: [code] }] }']) {
     assert.ok(!swap(ok).some((e) => /keep must hold/.test(JSON.stringify(e))), ok)
   }

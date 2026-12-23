@@ -272,9 +272,16 @@ test('a sample request can bring its own set-up and path values; the set-up is s
   // in a batch run the set-up is made with the records, so the batch holds the requests alone
   const burst = burstSteps(own, [{ name: 'GET /links/{code}', template: 0, count: 5 }], 2)
   assert.strictEqual(burst.sends.length, 5)
-  assert.strictEqual(burst.setup.length, 2 + 5)
+  assert.strictEqual(burst.setup.filter((s) => s.send).length, 2 + 5)
 
   lld.sample_workload.endpoints['GET /links/{code}'] = [{ paths: { code: 'name{n}' } }]
   const written = buildWorkload(read('problem.yaml'), lld).steps.filter((s) => s.mark && s.send.method === 'GET')
   assert.ok(written.length && written.every((s) => /^\/links\/name\d+$/.test(s.send.path)))
+
+  // a written path value wins over the record's group, and a set-up request is in the same group as its request
+  lld.sample_workload.record = { send: 'POST /teams/{team}/links', body: create.body, paths: { team: 'team{n}' }, keep: ['code'] }
+  lld.sample_workload.endpoints['GET /links/{code}'] = [{ before: [{ send: 'POST /teams/{team}/links', body: create.body, keep: ['code'] }] }]
+  const grouped = buildWorkload(read('problem.yaml'), lld).steps.filter((s) => s.send && s.send.path.startsWith('/teams/')).map((s) => s.send.path)
+  assert.ok(grouped.includes('/teams/team0/links') && grouped.includes('/teams/team-0/links'))
+  assert.ok(!grouped.some((p) => p.includes('{')))
 })
