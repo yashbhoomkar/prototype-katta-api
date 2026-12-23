@@ -140,3 +140,20 @@ FRONT_NAMES = frozenset({"APIRouter", "BaseModel", "Field", "HTTPException", "Re
                          "RedirectResponse"})
 PUBLIC_HELPERS = PUBLIC_HELPERS | FRONT_NAMES
 PUBLIC_NAMES = PUBLIC_NAMES | FRONT_NAMES
+
+# Why appended (cloud libraries, 23 section 13): `from katta.azure import ...`, the only way in. The names are listed
+# here so a wrong one is refused before anything runs; a test holds this list to what katta/cloud/azure builds. They
+# are not in the allowed modules' list: a design that names no cloud library sees the same messages as before.
+CLOUD_MODULES = {"katta.azure": frozenset((
+    "AzureError HttpResponseError ResourceExistsError ResourceNotFoundError ResourceModifiedError "
+    "ResourceNotModifiedError ClientAuthenticationError ServiceRequestError ServiceResponseError "
+    "ServiceRequestTimeoutError ServiceResponseTimeoutError MatchConditions DefaultAzureCredential "
+    "AzureNamedKeyCredential AzureSasCredential BlobServiceClient ContainerClient BlobClient BlobLeaseClient "
+    "BlobType BlockState StandardBlobTier PremiumPageBlobTier ContentSettings BlobBlock BlobProperties "
+    "ContainerProperties BlobPrefix PageRange FilteredBlob UserDelegationKey StorageStreamDownloader "
+    "DelimitedTextDialect DelimitedJsonDialect BlobQueryReader BlobSasPermissions ContainerSasPermissions "
+    "generate_blob_sas generate_container_sas PartialBatchErrorException TableServiceClient TableClient EdmType "
+    "EntityProperty UpdateMode TransactionOperation TableEntity TableItem TableTransactionError "
+).split())}
+BLOCKED_MODULES["azure"] = ("is the real Azure SDK; write `from katta.azure import ...` instead (the same class names, "
+                            "and no credentials)")

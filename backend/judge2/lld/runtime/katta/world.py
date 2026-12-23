@@ -6,6 +6,7 @@ path every call to a part takes, so the clock moves and the trace records in one
 """
 
 import contextlib
+import importlib
 import sys
 
 from . import parts as _parts  # noqa: F401  (importing registers every simulator)
@@ -15,6 +16,7 @@ from .clients.docs import make_docs_client
 from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
 from .clients.search import make_search_client
+from .cloud import part_provider
 from .clients.sql import make_sql_client
 from .clients.queue import make_queue_client
 from .clients.pubsub import make_topic_client
@@ -33,6 +35,7 @@ from .frontdoor.mainpy import DEFAULT_DNS_NAME, FrontDoorError, build_frontdoor
 from .frontdoor.validate import TypeHintError
 from .sandbox.core import module_name_for
 from .sandbox.errors import RaceSignal, ReaderError
+from .sandbox.rules import CLOUD_MODULES
 from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
@@ -241,6 +244,11 @@ class World:
         self.sandbox.bind_public("httpx", make_httpx_namespace({"Timeout": _HttpTimeout}))
         for name, value in _FRONT_NAMES.items():
             self.sandbox.bind_public(name, value)
+        # Why only when a file names it: a design without a cloud library loads none of that code
+        for dotted in CLOUD_MODULES:
+            if any(dotted in text for path, text in files.items() if path.endswith(".py")):
+                library = importlib.import_module(f".cloud.{dotted.rpartition('.')[2]}", __package__)
+                self.sandbox.bind_module(dotted, library.build(self))
         # Why after every name is bound and only when the files are clean: importing runs the reader's code, which
         # imports katta names and must never run code the static check refused.
         # Why a wiring error does not stop the import (L7): the build stage must still see every import and handler
@@ -268,6 +276,8 @@ class World:
         # Why the names that failed are kept (L7): main.py's entry check must not report a part that is on the canvas
         # but whose file was refused; its own error already says what to fix.
         self._failed = set()
+        # Why kept apart from the parts: only the cloud libraries and their build check ask which cloud a part is
+        self._providers = {spec.get("name"): part_provider(spec) for spec in specs}
         for spec in specs:
             name = spec.get("name")
             try:
@@ -362,6 +372,10 @@ class World:
             if inst is not None and inst.table is table and inst.generation == holder.generation:
                 out.extend(table.values())
         return out
+
+    # Why: a cloud library works only on its own cloud's parts; None when the canvas did not say
+    def provider_of(self, name):
+        return self._providers.get(name)
 
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):
@@ -724,6 +738,8 @@ class World:
                              "causes": list(ctx.causes or self.cause.ids)}
                     if ctx.cache is not None:
                         facts["cache"] = ctx.cache
+                    if ctx.units is not None:
+                        facts["units"] = ctx.units
                     hop.detail = {**(hop.detail or {}), "meter": facts}
 
     # Why the nearest reader frame: L-G14 names the line of the reader's own file that made the query, even when the

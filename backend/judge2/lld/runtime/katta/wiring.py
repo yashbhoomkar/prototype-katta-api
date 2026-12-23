@@ -14,11 +14,12 @@ fixes it, so the screen can offer it.
 import ast
 
 from .clients.http import HTTP_KINDS
+from .cloud import wrong_provider
 from .parts.base import PartConfigError, config_line
 from .parts.function import check_queue_timeout
 from .parts.queue import find_queues
 from .sandbox.core import module_name_for
-from .sandbox.rules import PUBLIC_CLIENTS
+from .sandbox.rules import CLOUD_MODULES, PUBLIC_CLIENTS
 from .timeline import _source_of
 
 # Why these kinds: their `<name>.py` is imported and run for the part (world._CODE_KINDS), so their calls are the
@@ -52,16 +53,59 @@ def _module_constants(tree):
     return {k: v for k, v in consts.items() if seen[k] == 1}
 
 
+# Why tables of the SDK calls that name a container or a table: with `katta.azure` those are where a part is chosen, so
+# they need the same arrows as `blob(...)` and `kv(...)`. method or class -> (client, position, keyword of the name).
+_CLOUD_METHODS = {"get_container_client": ("blob", 0, "container"), "get_blob_client": ("blob", 0, "container"),
+                  "get_table_client": ("kv", 0, "table_name")}
+_CLOUD_CLASSES = {"ContainerClient": ("blob", 1, "container_name"), "BlobClient": ("blob", 1, "container_name"),
+                  "TableClient": ("kv", 1, "table_name")}
+# Why: what a finding calls the thing named, for each client
+_NOUNS = {"blob": "container", "kv": "table"}
+_HOLDS = {"blob": ("object-storage", "buckets"), "kv": ("key-value-store", "tables")}
+
+
+def _cloud_call(node, names):
+    """(client, the argument naming the container or table, the call as written) of one SDK call, or None. `names`:
+    local name -> class imported from a cloud library."""
+    func = node.func
+    keywords = {k.arg: k.value for k in node.keywords}
+    if isinstance(func, ast.Name):
+        cls, how = names.get(func.id), func.id
+    elif isinstance(func, ast.Attribute):
+        how = func.attr
+        if how == "from_connection_string" and isinstance(func.value, ast.Name):
+            cls = names.get(func.value.id)
+        elif how in _CLOUD_METHODS:
+            # Why two arguments: a container client's get_blob_client(blob) names no container
+            if how == "get_blob_client" and "container" not in keywords and \
+                    len(node.args) + ("blob" in keywords) < 2:
+                return None
+            client, at, keyword = _CLOUD_METHODS[how]
+            return client, node.args[at] if len(node.args) > at else keywords.get(keyword), how
+        else:
+            return None
+    else:
+        return None
+    if cls not in _CLOUD_CLASSES:
+        return None
+    client, at, keyword = _CLOUD_CLASSES[cls]
+    return client, node.args[at] if len(node.args) > at else keywords.get(keyword), how
+
+
 def scan_module(source, local_modules):
-    """(calls, imports) of one reader module: calls as (client, name or None, line, column), imports as the local
-    modules it imports. Why both in one walk: the caller of a helper module's calls is every part that imports it."""
+    """(calls, imports) of one reader module: calls as (client, name or None, line, column, cloud or None, the call as
+    written), imports as the local modules it imports. Why both in one walk: the caller of a helper module's calls is every part that imports it."""
     tree = ast.parse(source)
     consts = _module_constants(tree)
     aliases = {}
+    cloud, classes = None, {}
     imports = set()
     # Why two passes: an import may come after the function that uses it, as Python allows.
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "katta":
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in CLOUD_MODULES:
+            cloud = node.module.rpartition(".")[2]
+            classes.update((a.asname or a.name, a.name) for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "katta":
             for a in node.names:
                 if a.name in PUBLIC_CLIENTS:
                     aliases[a.asname or a.name] = a.name
@@ -72,10 +116,19 @@ def scan_module(source, local_modules):
             imports.update(a.name for a in node.names if a.name in local_modules)
     calls = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in aliases:
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name) and node.func.id in aliases:
+            client = aliases[node.func.id]
             arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
-            calls.append((aliases[node.func.id], None if arg is None else _text(arg, consts), node.lineno,
-                          node.col_offset))
+            found = (client, arg, client, None)
+        else:
+            sdk = _cloud_call(node, classes) if cloud else None
+            if sdk is None:
+                continue
+            found = (*sdk, cloud)
+        client, arg, how, provider = found
+        calls.append((client, None if arg is None else _text(arg, consts), node.lineno, node.col_offset, provider, how))
     # Why sorted: ast.walk is breadth-first, and findings must come in the file's own order.
     calls.sort(key=lambda c: (c[2], c[3]))
     return calls, imports
@@ -219,19 +272,54 @@ def _check_calls(world, specs, sources, found):
         if not parts:
             continue
         calls, _ = scan_module(sources[path], local)
-        for client, name, line, col in calls:
+        for client, name, line, col, provider, how in calls:
             if name is None:
                 # Why refused (Decided by Claude, owner to confirm): a name made while running cannot be checked
                 # against the arrows, and 21 section 7.1 asks that every call follows one.
-                found.add(path, line, f"{client}(...) must name its part with text, like {client}(\"name\"), so its "
+                what = "part" if provider is None else _NOUNS[client]
+                found.add(path, line, f"{how}(...) must name its {what} with text, like {how}(\"name\"), so its "
                                       "arrow can be checked", column=col)
                 continue
-            target, why = resolve[client](name)
+            if provider is None:
+                target, why = resolve[client](name)
+            else:
+                owners, mine = _cloud_owners(world, client, name, provider)
+                if owners and not mine:
+                    continue  # Why: check_providers has reported it as a build finding
+                target, why = _one(mine, _NOUNS[client], name)
             if target is None:
-                found.add(path, line, f"{client}({name!r}): {why}", column=col)
+                found.add(path, line, f"{how}({name!r}): {why}", column=col)
                 continue
             for caller in parts:
-                found.need(caller, target, path, line, f"{client}({name!r}) in {caller}", col)
+                found.need(caller, target, path, line, f"{how}({name!r}) in {caller}", col)
+
+
+def _cloud_owners(world, client, name, provider):
+    """(every part holding `name`, those a `provider` library may use): a part with no cloud told is anybody's."""
+    owners = _owners(world, *_HOLDS[client], name)
+    return owners, [p for p in owners if world.provider_of(p) in (None, provider)]
+
+
+def check_providers(world, sources):
+    """Build findings: a cloud library used on another cloud's part (plan section 13). Why stage 1 and not wiring: no
+    arrow can fix it, only the code or the drawing."""
+    local = {module_name_for(p) for p in sources}
+    out = []
+    for path in sorted(sources):
+        try:
+            calls, _ = scan_module(sources[path], local)
+        except SyntaxError:   # Why: the static check has already refused the file
+            continue
+        for client, name, line, col, provider, how in calls:
+            if provider is None or name is None:
+                continue
+            owners, mine = _cloud_owners(world, client, name, provider)
+            if owners and not mine:
+                message = wrong_provider(provider, f"{_NOUNS[client]} {name!r}", owners[0], world.provider_of(owners[0]),
+                                         client)
+                out.append({"file": path, "line": line, "column": col, "rule": "provider",
+                            "message": f"{how}({name!r}): {message}"})
+    return out
 
 
 def _check_consumers(world, specs, found):

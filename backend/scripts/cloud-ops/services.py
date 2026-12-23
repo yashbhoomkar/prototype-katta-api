@@ -64,7 +64,8 @@ SERVICES = {
     'azure.dns': py('azure-mgmt-dns', mgmt('dns', 'DnsManagementClient'), **SETTINGS),
     'azure.traffic-manager': py('azure-mgmt-trafficmanager',
                                 mgmt('trafficmanager', 'TrafficManagerManagementClient'), **SETTINGS),
-    'aws.cloudfront': aws('cloudfront', **SETTINGS),
+    # WHY one run-time call: an application clears the edge cache when its content changes; the rest is set up once
+    'aws.cloudfront': aws('cloudfront', **CONTROL, run=[r'^cloudfront\.CreateInvalidation$']),
     'gcp.cloud-cdn': py('google-cloud-compute', gcp('compute', 'compute_v1', 'BackendBucketsClient',
                         'BackendServicesClient', 'UrlMapsClient'), **SETTINGS),
     'gcp.media-cdn': {'client': '', 'no_package': True, **SETTINGS,
@@ -226,7 +227,11 @@ SERVICES = {
                              'ContainerClient', 'BlobClient', 'BlobLeaseClient'), katta='blob',
                              data=['block', 'page', 'appendblock', 'pageblob', 'appendblob', 'blocklist'],
                              run=[r'\.(get_blob_client|get_container_client|upload_|download_|list_blobs|walk_blobs|find_blobs)',
-                                  r'^BlobLeaseClient\.']),
+                                  r'^BlobLeaseClient\.',
+                                  # WHY by name: copy, snapshot, tags and headers are per-blob data an application
+                                  # changes while serving, though their verbs read as configuration
+                                  r'^BlobClient\.(start_copy_from_url|abort_copy|create_snapshot|get_blob_tags|set_blob_tags|set_http_headers)$',
+                                  r'^ContainerClient\.exists$']),
     'aws.efs': aws('efs', **SETTINGS, note='code uses ordinary file calls (open, os)'),
     'aws.fsx': aws('fsx', **SETTINGS, note='code uses ordinary file calls (open, os)'),
     'gcp.filestore': py('google-cloud-filestore', gcp('filestore', 'filestore_v1', 'CloudFilestoreManagerClient'), **SETTINGS,

@@ -87,7 +87,7 @@
 {"name":"route53.UpdateTrafficPolicyComment","use":"management"},
 {"name":"route53.UpdateTrafficPolicyInstance","use":"management"}
 ]},
-"aws.cloudfront":{"kind":"cdn","client":"boto3 (botocore models)","settings_only":true,"operations":[
+"aws.cloudfront":{"kind":"cdn","client":"boto3 (botocore models)","operations":[
 {"name":"cloudfront.AssociateAlias","use":"management"},
 {"name":"cloudfront.AssociateDistributionTenantWebACL","use":"management"},
 {"name":"cloudfront.AssociateDistributionWebACL","use":"management"},
@@ -104,7 +104,7 @@
 {"name":"cloudfront.CreateFieldLevelEncryptionConfig","use":"management"},
 {"name":"cloudfront.CreateFieldLevelEncryptionProfile","use":"management"},
 {"name":"cloudfront.CreateFunction","use":"management"},
-{"name":"cloudfront.CreateInvalidation","use":"management"},
+{"name":"cloudfront.CreateInvalidation","use":"run-time","in":{"DistributionId":"string!","InvalidationBatch":["structure!",{"Paths":"structure!","CallerReference":"string!"}]},"out":{"Location":"string","Invalidation":["structure",{"Id":"string!","Status":"string!","CreateTime":"timestamp!","InvalidationBatch":"structure!"}]},"err":["AccessDenied","BatchTooLarge","InconsistentQuantities","InvalidArgument","MissingBody","NoSuchDistribution","TooManyInvalidationsInProgress"]},
 {"name":"cloudfront.CreateInvalidationForDistributionTenant","use":"management"},
 {"name":"cloudfront.CreateKeyGroup","use":"management"},
 {"name":"cloudfront.CreateKeyValueStore","use":"management"},
