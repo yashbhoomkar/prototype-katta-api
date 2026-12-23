@@ -92,11 +92,25 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
         self._ops = {"Produce": self._produce, "Poll": self._poll, "Commit": self._commit,
                      "Committed": self._committed, "Position": self._position, "Seek": self._seek,
                      "Assignment": self._assignment, "Leave": self._leave}
+        # Why None until a cloud library calls: reads by position and batches live in stream_native.py
+        self._native = None
+
+    # Why: a design without a cloud library must not load or run any of it
+    def native(self):
+        """The cloud libraries' operations, loaded and added on the first use."""
+        if self._native is None:
+            from .stream_native import StreamNative
+            self._native = StreamNative(self)
+            self._ops.update(self._native.table())
+        return self._native
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
+        cloud = op.startswith("az.")
+        if cloud:
+            self.native()
         handler = self._ops.get(op)
         if handler is None:
             raise ValueError(f"the event stream part has no operation {op!r}")
@@ -107,7 +121,7 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
             topic = self.topics[params["TopicName"]] = StreamTopic(params["TopicName"], self.partitions,
                                                                    RETENTION_DEFAULT_H * HOUR_MS, [])
         now = self._clock.now_ms
-        if topic is None and op not in ("Produce", "Poll"):
+        if topic is None and op not in ("Produce", "Poll") and not cloud:
             # Why nothing to do: a consumer of a topic the cluster lacks never joined, so it has no state to read.
             return [] if op == "Assignment" else None
         if topic is not None:
@@ -476,6 +490,8 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
                 g.members.clear()
                 g.generation += 1
         self._members.clear()
+        if self._native is not None:
+            self._native.clear()
 
     # Why: tests assert records, committed offsets and who holds which partition
     def snapshot(self):

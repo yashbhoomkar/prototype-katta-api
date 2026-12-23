@@ -14,7 +14,7 @@ fixes it, so the screen can offer it.
 import ast
 
 from .clients.http import HTTP_KINDS
-from .cloud import wrong_provider
+from .cloud import topic_of, wrong_provider
 from .parts.base import PartConfigError, config_line
 from .parts.function import check_queue_timeout
 from .parts.queue import find_queues
@@ -56,24 +56,39 @@ def _module_constants(tree):
 # Why tables of the SDK calls that name a container or a table: with `katta.azure` those are where a part is chosen, so
 # they need the same arrows as `blob(...)` and `kv(...)`. method or class -> (client, position, keyword of the name).
 _CLOUD_METHODS = {"get_container_client": ("blob", 0, "container"), "get_blob_client": ("blob", 0, "container"),
-                  "get_table_client": ("kv", 0, "table_name")}
+                  "get_table_client": ("kv", 0, "table_name"), "get_queue_client": ("queue", 0, "queue"),
+                  "get_queue_sender": ("queue", 0, "queue_name"), "get_queue_receiver": ("queue", 0, "queue_name"),
+                  "get_topic_sender": ("bus_topic", 0, "topic_name"),
+                  "get_subscription_receiver": ("bus_topic", 0, "topic_name"),
+                  "list_queue_sessions": ("queue", 0, "queue_name"),
+                  "list_subscription_sessions": ("bus_topic", 0, "topic_name")}
+# Why None as a position: the name is a keyword only (or comes from an endpoint URL, below)
 _CLOUD_CLASSES = {"ContainerClient": ("blob", 1, "container_name"), "BlobClient": ("blob", 1, "container_name"),
-                  "TableClient": ("kv", 1, "table_name")}
+                  "TableClient": ("kv", 1, "table_name"), "QueueClient": ("queue", 1, "queue_name"),
+                  "EventHubProducerClient": ("stream", 1, "eventhub_name"),
+                  "EventHubConsumerClient": ("stream", 1, "eventhub_name"),
+                  "BlobCheckpointStore": ("blob", 1, "container_name"),
+                  "EventGridPublisherClient": ("topic", None, "namespace_topic"),
+                  "EventGridConsumerClient": ("topic", None, "namespace_topic")}
 # Why: what a finding calls the thing named, for each client
-_NOUNS = {"blob": "container", "kv": "table"}
-_HOLDS = {"blob": ("object-storage", "buckets"), "kv": ("key-value-store", "tables")}
+_NOUNS = {"blob": "container", "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub",
+          "topic": "topic"}
+_HOLDS = {"blob": ("object-storage", "buckets"), "kv": ("key-value-store", "tables"), "queue": ("queue", "queues"),
+          "bus_topic": ("queue", "bus_topics"), "stream": ("event-stream", "topics"), "topic": ("pubsub", "topics")}
+# Why: the generic client a wrong-provider message names, where it is not the table's own key
+_GENERIC = {"bus_topic": "topic"}
 
 
-def _cloud_call(node, names):
-    """(client, the argument naming the container or table, the call as written) of one SDK call, or None. `names`:
-    local name -> class imported from a cloud library."""
+def _cloud_call(node, names, consts):
+    """(client, the name it gives as text or None, the call as written) of one SDK call, or None. `names`: local name
+    -> class imported from a cloud library."""
     func = node.func
     keywords = {k.arg: k.value for k in node.keywords}
     if isinstance(func, ast.Name):
         cls, how = names.get(func.id), func.id
     elif isinstance(func, ast.Attribute):
         how = func.attr
-        if how == "from_connection_string" and isinstance(func.value, ast.Name):
+        if how in ("from_connection_string", "from_queue_url") and isinstance(func.value, ast.Name):
             cls = names.get(func.value.id)
         elif how in _CLOUD_METHODS:
             # Why two arguments: a container client's get_blob_client(blob) names no container
@@ -81,7 +96,8 @@ def _cloud_call(node, names):
                     len(node.args) + ("blob" in keywords) < 2:
                 return None
             client, at, keyword = _CLOUD_METHODS[how]
-            return client, node.args[at] if len(node.args) > at else keywords.get(keyword), how
+            arg = node.args[at] if len(node.args) > at else keywords.get(keyword)
+            return client, None if arg is None else _text(arg, consts), how
         else:
             return None
     else:
@@ -89,7 +105,24 @@ def _cloud_call(node, names):
     if cls not in _CLOUD_CLASSES:
         return None
     client, at, keyword = _CLOUD_CLASSES[cls]
-    return client, node.args[at] if len(node.args) > at else keywords.get(keyword), how
+    arg = keywords.get(keyword)
+    if how == "from_queue_url":
+        url = _text(node.args[0], consts) if node.args else None
+        return client, None if url is None else url.split("?")[0].rstrip("/").rsplit("/", 1)[-1], how
+    if how == "from_connection_string" and client == "stream":
+        # Why the keyword or EntityPath only: the second position of the consumer's is its consumer group
+        conn = _text(node.args[0], consts) if arg is None and node.args else None
+        if conn is not None and "EntityPath=" in conn:
+            return client, conn.split("EntityPath=", 1)[1].split(";")[0], how
+        return client, None if arg is None else _text(arg, consts), how
+    if at is None:
+        if arg is not None:
+            return client, _text(arg, consts), how
+        url = _text(node.args[0], consts) if node.args else None
+        return client, None if url is None else topic_of(url, None), how
+    if arg is None and len(node.args) > at:
+        arg = node.args[at]
+    return client, None if arg is None else _text(arg, consts), how
 
 
 def scan_module(source, local_modules):
@@ -121,14 +154,14 @@ def scan_module(source, local_modules):
         if isinstance(node.func, ast.Name) and node.func.id in aliases:
             client = aliases[node.func.id]
             arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
-            found = (client, arg, client, None)
+            found = (client, None if arg is None else _text(arg, consts), client, None)
         else:
-            sdk = _cloud_call(node, classes) if cloud else None
+            sdk = _cloud_call(node, classes, consts) if cloud else None
             if sdk is None:
                 continue
             found = (*sdk, cloud)
-        client, arg, how, provider = found
-        calls.append((client, None if arg is None else _text(arg, consts), node.lineno, node.col_offset, provider, how))
+        client, name, how, provider = found
+        calls.append((client, name, node.lineno, node.col_offset, provider, how))
     # Why sorted: ast.walk is breadth-first, and findings must come in the file's own order.
     calls.sort(key=lambda c: (c[2], c[3]))
     return calls, imports
@@ -296,7 +329,9 @@ def _check_calls(world, specs, sources, found):
 
 def _cloud_owners(world, client, name, provider):
     """(every part holding `name`, those a `provider` library may use): a part with no cloud told is anybody's."""
-    owners = _owners(world, *_HOLDS[client], name)
+    # Why the queue's own rule: a queue is also found by its part's name
+    owners = [p.name for p, _ in find_queues(world.parts_of_kind("queue"), name)] if client == "queue" \
+        else _owners(world, *_HOLDS[client], name)
     return owners, [p for p in owners if world.provider_of(p) in (None, provider)]
 
 
@@ -316,7 +351,7 @@ def check_providers(world, sources):
             owners, mine = _cloud_owners(world, client, name, provider)
             if owners and not mine:
                 message = wrong_provider(provider, f"{_NOUNS[client]} {name!r}", owners[0], world.provider_of(owners[0]),
-                                         client)
+                                         _GENERIC.get(client, client))
                 out.append({"file": path, "line": line, "column": col, "rule": "provider",
                             "message": f"{how}({name!r}): {message}"})
     return out

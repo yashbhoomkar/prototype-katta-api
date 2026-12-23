@@ -5,6 +5,7 @@ part simulators here: the world builds them from the problem's files, hands the 
 path every call to a part takes, so the clock moves and the trace records in one place.
 """
 
+import ast
 import contextlib
 import importlib
 import sys
@@ -182,6 +183,9 @@ class World:
         # milliseconds; the remainder is kept, so time stays exact over many calls and still deterministic.
         self._carry_us = 0
         self._parts = {}
+        # Why: a cloud client that sends later (a buffered producer) is run by the timeline as time passes
+        self.flushers = []
+        self._files = files
         self.part_errors = []
         # Why a hook and a depth (L5): the race runner (race.py) must see every call a racing request makes to a part,
         # to pause it there or answer it from its record; only calls made by the request itself (depth 0) are switch
@@ -278,6 +282,7 @@ class World:
         self._failed = set()
         # Why kept apart from the parts: only the cloud libraries and their build check ask which cloud a part is
         self._providers = {spec.get("name"): part_provider(spec) for spec in specs}
+        self._components = {spec.get("name"): spec.get("component") for spec in specs}
         for spec in specs:
             name = spec.get("name")
             try:
@@ -376,6 +381,31 @@ class World:
     # Why: a cloud library works only on its own cloud's parts; None when the canvas did not say
     def provider_of(self, name):
         return self._providers.get(name)
+
+    # Why: two Azure services share one kind (Queue Storage and Service Bus are both queues)
+    def component_of(self, name):
+        return self._components.get(name)
+
+    # Why: a part of the world must not know which library has something to send later
+    def add_flusher(self, flusher):
+        self.flushers.append(flusher)
+
+    def message_shape(self, file, kind, source, inner):
+        """What a worker's on_message is given instead of the generic item, or None (katta/cloud/azure/worker.py).
+        Why only for a file that imports the library: generic code on an Azure drawing keeps its dicts."""
+        text = self._files.get(file, "")
+        if "katta.azure" not in text or self.provider_of(source.name) not in (None, "azure"):
+            return None
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:   # Why: the static check has already refused the file; the world must still build
+            return None
+        from .cloud.azure import worker
+        from .cloud.azure.messaging import times
+        names = {a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+                 and node.module == "katta.azure" for a in node.names}
+        return worker.shape(kind, source, inner, self.component_of(source.name), names,
+                            times(self.sandbox.facade_attr("datetime", "datetime")))
 
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):

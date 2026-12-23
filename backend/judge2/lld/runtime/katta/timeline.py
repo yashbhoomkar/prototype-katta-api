@@ -161,6 +161,8 @@ class Timeline:
         kind, source, inner = src
         client = self._queue(inner) if kind == "queue" else self._stream(inner)
         part.attach_source(kind, client, source)
+        file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{part.name}.py"
+        part.shape = self._world.message_shape(file, kind, source, inner)
         self._workers.append(part)
 
     def _wire_mapping(self, part, spec):
@@ -244,6 +246,8 @@ class Timeline:
         if self._pushes or any(self._world.part(name).pending_push_deliveries() for name in self._push_sources):
             return True
         now = self._clock.now_ms
+        if any(f.due_ms() != float("inf") for f in self._world.flushers):
+            return True
         return (any(part.has_work() for part in self._workers) or
                 any(next_message_ms(source, client.queue_name, now) != float("inf")
                     for _, client, _, source in self._mappings))
@@ -266,7 +270,7 @@ class Timeline:
         now = self._clock.now_ms
         if self._fire_sources or self._push_sources or self._pushes:
             return now
-        wake = float("inf")
+        wake = min((max(now, f.due_ms()) for f in self._world.flushers), default=float("inf"))
         for part in self._workers:
             wake = min(wake, part.next_work_ms(now))
         for _, client, _, source in self._mappings:
@@ -277,6 +281,11 @@ class Timeline:
         """One step at the current time, in the module text's order. Also "deliver queued messages" (no clock move)."""
         self._stats["steps"] += 1
         self._world.tick_parts()
+        for flusher in self._world.flushers:
+            if flusher.due_ms() <= self._clock.now_ms:
+                # Why recorded as a delivery: the meter must see the send and what it costs
+                with self._delivery(None):
+                    flusher.run_due()
         for name in self._fire_sources:
             # Why until nothing is left: a failed attempt's retry and its dead letter go out at once (scheduler.py), so
             # they belong to this step too; the scheduler's max_attempts bounds the loop.

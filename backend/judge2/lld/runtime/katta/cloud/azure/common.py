@@ -51,6 +51,11 @@ class AzureSasCredential(_Credential):
     """azure.core.credentials'."""
 
 
+# Why: the Event Grid samples build one
+class AzureKeyCredential(_Credential):
+    """azure.core.credentials', the one the Event Grid samples use."""
+
+
 def options(names=""):
     """Why a decorator with a list per method: the SDK takes most options as `**kwargs`; here each method names the
     ones it has, so a typo is a TypeError on the reader's line and the signature shows what there is."""

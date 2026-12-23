@@ -2605,8 +2605,8 @@
 "azure.event-grid":{"kind":"pubsub","client":"azure-eventgrid","katta":"topic","operations":[
 {"name":"EventGridConsumerClient.acknowledge","use":"run-time","in":{"lock_tokens":"List[str]!"},"out":"AcknowledgeResult","err":["HttpResponseError"]},
 {"name":"EventGridConsumerClient.receive","use":"run-time","in":{"max_events":"int","max_wait_time":"int"},"out":"List[ReceiveDetails]","err":["HttpResponseError"]},
-{"name":"EventGridConsumerClient.reject","use":"management"},
-{"name":"EventGridConsumerClient.release","use":"management"},
+{"name":"EventGridConsumerClient.reject","use":"run-time","in":{"lock_tokens":"List[str]!"},"out":"RejectResult","err":["HttpResponseError"]},
+{"name":"EventGridConsumerClient.release","use":"run-time","in":{"lock_tokens":"List[str]!","release_delay":"Union[int, ReleaseDelay]"},"out":"ReleaseResult","err":["HttpResponseError"]},
 {"name":"EventGridConsumerClient.renew_locks","use":"run-time","in":{"lock_tokens":"List[str]!"},"out":"RenewLocksResult","err":["HttpResponseError"]},
 {"name":"EventGridPublisherClient.send","use":"run-time","in":{"events":"Union[CloudEvent, List[CloudEvent], Dict[str, Any], List[Dict[str, Any]], CNCFCl!","channel_name":"str","content_type":"str"},"out":"None","err":[]}
 ]},

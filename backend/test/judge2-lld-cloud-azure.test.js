@@ -18,6 +18,16 @@ const LIST = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'judge2', 'll
 const BUCKETS = 'buckets:\n  images: {}\n'
 const TABLES = 'tables:\n  people:\n    partition_key: {name: PartitionKey, type: S}\n    sort_key: {name: RowKey, type: S}\n'
 const parts = () => [K.blobPart('media', BUCKETS), K.kvPart('store', TABLES)]
+// Why one of each kind the messaging libraries work on: a queue with sessions and topics, a hub of 4 partitions, and
+// an Event Grid topic with a pull subscription
+const MESSAGING = () => [
+  K.queuePart('bus', 'queues:\n  jobs: {}\n  orders: {sessions: true}\ntopics:\n  events:\n    subscriptions:\n      billing: {}\n      audit: {filter: {kind: paid}}\n  steps:\n    subscriptions:\n      all: {sessions: true}\n'),
+  K.streamPart('hub', 'topics:\n  clicks: {}\n', 4),
+  K.topicPart('grid', 'topics:\n  shop:\n    subscriptions:\n      - pull: reader\n'),
+]
+
+// every service whose library is done; the Python side holds the same list (azure.FINISHED)
+const FINISHED = ['azure.blob-storage', 'azure.table-storage', 'azure.queue-storage', 'azure.service-bus', 'azure.event-hubs', 'azure.event-grid']
 
 // one request of reader code; fails the test on a world or request error
 async function respond(code, opts = {}) {
@@ -48,7 +58,8 @@ names = w.sandbox._facades["katta.azure"].__dict__
 services = json.loads(${JSON.stringify(JSON.stringify(Object.fromEntries(Object.entries(LIST).map(([id, s]) => [id, s.operations]))))})
 url = "https://katta.blob.core.windows.net"
 made = {"BlobServiceClient": (url,), "ContainerClient": (url, "images"), "BlobClient": (url, "images", "x"),
-        "TableClient": (url, "people"), "TableServiceClient": (url,)}
+        "TableClient": (url, "people"), "TableServiceClient": (url,), "QueueClient": (url, "jobs"),
+        "QueueServiceClient": (url,), "ServiceBusAdministrationClient": ("ns", None)}
 wrong, counts = [], {"run-time": 0, "management": 0}
 for service in azure.FINISHED:
     for op in services[service]:
@@ -76,7 +87,7 @@ declared = CLOUD_MODULES["katta.azure"]
   assert.deepStrictEqual(answer[0], [])
   // the check before running and the module itself hold one list of names
   assert.deepStrictEqual(answer[2], [])
-  const ops = ['azure.blob-storage', 'azure.table-storage'].flatMap((id) => LIST[id].operations)
+  const ops = FINISHED.flatMap((id) => LIST[id].operations)
   assert.deepStrictEqual(answer[1], { 'run-time': ops.filter((o) => o.use === 'run-time').length, management: ops.filter((o) => o.use === 'management').length })
 })
 
@@ -155,11 +166,86 @@ const CALLS = {
   'TableClient.query_entities': 'assert [e["RowKey"] for e in t.query_entities("PartitionKey eq \'p\' and n gt @n", parameters={"n": 1})] == ["2"]',
   'TableClient.submit_transaction': 'assert len(t.submit_transaction([("delete", {"PartitionKey": "p", "RowKey": "2"}), (TransactionOperation.CREATE, {"PartitionKey": "p", "RowKey": "3"})])) == 2',
   'TableClient.delete_entity': 't.delete_entity(partition_key="p", row_key="1")',
+  'QueueServiceClient.get_queue_client': 'qsvc = QueueServiceClient("u"); q = qsvc.get_queue_client("jobs")',
+  'QueueClient.send_message': 'q.send_message("one"); q.send_message("two")',
+  'QueueClient.peek_messages': 'assert [m.content for m in q.peek_messages(max_messages=5)] == ["one", "two"]',
+  'QueueClient.receive_message': 'got = q.receive_message(visibility_timeout=5); assert (got.content, got.dequeue_count) == ("one", 1)',
+  'QueueClient.update_message': 'up = q.update_message(got, content="changed", visibility_timeout=0); assert up.pop_receipt != got.pop_receipt',
+  'QueueClient.delete_message': 'q.delete_message(got.id, up.pop_receipt)',
+  'QueueClient.receive_messages': 'assert [m.content for m in q.receive_messages(messages_per_page=5)] == ["two"]',
+  'QueueClient.get_queue_properties': 'assert q.get_queue_properties().approximate_message_count == 1',
+  'QueueClient.clear_messages': 'q.clear_messages(); assert q.receive_message() is None',
+  'QueueServiceClient.get_service_properties': 'assert qsvc.get_service_properties()["cors"] == []',
+  'QueueServiceClient.get_service_stats': 'assert qsvc.get_service_stats()["geo_replication"]',
+  'QueueServiceClient.get_user_delegation_key': 'assert qsvc.get_user_delegation_key(expiry=datetime.datetime(2026, 1, 2)).value',
+  'ServiceBusClient.get_queue_sender': 'bus = ServiceBusClient.from_connection_string("x"); sender = bus.get_queue_sender("jobs")',
+  'ServiceBusClient.get_queue_receiver': 'receiver = bus.get_queue_receiver("jobs", max_wait_time=5)',
+  'ServiceBusSender.send_messages': 'sender.send_messages([ServiceBusMessage("a", application_properties={"n": 1}), ServiceBusMessage("b"), ServiceBusMessage("c"), ServiceBusMessage("d")])',
+  'ServiceBusSender.create_message_batch': 'batch = sender.create_message_batch(); batch.add_message(ServiceBusMessage("e")); sender.send_messages(batch)',
+  'ServiceBusReceiver.peek_messages': 'assert [str(m) for m in receiver.peek_messages(max_message_count=10)] == ["a", "b", "c", "d", "e"]',
+  'ServiceBusReceiver.receive_messages': 'a, b, c, d = receiver.receive_messages(max_message_count=4); assert a.application_properties == {b"n": 1} and b"".join(a.body) == b"a"',
+  'ServiceBusReceiver.renew_message_lock': 'assert receiver.renew_message_lock(a) > a.enqueued_time_utc',
+  'ServiceBusReceiver.complete_message': 'receiver.complete_message(a)',
+  'ServiceBusReceiver.dead_letter_message': 'receiver.dead_letter_message(b, reason="bad", error_description="no")',
+  'ServiceBusReceiver.defer_message': 'receiver.defer_message(c)',
+  'ServiceBusReceiver.abandon_message': 'receiver.abandon_message(d)',
+  'ServiceBusReceiver.receive_deferred_messages': 'back = receiver.receive_deferred_messages(c.sequence_number); receiver.complete_message(back[0]); assert str(back[0]) == "c"',
+  'ServiceBusReceiver.next': 'first = receiver.next(); receiver.complete_message(first); assert (str(first), first.delivery_count) == ("d", 1)',
+  'ServiceBusSender.schedule_messages': 'seqs = sender.schedule_messages(ServiceBusMessage("later"), datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5))',
+  'ServiceBusSender.cancel_scheduled_messages': 'sender.cancel_scheduled_messages(seqs)',
+  'ServiceBusClient.get_topic_sender': 'bus.get_topic_sender("events").send_messages(ServiceBusMessage("t", application_properties={"kind": "paid"}))',
+  'ServiceBusClient.get_subscription_receiver': 'assert [str(m) for m in bus.get_subscription_receiver("events", "audit", receive_mode="receiveanddelete").receive_messages()] == ["t"]',
+  'ServiceBusSession.set_state': 'bus.get_queue_sender("orders").send_messages(ServiceBusMessage("s", session_id="u1")); held = bus.get_queue_receiver("orders", session_id="u1"); held.session.set_state("step 1")',
+  'ServiceBusSession.get_state': 'assert held.session.get_state() == b"step 1"',
+  'ServiceBusSession.renew_lock': 'assert held.session.renew_lock()',
+  'ServiceBusClient.list_queue_sessions': 'assert bus.list_queue_sessions("orders") == ["u1"]',
+  'ServiceBusClient.list_subscription_sessions': 'bus.get_topic_sender("steps").send_messages(ServiceBusMessage("x", session_id="z")); assert bus.list_subscription_sessions("steps", "all") == ["z"]',
+  'EventHubProducerClient.get_partition_ids': 'prod = EventHubProducerClient.from_connection_string("x", eventhub_name="clicks"); assert prod.get_partition_ids() == ["0", "1", "2", "3"]',
+  'EventHubProducerClient.get_eventhub_properties': 'assert prod.get_eventhub_properties()["eventhub_name"] == "clicks"',
+  'EventHubProducerClient.get_partition_properties': 'assert prod.get_partition_properties("0")["is_empty"]',
+  'EventHubProducerClient.create_batch': 'eb = prod.create_batch(partition_key="u1"); eb.add(EventData("1")); eb.add(EventData("2"))',
+  'EventHubProducerClient.send_batch': 'prod.send_batch(eb)',
+  'EventHubProducerClient.send_event': 'prod.send_event(EventData("3"), partition_id="0")',
+  'EventHubProducerClient.get_buffered_event_count': 'bp = EventHubProducerClient.from_connection_string("x", eventhub_name="clicks", buffered_mode=True, on_success=lambda e, p: None, on_error=lambda e, p, x: None); bp.send_event(EventData("4"), partition_id="1"); assert bp.get_buffered_event_count("1") == 1',
+  'EventHubProducerClient.flush': 'bp.flush(); assert bp.get_buffered_event_count("1") == 0',
+  'EventHubConsumerClient.get_partition_ids': 'cons = EventHubConsumerClient.from_connection_string("x", "$Default", eventhub_name="clicks"); assert len(cons.get_partition_ids()) == 4',
+  'EventHubConsumerClient.get_eventhub_properties': 'assert cons.get_eventhub_properties()["partition_ids"]',
+  'EventHubConsumerClient.get_partition_properties': 'assert cons.get_partition_properties("0")["last_enqueued_sequence_number"] >= 0',
+  'EventHubConsumerClient.receive': 'assert drain(cons) == ["1", "2", "3", "4"]',
+  'EventHubConsumerClient.receive_batch': 'assert drain_batches(EventHubConsumerClient("ns", "clicks", "$Default", None)) == ["1", "2", "3", "4"]',
+  'EventGridPublisherClient.send': 'pub = EventGridPublisherClient("u", AzureKeyCredential("k"), namespace_topic="shop"); pub.send([CloudEvent(source="s", type="t", data={"n": 1}), CloudEvent(source="s", type="t", data={"n": 2})])',
+  'EventGridConsumerClient.receive': 'cg = EventGridConsumerClient("u", AzureKeyCredential("k"), namespace_topic="shop", subscription="reader"); one, two = cg.receive(max_events=2); assert one.event.data == {"n": 1}',
+  'EventGridConsumerClient.renew_locks': 'assert cg.renew_locks(lock_tokens=[one.broker_properties.lock_token]).failed_lock_tokens == []',
+  'EventGridConsumerClient.release': 'assert cg.release(lock_tokens=[one.broker_properties.lock_token]).succeeded_lock_tokens',
+  'EventGridConsumerClient.acknowledge': 'assert cg.acknowledge(lock_tokens=[two.broker_properties.lock_token]).succeeded_lock_tokens',
+  'EventGridConsumerClient.reject': 'again = cg.receive()[0]; assert again.broker_properties.delivery_count == 2; assert cg.reject(lock_tokens=[again.broker_properties.lock_token]).succeeded_lock_tokens',
 }
 // what the lines of CALLS stand in: their imports and a helper for a refusal that is expected
 const PRELUDE = `import datetime
 from katta.azure import (BlobServiceClient, TableServiceClient, ContentSettings, DelimitedTextDialect, BlobBlock,
-    TransactionOperation, HttpResponseError)
+    TransactionOperation, HttpResponseError, QueueServiceClient, ServiceBusClient, ServiceBusMessage,
+    EventHubProducerClient, EventHubConsumerClient, EventData, EventGridPublisherClient, EventGridConsumerClient,
+    CloudEvent, AzureKeyCredential)
+
+# the SDK's receive ends only when the client is closed: here once it has waited and found nothing more
+def drain(client):
+    got = []
+    def on_event(context, event):
+        if event is None:
+            client.close()
+        else:
+            got.append(event.body_as_str())
+    client.receive(on_event=on_event, starting_position="-1", max_wait_time=1)
+    return sorted(got)
+
+def drain_batches(client):
+    got = []
+    def on_event_batch(context, events):
+        got.extend(e.body_as_str() for e in events)
+        if not events:
+            client.close()
+    client.receive_batch(on_event_batch, starting_position="-1", max_wait_time=1)
+    return sorted(got)
 
 def refused(call, code):
     try:
@@ -175,9 +261,9 @@ def handle():
 
 // Why: the signature check cannot see a method that crashes
 test('every run-time operation of the finished services runs', async () => {
-  const wanted = ['azure.blob-storage', 'azure.table-storage'].flatMap((id) => LIST[id].operations).filter((o) => o.use === 'run-time').map((o) => o.name)
+  const wanted = FINISHED.flatMap((id) => LIST[id].operations).filter((o) => o.use === 'run-time').map((o) => o.name)
   assert.deepStrictEqual(Object.keys(CALLS).sort(), wanted.sort())
-  await respond(`${PRELUDE}${Object.values(CALLS).map((line) => `    ${line}\n`).join('')}    return "ok"\n`)
+  await respond(`${PRELUDE}${Object.values(CALLS).map((line) => `    ${line}\n`).join('')}    return "ok"\n`, { parts: [...parts(), ...MESSAGING()] })
 })
 
 // ---- the same state at the same price as the generic clients ------------------------------------------------------

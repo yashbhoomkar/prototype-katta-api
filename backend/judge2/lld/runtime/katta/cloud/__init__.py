@@ -20,6 +20,16 @@ def wrong_provider(provider, what, part, kind_of_part, generic_call):
             f"{generic_call}` there, or draw {CLOUD_NAMES[provider]} part")
 
 
+def topic_of(endpoint, namespace_topic):
+    """The Event Grid topic a client names: `namespace_topic`, or the first label of a Basic topic's endpoint. Why
+    here: the client and the build check must read it the same way, and the check loads no library."""
+    if namespace_topic:
+        return namespace_topic
+    text = str(endpoint)
+    host = text.split("://", 1)[-1].split("/", 1)[0]
+    return host.split(".", 1)[0]
+
+
 def part_provider(spec):
     """The cloud a part was drawn as, from the canvas component id ("azure.blob-storage"), or None when the host did
     not send one. Why None means "any": the web adds `component` after this, and until then nothing can be refused."""

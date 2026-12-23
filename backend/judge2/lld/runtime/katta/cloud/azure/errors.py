@@ -112,3 +112,82 @@ def translate(err):
         # Why renamed: a storage account that cannot serve (down, throttled) answers 503 ServerBusy
         code, message = "ServerBusy", "The server is busy."
     return error(status, code, message)
+
+
+# ---- Service Bus (azure.servicebus.exceptions, 7.15.0) ----------------------------------------------------------
+# Why the SDK's texts as defaults: readers log them, and each says what to do about it
+def _family(base, name, default, *more):
+    # Why: the SDK's message argument, with its own default text
+    def __init__(self, message=None, **kwargs):
+        Exception.__init__(self, message or default)
+        self.message = message or default
+    return type(name, (base, *more), {"__init__": __init__, "__doc__": default, "__str__": lambda self: self.message})
+
+
+# Why: `except ServiceBusError` is the broad catch of that SDK
+class ServiceBusError(AzureError):
+    """azure.servicebus.exceptions.ServiceBusError: the base of what Service Bus raises."""
+
+
+ServiceBusConnectionError = _family(ServiceBusError, "ServiceBusConnectionError", "An error occurred in the connection.")
+ServiceBusAuthenticationError = _family(ServiceBusError, "ServiceBusAuthenticationError",
+                                        "An error occurred when authenticating the connection.")
+ServiceBusAuthorizationError = _family(ServiceBusError, "ServiceBusAuthorizationError",
+                                       "An error occurred when authorizing the connection.")
+MessageSizeExceededError = _family(ServiceBusError, "MessageSizeExceededError",
+                                   "Message content is larger than the service bus frame size.", ValueError)
+MessageLockLostError = _family(ServiceBusError, "MessageLockLostError", "The lock on the message lock has expired. "
+                               "Callers should call attempt to receive and process the message again.")
+SessionLockLostError = _family(ServiceBusError, "SessionLockLostError",
+                               "The lock on the session has expired. Callers should request the session again.")
+MessageNotFoundError = _family(ServiceBusError, "MessageNotFoundError", "The requested message was not found.")
+MessagingEntityNotFoundError = _family(ServiceBusError, "MessagingEntityNotFoundError",
+                                       "A Service Bus resource cannot be found by the Service Bus service.")
+MessagingEntityDisabledError = _family(ServiceBusError, "MessagingEntityDisabledError",
+                                       "The Messaging Entity is disabled.")
+MessagingEntityAlreadyExistsError = _family(ServiceBusError, "MessagingEntityAlreadyExistsError",
+                                            "An entity with the same name exists under the same namespace.")
+ServiceBusQuotaExceededError = _family(ServiceBusError, "ServiceBusQuotaExceededError", "The quota was exceeded.")
+ServiceBusServerBusyError = _family(ServiceBusError, "ServiceBusServerBusyError", "The service is busy.")
+ServiceBusCommunicationError = _family(ServiceBusError, "ServiceBusCommunicationError",
+                                       "There was a problem communicating with the service.")
+SessionCannotBeLockedError = _family(ServiceBusError, "SessionCannotBeLockedError",
+                                     "The requested session cannot be locked.")
+AutoLockRenewFailed = _family(ServiceBusError, "AutoLockRenewFailed", "The auto lock renewal failed.")
+AutoLockRenewTimeout = _family(ServiceBusError, "AutoLockRenewTimeout", "The auto lock renewal timed out.")
+
+
+# Why: a ValueError in the SDK, so not under ServiceBusError
+class MessageAlreadySettled(ValueError):
+    """The message was completed, abandoned, deferred or dead-lettered already."""
+
+    # Why: the SDK's texts say which action was refused
+    def __init__(self, action="operate"):
+        super().__init__(f"Unable to {action} message; The message has either been deleted or already settled.")
+
+
+# ---- Event Hubs (azure.eventhub.exceptions, 5.15.1): not AzureError, as in the SDK ------------------------------
+# Why: `except EventHubError` is the broad catch of that SDK
+class EventHubError(Exception):
+    """The base of what Event Hubs raises."""
+
+    # Why: the SDK's attributes
+    def __init__(self, message=None, details=None):
+        super().__init__(message)
+        self.message = str(message)
+        self.error = None
+        self.details = details
+
+    # Why: readers log str(e)
+    def __str__(self):
+        return self.message
+
+
+ClientClosedError = _family(EventHubError, "ClientClosedError", "The client is closed.")
+ConnectionLostError = _family(EventHubError, "ConnectionLostError", "The connection to the event hub was lost.")
+ConnectError = _family(EventHubError, "ConnectError", "The event hub could not be reached.")
+AuthenticationError = _family(ConnectError, "AuthenticationError", "Authentication failed.")
+EventDataError = _family(EventHubError, "EventDataError", "The event data is not valid.")
+EventDataSendError = _family(EventHubError, "EventDataSendError", "The event could not be sent.")
+# Why both bases: the two SDKs each have a class of this name, and one import list can hold only one
+OperationTimeoutError = _family(ServiceBusError, "OperationTimeoutError", "Operation timed out.", EventHubError)

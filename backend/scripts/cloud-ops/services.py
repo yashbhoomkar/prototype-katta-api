@@ -305,7 +305,9 @@ SERVICES = {
                        + gcp('eventarc-publishing', 'eventarc_publishing_v1', 'PublisherClient'),
                        katta='topic', manage=[r'^EventarcClient\.'], run=[r'^PublisherClient\.publish']),
     'azure.event-grid': py('azure-eventgrid', cls('azure-eventgrid', 'azure.eventgrid', 'EventGridPublisherClient',
-                           'EventGridConsumerClient'), katta='topic'),
+                           'EventGridConsumerClient'), katta='topic',
+                           # WHY: they settle a received event, which the verb rule reads as configuration
+                           run=[r'^EventGridConsumerClient\.(release|reject)$']),
     'aws.ses': aws('sesv2', 'ses', default='management',
                    run=[r'\.(Send\w*Email\w*|SendCustomVerificationEmail|GetMessageInsights|(Put|Get|Delete|List)SuppressedDestinations?|(Create|Update|Delete|Get|List)Contacts?)$',
                         r'\.(VerifyEmailIdentity|GetSendQuota|GetSendStatistics|TestRenderEmailTemplate|TestRenderTemplate)$']),
