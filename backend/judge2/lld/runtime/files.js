@@ -75,11 +75,15 @@ const RUNTIME_FILES = [
   'katta/cloud/azure/eventgrid.py',
   'katta/cloud/azure/worker.py',
   'katta/cloud/azure/cosmos.py',
+  'katta/cloud/azure/search.py',
   'katta/parts/blob_native.py',
   'katta/parts/kv_native.py',
   // L16: Cosmos DB's operations and query language on the document part
   'katta/parts/cosmos_sql.py',
   'katta/parts/docs_native.py',
+  // L16: Azure AI Search's query languages and operations on the search part
+  'katta/parts/search_syntax.py',
+  'katta/parts/search_native.py',
   'katta/parts/queue_native.py',
   'katta/parts/stream_native.py',
   'katta/parts/pubsub_native.py',

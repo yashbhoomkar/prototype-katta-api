@@ -27,9 +27,9 @@ const MESSAGING = () => [
 ]
 
 // every service whose library is done; the Python side holds the same list (azure.FINISHED)
-const FINISHED = ['azure.blob-storage', 'azure.table-storage', 'azure.queue-storage', 'azure.service-bus', 'azure.event-hubs', 'azure.event-grid', 'azure.cosmos-db']
+const FINISHED = ['azure.blob-storage', 'azure.table-storage', 'azure.queue-storage', 'azure.service-bus', 'azure.event-hubs', 'azure.event-grid', 'azure.cosmos-db', 'azure.ai-search']
 // these have a test file of their own that runs each of their operations
-const RUN_ELSEWHERE = new Set(['azure.cosmos-db'])
+const RUN_ELSEWHERE = new Set(['azure.cosmos-db', 'azure.ai-search'])
 
 // one request of reader code; fails the test on a world or request error
 async function respond(code, opts = {}) {
@@ -62,7 +62,8 @@ url = "https://katta.blob.core.windows.net"
 made = {"BlobServiceClient": (url,), "ContainerClient": (url, "images"), "BlobClient": (url, "images", "x"),
         "TableClient": (url, "people"), "TableServiceClient": (url,), "QueueClient": (url, "jobs"),
         "QueueServiceClient": (url,), "ServiceBusAdministrationClient": ("ns", None), "CosmosClient": (url, "key"),
-        "DatabaseProxy": ("shop",), "ContainerProxy": ("orders",), "ScriptsProxy": ("orders",), "UserProxy": ("u",)}
+        "DatabaseProxy": ("shop",), "ContainerProxy": ("orders",), "ScriptsProxy": ("orders",), "UserProxy": ("u",),
+        "SearchClient": (url, "hotels"), "SearchIndexClient": (url, "key"), "SearchIndexerClient": (url, "key")}
 wrong, counts = [], {"run-time": 0, "management": 0}
 for service in azure.FINISHED:
     for op in services[service]:

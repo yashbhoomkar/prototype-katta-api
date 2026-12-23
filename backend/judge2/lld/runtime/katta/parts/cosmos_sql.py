@@ -866,7 +866,7 @@ def equalities(query, params):
 def _guard(types, fn):
     """A function that is undefined unless its arguments have these types (the last type repeats)."""
     checks = {"s": lambda v: type(v) is str, "n": _number, "a": lambda v: type(v) is list,
-              "i": lambda v: _number(v) and v == int(v), "b": lambda v: type(v) is bool, "x": lambda v: v is not U}
+              "i": lambda v: _integer(v), "b": lambda v: type(v) is bool, "x": lambda v: v is not U}
 
     def call(args, ctx):
         for i, v in enumerate(args):
@@ -968,8 +968,9 @@ def _type_test(test):
     return lambda args, ctx: test(args[0])
 
 
+# Why finite first: int() of an overflowed product would raise
 def _integer(v):
-    return _number(v) and v == int(v)
+    return _number(v) and math.isfinite(v) and v == int(v)
 
 
 # Why one table: name -> (fewest arguments, most, function of (values, ctx))

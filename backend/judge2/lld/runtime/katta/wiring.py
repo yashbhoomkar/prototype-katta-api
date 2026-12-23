@@ -69,17 +69,20 @@ _CLOUD_CLASSES = {"ContainerClient": ("blob", 1, "container_name"), "BlobClient"
                   "EventHubConsumerClient": ("stream", 1, "eventhub_name"),
                   "BlobCheckpointStore": ("blob", 1, "container_name"),
                   "EventGridPublisherClient": ("topic", None, "namespace_topic"),
-                  "EventGridConsumerClient": ("topic", None, "namespace_topic")}
+                  "EventGridConsumerClient": ("topic", None, "namespace_topic"),
+                  "SearchClient": ("index", 1, "index_name")}
 # Why: `get_container_client` is both Blob's and Cosmos DB's; the classes a module imports say which it means
 _BLOB_CLASSES = frozenset(("BlobServiceClient", "ContainerClient", "BlobClient"))
 _COSMOS_CLASSES = frozenset(("CosmosClient", "DatabaseProxy", "ContainerProxy", "PartitionKey", "exceptions"))
 # Why: what a finding calls the thing named, for each client
-_NOUNS = {"blob": "container", "cosmos": "container", "container": "container", "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub",
+_NOUNS = {"blob": "container", "cosmos": "container", "container": "container", "index": "search index",
+          "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub",
           "topic": "topic"}
-_HOLDS = {"blob": ("object-storage", "buckets"), "cosmos": ("document-database", "collections"), "kv": ("key-value-store", "tables"), "queue": ("queue", "queues"),
-          "bus_topic": ("queue", "bus_topics"), "stream": ("event-stream", "topics"), "topic": ("pubsub", "topics")}
+_HOLDS = {"blob": ("object-storage", "buckets"), "cosmos": ("document-database", "collections"),
+          "kv": ("key-value-store", "tables"), "queue": ("queue", "queues"), "bus_topic": ("queue", "bus_topics"),
+          "stream": ("event-stream", "topics"), "topic": ("pubsub", "topics"), "index": ("search-engine", "indexes")}
 # Why: the generic client a wrong-provider message names, where it is not the table's own key
-_GENERIC = {"bus_topic": "topic"}
+_GENERIC = {"bus_topic": "topic", "index": "search"}
 
 
 def _cloud_call(node, names, consts):

@@ -172,6 +172,10 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "NullPartitionKeyValue CosmosDict CosmosList CosmosItemPaged exceptions CosmosHttpResponseError "
     "CosmosResourceNotFoundError CosmosResourceExistsError CosmosAccessConditionFailedError CosmosBatchOperationError "
     "CosmosClientTimeoutError "
+    "SearchClient SearchIndexClient SearchIndexerClient QueryType SearchMode AutocompleteMode IndexActionType "
+    "RequestEntityTooLargeError VectorizedQuery VectorizableTextQuery IndexingResult AutocompleteItem SuggestResult "
+    "LookupDocument IndexAction IndexDocumentsBatch AnalyzeTextOptions AnalyzedTokenInfo AnalyzeResult "
+    "SearchItemPaged "
 ).split())}
 BLOCKED_MODULES["azure"] = ("is the real Azure SDK; write `from katta.azure import ...` instead (the same class names, "
                             "and no credentials)")
