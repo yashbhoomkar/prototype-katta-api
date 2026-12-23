@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-igl-01
+  title: A like survives the loss of a zone
+  why: The number ends up exact, so no like may vanish.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /photos/{photo_id}/likes/{person_id}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

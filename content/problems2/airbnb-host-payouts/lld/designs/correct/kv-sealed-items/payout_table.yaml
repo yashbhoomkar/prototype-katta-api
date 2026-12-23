@@ -1,0 +1,11 @@
+# payout_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  host_days:
+    partition_key: {name: host_id, type: S}
+    sort_key: {name: day, type: S}
+  closed_days:
+    partition_key: {name: day, type: S}
+  day_hosts:
+    # Why the day and a part as the key: the worker reads the hosts of one day, spread over 4 partitions.
+    partition_key: {name: list, type: S}
+    sort_key: {name: host_id, type: S}

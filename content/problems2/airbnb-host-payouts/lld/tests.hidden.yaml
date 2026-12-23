@@ -1,0 +1,27 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ahp-06
+  title: An entry and the close at the same moment
+  why: If the entry was refused, it is not paid; the payout read twice is the same, also after a repeat of the entry.
+  kind: race
+  catches: [ wrong/close-ignored ]
+  steps:
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 9000 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /hosts/h-1/entries, body: { entry_key: e-2, day: 2026-12-01, cents: 500 } }, { send: POST /days/2026-12-01/close } ] }
+    - { advance: 61s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { cents: $a } } }
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-3, day: 2026-12-01, cents: 70 }, expect: { status: 409, body: { error: day_closed } } }
+    - { advance: 61s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { cents: $b } } }
+  check: { name: equals, params: { values: [ $a, $b ] } }
+
+- id: L-S-ahp-07
+  title: Two closes at the same moment
+  why: One payout for each host and day.
+  kind: race
+  catches: [ wrong/pays-per-close ]
+  steps:
+    - { send: POST /hosts/h-1/entries, body: { entry_key: e-1, day: 2026-12-01, cents: 9000 }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /days/2026-12-01/close }, { send: POST /days/2026-12-01/close } ] }
+    - { advance: 61s }
+    - { send: GET /hosts/h-1/payouts/2026-12-01, expect: { status: 200, body: { cents: $c } } }
+  check: { name: equals, params: { values: [ $c, 9000 ] } }

@@ -1,0 +1,41 @@
+# The LLD judge's own settings for instagram-likes. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: igl
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: PUT /photos/{photo_id}/likes/{person_id}
+    body: {}
+    keep:
+      - photo_id
+      - person_id
+  endpoints:
+    PUT /photos/{photo_id}/likes/{person_id}:
+      - {}
+    DELETE /photos/{photo_id}/likes/{person_id}:
+      - {}
+    GET /photos/{photo_id}/likes/{viewer}:
+      - paths:
+          viewer: v{n}
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: No time limit is part of the problem; the number only has to catch up within 10 seconds.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

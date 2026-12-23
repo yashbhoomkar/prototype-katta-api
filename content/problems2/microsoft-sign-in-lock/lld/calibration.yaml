@@ -1,0 +1,92 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: signin
+      kind: client
+      caller: signin
+    - id: help
+      kind: client
+      caller: help
+    - id: lb
+      kind: load-balancer
+    - id: lock_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - signin
+      - lb
+    - - help
+      - lb
+    - - lb
+      - lock_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: lock_server
+        target_groups:
+          lock_server: {}
+  optional:
+    - file: lock_db.sql
+      part:
+        id: lock_db
+        kind: sql-database
+      from:
+        - lock_server
+        - lock_worker
+    - file: lock_table.yaml
+      part:
+        id: lock_table
+        kind: key-value-store
+      from:
+        - lock_server
+        - lock_worker
+    - file: lock_docs.yaml
+      part:
+        id: lock_docs
+        kind: document-database
+      from:
+        - lock_server
+        - lock_worker
+    - file: lock_rows.cql
+      part:
+        id: lock_rows
+        kind: wide-column-database
+      from:
+        - lock_server
+        - lock_worker
+    - file: lock_cache.yaml
+      part:
+        id: lock_cache
+        kind: cache
+      from:
+        - lock_server
+        - lock_worker
+    - file: lock_jobs.yaml
+      part:
+        id: lock_jobs
+        kind: queue
+      from:
+        - lock_server
+        - lock_worker
+    - file: lock_worker.py
+      part:
+        id: lock_worker
+        kind: worker
+        settings:
+          source: lock_jobs
+      from:
+        - lock_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/count-goes-on: { verdict: "Wrong Answer", fails: [L-S-msl-03, L-G04, L-G08] }
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-msl-06, L-G10] }
+  wrong/locked-for-ever: { verdict: "Wrong Answer", fails: [L-S-msl-02, L-G04] }
+  wrong/never-locks: { verdict: "Wrong Answer", fails: [L-S-msl-01, L-S-msl-02, L-S-msl-06, L-G04, L-G08, L-G10] }
+  wrong/no-address-check: { verdict: "Wrong Response", fails: [L-G02, L-S-msl-05, L-G04, L-G06, L-G08, L-G11] }
+  wrong/one-count: { verdict: "Wrong Response", fails: [L-G01, L-G02, L-S-msl-04, L-S-msl-05, L-S-msl-07, L-G04, L-G06, L-G08, L-G11, L-G14] }
+  wrong/right-one-frees-address: { verdict: "Wrong Answer", fails: [L-S-msl-04, L-G04, L-G08] }
+  wrong/unlock-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-msl-05, L-G04, L-G06, L-G08] }

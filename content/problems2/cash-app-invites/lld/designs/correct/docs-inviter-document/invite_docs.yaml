@@ -1,0 +1,5 @@
+# invite_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the person and the code are each the _id of their document.
+  people: {}
+  codes: {}

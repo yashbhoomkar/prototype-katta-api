@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-cai-04
+  title: A star shows a code on television
+  why: Friends join at 20 times the peak for a minute.
+  kind: burst
+  load: { endpoint: "POST /codes/{code}/joins", multiplier: 20, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/few-sql-shards ]

@@ -1,0 +1,5 @@
+# payout_jobs.yaml -- the queue of closed days.
+queues:
+  payout_jobs:
+    # Why 30 s: a day takes some seconds, and a failed job must be done again within the 60 seconds.
+    visibility_timeout_seconds: 30

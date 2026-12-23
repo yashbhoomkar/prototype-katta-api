@@ -1,0 +1,83 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/instagram-likes/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "instagram-likes",
+  "number": 58,
+  "title": "Design Instagram likes",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "caching"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A football star posts a photo on **Instagram**. A million people like it in an hour, and everyone watches the number go up."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the heart. It likes a photo, takes the like back, and shows the number with your own heart."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One person is one like.",
+            "The number may be 10 seconds old, but ends up exact.",
+            "The viewer's own heart is right at once."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "60,000 requests a second",
+              "note": "The hour after the star posts. Most requests only look."
+            },
+            {
+              "label": "Like a photo",
+              "value": "20 % of the requests",
+              "note": "`PUT /photos/{photo_id}/likes/{person_id}`"
+            },
+            {
+              "label": "Take a like back",
+              "value": "2 % of the requests",
+              "note": "`DELETE /photos/{photo_id}/likes/{person_id}`"
+            },
+            {
+              "label": "Show the number and the heart",
+              "value": "78 % of the requests",
+              "note": "`GET /photos/{photo_id}/likes/{viewer}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,249 @@
+# Problem 84, cash-app-invites, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 84 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: cash-app-invites
+title: Design Cash App invites
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  You share a **Cash App** invite code. When the friend makes a first payment, both of you get 5 dollars.
+
+  Design the service behind the invites. It hands out codes, remembers who joined with which, and gives the rewards.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: person
+    name: Person's app
+    description: Asks for the code, joins with one and shows the rewards.
+  - id: payments
+    name: Payment service
+    description: Reports a person's payments.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Get your invite code
+    method: POST
+    path: /people/{person_id}/code
+    called_by:
+      - person
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person who invites
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          code:
+            type: string
+            description: The person's code, the same every time
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 201
+          body:
+            code: K7Q2XD
+    safe_to_retry: true
+    rules:
+      - A person has one code and it never changes. It is printed on cards. Two people never have the same code.
+    work_per_request:
+      - Make the code the first time.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Join with a code
+    method: POST
+    path: /codes/{code}/joins
+    called_by:
+      - person
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        code:
+          type: string
+          description: The invite code
+      body:
+        type: object
+        fields:
+          friend_id:
+            type: string
+            description: The person who joins
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          joined:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 404
+        code: not_found
+        when: nobody has this code
+      - status: 409
+        code: already_joined
+        when: friend_id has already joined with a code, this one or another
+      - status: 400
+        code: own_code
+        when: friend_id is the person the code belongs to
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            code: K7Q2XD
+          body:
+            friend_id: ben
+        response:
+          status: 201
+          body:
+            joined: true
+    safe_to_retry: false
+    rules:
+      - It is checked in this order, and the first that applies answers it, not_found, own_code, already_joined.
+    work_per_request:
+      - Look up the code.
+      - Save who invited the friend so that it survives the loss of any one machine or zone.
+  - title: Report a payment
+    method: POST
+    path: /people/{person_id}/first-payment
+    called_by:
+      - payments
+    traffic_share: 0.2
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person who paid
+      body:
+        type: object
+        fields:
+          payment_id:
+            type: string
+            description: The id of the payment; sent again, it is the same payment
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          rewarded:
+            type: boolean
+            description: True if this payment is the person's first one and it gave the reward
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ben
+          body:
+            payment_id: b-1
+        response:
+          status: 200
+          body:
+            rewarded: true
+    safe_to_retry: true
+    rules:
+      - A person's first payment is the first payment_id the service gets for that person. The same payment_id gives the same answer again. Any other payment_id answers false and gives nothing.
+      - The reward needs a join that was answered before the first payment. Joining after it is allowed and gives no reward.
+    work_per_request:
+      - Remember the first payment.
+      - Give both rewards or none of them.
+  - title: Show the rewards
+    method: GET
+    path: /people/{person_id}/rewards
+    called_by:
+      - person
+    traffic_share: 0.4
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        person_id:
+          type: string
+          description: The person
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          cents:
+            type: integer
+            description: All rewards of the person, in cents
+          friends:
+            type: integer
+            description: The number of friends for whom the person was rewarded
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            person_id: ana
+        response:
+          status: 200
+          body:
+            cents: 500
+            friends: 1
+    safe_to_retry: true
+    rules:
+      - A person nobody has heard of has 0 cents and 0 friends.
+      - A reward shows as soon as the payment was answered.
+    work_per_request:
+      - Read the person's rewards.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1000
+  note: Payday.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: person
+      record_bytes: 200
+      initial_records: 30000000
+      growth_per_day: 30000
+      note: One person's code, inviter and rewards.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.001
+  top_share: 0.1
+  note: A few people with many followers bring most of the friends.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 48
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A friend joins with one code only.
+  - Both rewards are given together, once.
+  - At most 20 rewarded friends for each person.
+  - The reward is 500 cents for each of the two.
+  - '"friends" is the number of rewarded friends.'
+  - A person rewarded for 20 friends gets no more for friends. A later friend's first payment answers false and gives neither of the two anything.
+  - A person can get the reward once as a friend, and 500 cents more for each rewarded friend.

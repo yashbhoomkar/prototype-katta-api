@@ -1,0 +1,67 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-igl-01
+  title: The heart is right at once
+  why: The number may be 10 seconds old, the own heart not.
+  kind: example
+  catches: [ wrong/slow-own-heart ]
+  steps:
+    - { send: PUT /photos/p-1/likes/ana, expect: { status: 200, body: { liked: true } } }
+    - { send: GET /photos/p-1/likes/ana, expect: { status: 200, body: { liked_by_viewer: true } } }
+    - { send: GET /photos/p-1/likes/ben, expect: { status: 200, body: { liked_by_viewer: false } } }
+    - { send: DELETE /photos/p-1/likes/ana, expect: { status: 200, body: { liked: false } } }
+    - { send: GET /photos/p-1/likes/ana, expect: { status: 200, body: { liked_by_viewer: false } } }
+
+- id: L-S-igl-02
+  title: The number ends up exact
+  why: Two people, one takes the like back.
+  kind: example
+  catches: [ wrong/unlike-not-counted ]
+  steps:
+    - { send: PUT /photos/p-1/likes/ana, expect: { status: 200 } }
+    - { send: PUT /photos/p-1/likes/ben, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /photos/p-1/likes/eva, expect: { status: 200, body: { count: 2 } } }
+    - { send: DELETE /photos/p-1/likes/ana, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /photos/p-1/likes/eva, expect: { status: 200, body: { count: 1 } } }
+
+- id: L-S-igl-03
+  title: One person is one like
+  why: Tapping twice adds one, taking back twice takes one.
+  kind: example
+  catches: [ wrong/like-twice, wrong/unlike-not-counted, wrong/unlike-twice ]
+  steps:
+    - { send: PUT /photos/p-1/likes/ana, expect: { status: 200 } }
+    - { send: PUT /photos/p-1/likes/ana, expect: { status: 200 } }
+    - { send: PUT /photos/p-1/likes/ben, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /photos/p-1/likes/eva, expect: { status: 200, body: { count: 2 } } }
+    - { send: DELETE /photos/p-1/likes/ana, expect: { status: 200 } }
+    - { send: DELETE /photos/p-1/likes/ana, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /photos/p-1/likes/eva, expect: { status: 200, body: { count: 1 } } }
+
+- id: L-S-igl-04
+  title: A photo without likes
+  why: Zero, not an error; taking back nothing stays zero.
+  kind: example
+  catches: [ wrong/unlike-twice ]
+  steps:
+    - { send: GET /photos/p-9/likes/ana, expect: { status: 200, body: { count: 0, liked_by_viewer: false } } }
+    - { send: DELETE /photos/p-9/likes/ana, expect: { status: 200, body: { liked: false } } }
+    - { advance: 11s }
+    - { send: GET /photos/p-9/likes/ana, expect: { status: 200, body: { count: 0 } } }
+
+- id: L-S-igl-07
+  title: Two photos do not mix
+  why: Each photo has its own number and hearts.
+  kind: example
+  catches: [ wrong/one-number, wrong/unlike-not-counted ]
+  steps:
+    - { send: PUT /photos/p-1/likes/ana, expect: { status: 200 } }
+    - { send: PUT /photos/p-2/likes/ben, expect: { status: 200 } }
+    - { send: PUT /photos/p-2/likes/ana, expect: { status: 200 } }
+    - { send: DELETE /photos/p-2/likes/ana, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /photos/p-1/likes/ana, expect: { status: 200, body: { count: 1, liked_by_viewer: true } } }
+    - { send: GET /photos/p-2/likes/ana, expect: { status: 200, body: { count: 1, liked_by_viewer: false } } }

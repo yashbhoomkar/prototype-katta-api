@@ -1,0 +1,26 @@
+design: sql-row-lock
+title: A row for each account and each address, locked while a try is counted
+summary: >-
+  Each account has a row with its wrong tries and the end of its lock, and each address a row with the times of its
+  wrong tries. A try locks both rows in one transaction, so tries at the same moment are counted one after the other.
+how:
+  - >-
+    `lock_server.py` first checks the address, then locks the account's row and after it the address's row, making
+    them if they are new.
+  - >-
+    If either is locked, it answers with the seconds left and writes nothing.
+  - >-
+    A right password puts the account's count back to 0. A wrong one adds to the account and adds its time to the
+    address, keeping only the times of the last hour.
+  - >-
+    The 5th wrong try sets a lock of 15 minutes, and the 20th from one address a block of an hour.
+why:
+  - >-
+    The count, the lock and the check of the lock are one step, so no burst of tries gets past the limit.
+  - >-
+    Every try is two rows found by their keys, however many accounts there are.
+tradeoffs:
+  - >-
+    All tries from one address wait in line on its row, which slows an attacker and also people who share an address.
+  - >-
+    The alternative counts in a cache: it is faster, but a lost cache forgets the locks.

@@ -1,0 +1,86 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/x-polls/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "x-polls",
+  "number": 61,
+  "title": "Design X polls",
+  "difficulty": "medium",
+  "topics": [
+    "consistency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "\"Who wins tonight?\" A poll on **X** is open for one evening, and the result is on television."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. Someone asks a question with a few answers, people vote once, and everyone watches the result."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One person, one vote, and the first one stays.",
+            "The result may be 5 seconds old while open and is exact 30 seconds after the close.",
+            "The result lists the options in the order of the poll.",
+            "One person has one vote in each poll, and may vote in any number of polls.",
+            "A vote is checked in this order, and the first that applies answers it, not_found, invalid_option, closed, already_voted.",
+            "While the poll is open the result may be 5 seconds old. From 30 seconds after the close it is exact."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "50,000 requests a second",
+              "note": "The ten minutes on television. One poll takes nearly all of it."
+            },
+            {
+              "label": "Open a poll",
+              "value": "1 % of the requests",
+              "note": "`POST /polls`"
+            },
+            {
+              "label": "Vote",
+              "value": "59 % of the requests",
+              "note": "`POST /polls/{poll_id}/votes`"
+            },
+            {
+              "label": "Show the result",
+              "value": "40 % of the requests",
+              "note": "`GET /polls/{poll_id}/result`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

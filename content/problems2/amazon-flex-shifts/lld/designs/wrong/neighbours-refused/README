@@ -1,0 +1,2 @@
+Wrong: Treats touching shifts as overlapping.
+Otherwise as correct/sql-two-row-locks.

@@ -1,0 +1,32 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-xpl-05
+  title: One person votes on two devices
+  why: Exactly one vote counts.
+  kind: race
+  catches: [ wrong/last-vote-wins, wrong/read-then-write, wrong/vote-twice ]
+  steps:
+    - { send: POST /polls, body: { question: tea, options: [ yes, no ], open_minutes: 10 }, expect: { status: 201, body: { poll_id: $p } } }
+    - { at_once: [ { send: POST /polls/$p/votes, body: { person_id: ana, option: yes } }, { send: POST /polls/$p/votes, body: { person_id: ana, option: no } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-xpl-06
+  title: Three votes at the same moment
+  why: All three are in the result.
+  kind: race
+  catches: [ wrong/count-read-then-write ]
+  steps:
+    - { send: POST /polls, body: { question: tea, options: [ yes, no ], open_minutes: 10 }, expect: { status: 201, body: { poll_id: $p } } }
+    - { at_once: [ { send: POST /polls/$p/votes, body: { person_id: ana, option: yes } }, { send: POST /polls/$p/votes, body: { person_id: ben, option: yes } } ] }
+    - { send: POST /polls/$p/votes, body: { person_id: eva, option: yes }, expect: { status: 201 } }
+    - { advance: 6s }
+    - { send: GET /polls/$p/result, expect: { status: 200, body: { votes: [ { option: yes, count: $n }, { option: no, count: 0 } ], total: $t } } }
+  check: { name: equals, params: { values: [ $n, $t, 3 ] } }
+
+- id: L-S-xpl-07
+  title: The largest allowed values are fine
+  why: 10 options and not 11.
+  kind: example
+  catches: [ wrong/limit-off-by-one, wrong/no-options-check ]
+  steps:
+    - { send: POST /polls, body: { question: q, options: [ o1, o2, o3, o4, o5, o6, o7, o8, o9, o10 ], open_minutes: 5 }, expect: { status: 201 } }
+    - { send: POST /polls, body: { question: q, options: [ o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11 ], open_minutes: 5 }, expect: { status: 400, body: { error: invalid_options } } }

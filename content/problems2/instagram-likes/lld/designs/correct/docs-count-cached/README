@@ -1,0 +1,1 @@
+Correct: only the likes are stored; the number is counted from them at most every 5 seconds and cached.

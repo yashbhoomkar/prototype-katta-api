@@ -1,0 +1,6 @@
+# shift_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  shifts:
+    partition_key: {name: shift_id, type: S}
+  drivers:
+    partition_key: {name: driver_id, type: S}

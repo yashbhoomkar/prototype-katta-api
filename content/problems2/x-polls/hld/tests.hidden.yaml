@@ -1,0 +1,19 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-xpl-03
+  title: The poll closes
+  why: "Everybody wants the result at once: 5 times the peak."
+  kind: burst
+  load: { endpoint: "GET /polls/{poll_id}/result", multiplier: 5, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]
+
+- id: H-S-xpl-04
+  title: A store node is lost
+  why: The poll is open for ten minutes only; errors stop within 30 seconds.
+  kind: chaos
+  load: { multiplier: 2 }
+  fault: { type: kill, target: busiest_db, at_s: 10 }
+  expect: { max_error_rate: 0.01, recover_within_s: 30 }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/half-the-servers, wrong/small-store-behind-cache ]

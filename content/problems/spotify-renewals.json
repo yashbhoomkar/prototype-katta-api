@@ -1,0 +1,92 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/spotify-renewals/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "spotify-renewals",
+  "number": 48,
+  "title": "Design Spotify Premium renewals",
+  "difficulty": "hard",
+  "topics": [
+    "queues",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "**Spotify** Premium renews each month. On the 1st, a third of all members are due at once."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. People join and cancel, and once a day something tells it to renew who is due."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One renewal for each member and month, even if the run starts twice.",
+            "A cancelled member keeps the paid days and is not renewed.",
+            "A run finishes within 60 seconds in the test. active is false once a run has passed the last paid day of a cancelled member.",
+            "A second join of the same customer is refused, also with the same day.",
+            "A run renews the members whose paid_until is exactly its day and who have not cancelled. Each gets one more month. The run is answered at once and the work is done within 60 seconds.",
+            "One month later is the same day of the next month as starts_on, or the last day of that month if it is shorter. From 31 January that is 28 February, and then 31 March.",
+            "active is true for every member who has not cancelled. For a cancelled one it is false from 60 seconds after a run for paid_until or a later day."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "3,000 requests a second",
+              "note": "Most requests look at a membership. On the 1st a third of all members are renewed."
+            },
+            {
+              "label": "Join Premium",
+              "value": "5 % of the requests",
+              "note": "`POST /members`"
+            },
+            {
+              "label": "Renew who is due",
+              "value": "1 % of the requests",
+              "note": "`POST /renewals/run`"
+            },
+            {
+              "label": "Cancel",
+              "value": "2 % of the requests",
+              "note": "`DELETE /members/{member_id}`"
+            },
+            {
+              "label": "Show the membership",
+              "value": "92 % of the requests",
+              "note": "`GET /members/{member_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

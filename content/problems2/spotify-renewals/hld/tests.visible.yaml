@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-spr-01
+  title: One customer joins on two devices
+  why: A customer is a member once.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: POST /members }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-spr-02
+  title: A new member survives the loss of a zone
+  why: The customer has paid for the month.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /members }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-spr-03
+  title: An accepted run survives the loss of a zone
+  why: The run was accepted, so every member must still be renewed.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /renewals/run }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

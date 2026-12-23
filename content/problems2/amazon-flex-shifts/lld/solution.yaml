@@ -1,0 +1,27 @@
+design: sql-two-row-locks
+title: Lock the driver, then the shift, and check both limits
+summary: >-
+  Each shift has a row with its places and the number taken, and each booking is a row of the driver. Taking a place
+  locks the driver's row and the shift's row in one transaction.
+how:
+  - >-
+    A place is asked for. `shift_server.py` locks the driver's row, made if it is new, and then the shift's row.
+  - >-
+    If the driver already has a booking in this shift, the answer is 201 again. Otherwise it looks for a booking of
+    the driver that starts before this shift ends and ends after it starts.
+  - >-
+    With no overlap and a free place, it inserts the booking and raises the shift's number in the same transaction.
+  - >-
+    Giving back deletes the booking and lowers the number under the same two locks.
+why:
+  - >-
+    Each limit has its own row to wait on: the driver's for overlaps, the shift's for places. Both hold when many
+    requests come at once.
+  - >-
+    The driver is always locked first, so two requests never wait for each other.
+tradeoffs:
+  - >-
+    All drivers who want one shift take turns on its row, which makes the rush at 18:00 a queue.
+  - >-
+    The alternative takes the place and the driver's time with two separate conditional writes: faster, but one must
+    be undone when the other refuses.

@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-afs-03
+  title: New shifts come out
+  why: "Everybody taps at once: 20 times the normal load for half a minute."
+  kind: burst
+  load: { endpoint: "POST /shifts/{shift_id}/drivers", multiplier: 20, duration_s: 30 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-afs-04
+  title: Everybody looks before six
+  why: "The shifts are opened again and again: 20 times the normal load."
+  kind: burst
+  load: { endpoint: "GET /shifts/{shift_id}", multiplier: 20, duration_s: 60 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers ]

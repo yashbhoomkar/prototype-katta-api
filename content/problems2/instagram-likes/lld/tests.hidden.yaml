@@ -1,0 +1,23 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-igl-05
+  title: Three people at the same moment
+  why: All three count.
+  kind: race
+  catches: [ wrong/count-read-then-write ]
+  steps:
+    - { at_once: [ { send: PUT /photos/p-1/likes/ana }, { send: PUT /photos/p-1/likes/ben } ] }
+    - { send: PUT /photos/p-1/likes/eva, expect: { status: 200 } }
+    - { advance: 11s }
+    - { send: GET /photos/p-1/likes/zoe, expect: { status: 200, body: { count: $n } } }
+  check: { name: equals, params: { values: [ $n, 3 ] } }
+
+- id: L-S-igl-06
+  title: One person taps on two devices
+  why: It is one like.
+  kind: race
+  catches: [ wrong/like-twice ]
+  steps:
+    - { at_once: [ { send: PUT /photos/p-1/likes/ana }, { send: PUT /photos/p-1/likes/ana } ] }
+    - { advance: 11s }
+    - { send: GET /photos/p-1/likes/zoe, expect: { status: 200, body: { count: $n } } }
+  check: { name: equals, params: { values: [ $n, 1 ] } }

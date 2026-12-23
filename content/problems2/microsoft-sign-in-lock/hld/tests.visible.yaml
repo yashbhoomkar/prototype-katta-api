@@ -1,0 +1,9 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-msl-01
+  title: Tries at the same moment
+  why: The 5th wrong try locks the account, also when all come together.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: POST /attempts }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]

@@ -1,0 +1,24 @@
+design: sql-count-row
+title: A row for each like and a kept number, changed in one transaction
+summary: >-
+  A like is one row whose key is the photo and the person. The photo's number is kept in a row of its own and moves
+  only when a like row is really added or removed.
+how:
+  - >-
+    A like inserts the pair. If the pair was already there, nothing is inserted and the number does not move.
+  - >-
+    A new pair adds one to the photo's row in the same transaction, with a statement that adds to what is there.
+  - >-
+    Taking a like back deletes the pair and lowers the number only if a row was removed.
+  - >-
+    A look is one query in `like_server.py`: the photo's number and whether the viewer's pair exists.
+why:
+  - >-
+    Most requests only look, and each look is two lookups by key, however many likes the photo has.
+  - >-
+    The number and the rows change together, so the number is exact at once and needs no later repair.
+tradeoffs:
+  - >-
+    All likes of one photo take turns on one row. A star's photo would gain from a number split over several rows.
+  - >-
+    The alternative counts afterwards from a queue: a like is then a single write, and the number lags a few seconds.

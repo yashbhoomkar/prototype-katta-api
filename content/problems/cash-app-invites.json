@@ -1,0 +1,92 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/cash-app-invites/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "cash-app-invites",
+  "number": 84,
+  "title": "Design Cash App invites",
+  "difficulty": "medium",
+  "topics": [
+    "transactions",
+    "consistency"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You share a **Cash App** invite code. When the friend makes a first payment, both of you get 5 dollars."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the invites. It hands out codes, remembers who joined with which, and gives the rewards."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A friend joins with one code only.",
+            "Both rewards are given together, once.",
+            "At most 20 rewarded friends for each person.",
+            "The reward is 500 cents for each of the two.",
+            "\"friends\" is the number of rewarded friends.",
+            "A person rewarded for 20 friends gets no more for friends. A later friend's first payment answers false and gives neither of the two anything.",
+            "A person can get the reward once as a friend, and 500 cents more for each rewarded friend."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "1,000 requests a second",
+              "note": "Payday."
+            },
+            {
+              "label": "Get your invite code",
+              "value": "20 % of the requests",
+              "note": "`POST /people/{person_id}/code`"
+            },
+            {
+              "label": "Join with a code",
+              "value": "20 % of the requests",
+              "note": "`POST /codes/{code}/joins`"
+            },
+            {
+              "label": "Report a payment",
+              "value": "20 % of the requests",
+              "note": "`POST /people/{person_id}/first-payment`"
+            },
+            {
+              "label": "Show the rewards",
+              "value": "40 % of the requests",
+              "note": "`GET /people/{person_id}/rewards`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
