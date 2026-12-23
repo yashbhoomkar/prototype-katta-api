@@ -1,3 +1,0 @@
-# click_stream.yaml -- the Kinesis stream of the opens. Shards are set on the canvas.
-topics:
-  link-clicks: {}

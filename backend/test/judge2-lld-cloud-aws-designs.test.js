@@ -34,10 +34,10 @@ async function run(name, parts) {
 }
 
 // Why: a lost or failing click would not change any response, so the judges would never see it
-test('the DynamoDB design logs the opens of a batch in one item through Kinesis and its Lambda function', async () => {
-  const { canvas, held, errors } = await run('correct/aws-lambda-dynamodb-kinesis', ['links_table', 'clicks_table'])
-  assert.strictEqual(canvas.parts.find((p) => p.id === 'click_archiver').component, 'aws.lambda')
+test('the DynamoDB design logs the opens of a batch in one item through SQS and its Lambda function', async () => {
+  const { canvas, held, errors } = await run('correct/aws-lambda-dynamodb-sqs', ['links_table', 'clicks_table'])
+  assert.strictEqual(canvas.parts.find((p) => p.id === 'click_recorder').component, 'aws.lambda')
   assert.deepStrictEqual(errors, [])
   assert.deepStrictEqual(held[0].tables.links.map((e) => [e.code, e.url]), [['diwali', 'https://ubereats.example/a']])
-  assert.deepStrictEqual(held[1].tables.clicks.flatMap((e) => e.codes), ['diwali', 'diwali'])
+  assert.deepStrictEqual(held[1].tables.clicks.flatMap((e) => Object.values(e.clicks)), ['diwali', 'diwali'])
 })

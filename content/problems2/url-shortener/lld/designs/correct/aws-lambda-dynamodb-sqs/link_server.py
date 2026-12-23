@@ -1,7 +1,7 @@
 # link_server.py -- the server's handlers (Amazon ECS on Fargate). Copies are set on the canvas.
 # Calibration design (correct): the links are items of a DynamoDB table, read and written with boto3. A conditional put
 # refuses a taken code and takes over an expired alias in the same step, so two copies can never both win one alias.
-# Each open puts one click on a Kinesis stream for the logging function. Opens are cached in ElastiCache for Redis
+# Each open sends one click to an SQS queue for the logging function. Opens are cached in ElastiCache for Redis
 # (cache-aside), which is read with the redis-py client.
 import json
 import re
@@ -15,7 +15,7 @@ from katta.aws import Attr, ClientError, EndpointConnectionError, ReadTimeoutErr
 router = APIRouter()
 # Why made once, not per request: boto3's clients keep their connections and are meant to be reused
 links = boto3.resource("dynamodb").Table("links")
-stream = boto3.client("kinesis")
+clicks = boto3.resource("sqs").Queue("https://sqs.us-east-1.amazonaws.com/000000000000/link-clicks")
 # Why these: what a call raises when the service answers with an error, cannot be reached or is too slow
 FAILED = (ClientError, EndpointConnectionError, ReadTimeoutError)
 # Why in front of the table: opens of a viral link never reach one partition
@@ -83,8 +83,7 @@ def forget(code):
 def clicked(code):
     """Why its own function: every open that answers 200 counts, from the cache or from the table."""
     try:
-        # Why a random partition key: clicks need no order, and keyed by code a viral link would fill one shard
-        stream.put_record(StreamName="link-clicks", Data=code.encode("utf-8"), PartitionKey=secrets.token_hex(8))
+        clicks.send_message(MessageBody=code)
     except FAILED:
         pass  # Why: a lost click is a slightly low count, never a failed open
 

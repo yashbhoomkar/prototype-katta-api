@@ -1,6 +1,0 @@
-# clicks_table.yaml -- the DynamoDB table of the click log: one item for each batch of clicks.
-# Why the shard and the batch's first sequence number as keys: a batch that runs again writes the same item.
-tables:
-  clicks:
-    partition_key: {name: shard, type: S}
-    sort_key: {name: first, type: S}

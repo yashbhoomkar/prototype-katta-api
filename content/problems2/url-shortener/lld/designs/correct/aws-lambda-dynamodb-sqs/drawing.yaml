@@ -8,8 +8,7 @@ link_server: { copies: 64, component: aws.fargate }
 link_cache: { nodes: 2, replicas: 1, component: aws.elasticache }
 # Why 8 table partitions: each serves 3,000 reads a second, so the rush hour keeps up even with the table 5 x slower.
 links_table: { shards: 8, component: aws.dynamodb }
-# Why 24 shards: each takes 1,000 records a second and the rush hour puts 12,000.
-click_stream: { shards: 24, component: aws.kinesis-data-streams }
-click_archiver: { component: aws.lambda }
-# Why 16 partitions: a batch of clicks is one large item, and the writes spread by shard.
-clicks_table: { shards: 16, component: aws.dynamodb }
+link_clicks: { component: aws.sqs }
+click_recorder: { component: aws.lambda }
+# Why 8 partitions: a write a batch, spread by the random message ids; room for the rush hour.
+clicks_table: { shards: 8, component: aws.dynamodb }
