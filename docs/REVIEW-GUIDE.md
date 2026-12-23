@@ -1,5 +1,7 @@
 # Review guide: the backend, as of 20 December 2026
 
+**2026-12-23 (L15): the old judge is removed.** The judge core, queue and tests this guide walks through no longer exist. The judges are `backend/judge2/` (`context/21-JUDGE-REWRITE.md`).
+
 For reading the backend in one sitting. Every file in `backend/` that changed on 19 and 20 December starts with two or three lines saying what it does and who uses it, and every function, constant, guard and test says why it exists. Paths are under `backend/` unless they start with `docs/` or `content/`.
 
 ## 1. Order to read

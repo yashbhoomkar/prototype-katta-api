@@ -64,6 +64,9 @@ const backfillStats = async () => {
   }))
   const problems = await writeGroups([
     { $match: { ...done, verdict: { $exists: true, $nin: JUDGE_FAILED }, $nor: [{ fromSolution: true, verdict: 'Accepted' }] } },
+    { $project: { problem: 1, verdict: 1 } },
+    // WHY the new judge's Submits in one group with the old ones: the live column adds both up, and $max of separate sums would read low
+    { $unionWith: { coll: LldSubmission.collection.name, pipeline: [{ $match: { ...done, verdict: { $exists: true, $nin: JUDGE_FAILED } } }, { $project: { problem: 1, verdict: 1 } }] } },
     { $group: { _id: '$problem', submissions: { $sum: 1 }, accepted: { $sum: { $cond: [{ $eq: ['$verdict', 'Accepted'] }, 1, 0] } } } },
   ], ProblemStat, (g) => ({
     updateOne: { filter: { slug: g._id }, update: { $max: { submissions: g.submissions, accepted: g.accepted } }, upsert: true },

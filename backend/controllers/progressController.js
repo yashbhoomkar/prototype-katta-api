@@ -1,5 +1,5 @@
-// controller: the signed-in reader's ticks on articles and problems, plus the judge's Accepted marks beside them (JUDGE.md 9.2).
-// Used by routes/me.js (GET and PUT /v1/me/progress...); the marks are read through services/accepted.js.
+// controller: the signed-in reader's ticks on articles and problems, plus the judges' marks beside them.
+// Used by routes/me.js (GET and PUT /v1/me/progress...); the old judge's marks are read through services/accepted.js.
 const Progress = require('../models/Progress')
 const { STATUSES } = require('../models/Progress')
 const { signedOutAfterWrite } = require('../services/accountDeletion')
@@ -11,10 +11,10 @@ const lldSubmissions = require('../judge2/lld/submit/repo')
 const KINDS = { articles: 'article', problems: 'problem' }
 
 // the stores are the loaded content files, used to refuse and to skip slugs that are not content
-// withAccepted adds the judge's Accepted marks to the two reads (JUDGE.md 9.2); off where there is no judge, so those apps answer exactly what they always did
+// The old judge's Accepted and design marks are always in the two reads: they are the reader's stored results, whatever judges the app has today
 // withHldPassed adds the problems whose design passed the HLD judge; on where that judge's Submit is, so other apps answer as before
 // withLldPassed adds the problems solved on the LLD judge's Submit, the same way
-const createProgressController = ({ articleStore, problemStore, withAccepted = false, withHldPassed = false, withLldPassed = false }) => {
+const createProgressController = ({ articleStore, problemStore, withHldPassed = false, withLldPassed = false }) => {
   const stores = { article: articleStore, problem: problemStore }
   const notFound = { article: 'Article not found', problem: 'Problem not found' }
 
@@ -23,8 +23,8 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
     // the reads start together: they are independent, so a list page waits for the slowest one, not the sum
     const [rows, accepted, hld, passed, solved] = await Promise.all([
       Progress.find({ userId: req.user._id }, { _id: 0, kind: 1, slug: 1, status: 1, at: 1 }).lean(),
-      withAccepted ? acceptedMarks(req.user._id) : null,
-      withAccepted ? hldMarks(req.user._id) : null,
+      acceptedMarks(req.user._id),
+      hldMarks(req.user._id),
       withHldPassed ? passedProblems(req.user._id) : null,
       withLldPassed ? lldSubmissions.passedProblems(req.user._id) : null,
     ])
@@ -36,19 +36,17 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
     }
     // the Accepted marks are their own map, beside the ticks (JUDGE.md 9.2): `problems` stays ticks only, and unticking never touches a mark
     // (a problem removed from the content is left out, like a tick on one)
-    if (accepted) {
-      result.accepted = {}
-      // the slugs whose Accepted marks are all "solved with solution", beside the map, so a list can label those rows without a request each
-      result.solvedWithSolution = []
-      for (const [slug, at] of accepted.at) {
-        if (!problemStore.bySlug.has(slug)) continue
-        result.accepted[slug] = at
-        if (accepted.assisted.has(slug)) result.solvedWithSolution.push(slug)
-      }
-      // the design half's marks, beside `accepted` (JUDGE.md 9.2): a slug is here once Design Accepted or Accepted was reached; never changes `accepted` or the solved counts
-      result.hldAccepted = {}
-      for (const [slug, at] of hld) if (problemStore.bySlug.has(slug)) result.hldAccepted[slug] = at
+    result.accepted = {}
+    // the slugs whose Accepted marks are all "solved with solution", beside the map, so a list can label those rows without a request each
+    result.solvedWithSolution = []
+    for (const [slug, at] of accepted.at) {
+      if (!problemStore.bySlug.has(slug)) continue
+      result.accepted[slug] = at
+      if (accepted.assisted.has(slug)) result.solvedWithSolution.push(slug)
     }
+    // the design half's marks, beside `accepted` (JUDGE.md 9.2): a slug is here once Design Accepted or Accepted was reached; never changes `accepted` or the solved counts
+    result.hldAccepted = {}
+    for (const [slug, at] of hld) if (problemStore.bySlug.has(slug)) result.hldAccepted[slug] = at
     // { slug: date } of the passes on the HLD judge, kept apart from the old judge's marks above (a removed problem is left out, like theirs)
     if (passed) result.hldPassed = Object.fromEntries([...passed].filter(([slug]) => problemStore.bySlug.has(slug)))
     // { slug: date } of the problems Solved on the LLD judge, the same shape
@@ -64,12 +62,12 @@ const createProgressController = ({ articleStore, problemStore, withAccepted = f
     if (!problemStore.bySlug.has(slug)) return res.status(404).json({ error: notFound.problem })
     const [tick, accepted, hldAt] = await Promise.all([
       Progress.findOne({ userId: req.user._id, kind: 'problem', slug }, { _id: 0, status: 1, at: 1 }).lean(),
-      withAccepted ? acceptedInfo(req.user._id, slug) : undefined,
-      withAccepted ? hldAcceptedAt(req.user._id, slug) : undefined,
+      acceptedInfo(req.user._id, slug),
+      hldAcceptedAt(req.user._id, slug),
     ])
     // acceptedAt comes from the submissions, so it is there whatever the tick says (JUDGE.md 9.2)
     // solvedWithSolution says the Accepted was only ever of a design copied from the solution: the page shows "Solved with solution" and not "Solved"
-    res.status(200).json({ ...(tick || { status: null }), ...(withAccepted && { acceptedAt: accepted.at, solvedWithSolution: accepted.assisted, hldAcceptedAt: hldAt }) })
+    res.status(200).json({ ...(tick || { status: null }), acceptedAt: accepted.at, solvedWithSolution: accepted.assisted, hldAcceptedAt: hldAt })
   }
 
   // one handler per kind, built from the table, so the article and problem routes share the same checks

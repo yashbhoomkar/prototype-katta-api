@@ -23,7 +23,7 @@ story: |
   a thousand games run at once, so a few lists take all the reads. A lost score is not a disaster: the player's next
   answer sends it again.
 
-# Why the old ids: canvases that readers saved already carry them (content/judges/leaderboard.json).
+# Why the old ids: canvases that readers saved already carry them.
 callers:
   - id: viewer_app
     name: "Game screen: the top list"

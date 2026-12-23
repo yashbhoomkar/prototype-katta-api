@@ -1,18 +1,10 @@
 // tests: the folder of the saved files kept for the new LLD judge (`lld/<node id>/<file name>`): which names are accepted, the limits over all files,
-// that the old judge never receives them, and that old submissions still read back. The rules for every other path are workspaceFiles.test.js's.
+// and that the workspace gives them back. The rules for every other path are workspaceFiles.test.js's.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const crypto = require('node:crypto')
-const fs = require('node:fs')
-const os = require('node:os')
-const path = require('node:path')
-const Submission = require('../models/Submission')
 const { validateFiles } = require('../models/Files')
 const { MAX_FILES, MAX_FILE_BYTES, MAX_FILES_TOTAL_BYTES } = require('../models/Workspace')
-const { loadJudges } = require('../services/judgeStore')
-const { createJudgeQueue } = require('../services/judgeQueue')
-const { useDatabase, serveApp, signIn, call, problemStore, componentStore } = require('./helpers')
-const d = require('./fixtures/ordersDesign')
+const { useDatabase, serveApp, signIn, call } = require('./helpers')
 
 const servers = useDatabase()
 const SLUG = 'order-status-updates'
@@ -77,33 +69,4 @@ test('the workspace saves and returns the new folder', async () => {
   assert.deepEqual(workspace.files.doc.files, files)
   const bad = await call(url, 'PUT', `/problems/${SLUG}/workspace/files`, { cookie, body: { files: doc({ 'lld/n1/.env': 'x' }), version: 1 } })
   assert.equal(bad.status, 400)
-})
-
-// Intent: the old judge is never handed the new folder's files, from the request body to the runner's job, and the submission reads back as judged
-test('an old Submit leaves the new folder out of the stored row and the runner job', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'katta-lldfiles-'))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  fs.writeFileSync(path.join(dir, `${SLUG}.json`), JSON.stringify({ ...d.judge(), slug: SLUG }))
-  const judges = loadJudges(dir, problemStore)
-  const jobs = []
-  const runner = async (socketPath, request) => {
-    jobs.push(request.job)
-    return { status: 'done', attempt: request.attempt, result: { verdict: 'Accepted', stage: 'run', message: null, passed: 1, total: 1, hiddenPassed: true, results: [], hints: [], ms: 1 } }
-  }
-  const queue = createJudgeQueue({ instances: ['sock-1'], judgeStore: judges, lookup: componentStore.lookup, runner, failedRetryMs: 0, busyRetryMs: 20, log: () => {} })
-  t.after(() => queue.stop())
-  const url = await serveApp(servers, { judgeStore: judges, submissionQueue: queue })
-  const cookie = await signIn(url)
-  const own = d.files()
-  const sent = { ...own, files: { ...own.files, ...LLD } }
-  const res = await call(url, 'POST', `/problems/${SLUG}/submissions`, { cookie, body: { canvas: d.canvas(), files: sent, clientId: crypto.randomUUID() } })
-  assert.equal(res.status, 202)
-  const { submission } = await res.json()
-  for (let i = 0; i < 500 && (await Submission.findById(submission.id).lean()).status !== 'done'; i += 1) await new Promise((r) => setTimeout(r, 10))
-  const expected = Object.keys(own.files).sort()
-  assert.equal(jobs.length, 1)
-  assert.deepEqual(Object.keys(jobs[0].files.files).sort(), expected)
-  const got = await (await call(url, 'GET', `/problems/${SLUG}/submissions/${submission.id}`, { cookie })).json()
-  assert.equal(got.submission.status, 'done')
-  assert.deepEqual(Object.keys(got.submission.files.files).sort(), expected)
 })

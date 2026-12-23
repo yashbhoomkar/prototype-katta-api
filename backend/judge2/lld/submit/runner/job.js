@@ -1,13 +1,12 @@
 'use strict'
-// Why this file exists: the supervisor side of one LLD job on the judge-runner, the LLD kind beside the old judge's jobs
-// (judge/runner/job.js hands it over by `kind`): a fresh worker, a wall-clock backstop, abort, and the worker always
-// thrown away. It runs no reader code itself.
+// Why this file exists: the supervisor side of one LLD job on the judge-runner (judge/runner/job.js hands it over by
+// `kind`): a fresh worker, a wall-clock backstop, abort, and the worker always thrown away. It runs no reader code itself.
 const path = require('node:path')
 const { Worker } = require('node:worker_threads')
 const limits = require('../limits')
 
 const WORKER = path.join(__dirname, 'worker.js')
-// Why 512 MB: the old worker's cap on its JavaScript heap; traces live there
+// Why 512 MB: room for the worker's JavaScript heap; traces live there
 const JS_HEAP_MB = 512
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)

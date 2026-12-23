@@ -3,24 +3,21 @@ const express = require('express')
 const { createMeController } = require('../controllers/meController')
 const { createWorkspaceController } = require('../controllers/workspaceController')
 const { createProgressController } = require('../controllers/progressController')
-const { createSubmissionController } = require('../controllers/submissionController')
+const { listSubmissions, getSubmission } = require('../controllers/submissionController')
 const { createProfileController } = require('../controllers/profileController')
 const { CANVAS_BODY_LIMIT, ANSWER_BODY_LIMIT, FILES_BODY_LIMIT } = require('../models/Workspace')
-const { SUBMISSION_BODY_LIMIT, PER_MINUTE, PER_DAY } = require('../models/Submission')
 const { noStore, createRequireOrigin, createWriteLimiter } = require('../middleware/writeGuards')
 
 // every route here acts on the caller's own account, so every route carries the guards
-// judgeStore and submissionQueue come together: with both, Submit and the Accepted marks exist; without them (older tests and previews build apps without a judge)
-// those routes are simply not there and the progress reads are what they were
-// submitLimits ({ perMinute, perDay }) and now are options so a test needs no 11 submissions and no waiting
-const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore, componentStore, judgeStore, solutionStore, submissionQueue, submitLimits, hldSubmit, lldSubmit, now }, requireAuth) => {
+// hldSubmit and lldSubmit are the two judges' Submit (mounted by app.js); here they only say which pass marks the progress reads carry
+// now is an option so a test can pin today's date
+const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit, articleStore, problemStore, componentStore, hldSubmit, lldSubmit, now }, requireAuth) => {
   // all three stores are required: without them the first progress or workspace request would die with a TypeError (a 500 on a user's
   // request), so a wiring mistake is made to fail when the app is built, at startup or in a test
   if (!articleStore || !problemStore || !componentStore) throw new Error('createMeRoutes needs articleStore, problemStore and componentStore')
   const { deleteMe } = createMeController({ cookieOptions, sessionSecret })
   const { requireProblem, requireSlugShape, getWorkspace, putCanvas, putAnswer, putFiles, deleteWorkspace } = createWorkspaceController(problemStore, componentStore.lookup)
-  const judged = !!(judgeStore && submissionQueue)
-  const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore, withAccepted: judged, withHldPassed: !!hldSubmit, withLldPassed: !!lldSubmit })
+  const { getProgress, getProblemStatus, putArticle, putProblem, deleteProgress } = createProgressController({ articleStore, problemStore, withHldPassed: !!hldSubmit, withLldPassed: !!lldSubmit })
   const router = express.Router()
 
   // order matters: no-store first so even refusals are uncacheable; origin before auth because it is a free header
@@ -58,17 +55,10 @@ const createMeRoutes = ({ cookieOptions, sessionSecret, clientOrigin, writeLimit
   // that was later removed from the content, or that data could never be deleted (account deletion is the only other way)
   router.delete('/problems/:slug/workspace', ...guards, requireSlugShape, deleteWorkspace)
 
-  if (judged) {
-    const { requireJudge, postSubmission, listSubmissions, getSubmission } = createSubmissionController({
-      judgeStore, solutionStore, queue: submissionQueue, lookup: componentStore.lookup, limits: { perMinute: PER_MINUTE, perDay: PER_DAY, ...submitLimits }, now,
-    })
-    // Submit has its own parser (a canvas and the files together are bigger than the default 100 KB) and, like the saves, it runs only after sign-in, the Origin check and
-    // the judge check, so a refused request never buffers 640 KB; app.js skips the default parser for this path
-    router.post('/problems/:slug/submissions', ...guards, requireSlugShape, requireJudge, express.json({ limit: SUBMISSION_BODY_LIMIT }), postSubmission)
-    // history stays readable for a problem whose judge or content has since gone: the reader's own rows are theirs, so only the slug's shape is checked
-    router.get('/problems/:slug/submissions', ...guards, requireSlugShape, listSubmissions)
-    router.get('/problems/:slug/submissions/:id', ...guards, requireSlugShape, getSubmission)
-  }
+  // the old judge's past Submits stay readable (a POST here is no route, so the app's JSON 404 answers it). Only the slug's shape is checked: the rows are the
+  // reader's own, whatever has happened to the problem since
+  router.get('/problems/:slug/submissions', ...guards, requireSlugShape, listSubmissions)
+  router.get('/problems/:slug/submissions/:id', ...guards, requireSlugShape, getSubmission)
 
   return router
 }

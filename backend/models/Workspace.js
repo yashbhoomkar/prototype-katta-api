@@ -1,5 +1,5 @@
 // One reader's work on one problem (the written answer, the canvas and the files), saved by autosave, and the limits on each half.
-// Used by repositories/workspaceRepo.js and controllers/workspaceController.js; the limits are shared with models/Judge.js and the validators.
+// Used by repositories/workspaceRepo.js and controllers/workspaceController.js; the limits are shared with the validators.
 const mongoose = require('mongoose')
 
 // limits live here so the controller, the validator and the tests share one definition

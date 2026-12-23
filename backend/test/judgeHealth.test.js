@@ -38,15 +38,15 @@ test('reachability counts reachable sockets and caches the answer for the ttl', 
   } finally { srv.close() }
 })
 
-test('/health carries judge counts when the queue exists and omits them otherwise', async () => {
+test('/health carries judge counts when the app knows its runner sockets and omits them otherwise', async () => {
   const dir = tmp(); const up = path.join(dir, 'up.sock'); const srv = await listen(up)
   const serve = (options) => new Promise((resolve) => { const s = createApp({ store, problemStore, componentStore, sessionSecret: 'x', quiet: true, ...options }).listen(0, () => resolve(s)) })
-  const withQueue = await serve({ submissionQueue: { instances: [up, path.join(dir, 'down.sock')] } })
+  const withRunners = await serve({ judgeSockets: [up, path.join(dir, 'down.sock')] })
   const without = await serve({})
   try {
-    const a = await (await fetch(`http://127.0.0.1:${withQueue.address().port}/health`)).json()
+    const a = await (await fetch(`http://127.0.0.1:${withRunners.address().port}/health`)).json()
     assert.deepEqual(a.judge, { runners: 2, reachable: 1 })
     const b = await (await fetch(`http://127.0.0.1:${without.address().port}/health`)).json()
     assert.equal('judge' in b, false)
-  } finally { withQueue.close(); without.close(); srv.close() }
+  } finally { withRunners.close(); without.close(); srv.close() }
 })

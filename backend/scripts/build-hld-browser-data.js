@@ -1,7 +1,7 @@
 'use strict'
 // Why it lives in scripts/, not judge2/hld: the judge's modules may not import fs (a load test checks it).
 // Why this file exists: the browser has no `fs`, and the judge reads its own data files (capacity.yaml, tests/generic.yaml, prices/aws.yaml) through
-// the store (judge.js; also content/components.json, slimmed). Like judge/build-python.js (.py -> core/pysource.js), this turns those files into one generated JS module
+// the store (judge.js; also content/components.json, slimmed). This turns those files into one generated JS module
 // the frontend copies with the rest of judge2/hld, so the browser entry needs no file read.
 // Run `npm run build:judge2:hld` after editing any of them; a test fails when browserData.js is out of date.
 const fs = require('fs')

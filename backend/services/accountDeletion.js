@@ -24,7 +24,7 @@ const deleters = [
   // the reader's saved work and ticks are personal data, so they go with the account
   { commit: false, deleteFor: (ids) => Workspace.deleteMany({ userId: { $in: ids } }) },
   { commit: false, deleteFor: (ids) => Progress.deleteMany({ userId: { $in: ids } }) },
-  // the submissions hold the reader's code and canvas, so they go too (JUDGE.md 9.2); this also empties the judge queue of their work, since the queue is these rows
+  // the submissions hold the reader's code and canvas, so they go too (JUDGE.md 9.2)
   { commit: false, deleteFor: (ids) => Submission.deleteMany({ userId: { $in: ids } }) },
   // the heat map's per-slot counters are the reader's activity history, so they go too; the per-problem totals (ProblemStat) are anonymous sums with no user in them and stay
   { commit: false, deleteFor: (ids) => UserActivity.deleteMany({ userId: { $in: ids } }) },
@@ -34,7 +34,7 @@ const deleters = [
   // the LLD judge's submissions (the reader's code while one is pending) and Solved marks
   { commit: false, deleteFor: (ids) => lldSubmissions.deleteForUsers(ids) },
 ]
-// WHY a hook: a run already in flight on a runner belongs to a reader who no longer exists; the queue (services/judgeQueue.js) registers itself here so the runner is freed
+// WHY a hook: a run already in flight on a runner belongs to a reader who no longer exists; the queue (judge2/lld/submit/queue.js) is registered here so the runner is freed
 // at once and not after its 30 s (JUDGE.md 9.2). Kept as a list so this file does not import the queue (the queue imports this file); a hook that throws is only logged,
 // because the deletion has already committed
 const deletionHooks = []

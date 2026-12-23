@@ -6,6 +6,9 @@ const User = require('../models/User')
 const { store, problemStore, useDatabase, serveApp, signIn, call } = require('./helpers')
 
 const servers = useDatabase()
+// what every progress read carries for a reader with no old-judge submissions, and the same for one problem's read: the old marks are always in the shape
+const NO_MARKS = { accepted: {}, solvedWithSolution: [], hldAccepted: {} }
+const NO_MARK = { acceptedAt: null, solvedWithSolution: false, hldAcceptedAt: null }
 const serve = (options) => serveApp(servers, options)
 
 const putArticle = (url, cookie, slug, body) => call(url, 'PUT', `/progress/articles/${slug}`, { cookie, body })
@@ -24,7 +27,7 @@ test('progress routes are 401 when signed out', async () => {
 test('GET is two empty maps for a new reader', async () => {
   const url = await serve()
   const cookie = await signIn(url)
-  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: {} })
+  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: {}, ...NO_MARKS })
 })
 
 // Intent: the article tick: PUT, read it back in the one-call shape, undo it
@@ -38,10 +41,10 @@ test('an article can be marked read, listed and unmarked', async () => {
   assert.strictEqual(body.status, 'read')
   assert.ok(Date.parse(body.at) >= before - 1000)
 
-  assert.deepStrictEqual(await getAll(url, cookie), { articles: { caching: body }, problems: {} })
+  assert.deepStrictEqual(await getAll(url, cookie), { articles: { caching: body }, problems: {}, ...NO_MARKS })
 
   assert.strictEqual((await call(url, 'DELETE', '/progress/articles/caching', { cookie })).status, 204)
-  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: {} })
+  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: {}, ...NO_MARKS })
   // undo is safe to repeat (a double click or a retry)
   assert.strictEqual((await call(url, 'DELETE', '/progress/articles/caching', { cookie })).status, 204)
 })
@@ -54,10 +57,10 @@ test('a problem can be attempted, then solved, listed and unmarked', async () =>
   const solved = await (await putProblem(url, cookie, 'restaurant-search', { status: 'solved' })).json()
   assert.strictEqual(solved.status, 'solved')
   assert.strictEqual(await Progress.countDocuments({}), 1)
-  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: { 'restaurant-search': solved } })
+  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: { 'restaurant-search': solved }, ...NO_MARKS })
 
   assert.strictEqual((await call(url, 'DELETE', '/progress/problems/restaurant-search', { cookie })).status, 204)
-  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: {} })
+  assert.deepStrictEqual(await getAll(url, cookie), { articles: {}, problems: {}, ...NO_MARKS })
 })
 
 // Intent: articles and problems have separate statuses: "solved" on an article, or "read" on a problem, is a client bug
@@ -119,6 +122,7 @@ test('GET skips ticks whose slug no longer exists in the stores', async () => {
   assert.deepStrictEqual(await getAll(smaller, cookie2), {
     articles: {},
     problems: { 'order-status-updates': { status: 'attempted', at: (await getAll(url, cookie)).problems['order-status-updates'].at } },
+    ...NO_MARKS,
   })
   assert.strictEqual(await Progress.countDocuments({}), 3)
 })
@@ -129,7 +133,7 @@ test('progress is per user', async () => {
   const a = await signIn(url, 'good')
   const b = await signIn(url, 'good-2')
   await putArticle(url, a, 'caching', { status: 'read' })
-  assert.deepStrictEqual(await getAll(url, b), { articles: {}, problems: {} })
+  assert.deepStrictEqual(await getAll(url, b), { articles: {}, problems: {}, ...NO_MARKS })
   // b's undo must not remove a's tick
   await call(url, 'DELETE', '/progress/articles/caching', { cookie: b })
   assert.strictEqual(Object.keys((await getAll(url, a)).articles).length, 1)
@@ -185,15 +189,15 @@ test('GET /progress/problems/:slug follows the tick, needs no Origin and is no-s
   const empty = await read(null)
   assert.strictEqual(empty.status, 200)
   assert.strictEqual(empty.headers.get('cache-control'), 'no-store')
-  assert.deepStrictEqual(await empty.json(), { status: null })
+  assert.deepStrictEqual(await empty.json(), { status: null, ...NO_MARK })
 
   const put = await (await putProblem(url, cookie, 'restaurant-search', { status: 'attempted' })).json()
-  assert.deepStrictEqual(await (await read(null)).json(), put)
+  assert.deepStrictEqual(await (await read(null)).json(), { ...put, ...NO_MARK })
   const solved = await (await putProblem(url, cookie, 'restaurant-search', { status: 'solved' })).json()
-  assert.deepStrictEqual(await (await read(null)).json(), solved)
+  assert.deepStrictEqual(await (await read(null)).json(), { ...solved, ...NO_MARK })
 
   await call(url, 'DELETE', '/progress/problems/restaurant-search', { cookie })
-  assert.deepStrictEqual(await (await read(null)).json(), { status: null })
+  assert.deepStrictEqual(await (await read(null)).json(), { status: null, ...NO_MARK })
 })
 
 // Intent: one reader's tick must never show on another's page, and a tick on another problem or an article must not leak into this one
@@ -203,7 +207,7 @@ test('GET /progress/problems/:slug is per user and per problem', async () => {
   const bob = await signIn(url, 'good-2')
   await putProblem(url, ada, 'restaurant-search', { status: 'solved' })
   await putArticle(url, ada, 'caching', { status: 'read' })
-  assert.deepStrictEqual(await (await call(url, 'GET', '/progress/problems/restaurant-search', { cookie: bob })).json(), { status: null })
-  assert.deepStrictEqual(await (await call(url, 'GET', '/progress/problems/order-status-updates', { cookie: ada })).json(), { status: null })
+  assert.deepStrictEqual(await (await call(url, 'GET', '/progress/problems/restaurant-search', { cookie: bob })).json(), { status: null, ...NO_MARK })
+  assert.deepStrictEqual(await (await call(url, 'GET', '/progress/problems/order-status-updates', { cookie: ada })).json(), { status: null, ...NO_MARK })
   assert.strictEqual((await (await call(url, 'GET', '/progress/problems/restaurant-search', { cookie: ada })).json()).status, 'solved')
 })

@@ -71,14 +71,4 @@ const validateFiles = (input, { lld = false } = {}) => {
   return { doc, text: JSON.stringify(doc) }
 }
 
-// A checked files document as the old judge may see it: without the new folder's files. Why: its runner reads every file it is given, and a YAML or
-// SQL file is not Python to it. The same object when there is nothing to leave out, so nothing is serialised twice.
-const oldJudgeFiles = (checked) => {
-  const entries = Object.entries(checked.doc.files)
-  const kept = entries.filter(([path]) => !LLD_PATH_REGEX.test(path))
-  if (kept.length === entries.length) return checked
-  const doc = { ...checked.doc, files: Object.fromEntries(kept) }
-  return { doc, text: JSON.stringify(doc) }
-}
-
-module.exports = { validateFiles, oldJudgeFiles }
+module.exports = { validateFiles }
