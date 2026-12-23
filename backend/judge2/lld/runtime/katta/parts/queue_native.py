@@ -65,6 +65,9 @@ class QueueNative:
         if state.dlq is None and not state.s.builtin:
             self.p.add_dead_letter(state, state.s.max_delivery or SERVICE_BUS_MAX_DELIVERY)
 
+    # Why public: a Functions trigger takes from the queue with no Service Bus send having made the sub-queue
+    service_bus = _service_bus
+
     def ensure_dead_letter(self, name):
         """A receiver of a sub-queue that no send has made yet. Why: the queue's dead letters are asked for by name."""
         if name and name.endswith("/$deadletterqueue") and name not in self.p.queues:

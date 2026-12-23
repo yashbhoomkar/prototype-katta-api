@@ -26,7 +26,8 @@ const MESSAGING = () => [
   K.topicPart('grid', 'topics:\n  shop:\n    subscriptions:\n      - pull: reader\n'),
 ]
 
-// every service whose library is done; the Python side holds the same list (azure.FINISHED)
+// every service whose library is done; the Python side holds the same list (azure.FINISHED), plus azure.functions,
+// whose list is decorators rather than calls: judge2-lld-cloud-azure-functions.test.js holds it
 const FINISHED = ['azure.blob-storage', 'azure.table-storage', 'azure.queue-storage', 'azure.service-bus', 'azure.event-hubs', 'azure.event-grid']
 
 // one request of reader code; fails the test on a world or request error
@@ -62,6 +63,8 @@ made = {"BlobServiceClient": (url,), "ContainerClient": (url, "images"), "BlobCl
         "QueueServiceClient": (url,), "ServiceBusAdministrationClient": ("ns", None)}
 wrong, counts = [], {"run-time": 0, "management": 0}
 for service in azure.FINISHED:
+    if service == "azure.functions":
+        continue
     for op in services[service]:
         cls, method = op["name"].split(".")
         counts[op["use"]] += 1

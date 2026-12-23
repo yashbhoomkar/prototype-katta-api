@@ -368,6 +368,12 @@ def _check_consumers(world, specs, found):
         if kind not in ("worker", "function"):
             continue
         part = world.part(name)
+        app = getattr(part, "app", None)
+        if app is not None:
+            # Why its own check: its decorators, not the canvas `source`, say what starts it; and the queue timeout
+            # rule is Lambda's (the Functions host renews the lock of a long run)
+            app.wiring(found)
+            continue
         try:
             src = _source_of(spec)
         except PartConfigError:   # Why: the timeline has already reported a source of the wrong shape

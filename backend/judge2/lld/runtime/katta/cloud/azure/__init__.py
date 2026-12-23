@@ -4,7 +4,7 @@ Why one build function: a client needs the world's road to its parts, everything
 The list of names is also in sandbox/rules.py (CLOUD_MODULES), for the check before anything runs; a test compares.
 """
 
-from . import blob, common, errors, eventgrid, eventhub, messaging, queue, servicebus, table
+from . import blob, common, errors, eventgrid, eventhub, functions, functions_host, messaging, queue, servicebus, table
 
 # Why listed: errors.py also holds the translation, which is not the reader's
 _ERRORS = (errors.AzureError, errors.HttpResponseError, errors.ResourceExistsError, errors.ResourceNotFoundError,
@@ -23,7 +23,7 @@ _ERRORS = (errors.AzureError, errors.HttpResponseError, errors.ResourceExistsErr
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/azure.json) to the
 # classes below; a service is added when its library is done
 FINISHED = ("azure.blob-storage", "azure.table-storage", "azure.queue-storage", "azure.service-bus",
-            "azure.event-hubs", "azure.event-grid")
+            "azure.event-hubs", "azure.event-grid", "azure.functions")
 _COMMON = (common.MatchConditions, common.DefaultAzureCredential, common.AzureNamedKeyCredential,
            common.AzureSasCredential, common.AzureKeyCredential)
 
@@ -42,6 +42,12 @@ def build(world):
     names.update(table.build(*common.gateway(world, "azure", "key-value-store", "tables", "table", "kv"),
                              new_datetime))
     names.update(_messaging(world, new_datetime, names))
+    names.update((obj.__name__, obj) for obj in functions.SHARED)
+    names["functions"] = functions.build()
+    # Why here: a function part whose file makes a FunctionApp is run by this host, with these clients
+    world.function_host = functions_host.Host(world, names)
+    # Why: the docs' functions write their messages with `logging`
+    world.sandbox.bind_logging()
     return names
 
 

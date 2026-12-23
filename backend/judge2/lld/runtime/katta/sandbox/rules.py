@@ -168,6 +168,11 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "EventDataBatch PartitionContext CheckpointStore BlobCheckpointStore CloseReason CloudEvent EventGridEvent "
     "EventGridPublisherClient EventGridConsumerClient BrokerProperties ReceiveDetails FailedLockToken "
     "AcknowledgeResult ReleaseResult RejectResult RenewLocksResult ReleaseDelay AzureKeyCredential "
+    "functions FunctionApp Blueprint AuthLevel HttpMethod Cardinality HttpRequest HttpResponse Out Context "
+    "TimerRequest KafkaEvent InputStream"
 ).split())}
+# Why apart: Azure Functions' code says `import azure.functions as func`, and the line to write instead differs
+BLOCKED_MODULES["azure.functions"] = ("is the real Azure SDK; write `from katta.azure import functions as func` "
+                                      "instead")
 BLOCKED_MODULES["azure"] = ("is the real Azure SDK; write `from katta.azure import ...` instead (the same class names, "
                             "and no credentials)")

@@ -119,6 +119,11 @@ def check_source(source, filename, allowed_modules, local_modules=()):
         return [{"file": filename, "line": 1, "column": 0, "rule": "syntax", "message": str(err)}]
 
     out = []
+    # Why: `logging` is allowed only beside Azure Functions, whose documented code logs with it; every other file
+    # keeps the usual refusal
+    if any(isinstance(n, ast.ImportFrom) and n.module == "katta.azure"
+           and any(a.name in ("functions", "FunctionApp", "Blueprint") for a in n.names) for n in ast.walk(tree)):
+        allowed_modules = frozenset(allowed_modules) | {"logging"}
 
     def add(node, rule, message):
         out.append({"file": filename, "line": getattr(node, "lineno", 1),

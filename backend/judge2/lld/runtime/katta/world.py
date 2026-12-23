@@ -96,6 +96,9 @@ class _BuildHolder:
 def _attach_function(part, loader):
     holder = _BuildHolder()
     try:
+        host = loader.world.function_host
+        if host is not None and host.attach(part, loader, loader.instance(holder)):
+            return
         check_entry(loader, holder, "handler", "handler(event, context)")
     finally:
         loader.world.forget_reader_table((part.name, holder.index))
@@ -248,6 +251,8 @@ class World:
         self.sandbox.bind_public("httpx", make_httpx_namespace({"Timeout": _HttpTimeout}))
         for name, value in _FRONT_NAMES.items():
             self.sandbox.bind_public(name, value)
+        # Why set by katta.azure when a file names it: a function file may then make a FunctionApp
+        self.function_host = None
         # Why only when a file names it: a design without a cloud library loads none of that code
         for dotted in CLOUD_MODULES:
             if any(dotted in text for path, text in files.items() if path.endswith(".py")):
@@ -348,8 +353,9 @@ class World:
                 self.part_errors.append({"file": rec.get("file") or file, "line": rec.get("line") or 1, "column": 0,
                                          "rule": "import", "message": f"{rec.get('kind')}: {rec.get('message')}"})
             except (PartConfigError, TypeHintError) as err:
-                self.part_errors.append({"file": file, "line": getattr(err, "line", 1), "column": 0, "rule": "handler",
-                                         "message": getattr(err, "message", str(err))})
+                # Why the error's own file first: a function app's finding may be in a file it imports
+                self.part_errors.append({"file": getattr(err, "file", None) or file, "line": getattr(err, "line", 1),
+                                         "column": 0, "rule": "handler", "message": getattr(err, "message", str(err))})
 
     def load_reader_module(self, module, key, holder):
         """A fresh import of the reader's `module` for the copy `holder` (kept under `key`, (part, copy index)):
