@@ -1,0 +1,3 @@
+Correct: no search engine, queue or worker; SQL keeps the listings and a word table it searches by; a listing writes its new words, publishes them with one row update, then removes the old ones; answers are kept 45 seconds.
+Drawing: apps -> lb -> api_a and api_b -> search_cache, listings_db.
+Sizes: drawing.yaml.
