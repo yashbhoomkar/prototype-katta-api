@@ -1,7 +1,10 @@
 // notes: the comments at the top of every file the code screen makes: how to use the parts the file is connected to (code files), or what the file may say and
 // who uses it (.yaml, .sql, .cql). Owner, 2026-12-22.
 // Why here, beside the runtime: test/judge2-lld-notes.test.js runs every call, setting and error named below against the real simulators, so a change of the
-// runtime that makes a note wrong fails CI. Why pure and without requires: the frontend bundles this file as it is (dev/judge-bundle.mjs).
+// runtime that makes a note wrong fails CI. Why pure: the frontend bundles this file as it is, with cloud/starter.js (dev/judge-bundle.mjs).
+// A part drawn as a cloud service with a library (cloud/starter.js) is written about in that library's calls; the same rows decide what its files start from.
+
+const { CLOUDS } = require('./cloud/starter')
 
 // What each kind of part is called in a note. Why in words: the reader knows the box, not the catalog id
 const KIND = Object.freeze({
@@ -199,13 +202,82 @@ const partBlock = (to, { byStem, out, endpoints }) => {
   ]
 }
 
+// ---- parts drawn as a cloud service ----------------------------------------------------------------------------------
+
+// Why own keys only: a component id is the reader's text, and "constructor" must not find a row
+const rowOf = (p) => (p && Object.hasOwn(CLOUDS, p.component) ? CLOUDS[p.component] : null)
+// What reaches a function over HTTP: a client, or any part that sends a request on
+const sendsHttp = (p) => p.block === 'client' || p.block === 'server' || p.block === 'function' || p.block === 'worker' || p.block === 'dns' || HTTP.has(p.block)
+
+// Whether a function part starts as its cloud's app of declared functions. Why every arrow into it must have a trigger: the app does not build with one
+// that has none, so a part fed by a service with no trigger (a generic queue) starts from the plain handler
+const isApp = (self, from) => self.block === 'function' && Boolean(rowOf(self)?.app) && from.every((p) => sendsHttp(p) || p.block === 'scheduler' || Boolean(rowOf(p)?.trigger))
+
+// The functions of an app: its HTTP routes, one per feed and one timer. Why every endpoint when it serves none: the callers that reach it must find a route
+const appOf = (self, from, endpoints) => {
+  const { app } = rowOf(self)
+  const reached = from.some(sendsHttp)
+  const served = endpoints.filter((e) => (self.serves || []).includes(`${e.method} ${e.path}`))
+  const routes = (served.length || !reached ? served : endpoints).map((e) => ({ endpoint: e, ...app.route(e.method, e.path) }))
+  if (reached && !routes.length) routes.push(app.any)
+  const feeds = new Map()
+  for (const p of from) {
+    const trigger = rowOf(p)?.trigger
+    const name = trigger && (trigger.one ?? `on_${p.stem}`)
+    if (trigger && !feeds.has(name)) feeds.set(name, { decorator: trigger.decorator(p.name), name, param: trigger.param, from: p })
+  }
+  const timers = from.filter((p) => p.block === 'scheduler')
+  return { routes, feeds: [...feeds.values()], timer: timers.length ? { ...app.timer, from: timers } : null }
+}
+
+// What the functions of an app are handed, one paragraph per way in
+const appBlock = (self, from, endpoints) => {
+  const { app } = rowOf(self)
+  const made = appOf(self, from, endpoints)
+  const sections = []
+  if (made.routes.length) sections.push(['A route is run with each HTTP request that matches it.', ...app.httpLines])
+  for (const f of made.feeds) sections.push([`${f.name} runs for the messages of ${f.from.stem}.`, ...rowOf(f.from).trigger.lines])
+  if (made.timer) sections.push([`${made.timer.name} runs when ${made.timer.from.map((p) => `${p.stem}.yaml`).join(' or ')} says.`, ...app.timerLines])
+  if (!sections.length) return ['Nothing calls this function yet: draw an arrow to it from an API gateway, a queue, a topic or a scheduler.']
+  return sections.flatMap((lines, i) => (i ? ['', ...lines] : lines))
+}
+
+// The one feed a worker reads: the first queue or stream, as the judge picks it. Why one search for both: not the queue whenever there is one
+const feedOf = (from) => from.find((p) => p.block === 'queue' || p.block === 'event-stream')
+
+// What the drawing changes in the line that opens a part and in its settings file. Why base64 and a poison queue only here: a queue read by a cloud
+// function (and by no worker) is read as that host reads it
+const optionsOf = (part, byStem, out, into) => {
+  // the parts a queue has arrows to: the ones that read it
+  const readers = (out.get(part.stem) || []).map((stem) => byStem.get(stem))
+  const hosted = !readers.some((p) => p.block === 'worker') && readers.some((p) => isApp(p, (into.get(p.stem) || []).map((stem) => byStem.get(stem))))
+  return { base64: hosted, poison: hosted }
+}
+
+// The note of one cloud part a code file has an arrow to: its library's calls, then the generic client that also works
+const cloudBlock = (to, row, options) => {
+  const generic = CLIENTS[to.block]
+  return [
+    `${to.stem}: ${row.kind}`,
+    `  from ${row.module} import ${[...new Set([...row.uses(options), ...row.down, ...row.slow])].join(', ')}`,
+    `  ${row.open(to.stem, to.name, options)}`,
+    ...row.rows(to.stem, to.name).map(codeLine),
+    ...(row.block ? row.block(to.stem, to.name).map((line) => `  ${line}`) : []),
+    raises(row.down, row.slow),
+    `  Also works: from katta import ${generic.call}; ${to.stem} = ${generic.call}("${to.name}")${generic.pick ? generic.pick(to.name) : ''}${options.base64 ? ', sending base64 text' : ''}`,
+  ]
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 // What calls a function or a worker, and what it is handed. `from`: the parts with an arrow to it, in the order the judge picks them (submit/drawing.js
 // settingsOf takes the first feed by the drawing's part ids)
-const callerBlock = (self, from) => {
+const callerBlock = (self, from, endpoints) => {
   const queue = from.find((p) => p.block === 'queue')
   if (self.block === 'worker') {
-    // Why one search for both: a worker reads one feed, the first of the two kinds, not the queue whenever there is one
-    const feed = from.find((p) => p.block === 'queue' || p.block === 'event-stream')
+    const feed = feedOf(from)
+    const worker = rowOf(feed)?.worker
+    if (worker) return [`on_message runs once for each message of ${feed.stem}. msg is a ${worker.type}.`, ...worker.lines]
     const stream = feed?.block === 'event-stream' ? feed : null
     if (feed?.block === 'queue') {
       return [`on_message runs once for each message of ${feed.stem}.`,
@@ -221,6 +293,7 @@ const callerBlock = (self, from) => {
     }
     return ['Nothing sends to this worker yet: draw an arrow to it from a queue or an event stream.']
   }
+  if (isApp(self, from)) return appBlock(self, from, endpoints)
   // Why the queue first only here: for a function the judge does the same
   const by = queue || from.find((p) => p.block === 'pubsub' || p.block === 'scheduler')
   if (by?.block === 'queue') return [`handler runs for the messages of ${by.stem}.`, '  event["Records"][0]["body"]   # the str that was sent', '  Return: deleted. Raise: the message comes back.']
@@ -242,6 +315,9 @@ const behind = (targets) => {
   return compute.length ? compute : targets.filter((p) => HTTP.has(p.block))
 }
 
+// How a settings file names a part it sends to. Why the queue's own name: a queue is looked up by it, and a part with a second queue has no other
+const targetName = (p) => (p.block === 'queue' ? p.name : p.stem)
+
 // What each settings or schema file may say: { does, lines } where `lines` is a whole file that builds, naming the settings and their defaults
 const FILES = Object.freeze({
   'sql-database': () => ({
@@ -262,19 +338,19 @@ const FILES = Object.freeze({
   }),
   queue: (self) => ({
     does: 'the queues and their rules.',
-    lines: ['queues:', `  ${self.stem}:`, '    type: standard                     # or fifo', '    visibility_timeout_seconds: 30     # default 30', '    delay_seconds: 0                   # default 0',
-      '    message_retention_seconds: 345600  # default 4 days', `    dead_letter: {queue: ${self.stem}_dlq, max_receive_count: 3}   # default none`, `  ${self.stem}_dlq: {}`],
+    lines: ['queues:', `  ${self.name}:`, '    type: standard                     # or fifo', '    visibility_timeout_seconds: 30     # default 30', '    delay_seconds: 0                   # default 0',
+      '    message_retention_seconds: 345600  # default 4 days', `    dead_letter: {queue: ${self.name}_dlq, max_receive_count: 3}   # default none`, `  ${self.name}_dlq: {}`],
   }),
   pubsub: (self, targets) => {
     const to = targets.find((p) => p.block === 'queue' || p.block === 'function')
     return {
       does: 'the topics and who gets each message.',
-      lines: ['topics:', `  ${self.stem}:`, '    type: standard   # or fifo', ...(to ? ['    subscriptions:', `      - to: ${to.stem}   # filter: {kind: [paid]} sends only those`] : ['    subscriptions: []   # - to: a queue or a function'])],
+      lines: ['topics:', `  ${self.name}:`, '    type: standard   # or fifo', ...(to ? ['    subscriptions:', `      - to: ${targetName(to)}   # filter: {kind: [paid]} sends only those`] : ['    subscriptions: []   # - to: a queue or a function'])],
     }
   },
   'event-stream': (self) => ({
     does: 'the topics of this stream.',
-    lines: ['topics:', `  ${self.stem}:`, '    retention_hours: 24          # default 24', '    consumer_groups: [readers]   # optional'],
+    lines: ['topics:', `  ${self.name}:`, '    retention_hours: 24          # default 24', '    consumer_groups: [readers]   # optional'],
   }),
   'key-value-store': (self) => ({
     does: 'the tables and their keys.',
@@ -282,7 +358,7 @@ const FILES = Object.freeze({
   }),
   'document-database': (self) => ({
     does: 'the collections and their indexes.',
-    lines: ['collections:', `  ${self.stem}:`, '    indexes:                # optional', '      - keys: {user: 1, at: -1}', '      - keys: {code: 1}', '        unique: true        # default false',
+    lines: ['collections:', `  ${self.name}:`, '    indexes:                # optional', '      - keys: {user: 1, at: -1}', '      - keys: {code: 1}', '        unique: true        # default false',
       '    ttl: {field: expires_at, expire_after_seconds: 0}   # optional'],
   }),
   'object-storage': (self) => ({
@@ -291,14 +367,14 @@ const FILES = Object.freeze({
   }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',
-    lines: ['indexes:', `  ${self.stem}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],
+    lines: ['indexes:', `  ${self.name}:`, '    fields:', '      name: {type: text}      # or keyword, integer, float, date, boolean, geo_point', '    refresh_interval: 1s      # default 1s'],
   }),
   scheduler: (self, targets) => {
     const to = targets.find((p) => ['function', 'queue', 'pubsub'].includes(p.block))
     return {
       does: 'what to call, and when (UTC).',
       lines: to
-        ? ['schedules:', '  nightly:', '    cron: "0 3 * * *"       # or every: 5 minutes', `    target: ${to.stem}`, '    payload: {job: nightly}  # what the target is handed', '    duplicate_fire: false    # default false']
+        ? ['schedules:', '  nightly:', '    cron: "0 3 * * *"       # or every: 5 minutes', `    target: ${targetName(to)}`, '    payload: {job: nightly}  # what the target is handed', '    duplicate_fire: false    # default false']
         : ['schedules: {}   # draw an arrow to a function, a queue or a topic first'],
     }
   },
@@ -336,6 +412,8 @@ const usedBy = (self, from) => from.map((p) => {
   if (p.block === 'client') return 'your callers (main.py)'
   const call = CLIENTS[self.block]?.call || (HTTP.has(self.block) ? 'http' : null)
   if (self.block === 'queue' && p.block === 'pubsub') return `${p.stem}.yaml (sends it a copy of each message)`
+  // Why no call named: the file opens it with its library's client, or with the generic one
+  if (EXT[p.block] === 'py' && rowOf(self)?.open) return `${p.stem}.py`
   if (EXT[p.block] === 'py' && call) return `${p.stem}.py, as ${call}("${self.name}")${CLIENTS[self.block]?.pick?.(self.name) ?? ''}`
   return `${p.stem}.${EXT[p.block] || 'yaml'}`
 })
@@ -343,11 +421,14 @@ const usedBy = (self, from) => from.map((p) => {
 // The judge's order of a part's feeds: by drawing part id, compared by code unit (submit/drawing.js byText)
 const byDrawingId = (a, b) => ((a.id ?? a.stem) < (b.id ?? b.stem) ? -1 : 1)
 
-// parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
+// parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out), component (the drawing part's, optional) }],
+// a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
 // endpoints: problem.yaml's. Why one pass for the whole drawing: each file's note needs its neighbours, and the lookups are built once.
-// Returns { of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } } }, the lines without comment marks.
+// Returns { of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } }, the lines without comment marks;
+//   nameOf(stem) -> what a call names inside the part; start(stem) -> what a cloud part changes in the file it starts from (see below) }
 function drawingNotes({ parts, arrows, endpoints }) {
-  const byStem = new Map(parts.map((p) => [p.stem, p]))
+  // Why renamed once here: every note, starting file and settings file must use the name the service allows
+  const byStem = new Map(parts.map((p) => [p.stem, rowOf(p)?.name ? { ...p, name: rowOf(p).name(p.stem) } : p]))
   const out = new Map()
   const into = new Map()
   for (const a of arrows) {
@@ -360,18 +441,38 @@ function drawingNotes({ parts, arrows, endpoints }) {
   const ctx = { byStem, out, endpoints }
   // Why sorted by name: the same drawing must give the same text, or an untouched file would be rewritten for nothing
   const near = (map, stem) => [...new Set(map.get(stem) || [])].sort().map((s) => byStem.get(s))
+  const options = (p) => optionsOf(p, byStem, out, into)
+  const noteOf = (p) => (rowOf(p)?.open ? cloudBlock(p, rowOf(p), options(p)) : partBlock(p, ctx))
   return {
+    nameOf: (stem) => byStem.get(stem).name,
+    // For a code file: { clients: { <stem>: { module, names, line } } for the parts opened with a library, worker: { module, type } or null (the message it
+    // is handed), app: { imports, setup, routes, feeds, timer } or null }. For any other file: { settings: { about, lines } or null }
+    start(stem) {
+      const self = byStem.get(stem)
+      const from = near(into, stem).sort(byDrawingId)
+      const to = near(out, stem)
+      if (EXT[self.block] === 'py') {
+        const clients = Object.fromEntries(to.filter((p) => rowOf(p)?.open).map((p) => [p.stem, { module: rowOf(p).module, names: rowOf(p).uses(options(p)), line: rowOf(p).open(p.stem, p.name, options(p)) }]))
+        const row = self.block === 'worker' ? rowOf(feedOf(from)) : null
+        const app = isApp(self, from) ? { imports: rowOf(self).app.imports, setup: rowOf(self).app.setup, ...appOf(self, from, endpoints || []) } : null
+        return { clients, worker: row?.worker ? { module: row.module, type: row.worker.type } : null, app }
+      }
+      // Why a real schedule here: an app's timer trigger does not build until a schedule fires it
+      const apps = self.block === 'scheduler' ? to.filter((p) => isApp(p, near(into, p.stem))) : []
+      if (apps.length) return { settings: { about: 'when to call what (cron, UTC).', lines: rowOf(apps[0]).app.schedules(apps.map((p) => p.stem)) } }
+      return { settings: rowOf(self)?.settings?.(self, options(self)) ?? null }
+    },
     of(stem) {
       const self = byStem.get(stem)
       const from = near(into, stem)
       const to = near(out, stem)
       if (EXT[self.block] === 'py') {
-        const blocks = Object.fromEntries(to.map((p) => [p.stem, partBlock(p, ctx)]).filter(([, lines]) => lines))
-        const sections = [self.block === 'server' ? null : callerBlock(self, [...from].sort(byDrawingId)), ...Object.values(blocks)].filter(Boolean)
+        const blocks = Object.fromEntries(to.map((p) => [p.stem, noteOf(p)]).filter(([, lines]) => lines))
+        const sections = [self.block === 'server' ? null : callerBlock(self, [...from].sort(byDrawingId), endpoints || []), ...Object.values(blocks)].filter(Boolean)
         if (!sections.length) sections.push(['Draw an arrow from this part to a database, a cache or a queue, and how to use it appears here.'])
         return { lines: sections.flatMap((s, i) => (i ? ['', ...s] : s)), parts: blocks }
       }
-      const file = FILES[self.block]?.(self, to)
+      const file = (rowOf(self)?.file ?? FILES[self.block])?.(self, to)
       if (!file) return { lines: [], parts: {} }
       // Why once each: two callers on one front are one line, not the same words twice
       const users = [...new Set(usedBy(self, from))]
