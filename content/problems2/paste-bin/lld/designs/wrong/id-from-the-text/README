@@ -1,0 +1,1 @@
+Wrong: the id is a hash of the text, so the same text pasted again gets the same id. Must fail L-S-pb-08 and L-G11.

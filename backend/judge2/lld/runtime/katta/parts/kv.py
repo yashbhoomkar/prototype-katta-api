@@ -493,9 +493,10 @@ class KvPart(Part, Failable, Stateful):
         self._expiry.clear()
 
     # Why the live count only: L-G14 asks which tables grow, not what they hold.
+    # Why `.items` with a sort key: a Partition has no length of its own, and asking for one ended the whole judging.
     def sizes(self):
         self._purge()
-        return {t.name: sum(1 if t.sk is None else len(t.data[pk]) for pk in t.data) for t in self.tables.values()}
+        return {t.name: sum(1 if t.sk is None else len(t.data[pk].items) for pk in t.data) for t in self.tables.values()}
 
     def snapshot(self):
         """Every live item of every table, ordered by key, as plain JSON (numbers as int or float)."""

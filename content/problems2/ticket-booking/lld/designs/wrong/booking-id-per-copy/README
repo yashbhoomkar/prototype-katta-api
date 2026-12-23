@@ -1,0 +1,1 @@
+Wrong: each server copy numbers its own bookings. Must fail L-S-tb-09 and L-G11: two bookings share an id.

@@ -1,0 +1,1 @@
+Wrong: a booking whose database write failed still answers 200. Must fail L-G08: a confirmed booking is lost.

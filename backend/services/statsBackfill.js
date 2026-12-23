@@ -6,6 +6,8 @@ const Submission = require('../models/Submission')
 const ProblemStat = require('../models/ProblemStat')
 const UserActivity = require('../models/UserActivity')
 const { SLOT_MS } = require('../models/UserActivity')
+const HldSubmission = require('../judge2/hld/submit/model')
+const { LldSubmission } = require('../judge2/lld/submit/model')
 
 // WHY batched: one bulkWrite per BATCH groups, not one write per group, so a big history costs a few round trips
 const BATCH = 1000
@@ -39,6 +41,10 @@ const backfillStats = async () => {
   const done = { status: 'done', verdict: { $exists: true } }
   const activity = await writeGroups([
     { $match: done },
+    // WHY unioned before the group and not backfilled apart: a slot's counter is the sum over the three judges, and $max of separate sums would read low.
+    // An HLD pass is written as Accepted, which is how the live path counts it (services/finalStats.js recordSubmitDay)
+    { $unionWith: { coll: HldSubmission.collection.name, pipeline: [{ $project: { userId: 1, createdAt: 1, verdict: { $cond: ['$passed', 'Accepted', '$verdict'] } } }] } },
+    { $unionWith: { coll: LldSubmission.collection.name, pipeline: [{ $match: done }, { $project: { userId: 1, createdAt: 1, verdict: 1 } }] } },
     { $group: {
       // the slot start, by the same arithmetic as slotOf (models/UserActivity.js): createdAt minus its remainder in the slot, which stays a date
       _id: { userId: '$userId', slot: { $subtract: ['$createdAt', { $mod: [{ $toLong: '$createdAt' }, SLOT_MS] }] } },

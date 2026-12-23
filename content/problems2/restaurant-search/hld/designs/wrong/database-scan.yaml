@@ -1,4 +1,4 @@
-# Wrong design: search by scanning the database.
+# Wrong design: the database answers the searches, with too few copies to answer them all.
 # Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
 # managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
 # a managed database).
@@ -7,10 +7,10 @@
 expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: there is no search engine; finding words in 5 crore dishes is left
-  to the database, and the workers write there too.
+  Same as correct design A except for the one flaw: there is no search engine, and the database that answers the word
+  searches instead has one replica, so two nodes of about 100 searches a second each face 390 a second.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
-must_fail: [H-G03]
+must_fail: [H-G06]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
 parts:
   # Searches for restaurants.
@@ -56,7 +56,7 @@ parts:
     name: "Search cache"
     zone: null
     sizes: { nodes: 2 }
-  # The flaw: every search that misses the cache scans the listings and their dishes here.
+  # The flaw: every search that misses the cache is answered here, by two nodes.
   - id: db
     kind: sql-database
     name: "Listings database"

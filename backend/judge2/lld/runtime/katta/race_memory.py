@@ -198,16 +198,12 @@ class MemorySnapshot:
     passes one); the few steps that need the reader's `__hash__`/`__eq__` (see the module text) run through it.
     """
 
-    # Why `extra_modules` (L6 part 2): each server copy, worker copy and function environment imports the reader's
-    # files into its own table (one process each); those modules are walked and restored too, but never unloaded,
-    # because a copy's import happens when the world is built, not inside an attempt.
-    def __init__(self, sandbox, exclude=(), guard=None, extra_modules=()):
+    def __init__(self, sandbox, exclude=(), guard=None):
         self._sandbox = sandbox
         self._guard = guard or sandbox.run_guarded
         self._modules = sandbox.loaded_modules()
         self._reader_files = sandbox.reader_files()
-        extra = list(extra_modules)
-        self._module_ids = {id(m) for m in self._modules.values()} | {id(m) for m in extra}
+        self._module_ids = {id(m) for m in self._modules.values()}
         # Why one `seen` for the snapshot's life: add_loaded walks again later, and an object already saved must
         # keep its first record (taken before the attempt changed it).
         self._seen = {id(o) for o in exclude}
@@ -216,7 +212,19 @@ class MemorySnapshot:
         self._kept = []
         # Why: an error add_loaded met inside an import (see there); None while all is well.
         self.failed = None
-        self._walk(list(self._modules.values()) + extra)
+        self._walk(list(self._modules.values()))
+
+    def add_table(self, modules):
+        """Save one copy's modules, unless this snapshot already has them (their first record is the one kept)."""
+        modules = [m for m in modules if id(m) not in self._module_ids]
+        if not modules:
+            return
+        self._module_ids.update(id(m) for m in modules)
+        try:
+            self._walk(modules)
+        except RaceMemoryError as err:
+            # Why kept, not raised: the copy is being entered from inside the racing request (as add_loaded)
+            self.failed = err
 
     def add_loaded(self):
         """Save the modules imported since the snapshot was taken, as they are now, and keep them on restore.

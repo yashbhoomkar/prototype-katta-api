@@ -21,6 +21,10 @@ const MAX_NOTES_TOTAL_BYTES = 40 * 1024
 // Why one optional folder: a part may be a folder of files (`link_server/routes.py`, JUDGE.md 3.4), and nothing deeper; both names follow the
 // same rule, and the pattern holds no `.`, `..` or leading `/`, so a path can never leave the reader's own files
 const FILE_PATH_REGEX = /^[a-z][a-z0-9_]{0,40}(\/[a-z][a-z0-9_]{0,40})?\.py$/
+// The one folder kept for the new LLD judge (23-LLD-JUDGE-PLAN.md): `lld/<node id>/<file name>`.
+// Why its own pattern: its parts have config and schema files, not only Python. Why exactly three segments: the rule above never allows
+// three, so the two cannot overlap, and the only `.` is the one before the extension, so `..` and hidden names cannot be written
+const LLD_PATH_REGEX = /^lld\/[a-z0-9]{1,14}\/[a-z][a-z0-9_]{0,40}\.(py|yaml|sql|cql)$/
 // a client part's `app` is one of the problem's client ids (JUDGE.md 8.1)
 const APP_REGEX = /^[a-z][a-z0-9_]{0,31}$/
 
@@ -85,4 +89,5 @@ module.exports.MAX_FILES_TOTAL_BYTES = MAX_FILES_TOTAL_BYTES
 module.exports.MAX_NOTE_BYTES = MAX_NOTE_BYTES
 module.exports.MAX_NOTES_TOTAL_BYTES = MAX_NOTES_TOTAL_BYTES
 module.exports.FILE_PATH_REGEX = FILE_PATH_REGEX
+module.exports.LLD_PATH_REGEX = LLD_PATH_REGEX
 module.exports.APP_REGEX = APP_REGEX

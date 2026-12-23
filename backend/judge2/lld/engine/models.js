@@ -118,7 +118,7 @@ const MODELS = Object.freeze({
     layout: regional, regional: true, store: true,
     pool: readsAre(/^(get|head|list)/i),
     rate: split(num('object-storage', 'reads_per_s'), num('object-storage', 'writes_per_s')),
-    typical: same(num('object-storage', 'small_object_median_ms')), p99: same(num('object-storage', 'small_object_first_byte_ms')),
+    typical: same(num('object-storage', 'small_object_median_ms')), p99: split(num('object-storage', 'small_object_read_p99_ms'), num('object-storage', 'small_object_write_p99_ms')),
     nouns: split('reads', 'writes'),
   },
   'search-engine': {
@@ -134,7 +134,7 @@ const MODELS = Object.freeze({
   queue: { ...managed('queue', 'standard_messages_per_s', num('queue', 'send_typical_ms'), num('queue', 'receive_p99_ms')), nouns: same('messages') },
   pubsub: { ...managed('pubsub', 'standard_publishes_per_s_account', num('pubsub', 'publish_call_ms')), nouns: same('messages') },
   'event-stream': {
-    layout: sharded('shards', 'partitions'), regional: true,
+    layout: sharded('shards'), regional: true,
     pool: readsAre(/^(poll|fetch|get|consume|commit)/i),
     rate: split(num('event-stream', 'read_records_s'), num('event-stream', 'write_records_s')),
     typical: same(num('event-stream', 'append_call_ms')), p99: same(num('event-stream', 'append_call_ms')),

@@ -4,7 +4,7 @@
 'use strict'
 
 const { stateAt } = require('./state')
-const { endpointsAt, consumersOf } = require('./demand')
+const { endpointsAt, spread, consumersOf } = require('./demand')
 const { waitP99 } = require('./latency')
 
 const poolKey = (part, pool) => `${part} ${pool}`
@@ -74,6 +74,10 @@ function addHotKey(design, state, pools, endpoints, share) {
   // the same key; each of them loads the same unit and the same row
   const hotPools = new Map()
   const hotRows = new Map()
+  const add = (map, key, entry, field, amount) => {
+    if (!map.has(key)) map.set(key, { ...entry, own: 0, all: 0 })
+    map.get(key)[field] += amount
+  }
   for (const e of endpoints.filter((x) => x.read)) {
     // Why the hit path: a much-read key is in the cache, so it loads what a hit loads
     for (const row of e.hitCalls) {
@@ -81,25 +85,36 @@ function addHotKey(design, state, pools, endpoints, share) {
       if (!part) continue
       const kind = part.model.pool(row.operation)
       const hot = share * e.rps * row.count
-      const key = poolKey(row.part, kind)
-      hotPools.set(key, { part, kind, hot: (hotPools.get(key)?.hot || 0) + hot })
-      if (part.model.rowWrite && part.model.rowWrite.test(row.operation)) hotRows.set(part, (hotRows.get(part) || 0) + hot)
+      // Why the whole split's share on each member: one key lives on one of the stores it is split over, not a part of
+      // it on each, and any of them may be that one. A call every store gets (a copied write) is not divided, so each
+      // member already carries the whole of it.
+      const split = (e.keyed || []).find((k) => k.operation === row.operation && k.members.includes(row.part))
+      const holders = split ? split.members : [row.part]
+      const rowWrite = part.model.rowWrite && part.model.rowWrite.test(row.operation)
+      add(hotPools, poolKey(row.part, kind), { part, kind }, 'own', hot)
+      if (rowWrite) add(hotRows, row.part, { part }, 'own', hot)
+      for (const name of holders) {
+        add(hotPools, poolKey(name, kind), { part: design.parts.get(name), kind }, 'all', hot)
+        if (rowWrite) add(hotRows, name, { part: design.parts.get(name) }, 'all', hot)
+      }
     }
   }
-  for (const [key, { part, kind, hot }] of hotPools) {
+  for (const [key, { part, kind, own, all }] of hotPools) {
     const pool = pools.get(key)
+    // Why skipped: a store of a split that takes this kind of call only on a miss has no steady load to add to
+    if (!pool) continue
     const partState = state.parts.get(part.name)
     if (part.model.keyRate) {
-      pool.hot = { demand: hot, capacity: part.model.keyRate[kind] / partState.slow }
-    } else if (part.groups > 1) {
+      pool.hot = { demand: all, capacity: part.model.keyRate[kind] / partState.slow }
+    } else if (part.groups > 1 || all > own) {
       // Why the first group: one key lives in one shard, and which one changes nothing. Why the even load once: the
       // shard has its share of everything, and the rest of the hot key's calls on top
       const units = kind === 'write' ? 1 : partState.groups[0].units
-      pool.hot = { demand: (pool.live + pool.later) / part.groups + hot * (1 - 1 / part.groups), capacity: (units * rateOf(part, kind)) / partState.slow }
+      pool.hot = { demand: (pool.live + pool.later) / part.groups + all - own / part.groups, capacity: (units * rateOf(part, kind)) / partState.slow }
     }
   }
-  for (const [part, hot] of hotRows) {
-    pools.set(poolKey(part.name, 'row'), { part: part.name, pool: 'row', live: hot, later: 0, capacity: part.model.rowWrites / state.parts.get(part.name).slow, failed: 0 })
+  for (const [name, { part, all }] of hotRows) {
+    pools.set(poolKey(name, 'row'), { part: name, pool: 'row', live: all, later: 0, capacity: part.model.rowWrites / state.parts.get(name).slow, failed: 0 })
   }
 }
 
@@ -115,7 +130,11 @@ const busyOf = (demand, capacity) => (capacity > 0 ? demand / capacity : demand 
 // One endpoint's p99 in ms; `over` names the first part on its path that is past 100 %.
 function p99Of(design, state, pools, e) {
   let sum = 0
-  let waits = 0
+  // Why the longest per spread set and kind of call: a request that meets one of the servers or stores of a set waits
+  // there once. One that reads and then writes, or calls two of them, waits each time.
+  const sets = [...(e.servers || []), ...design.twins]
+  const meetsOne = (set, kind) => !(e.met || []).some((m) => set.filter((name) => m.calls.some(([p, operation]) => p === name && design.parts.get(p).model.pool(operation) === kind)).length > 1)
+  const waits = new Map()
   let tail = 0
   let over = null
   const queued = new Set()
@@ -135,9 +154,11 @@ function p99Of(design, state, pools, e) {
     // Why no queue for a managed kind: the provider adds capacity behind it up to its limit
     if (part.model.regional) continue
     const servers = pool.capacity / (rateOf(part, kind) / slow)
-    waits += waitP99({ demand: pool.live + pool.later, servers, perServer: rateOf(part, kind) / slow })
+    const set = sets.find((names) => names.includes(row.part))
+    const queue = set && meetsOne(set, kind) ? `spread ${set[0]} ${kind}` : key
+    waits.set(queue, Math.max(waits.get(queue) || 0, waitP99({ demand: pool.live + pool.later, servers, perServer: rateOf(part, kind) / slow })))
   }
-  return { typical: sum, p99: sum + waits + tail, over }
+  return { typical: sum, p99: [...waits.values()].reduce((a, b) => a + b, sum) + tail, over }
 }
 
 // { multiplier, keys?, events?, t?, replace?, hotShare? } -> { pools, endpoints, errorRate, consumers, state }
@@ -150,7 +171,7 @@ function evaluate(design, costs, goals, { multiplier = 1, keys, events = [], t =
     if (!part) continue
     caches[c.part] = { lost: s.groups.filter((g) => !g.units).length / s.groups.length, ...(s.flushedAt === null ? {} : { emptiedFor: t - s.flushedAt }) }
   }
-  const endpoints = endpointsAt(costs, goals, { multiplier, keys, caches })
+  const endpoints = spread(design, state, endpointsAt(costs, goals, { multiplier, keys, caches }))
   const consumers = consumersOf(costs, endpoints).map((c) => ({ ...c, capacity: consumerCapacity(design, state, c), ms: messageMs(design, state, c) }))
   const pools = demandAt(design, costs, endpoints)
   for (const pool of pools.values()) {

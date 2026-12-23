@@ -17,7 +17,7 @@ import uuid
 
 from ..errors import (ClientError, EndpointConnectionError, InvalidMessageContents, MessageNotInflight, OverLimit,
                       ReadTimeoutError, ReceiptHandleIsInvalid)
-from .base import Duplicating, Failable, Linked, Part, PartConfigError, Stateful, WorkSource, ms_to_us
+from .base import CLOCK, Duplicating, Failable, Linked, Part, PartConfigError, Stateful, WorkSource, ms_to_us
 from .queue_schema import DEDUP_WINDOW_MS, ID_CHARS, OK_META, SEQ_BASE, VISIBILITY_MAX_S, parse_queues
 from .queue_store import DELAYED, IN_FLIGHT, STATE_NAMES, VISIBLE, Msg, QueueState
 from .registry import register
@@ -91,6 +91,8 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                                                                   defaults).items()}
         # Why one named stream per part: ids and handles of this part never shift when another part draws numbers.
         self._rng = env.rand.stream(f"queue:{name}")
+        # Why by MessageId: a copy, a redelivery and a dead-lettered message are all the work of the send's cause
+        self._cause, self._causes = env.cause, {}
         self._next_iid = 0
         self._stats = {"sends": 0, "receives": 0, "empty_receives": 0, "messages_received": 0, "deletes": 0,
                        "visibility_changes": 0, "redriven": 0, "expired": 0, "duplicated": 0, "deduplicated": 0,
@@ -194,6 +196,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
                 self._stats["deduplicated"] += 1
                 return seen[1], seen[2]
         message_id = self._message_id()
+        self._causes[message_id] = self._cause.ids
         seq = None
         if s.fifo:
             state.next_seq += 1
@@ -220,10 +223,15 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         keep = not dlq.s.fifo
         if dlq.s.fifo:
             dlq.next_seq += 1
+        dlq_part._causes[msg.message_id] = self.cause_of(msg.message_id)
         moved = Msg(dlq_part._iid(), msg.message_id, msg.body, msg.md5, msg.sent_ms, msg.group,
                     dlq.next_seq if dlq.s.fifo else None)
         dlq.store(moved, now, 0, keep_sent_ms=keep)
         self._stats["redriven"] += 1
+
+    # Why public: a worker and a function's poller run the reader's code on a message and bill it to who sent it
+    def cause_of(self, message_id):
+        return self._causes.get(message_id, CLOCK)
 
     def _handle_for(self, state, msg):
         """A new receipt handle: base64 of the queue, the copy, the receive number and a seeded nonce. Why a nonce:
@@ -346,6 +354,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         self._stats["messages_received"] += len(taken)
         if not taken:
             self._stats["empty_receives"] += 1
+        ctx.causes = tuple(c for m in taken for c in self.cause_of(m.message_id))
         ctx.detail = {"queue": s.name, "returned": len(taken), "waited_ms": at - now,
                       "message_ids": [m.message_id for m in taken]}
         out = {}
@@ -370,6 +379,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         """
         handle = params["ReceiptHandle"]
         msg = self._message_for(state, handle, op)
+        ctx.causes = None if msg is None else self.cause_of(msg.message_id)
         deleted = msg is not None and msg.handle == handle
         if deleted:
             state.remove(msg)
@@ -394,6 +404,7 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         if (now - msg.received_ms) + vis_s * 1000 > VISIBILITY_MAX_S * 1000:
             raise _bad_value(op, "VisibilityTimeout", vis_s, "Total VisibilityTimeout for the message is beyond the "
                              f"limit [{VISIBILITY_MAX_S} seconds]")
+        ctx.causes = self.cause_of(msg.message_id)
         # Why from now: SQS counts a changed timeout from the moment of the call, not from the receive.
         state.waiting.set(msg.iid, now + vis_s * 1000)
         self._stats["visibility_changes"] += 1

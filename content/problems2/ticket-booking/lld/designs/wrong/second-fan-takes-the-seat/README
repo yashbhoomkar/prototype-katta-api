@@ -1,0 +1,1 @@
+Wrong: a booking for a sold seat overwrites the fan. Must fail L-S-tb-02: the seat is sold twice.

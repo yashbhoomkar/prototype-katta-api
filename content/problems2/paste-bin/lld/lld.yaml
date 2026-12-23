@@ -1,0 +1,73 @@
+# The LLD judge's own settings for the paste bin (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-pb-NN); the checker refuses an id with any other prefix.
+short: pb
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 3
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a miss, a hit, a create), so a
+  # few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 100 first: opens must find real pastes, and 2 % of them are the hot ones of the key skew.
+  warm_records: 100
+  record:
+    send: POST /pastes
+    # Why only {pad}: it fills the text to exactly the paste's size (problem.yaml), so cache memory and bytes per call
+    # match the data; a number beside it would push the text past the 10,000 limit.
+    body: { body: "{pad}" }
+    keep: [id]
+  endpoints:
+    "GET /pastes/{id}": [{}]
+    "POST /pastes":
+      - body: { body: "{pad}" }
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences (L-G11) mix creates, opens, bad input and clock moves, and 20
+    # seeds stay within the Submit time budget (23 section 12).
+    # Why these clock moves: 61 s is past any short cache life, and 2 d is past the one day a copy may be kept
+    # (problem.yaml), so a paste that goes away with its copy is found.
+    L-G11:
+      reason: A paste must still open after every copy of it has had to be dropped.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["61s", "2d"]
+  skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/created-201]
+    L-G02: [wrong/no-id-length-check]
+    L-G03: [wrong/in-memory-pastes]
+    L-G04: [wrong/in-memory-pastes]
+    L-G05: [wrong/pastes-only-in-cache]
+    L-G06: [wrong/hit-drops-the-id]
+    L-G07: [wrong/worker-blanks-on-redelivery]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/counter-read-then-write]
+    L-G11: [wrong/id-from-the-text]
+    L-G12: [wrong/slow-health-check]
+    L-G13: [wrong/scans-text-slowly]
+    L-G14: [wrong/no-index-on-id]
+    # Why one design per failure: each must fail its test for a reason in its code, its files or its drawing
+    L-G15a: [wrong/open-reads-field-by-field]
+    L-G15b: [wrong/create-waits-for-scanner]
+    L-G15c: [wrong/cache-life-too-short]
+    L-G15d: [wrong/too-few-copies]
+    L-G15e: [wrong/view-count-on-the-paste]
+    L-G15f: [wrong/miss-runs-many-queries]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/no-cache-one-replica]
+    L-G15k: [wrong/miss-runs-many-queries]
+    L-G15l: [wrong/writer-too-slow]

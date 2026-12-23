@@ -548,3 +548,25 @@ test('deleting the account removes the HLD results and records', async () => {
   assert.equal(await HldSubmission.countDocuments(), 1)
   assert.equal(await HldPassed.countDocuments(), 1)
 })
+
+// Why (first-user test): past Submits were nowhere to be seen. The list is the reader's own, newest first, at most the 20 kept, with only what a row shows
+test('the list gives a reader\'s own past Submits, newest first, with counts and failed titles only', async () => {
+  const { url, clock } = await makeApp({ limit: { perMinute: 100 } })
+  const cookie = await signIn(url)
+  const listOf = async (who, slug = SLUG) => fetch(`${url}/v1/me/problems/${slug}/hld/submissions`, { headers: { ...(who && { Cookie: who }) } })
+  assert.equal((await listOf(null)).status, 401)
+  assert.deepEqual(await (await listOf(cookie)).json(), { submissions: [] })
+  assert.equal((await post(url, cookie, { design: design('correct', 'cdn-sql-cache') })).status, 200)
+  clock.t += 60000
+  const failing = await (await post(url, cookie, { design: { parts: [{ id: 'a', kind: 'client', caller: 'customer' }], arrows: [] } })).json()
+  const { submissions } = await (await listOf(cookie)).json()
+  assert.deepEqual(submissions.map((s) => s.passed), [false, true])
+  assert.deepEqual(Object.keys(submissions[0]).sort(), ['createdAt', 'failed', 'id', 'ok', 'passed', 'ran', 'title', 'verdict'])
+  assert.equal(submissions[0].id, failing.submission.id)
+  assert.deepEqual(submissions[0].failed, failing.result.tests.filter((t) => t.status === 'fail').map((t) => t.title).slice(0, 10))
+  assert.equal(submissions[1].ok, submissions[1].ran)
+  // a row stored before the list existed has no brief and reads the same
+  await HldSubmission.updateMany({}, { $unset: { brief: '' } })
+  assert.deepEqual((await (await listOf(cookie)).json()).submissions, submissions)
+  assert.deepEqual(await (await listOf(await signIn(url, 'good-other'))).json(), { submissions: [] })
+})

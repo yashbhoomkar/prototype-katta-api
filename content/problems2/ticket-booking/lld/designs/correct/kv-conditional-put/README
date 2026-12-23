@@ -1,0 +1,3 @@
+Correct: a seat is one item of a key-value table (partition: show, sort key: seat), written only if it is not there, so it is sold once. The booking id names the show and seat. Seat maps are cache-aside and live 2 seconds.
+Drawing: fans -> lb -> booking_server -> seats_table and seat_cache.
+Sizes: drawing.yaml.

@@ -5,6 +5,8 @@ the same two calls, `handle(request, ctx)` and `stats()`. Abilities that only so
 mixins (interface segregation): a cache can be killed and flushed, a load balancer can be killed but holds no data.
 """
 
+import contextlib
+
 
 class PartConfigError(Exception):
     """A part's file (schema, YAML settings) broke a rule; the world reports it like a static-check violation."""
@@ -57,6 +59,30 @@ class Request:
         self.kwargs = kwargs or {}
 
 
+# Why (L10a, the meter): a request's work may be done much later, by a queue or stream reader, a push or a delayed
+# message. Work must be billed to the request that caused it, so what caused the work running now is held in one place
+# that every part shares, and each stored message remembers it. (None,) is the clock: a timer, or nobody.
+CLOCK = (None,)
+
+
+class Cause:
+    __slots__ = ("ids",)
+
+    # Why the clock first: nothing that runs before a request was caused by one
+    def __init__(self):
+        self.ids = CLOCK
+
+    @contextlib.contextmanager
+    def of(self, ids):
+        """Run a block as work caused by `ids` (request ids, one per message of a batch, so a batch is shared fairly).
+        Why put back after: the next piece of work in the same step has its own cause."""
+        saved, self.ids = self.ids, tuple(ids) if ids else CLOCK
+        try:
+            yield
+        finally:
+            self.ids = saved
+
+
 class CallContext:
     """What the world gives a part for one call, and what the part reports back through it.
 
@@ -65,7 +91,7 @@ class CallContext:
     raise are kept by the world.
     """
 
-    __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache")
+    __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache", "causes", "pin")
 
     # Why every field starts empty: a part sets only what it knows (latency, operation label, detail).
     def __init__(self, clock, rand):
@@ -77,6 +103,10 @@ class CallContext:
         # Why off by default: the extra facts are only for the meter (L10a), and a test's trace must stay as it was.
         self.meter = False
         self.cache = None           # under the meter, a caching part's facts: read, hit, fill, ttl_ms, sizes
+        # Why: a receive or a delete belongs to the messages it moves, not to whatever is running; None keeps the current
+        self.causes = None
+        # Why: the race runner's copy pin, for a front part that picks among several servers (lb.py)
+        self.pin = None
 
 
 class PartEnv:
@@ -86,15 +116,17 @@ class PartEnv:
     meter's back; this object holds only what a simulator legitimately needs (dependency inversion, plan section 10).
     """
 
-    __slots__ = ("clock", "rand", "latency", "datetime_cls", "date_cls")
+    __slots__ = ("clock", "rand", "latency", "datetime_cls", "date_cls", "cause")
 
     # Why plain fields: the part reads them once at construction and never changes them.
-    def __init__(self, clock, rand, latency, datetime_cls, date_cls):
+    def __init__(self, clock, rand, latency, datetime_cls, date_cls, cause=None):
         self.clock = clock
         self.rand = rand
         self.latency = latency            # this kind's numbers from capacity.yaml, loaded by the host (ms)
         self.datetime_cls = datetime_cls  # the reader-visible datetime classes, so rows hold the reader's types
         self.date_cls = date_cls
+        # Why a default: a part built alone (a part test) has no world whose work it could belong to
+        self.cause = cause or Cause()
 
 
 def approx_bytes(value):

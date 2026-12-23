@@ -1,0 +1,1 @@
+Wrong: an id with no row crashes the lookup. Must fail L-S-tb-05 (500 instead of 404).

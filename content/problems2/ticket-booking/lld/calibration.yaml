@@ -1,0 +1,143 @@
+# Ticket booking's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what hidden
+# tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why both callers straight to the balancer: a seat map may be only 2 seconds old, so nothing at the edge is needed.
+  parts:
+    - { id: fan_map, kind: client, caller: map_app }
+    - { id: fan_buy, kind: client, caller: buy_app }
+    - { id: lb, kind: load-balancer }
+    - { id: booking_server, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [fan_map, lb]
+    - [fan_buy, lb]
+    - [lb, booking_server]
+  files:
+    # Why the default: round robin over the server's copies with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: booking_server
+        target_groups:
+          booking_server: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: bookings_db.sql, part: { id: bookings_db, kind: sql-database }, from: [booking_server, map_writer] }
+    - { file: bookings_1.sql, part: { id: bookings_1, kind: sql-database }, from: [booking_server] }
+    - { file: bookings_2.sql, part: { id: bookings_2, kind: sql-database }, from: [booking_server] }
+    - { file: seats_table.yaml, part: { id: seats_table, kind: key-value-store }, from: [booking_server] }
+    - { file: seat_cache.yaml, part: { id: seat_cache, kind: cache }, from: [booking_server, map_writer] }
+    - { file: booking_jobs.yaml, part: { id: booking_jobs, kind: queue }, from: [booking_server] }
+    - { file: map_writer.py, part: { id: map_writer, kind: worker, settings: { source: booking_jobs } }, from: [booking_jobs] }
+    - { file: receipts.yaml, part: { id: receipts, kind: external-service }, from: [booking_server] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/booking-expires:
+    verdict: Wrong Answer
+    fails: [L-S-tb-10, L-G11]
+  wrong/booking-id-per-copy:
+    verdict: Wrong Answer
+    fails: [L-S-tb-06, L-S-tb-09, L-S-tb-12, L-G04, L-G05, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/booking-id-read-then-write:
+    verdict: Wrong Answer
+    fails: [L-S-tb-09, L-G10]
+  wrong/booking-waits-for-receipt:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/bookings-in-memory:
+    verdict: Wrong Response
+    fails: [L-G01, L-G02, L-S-tb-01, L-S-tb-02, L-S-tb-03, L-S-tb-04, L-S-tb-07, L-S-tb-08, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+  wrong/bookings-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-G05, L-G09, L-G14]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/check-then-insert:
+    verdict: Wrong Answer
+    fails: [L-S-tb-07, L-S-tb-08, L-G10]
+  wrong/conflict-means-taken:
+    verdict: Wrong Answer
+    fails: [L-S-tb-08, L-G10]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-G02, L-S-tb-01, L-S-tb-02, L-S-tb-03, L-S-tb-04, L-S-tb-06, L-S-tb-07, L-S-tb-08, L-S-tb-09, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/every-map-kept:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15f, L-G15j]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15i]
+  wrong/map-cached-too-long:
+    verdict: Wrong Answer
+    fails: [L-S-tb-11]
+  wrong/map-in-booking-order:
+    verdict: Wrong Answer
+    fails: [L-S-tb-04, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11]
+  wrong/map-reads-seat-by-seat:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/map-shows-every-show:
+    verdict: Wrong Answer
+    fails: [L-S-tb-04, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G14]
+  wrong/map-walks-every-seat:
+    verdict: Time Limit Exceeded
+    fails: [L-G01, L-S-tb-04, L-S-tb-10, L-S-tb-11, L-S-tb-12, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14]
+  wrong/missing-booking-crash:
+    verdict: Runtime Error
+    fails: [L-G02, L-S-tb-05, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/new-id-on-retry:
+    verdict: Wrong Answer
+    fails: [L-S-tb-03, L-S-tb-08, L-S-tb-10, L-G04, L-G06, L-G09, L-G10, L-G11, L-G12]
+  wrong/no-cache-one-replica:
+    verdict: Not Fault Tolerant
+    fails: [L-G15j]
+  wrong/no-index-on-show:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h, L-G15i]
+  wrong/one-seat-per-fan:
+    verdict: Wrong Answer
+    fails: [L-S-tb-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/other-error-code:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-tb-02, L-S-tb-07, L-S-tb-10, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/retry-refused:
+    verdict: Wrong Answer
+    fails: [L-S-tb-03, L-S-tb-08, L-S-tb-10, L-G04, L-G06, L-G09, L-G10, L-G11, L-G12]
+  wrong/second-fan-takes-the-seat:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-tb-02, L-S-tb-07, L-S-tb-10, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15h]
+  wrong/trusts-the-hold:
+    verdict: Wrong Answer
+    fails: [L-S-tb-08, L-S-tb-10, L-G09, L-G10, L-G11]
+  wrong/view-count-on-the-show:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15e, L-G15j]
+  wrong/view-log-too-slow:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
+  wrong/worker-adds-seat-twice:
+    verdict: Wrong Answer
+    fails: [L-G07, L-G09]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]

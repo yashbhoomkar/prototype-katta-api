@@ -1,0 +1,3 @@
+Correct: the id is random and is the primary key of a SQL table, so the database never keeps two pastes under one id. Opens are cache-aside; a paste never changes, so a cached copy is never wrong and lives one day.
+Drawing: teammate -> CDN (keeps nothing) -> lb -> paste_server -> pastes_db and paste_cache; engineer -> lb.
+Sizes: drawing.yaml.

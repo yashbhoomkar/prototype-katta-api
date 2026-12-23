@@ -31,7 +31,12 @@ const KIND_OPS = Object.freeze({
   cache: { keyed: true, ops: { '*': { limit: 'ops_per_second', ms: 1 } } },
   sql_database: {
     keyed: false,
-    ops: { read: { limit: 'reads_per_second', ms: 8 }, write: { limit: 'writes_per_second', ms: 15 } },
+    // Why query and index here too: a SQL or document database can search words with its own index, so a problem's search may
+    // be answered by it (hld.yaml `or: [db]`). A key-value or wide-column table cannot, so they have neither.
+    ops: {
+      read: { limit: 'reads_per_second', ms: 8 }, write: { limit: 'writes_per_second', ms: 15 },
+      query: { limit: 'search_queries_per_second', ms: 30 }, index: { limit: 'writes_per_second', ms: 15 },
+    },
   },
   key_value_store: {
     keyed: true,
@@ -39,7 +44,10 @@ const KIND_OPS = Object.freeze({
   },
   document_store: {
     keyed: false,
-    ops: { read: { limit: 'reads_per_second', ms: 8 }, write: { limit: 'writes_per_second', ms: 15 } },
+    ops: {
+      read: { limit: 'reads_per_second', ms: 8 }, write: { limit: 'writes_per_second', ms: 15 },
+      query: { limit: 'search_queries_per_second', ms: 30 }, index: { limit: 'writes_per_second', ms: 15 },
+    },
   },
   wide_column_store: {
     keyed: true,
@@ -57,6 +65,13 @@ const KIND_OPS = Object.freeze({
   },
   search: { keyed: false, ops: { query: { limit: 'queries_per_second', ms: 30 } } },
 })
+
+// Why a time of its own for a call to an outside service: it is not a part the engine sizes (no limit, no queue), but a request
+// that waits for it waits that long, so without a time the speed test could not tell "send before answering" from "answer, then
+// send". 500 ms is a cautious p99 for a push or payment call: Google's guide to scaling Firebase Cloud Messaging treats a
+// 95th percentile above 500 ms as a sign to roll back (https://firebase.google.com/docs/cloud-messaging/scale-fcm, read
+// 2026-12-23). An ESTIMATE like the others, owner to confirm.
+const EXTERNAL_MS = 500
 
 // Why a function and not a lookup at the call site: the same answer ("this op spends this limit, takes this long, or the judge
 // has no number for it") is needed by the load step and by the latency step, and `*` must be tried after the exact name.
@@ -80,4 +95,4 @@ function isKeyed(capKind) {
   return Object.hasOwn(KIND_OPS, capKind) && KIND_OPS[capKind].keyed
 }
 
-module.exports = { KIND_OPS, opFor, isKeyed, unitsFor }
+module.exports = { KIND_OPS, EXTERNAL_MS, opFor, isKeyed, unitsFor }

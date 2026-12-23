@@ -5,6 +5,26 @@
 // `minutes` is how long the spike lasts; the steady engine has no time, so it is documented here and not used (a long spike is
 // judged as a steady load, which is the cautious reading).
 const { pass, fail, runChecks, steadyView } = require('../outcome')
+const { rowValue } = require('../../costs')
+const { costRowsFor } = require('../../load/problemSpec')
+const { capacityOf } = require('../../load/capacity')
+
+// Why a ceiling on one key: every write of one key goes to the one partition (or the one primary) that holds it, however the
+// design is drawn, so a share that asks more of it than it takes would fail every design and test nothing. Why half: that
+// partition holds other keys too, and their writes need the rest.
+const ONE_KEY_OF_A_PARTITION = 0.5
+
+// Why writes only: reads of a popular key can be answered by copies (a cache, a CDN, replicas), writes cannot. Why the partition
+// of a key-value table: capacity.yaml's figure for it is the same 1,000 a second as a SQL primary's, so no store does better.
+// Returns the share to send and, when it was lowered, the most writes a second one key is sent.
+function shareFor(ctx, endpoint, asked, multiplier) {
+  const rows = costRowsFor(ctx.spec, endpoint).filter((r) => r.role === 'db' && r.op === 'write')
+  // Why "no cache present": a row behind a hit ratio is counted in full, the cautious side
+  const writes = rows.reduce((sum, r) => sum + rowValue(r.count, ctx.spec, () => false), 0)
+  const rate = ctx.spec.endpoints.find((e) => e.key === endpoint).peakRps * multiplier * writes
+  const most = ONE_KEY_OF_A_PARTITION * capacityOf(ctx.capacity, 'key_value_store', 'writes_per_second', {}).perUnit
+  return rate * asked <= most ? { share: asked, most: null } : { share: most / rate, most }
+}
 
 module.exports = {
   id: 'hot_key',
@@ -24,12 +44,16 @@ module.exports = {
     // Why the first of equals: a tie must give the same answer every time
     const biggest = ctx.spec.endpoints.reduce((best, e) => (e.trafficShare > best.trafficShare ? e : best), ctx.spec.endpoints[0])
     const endpoint = p.endpoint ?? biggest.key
-    const report = ctx.steady({ multiplier: p.multiplier, hotKey: { endpoint, share: p.share } })
+    const { share, most } = shareFor(ctx, endpoint, p.share, p.multiplier)
+    const report = ctx.steady({ multiplier: p.multiplier, hotKey: { endpoint, share } })
     const bad = runChecks(report, [
       { id: 'under_busy', params: { max_busy: p.max_busy } },
       { id: 'within_target', params: { p99: p.p99_within_target, max_error_rate: p.max_error_rate } },
     ])
-    const data = { ...steadyView(report), endpoint, share: p.share }
-    return bad === null ? pass(data) : fail(bad.safe, bad.text, data)
+    const data = { ...steadyView(report), endpoint, share }
+    if (bad === null) return pass(data)
+    // Why said to the reader: otherwise the share they are judged at is not the one the test names
+    const why = most === null ? '' : ` One key is sent ${Math.round(share * 1000) / 10} % of the requests here, so that it writes at most ${most} a second: half of what one partition takes, since other keys share it.`
+    return fail(`${bad.safe}${why}`, `${bad.text}${why}`, data)
   },
 }

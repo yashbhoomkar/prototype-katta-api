@@ -34,7 +34,7 @@ from .sandbox.core import module_name_for
 from .sandbox.errors import ReaderError
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
-from .parts.base import (CallContext, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
+from .parts.base import (CallContext, Cause, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
                          Purgeable, Request, Stateful, WorkSource)
 from .parts.registry import part_class
 from .parts.scheduler import FireSource
@@ -200,6 +200,9 @@ class World:
         # resolver cache per client, and a server copy is one client.
         self._caller = "main.py"
         self.frontdoor = None
+        # Why before the parts: each is given it, to remember what caused every message it stores (parts/base.py)
+        self.cause = Cause()
+        self.on_table = None      # set by the race runner for one attempt (race.py _advance)
         self._build_parts(parts, latency or {})
         # Why wired here (L6): a front part forwards through the world, so its Network exists once every part does;
         # the wired parts are also the ones whose health checks the world ticks (tick_parts).
@@ -266,7 +269,7 @@ class World:
                 cls = part_class(spec["kind"])
                 if spec["kind"] not in latency:
                     raise ValueError(f"no latency numbers for part kind {spec['kind']!r}")
-                env = PartEnv(self.clock, self.rand, latency[spec["kind"]], datetime_cls, date_cls)
+                env = PartEnv(self.clock, self.rand, latency[spec["kind"]], datetime_cls, date_cls, self.cause)
                 self._parts[name] = cls(name, spec, env)
             except PartConfigError as err:
                 self._failed.add(name)
@@ -361,6 +364,9 @@ class World:
     def run_reader(self, table, thunk, caller, passthrough=()):
         """Run `thunk` (trusted code calling the reader's) as `caller`, with `table` as its modules, under the
         request's limits; a reader error is recorded as the request's error (the first one) and raised again."""
+        # Why before the code runs: the race runner saves a copy's memory only when that copy is about to run
+        if self.on_table is not None:
+            self.on_table(table)
         previous, self._caller = self._caller, caller
         outer = self._reader_depth is None
         if outer:
@@ -469,7 +475,8 @@ class World:
         self._log.clear()
         try:
             label = f"{str(send.get('method', 'GET')).upper()} {send.get('path', '/')}"
-            with trace.hop("main.py", 1, label) as hop:
+            # Why the request's id as the cause: what it queues or publishes is billed to it, whenever it is done
+            with self.cause.of((rid,)), trace.hop("main.py", 1, label) as hop:
                 resp, facts = self.frontdoor.send(send)
                 hop.detail = {**facts, "status": resp.status_code}
             trace.response = resp.to_dict()
@@ -551,7 +558,11 @@ class World:
         Why: the worker's loop calls the reader directly, not through a call to a part, so the hop is opened here."""
         if self._trace is None:
             return contextlib.nullcontext(None)
-        return self._trace.hop(part, copy, operation)
+        scope = self._trace.hop(part, copy, operation)
+        # Why the cause here too: this hop is the reader's handler run, which the meter bills to the message's request
+        if self.meter:
+            scope.hop.detail = {"meter": {"causes": list(self.cause.ids)}}
+        return scope
 
     def advance(self, ms):
         """Run the timeline for `ms` (timeline.py): 100 ms steps, consumers working at each. Why on the world: tests,
@@ -584,6 +595,7 @@ class World:
             kwargs = {**(kwargs or {}), "copy": self.copy_pin % len(part.copies) + 1}
         ctx = CallContext(self.clock, self.rand)
         ctx.meter = self.meter
+        ctx.pin = self.copy_pin
         # Why before the call: afterwards the stack is the same, but a failed call must still name its line
         at = self._reader_line() if self.meter else None
         request, reply = Request(op, args, kwargs), None
@@ -618,7 +630,8 @@ class World:
                     if type(copy) is int:
                         hop.copy = copy
                 if ctx.meter:
-                    facts = {"bytes": part.meter_bytes(request, reply), "at": at}
+                    facts = {"bytes": part.meter_bytes(request, reply), "at": at,
+                             "causes": list(ctx.causes or self.cause.ids)}
                     if ctx.cache is not None:
                         facts["cache"] = ctx.cache
                     hop.detail = {**(hop.detail or {}), "meter": facts}

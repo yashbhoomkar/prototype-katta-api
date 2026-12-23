@@ -1,0 +1,1 @@
+Wrong: the seat is read, then inserted, and nothing keeps it unique. Must fail L-S-tb-07 and L-G10: two fans at once both get it.

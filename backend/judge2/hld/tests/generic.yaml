@@ -50,7 +50,7 @@ tests:
     # a problem with a different skew retunes it (hld.yaml generic.H-G10), and a problem-specific row may ask for a harsher spike.
     # No endpoint: the hot key is on the problem's biggest endpoint by traffic.
     params: { share: 0.05, multiplier: 1 }
-    why: One popular key lands on one cache node or one database partition alone, however many there are; the design must carry it.
+    why: One popular key lands on one cache node or one database partition alone, however many there are; the design must carry it. The key never writes more than half of what one partition takes, since other keys share the partition and no design can split one key.
   - id: H-G11
     title: Data growth
     kind: growth
@@ -106,4 +106,4 @@ tests:
     # Why 3 x for 10 s: a burst long enough to build a visible queue, short enough to leave time in the 60 s run for it to drain;
     # the limit itself is the problem's (queue_drain_within_s), and a problem without one skips this test
     params: { multiplier: 3, start_s: 10, duration_s: 10 }
-    why: After a burst every queue must empty within the problem's limit; only problems with a queue have one.
+    why: After a burst the waiting work must be done within the problem's limit and none may be refused; only problems with such a limit have this test.

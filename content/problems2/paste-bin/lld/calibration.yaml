@@ -1,0 +1,140 @@
+# The paste bin's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what hidden
+# tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why a CDN in front of the opens: the same drawing must pass the HLD judge, where 64 copies of one server part (the
+  # problem's cap) cannot take rush hour alone. Whether the CDN keeps anything is each design's cdn.yaml.
+  parts:
+    - { id: browser, kind: client, caller: teammate }
+    - { id: engineer_app, kind: client, caller: engineer }
+    - { id: cdn, kind: cdn, sizes: { copies: 2 } }
+    - { id: lb, kind: load-balancer }
+    - { id: paste_server, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [browser, cdn]
+    - [cdn, lb]
+    - [engineer_app, lb]
+    - [lb, paste_server]
+  files:
+    # Why it keeps nothing by default: a design that caches at the edge says so in its own cdn.yaml, and a test then
+    # sees every open reach the code of the others.
+    cdn.yaml: |
+      cdn:
+        origin: lb
+        behaviors: []
+    # Why the default: round robin over the server's copies with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: paste_server
+        target_groups:
+          paste_server: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: pastes_db.sql, part: { id: pastes_db, kind: sql-database }, from: [paste_server, paste_writer] }
+    - { file: pastes_table.yaml, part: { id: pastes_table, kind: key-value-store }, from: [paste_server] }
+    - { file: paste_files.yaml, part: { id: paste_files, kind: object-storage }, from: [paste_server] }
+    - { file: paste_cache.yaml, part: { id: paste_cache, kind: cache }, from: [paste_server, paste_writer] }
+    - { file: paste_jobs.yaml, part: { id: paste_jobs, kind: queue }, from: [paste_server] }
+    - { file: paste_writer.py, part: { id: paste_writer, kind: worker, settings: { source: paste_jobs } }, from: [paste_jobs] }
+    - { file: secret_scanner.yaml, part: { id: secret_scanner, kind: external-service }, from: [paste_server] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/blank-refused:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-pb-03, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/cache-life-too-short:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15j]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/counter-per-copy:
+    verdict: Wrong Answer
+    fails: [L-S-pb-07, L-S-pb-08, L-G10, L-G11]
+  wrong/counter-read-then-write:
+    verdict: Wrong Answer
+    fails: [L-S-pb-07, L-G10]
+  wrong/create-waits-for-scanner:
+    verdict: "Doesn't Scale"
+    fails: [L-G15b, L-G15c]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-pb-01, L-S-pb-03, L-S-pb-06, L-S-pb-07, L-S-pb-08, L-S-pb-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/hit-drops-the-id:
+    verdict: Wrong Answer
+    fails: [L-G06, L-G11]
+  wrong/id-from-the-text:
+    verdict: Wrong Answer
+    fails: [L-S-pb-08, L-G10, L-G11]
+  wrong/in-memory-pastes:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-pb-01, L-S-pb-03, L-S-pb-06, L-S-pb-08, L-S-pb-09, L-G04, L-G06, L-G11, L-G12, L-G14]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15i]
+  wrong/miss-runs-many-queries:
+    verdict: "Doesn't Scale"
+    fails: [L-G15f, L-G15j, L-G15k]
+  wrong/missing-paste-crash:
+    verdict: Runtime Error
+    fails: [L-G02, L-S-pb-02, L-G06, L-G09, L-G11, L-G12]
+  wrong/no-cache-one-replica:
+    verdict: Not Fault Tolerant
+    fails: [L-G15j]
+  wrong/no-id-length-check:
+    verdict: Wrong Response
+    fails: [L-G02, L-G11]
+  wrong/no-index-on-id:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/no-size-check:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-pb-04, L-S-pb-05, L-G09, L-G11, L-G12]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/open-reads-field-by-field:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/pastes-expire:
+    verdict: Wrong Answer
+    fails: [L-S-pb-09, L-G11]
+  wrong/pastes-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-G05, L-G09, L-G14]
+  wrong/scans-text-slowly:
+    verdict: Time Limit Exceeded
+    fails: [L-S-pb-06]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/size-counted-in-bytes:
+    verdict: Wrong Answer
+    fails: [L-S-pb-06]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/text-trimmed:
+    verdict: Wrong Answer
+    fails: [L-S-pb-01, L-S-pb-03, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15h]
+  wrong/view-count-on-the-paste:
+    verdict: "Doesn't Scale"
+    fails: [L-G15e, L-G15j]
+  wrong/worker-blanks-on-redelivery:
+    verdict: Runtime Error
+    fails: [L-G07]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]
+  wrong/writer-too-slow:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]

@@ -1,0 +1,5 @@
+# booking_jobs.yaml -- the queue of map views to count.
+queues:
+  booking_jobs:
+    # Why 30 s: a message is handled in milliseconds, so it is only seen again if its worker died.
+    visibility_timeout_seconds: 30

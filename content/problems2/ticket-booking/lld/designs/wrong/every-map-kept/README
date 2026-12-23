@@ -1,0 +1,1 @@
+Wrong: every map read keeps the whole stadium chart it showed, and never removes it. Must fail L-G15f: the data outgrows the database.

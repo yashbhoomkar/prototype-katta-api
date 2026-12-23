@@ -1,0 +1,1 @@
+Wrong: each create asks an outside service whether the text holds a secret and waits for its answer. Must fail the speed targets (L-G15b).

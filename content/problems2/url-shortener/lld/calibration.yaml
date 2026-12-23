@@ -1,0 +1,131 @@
+# The URL shortener's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what
+# hidden tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared,
+# because the smallest drawing fails them whatever the code does.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why: the smallest drawing every design of this problem fits on; a design's drawing.yaml sizes it
+  parts:
+    - { id: phone, kind: client, caller: customer }
+    - { id: marketing, kind: client, caller: marketing }
+    - { id: lb, kind: load-balancer }
+    - { id: link_server, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [phone, lb]
+    - [marketing, lb]
+    - [lb, link_server]
+  # Why the default: round robin over the two copies with ALB's usual health checks; a design may bring its own lb.yaml
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: link_server
+        target_groups:
+          link_server: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: links_db.sql, part: { id: links_db, kind: sql-database }, from: [link_server, link_writer] }
+    - { file: link_cache.yaml, part: { id: link_cache, kind: cache }, from: [link_server, link_writer] }
+    - { file: link_jobs.yaml, part: { id: link_jobs, kind: queue }, from: [link_server] }
+    - { file: link_writer.py, part: { id: link_writer, kind: worker, settings: { source: link_jobs } }, from: [link_jobs] }
+    - { file: url_checker.yaml, part: { id: url_checker, kind: external-service }, from: [link_server] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake (L-G14
+# fails too where the mistake makes a sample request of the meter fail)
+expected:
+  wrong/alias-never-freed:
+    verdict: Wrong Answer
+    fails: [L-S-us-05, L-G04, L-G06, L-G08, L-G10, L-G12]
+  wrong/alias-overwrite:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-us-03, L-S-us-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/cache-ignores-expiry:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-us-04, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/cache-life-too-short:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15j]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/cache-sized-for-today:
+    verdict: "Doesn't Scale"
+    fails: [L-G15f, L-G15j, L-G15k]
+  wrong/check-then-insert:
+    verdict: Wrong Answer
+    fails: [L-S-us-07, L-G08, L-G10]
+  wrong/click-count-on-the-link:
+    verdict: "Doesn't Scale"
+    fails: [L-G15e, L-G15j]
+  wrong/counter-per-copy:
+    verdict: Wrong Answer
+    fails: [L-S-us-08, L-G08, L-G10, L-G11]
+  wrong/create-waits-for-url-check:
+    verdict: "Doesn't Scale"
+    fails: [L-G15b, L-G15c]
+  wrong/expiry-in-memory:
+    verdict: Wrong Answer
+    fails: [L-G04, L-G06, L-G12]
+  wrong/in-memory-links:
+    verdict: Wrong Response
+    fails: [L-G01, L-G02, L-S-us-01, L-S-us-03, L-S-us-04, L-S-us-05, L-S-us-07, L-S-us-08, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15i]
+  wrong/links-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-G05, L-G09, L-G10, L-G14]
+  wrong/miss-runs-many-queries:
+    verdict: Not Fault Tolerant
+    fails: [L-G15k]
+  wrong/missing-row-crash:
+    verdict: Runtime Error
+    fails: [L-G02, L-S-us-02, L-G06, L-G08, L-G11, L-G12]
+  wrong/no-cache-one-replica:
+    verdict: Not Fault Tolerant
+    fails: [L-G15j]
+  wrong/no-expiry-check:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-us-04, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/no-expiry-limit:
+    verdict: Wrong Answer
+    fails: [L-G11]
+  wrong/no-url-validation:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-us-06, L-G04, L-G08, L-G11, L-G12]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/open-reads-field-by-field:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/open-refuses-retry:
+    verdict: Wrong Answer
+    fails: [L-G06, L-G09, L-G11, L-G14]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/slow-expiry:
+    verdict: Time Limit Exceeded
+    fails: [L-G01, L-G11, L-G14]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d]
+  wrong/url-lookup-no-index:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/worker-not-idempotent:
+    verdict: Wrong Answer
+    fails: [L-G07]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]
+  wrong/writer-one-row-per-day:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15h, L-G15j, L-G15l]

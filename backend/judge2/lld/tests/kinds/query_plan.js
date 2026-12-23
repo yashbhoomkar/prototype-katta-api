@@ -2,6 +2,7 @@
 // table in full, at the problem's data size. The failure names the reader's file and line.
 const { measureOnce } = require('../../meter/meter')
 const { buildWorkload } = require('../../meter/workload')
+const { unmeasured } = require('../retest')
 
 // "428500000" -> "about 429 million". Why rounded: the size is the problem's estimate, and the reader needs its scale
 function about(rows) {
@@ -31,8 +32,8 @@ module.exports = {
   run(ctx, test) {
     const [{ workload, smallTableRows }] = test.runs
     const out = measureOnce(ctx, workload, { smallTableRows })
-    // Why a skip: a design whose sample cannot run fails earlier tests, which say why
-    if (!out.ok) return { skip: `the sample requests could not run: ${out.reason}` }
+    const broken = unmeasured(out)
+    if (broken) return broken
     const bad = out.costs.queries.find((q) => q.fullReads.length)
     if (!bad) return { failure: null, traces: [] }
     // Why the request's trace beside the line: it shows the path on which the query ran

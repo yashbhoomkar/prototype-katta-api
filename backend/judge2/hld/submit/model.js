@@ -21,6 +21,8 @@ const schema = new mongoose.Schema({
   drawingHash: { type: String, required: true },
   // Why text: the banded result as JSON, whole; it is only ever read back whole, and text keeps field names of the result from mattering to MongoDB
   result: { type: String, required: true },
+  // the list row's facts (brief.js) as JSON; absent on rows stored before the list existed
+  brief: { type: String },
   createdAt: { type: Date, required: true },
 }, { versionKey: false, collection: 'hld_submissions' })
 

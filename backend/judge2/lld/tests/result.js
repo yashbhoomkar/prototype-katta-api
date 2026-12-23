@@ -3,6 +3,7 @@
 // Why one builder for every kind: the hidden-test rule (21 section 7.4, "A hidden test: its title only") must hold
 // for every kind the same way, so it is written once, here; a kind never builds a result by hand.
 const { failureVerdict } = require('../verdict/verdict')
+const { maySkip } = require('./skips')
 
 // The hops of a trace as "part#copy". Why: 21 section 7.4 shows a failing visible request's path through the design,
 // and the copy number tells the reader which server copy answered (requests alternate, L-G03).
@@ -28,6 +29,8 @@ function base(test) {
 // traces: [traces of the run shown], skip?: reason }.
 function testResult(test, outcome) {
   const out = base(test)
+  // Why checked here: every result is built here, so no skip outside the list can reach a verdict (tests/skips.js)
+  if (outcome.skip && !maySkip(outcome.skip)) return testResult(test, { failure: { where: '', reason: outcome.skip }, traces: [] })
   if (outcome.skip) return { ...out, status: 'skip', summary: test.visibility === 'hidden' ? test.title : `${test.title}: ${outcome.skip}` }
   if (!outcome.failure) {
     return { ...out, status: 'pass', summary: test.title, ...(test.visibility === 'visible' ? { traces: outcome.traces } : {}) }

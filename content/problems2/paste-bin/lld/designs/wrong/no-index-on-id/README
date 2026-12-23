@@ -1,0 +1,1 @@
+Wrong: the table has no key or index on the id, so every open reads all pastes. Must fail L-G14.

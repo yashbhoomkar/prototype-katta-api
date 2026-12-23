@@ -4,13 +4,13 @@
 # Why a rule: an accepted send must never be lost, which is a property of the drawing's paths, not of its traffic.
 - id: H-S-ns-01
   title: An accepted send is not lost
-  why: The rules say every accepted send is delivered and none is lost; it must wait in a queue or stream that hands it out again when a worker dies.
+  why: The rules say every accepted send is delivered and none is lost; it is sent before the answer, or kept in two zones until something that can pick it up again has sent it.
   kind: durable_async
   rule: { name: durable_async, endpoint: "POST /notifications" }
   expect: { rule_holds: true }
   on_fail: not_fault_tolerant
-  # Why two witnesses: one sends the push inside the request, one uses a topic that never hands a message out twice.
-  catches: [wrong/push-inside-request, wrong/topic-no-redelivery]
+  # Why this witness: a topic never hands a message out twice, so a send dies with the worker that took it.
+  catches: [wrong/topic-no-redelivery]
 
 # Why a burst: the statement's own spike.
 - id: H-S-ns-02
