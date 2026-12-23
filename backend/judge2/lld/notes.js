@@ -542,6 +542,45 @@ const FILES = Object.freeze({
 // The file type of each kind; every other kind has a .yaml file
 const EXT = Object.freeze({ server: 'py', function: 'py', worker: 'py', 'sql-database': 'sql', 'wide-column-database': 'cql' })
 
+// The kinds whose starting file, client line and words the page takes from here and not from its own tables (owner, 2026-12-23: a further kind needs no web
+// change). A row: `start(self, targets)` -> { about, lines } of its starting .yaml file; `words` the trace's operation names as a reader reads them;
+// `socket` when an arrow from a caller is an open connection and not the way requests come in (build/canvas.js entryArrows)
+const MANAGED = Object.freeze({
+  'realtime-gateway': {
+    socket: true,
+    start: () => ({ about: 'the realtime gateway. Its nodes are set on the canvas.', lines: ['auto_join: []   # groups every new connection is put in, e.g. [everyone]'] }),
+    words: {
+      send_to_connection: 'send to one connection', send_to_group: 'send to a group', send_to_user: 'send to a user', send_to_all: 'send to everyone',
+      add_connection_to_group: 'put a connection in a group', remove_connection_from_group: 'take a connection out of a group',
+      connection_exists: 'ask if a connection is open', close_connection: 'close a connection',
+    },
+  },
+  notification: {
+    start: () => ({ about: 'the sending limits. Empty means the limits of the service.', lines: ['rate_limit_per_s: {}   # e.g. {sms: 5}; push, email or sms'] }),
+    words: { send_push: 'send a push message', send_email: 'send an email', send_sms: 'send a text message', send_batch: 'send a batch of messages' },
+  },
+  workflow: {
+    // Why a Pass state and the Task only as a comment: the file must build and do nothing until the reader writes their steps
+    start: (self, targets) => {
+      const to = targets.find((p) => ['function', 'queue', 'pubsub'].includes(p.block))
+      return {
+        about: 'the steps of the workflow (Task, Wait, Pass, Succeed, Fail).',
+        lines: ['StartAt: Start', 'States:', '  Start: {Type: Pass, End: true}', ...(to ? [`  # Work: {Type: Task, Resource: ${targetName(to)}, End: true}   # to run it, set StartAt: Work`] : [])],
+      }
+    },
+    words: { start_execution: 'start a run', describe_execution: 'read a run', get_execution_history: 'read the history of a run', stop_execution: 'stop a run' },
+  },
+})
+
+// What the page needs to know of every kind the judge simulates, so it keeps no list of its own for a new one: the file type of each block, the client
+// names (a part's file must not take one), the blocks a caller only holds a socket to, and the operation words of the trace
+const pageKinds = () => ({
+  blocks: Object.fromEntries(Object.keys(KIND).map((block) => [block, EXT[block] || 'yaml'])),
+  calls: [...new Set(Object.values(CLIENTS).map((c) => c.call))],
+  sockets: Object.keys(MANAGED).filter((block) => MANAGED[block].socket),
+  words: Object.assign({}, ...Object.values(MANAGED).map((m) => m.words)),
+})
+
 // Who uses a part and under which name. `from`: the parts with an arrow to it
 const usedBy = (self, from) => from.map((p) => {
   if (p.block === 'client') return 'your callers (main.py)'
@@ -597,6 +636,11 @@ function drawingNotes({ parts, arrows, endpoints }) {
       const to = near(out, stem)
       if (EXT[self.block] === 'py') {
         const clients = Object.fromEntries(to.filter((p) => rowOf(p)?.open).map((p) => [p.stem, { module: rowOf(p).module, names: rowOf(p).uses(options(p)), line: rowOf(p).open(p.stem, p.name, options(p)) }]))
+        // Why also here: the page has no client table for these kinds
+        for (const p of to.filter((t) => MANAGED[t.block] && !clients[t.stem])) {
+          const { call } = CLIENTS[p.block]
+          clients[p.stem] = { module: 'katta', names: [call], line: `${p.stem} = ${call}("${p.name}")` }
+        }
         const row = self.block === 'worker' ? rowOf(feedOf(from)) : null
         const app = isApp(self, from) ? { imports: rowOf(self).app.imports, setup: rowOf(self).app.setup, ...fileApp(self, from, endpoints || []) } : null
         return { clients, worker: row?.worker ? { module: row.module, type: row.worker.type } : null, app }
@@ -604,7 +648,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
       // Why a real schedule here: an app's timer trigger does not build until a schedule fires it
       const apps = self.block === 'scheduler' ? to.filter((p) => isApp(p, near(into, p.stem))) : []
       if (apps.length) return { settings: { about: 'when to call what (cron, UTC).', lines: rowOf(apps[0]).app.schedules(apps.map((p) => p.stem)) } }
-      return { settings: rowOf(self)?.settings?.(self, options(self)) ?? null }
+      return { settings: rowOf(self)?.settings?.(self, options(self)) ?? MANAGED[self.block]?.start(self, near(out, stem)) ?? null }
     },
     of(stem) {
       const self = byStem.get(stem)
@@ -635,4 +679,4 @@ function drawingNotes({ parts, arrows, endpoints }) {
   }
 }
 
-module.exports = { drawingNotes, CLIENTS, KIND, SQL_TYPES, CQL_TYPES, POLICIES }
+module.exports = { drawingNotes, pageKinds, CLIENTS, KIND, SQL_TYPES, CQL_TYPES, POLICIES }

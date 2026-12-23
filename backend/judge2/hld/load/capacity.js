@@ -13,7 +13,7 @@ const ROUTES = ['front', 'code', 'callee']
 const UNITS_FROM = ['one', 'copies', 'nodes', 'shards', 'shards_with_replicas', 'search_units']
 const SCALES_WITH = ['units', 'replicas', 'partitions']
 // Why the same list as hld.schema.json: a role in capacity.yaml must be a name hld.yaml's rows can use, or nothing maps to it
-const ROLES = ['server', 'cache', 'db', 'queue', 'topic', 'stream', 'object_store', 'search', 'worker', 'function', 'external', 'cdn']
+const ROLES = ['server', 'cache', 'db', 'queue', 'topic', 'stream', 'object_store', 'search', 'worker', 'function', 'external', 'cdn', 'realtime', 'notification', 'workflow']
 // Why only these two share across parts: `account` and `namespace` are the scopes whose value is one budget for the whole drawing
 const SHARED_SCOPES = ['account', 'namespace']
 // Why `rate`: the budget a pooled limit joins when it does not name one (the common case: requests/s, messages/s)

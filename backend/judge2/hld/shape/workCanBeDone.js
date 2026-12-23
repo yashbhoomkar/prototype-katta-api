@@ -17,6 +17,9 @@ const WORK_WORDS = Object.freeze({
   worker: 'do the work that is left for later',
   function: 'do the work that is left for later',
   external: 'reach the outside service',
+  realtime: 'push to the users who are connected',
+  notification: 'send the message to the user',
+  workflow: 'run the steps of the workflow',
 })
 
 module.exports = {

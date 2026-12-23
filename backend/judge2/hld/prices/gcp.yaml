@@ -253,3 +253,21 @@ kinds:
     read_on: "2026-12-21"
     note: "Run by someone else (a payment provider, an SMS gateway) with a price the judge cannot know, so it is not priced."
     lines: []
+
+  notification:
+    canvas_kind: notification
+    service: null
+    source: https://cloud.google.com/pricing
+    read_on: "2026-12-23"
+    note: "Not priced: Google Cloud has no managed email or SMS service, so another provider would bill those. Push is Firebase Cloud Messaging, which https://firebase.google.com/pricing lists as no-cost."
+    lines: []
+
+  workflow:
+    canvas_kind: workflow
+    service: Workflows
+    source: https://cloud.google.com/workflows/pricing
+    read_on: "2026-12-23"
+    note: "Internal steps $0.01 per 1,000 after the free 5,000 a month (not taken off); external steps $0.025 per 1,000. A run is counted as one internal step, so this is the least it costs."
+    lines:
+      - { id: starts, bill: ops, ops: [start], per_ops: 1000, unit: "1,000 internal steps (one for each run started)", usd: 0.01 }
+      - { id: more_steps, bill: not_counted, unit: "1,000 external steps", usd: 0.025, why: "the drawing does not say how many steps a run has" }
