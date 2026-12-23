@@ -110,6 +110,17 @@ const AWS_ROWS = Object.freeze({
     // Why: the schedule the calls name must be declared in the file
     needs: [['nightly']],
   }),
+  'aws.kinesis-data-streams': aws({
+    kind: 'Kinesis data stream',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("kinesis")`,
+    rows: (v, name) => [
+      [`${v}.put_record(StreamName="${name}", Data=b"hello", PartitionKey="a1")`, 'a dict with "ShardId" and "SequenceNumber"; one key keeps its order'],
+      [`${v}.put_records(StreamName="${name}", Records=[{"Data": b"hello", "PartitionKey": "a1"}])`, 'at most 500; a failed record does not raise, see "FailedRecordCount"'],
+    ],
+    down: ['ClientError'], slow: ['ClientError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

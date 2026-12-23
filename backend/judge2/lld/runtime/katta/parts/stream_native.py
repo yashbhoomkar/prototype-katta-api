@@ -28,7 +28,8 @@ class StreamNative:
     # Why one table: StreamPart adds these to its own
     def table(self):
         # Why "aws.read" the same handler: a Kinesis shard is read from a position, as an Event Hubs partition is
-        return {"az.send": self.send, "az.read": self.read, "az.properties": self.properties, "aws.read": self.read}
+        return {"az.send": self.send, "az.read": self.read, "az.properties": self.properties, "aws.read": self.read,
+                "aws.put": self.put, "aws.iterator": self.iterator}
 
     # Why: the `flush` fault empties these with the records
     def clear(self):
@@ -82,6 +83,38 @@ class StreamNative:
         self.p._stats["bytes_in"] += size
         ctx.detail = {"topic": topic.name, "partition": partition, "records": len(events), "bytes": size}
         return partition
+
+    # Why one call for the batch: PutRecords is one request. A record over the limit fails alone, as the service says
+    def put(self, topic, params, ctx, now):
+        """Records with their partitions already chosen; per record {partition, offset} or {ErrorCode, ErrorMessage}."""
+        ctx.operation = "Produce"
+        self._reach(topic, params, ctx, self.p._append_us)
+        epoch, results, size = self.p._clock.epoch_ms, [], 0
+        for partition, key, value, codec in params["records"]:
+            length = len(key) + len(value)
+            if length > self.p._max_bytes:
+                results.append({"ErrorCode": "InternalFailure", "ErrorMessage":
+                                f"the record is {length} bytes; the limit is {self.p._max_bytes}"})
+                continue
+            if self.p.one_partition:
+                partition = 0
+            rec = topic.logs[partition].append(lambda off: Record(off, key, value, "str", codec, epoch, now,
+                                                                  now + self.p._propagation_ms, []))
+            self.p._causes[(topic.name, partition, rec.offset)] = self.p._cause.ids
+            size += length
+            results.append({"partition": partition, "offset": rec.offset})
+        done = sum("offset" in r for r in results)
+        self.p._stats["produced"] += done
+        self.p._stats["bytes_in"] += size
+        ctx.detail = {"topic": topic.name, "records": done, "bytes": size}
+        return results
+
+    # Why a call: LATEST means the log's end at this moment
+    def iterator(self, topic, params, ctx, now):
+        ctx.operation = "GetShardIterator"
+        self._reach(topic, params, ctx, self.p._fetch_us)
+        ctx.detail = {"topic": topic.name, "partition": params["partition"]}
+        return self._position(topic.logs[params["partition"]], params["start"], params["inclusive"])
 
     # Why the position is resolved here: "latest" and a time mean something only against the log
     def _position(self, log, start, inclusive):
