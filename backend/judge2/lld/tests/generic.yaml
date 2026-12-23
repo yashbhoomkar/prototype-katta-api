@@ -9,7 +9,7 @@
 
 - id: L-G01
   title: Each endpoint answers its example
-  why: Each endpoint must answer its example with the status, fields and types of the description (21 section 3.2).
+  why: Each endpoint must answer its example with the status, fields and types of the description.
   shown: visible
   from_description: true
   verdict: Wrong Response
@@ -17,7 +17,7 @@
 
 - id: L-G02
   title: Each listed error gives its status and code
-  why: Each error the description lists must come back with its status and its code (21 section 3.2).
+  why: Each error the description lists must come back with its status and its code.
   shown: visible
   from_description: true
   verdict: Wrong Response

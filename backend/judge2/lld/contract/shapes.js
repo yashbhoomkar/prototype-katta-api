@@ -230,8 +230,8 @@ function errorRows(endpoints, index, visibleRows) {
 
 // A generated row's frame. Why `why` per id: every test says why it exists (23 section 7), generated ones too.
 const WHY = Object.freeze({
-  'L-G01': 'Each endpoint must answer its example with the status, fields and types of the description (21 section 3.2).',
-  'L-G02': 'Each error the description lists must come back with its status and its code (21 section 3.2).',
+  'L-G01': 'Each endpoint must answer its example with the status, fields and types of the description.',
+  'L-G02': 'Each error the description lists must come back with its status and its code.',
 })
 // Why one frame for both ids: a generated row looks like a written one (kind, catches, steps), so it runs the same way
 function generic(id, title, ep, label) {
