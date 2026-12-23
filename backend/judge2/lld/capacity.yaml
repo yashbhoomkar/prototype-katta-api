@@ -2444,3 +2444,55 @@ kinds:
         estimate: true
         why: "Shortest password of the default policy."
         reasoning: "The default policy of a new user pool asks for 8 characters; the page read gives quotas only."
+
+  secrets:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's AWS Secrets Manager in one region. It has no unit the reader sizes; its limits are request quotas."
+      size:
+        account:
+          value: 1
+          unit: "account"
+          source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      reads_per_s:
+        value: 10000
+        unit: "GetSecretValue requests/s"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Reads of a secret a second; more are throttled."
+      writes_per_s:
+        value: 50
+        unit: "PutSecretValue requests/s"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "New versions and rotations a second."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call, which a server saves by keeping the value in memory."
+        reasoning: "No published figure; taken as one managed API call in the region, as for Step Functions here."
+    limits:
+      value_max_bytes:
+        value: 65536
+        unit: "bytes"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest secret value."
+      versions_max:
+        value: 100
+        unit: "versions"
+        source: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Versions kept for one secret."

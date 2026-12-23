@@ -18,6 +18,7 @@ const KINDS = [
   'time-series-database',
   'graph-database',
   'identity',
+  'secrets',
   'file-storage',
   'workflow',
   'notification',

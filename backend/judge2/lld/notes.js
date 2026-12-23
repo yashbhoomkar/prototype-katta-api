@@ -14,6 +14,7 @@ const KIND = Object.freeze({
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
   'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
   'identity': 'user pool (sign in)',
+  'secrets': 'secret store',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -205,6 +206,15 @@ const CLIENTS = Object.freeze({
       `${v}.revoke_token(Token=t["RefreshToken"])   # also global_sign_out(AccessToken=...)`,
     ],
     tip: () => 'Every get_user is a request to the pool, which has a quota.',
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  },
+  secrets: {
+    call: 'secrets_manager',
+    rows: (v) => [
+      [`${v}.get_secret_value(SecretId="db_password")["SecretString"]`, 'a name the .yaml lists; VersionStage="AWSPREVIOUS" reads the one before'],
+      [`${v}.rotate_secret(SecretId="db_password")["VersionId"]`, 'a new version; also put_secret_value(SecretId=..., SecretString=...)'],
+    ],
+    tip: () => 'Keep the value in a variable of your server for a while: every read is a request, with a quota.',
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   },
 })
@@ -609,6 +619,10 @@ const FILES = Object.freeze({
   identity: () => ({
     does: 'how long tokens last.',
     lines: ['access_token_seconds: 3600   # default', 'refresh_token_days: 30       # default'],
+  }),
+  secrets: () => ({
+    does: 'the secrets, with sample values. Never write a real one.',
+    lines: ['secrets:', '  db_password: sample-password', 'rate_limit_per_s: 10000   # default; reads a second'],
   }),
 })
 

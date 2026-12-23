@@ -8,7 +8,7 @@ const { fileExtension, SIZE_KEYS, CLIENT_KIND, entryArrows } = require('../build
 const SIMULATED = Object.freeze([
   'server', 'function', 'worker', 'scheduler', 'sql-database', 'wide-column-database', 'key-value-store', 'document-database', 'object-storage',
   'search-engine', 'cache', 'queue', 'pubsub', 'event-stream', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'external-service',
-  'realtime-gateway', 'notification', 'workflow', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'identity',
+  'realtime-gateway', 'notification', 'workflow', 'file-storage', 'graph-database', 'time-series-database', 'vector-database', 'identity', 'secrets',
 ])
 // Why this shape: a part's name is its file's name, a Python module name and a variable in other parts' code (the page's paths.js shape)
 const NAME = /^[a-z][a-z0-9_]{0,40}$/
