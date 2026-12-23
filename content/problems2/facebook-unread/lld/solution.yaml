@@ -1,0 +1,33 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-counter
+title: A stored number that changes together with the message
+summary: >-
+  Keep one row for each message and one number for each person. Both change in the same transaction, so the red
+  number is one row to read and always fits the messages.
+how:
+  - >-
+    When a message arrives, `unread_server.py` inserts its key. If the key is already there the message is a
+    repeat, and the number stays as it is.
+  - >-
+    For a new message the database adds 1 to the number of the person in the same transaction.
+  - >-
+    When a message is read, its row is locked first. Only if it was still unread does it change and the number
+    go down.
+  - >-
+    The red number itself is read from one row. A person without a row has 0.
+why:
+  - >-
+    The number is asked for far more often than messages arrive, so it should be cheap to read and may cost a
+    little more to write.
+  - >-
+    Phones and servers send again when an answer is lost. The key of the message is what makes the second one
+    harmless.
+  - >-
+    The database does the adding, so of two messages at once both count.
+tradeoffs:
+  - >-
+    Each message costs two writes, and messages for one person wait for each other for a moment.
+  - >-
+    The number is a copy of what the messages say. Code that changes one without the other makes it wrong until
+    somebody counts again.

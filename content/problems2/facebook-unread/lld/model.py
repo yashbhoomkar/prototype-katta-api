@@ -52,14 +52,14 @@ class Model:
             found = match(template, path) if verb == method else None
             if found is None:
                 continue
-            want_status, want = getattr(self, name)(got, body or {}, **found)
+            want_status, want = getattr(self, name)(got, body or {}, **found, **(query or {}))
             # Why extra fields pass: only the described fields are the service's promise.
             if status == want_status and all(k in got and got[k] == v for k, v in want.items()):
                 return None
             return f"{method} {path} gave {status} {got}; allowed: {want_status} {want}"[:600]
         raise ValueError(f"the description has no endpoint {method} {path}")
 
-    # ---- the rules of this problem: each method gets the answer (for ids the service picks), the body and the path ----
+    # ---- the rules of this problem: each method gets the answer (for ids the service picks), the body, the path and the query ----
 
     def start(self):
         # Why a dict of dicts: person -> message key -> "still unread" is all that the description remembers.

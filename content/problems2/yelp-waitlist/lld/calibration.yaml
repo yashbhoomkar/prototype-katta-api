@@ -81,4 +81,12 @@ drawing:
         - line_jobs
 
 # Why each: the sample's README says its flaw; every failure below follows from it.
-expected: {}
+expected:
+  wrong/called-again: { verdict: "Wrong Response", fails: [L-G02, L-S-ywl-02, L-S-ywl-04, L-S-ywl-05, L-S-ywl-07, L-S-ywl-08, L-G04, L-G06, L-G08, L-G12] }
+  wrong/first-anyway: { verdict: "Wrong Answer", fails: [L-S-ywl-02, L-S-ywl-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-ywl-05, L-G04, L-G08, L-G12] }
+  wrong/one-line: { verdict: "Wrong Answer", fails: [L-S-ywl-09, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14] }
+  wrong/places-stay: { verdict: "Wrong Answer", fails: [L-S-ywl-03, L-G04, L-G06, L-G08, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ywl-07, L-S-ywl-08] }
+  wrong/same-place: { verdict: "Wrong Answer", fails: [L-S-ywl-01, L-S-ywl-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ywl-06, L-G04, L-G06, L-G08, L-G11, L-G12] }

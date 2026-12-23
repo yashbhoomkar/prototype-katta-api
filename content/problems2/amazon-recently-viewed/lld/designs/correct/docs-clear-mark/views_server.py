@@ -8,7 +8,7 @@ from katta import ConnectionFailure, DuplicateKeyError
 router = APIRouter()
 views = docs("views")
 clears = docs("clears")
-# Why 20: the length of the list (problem.yaml).
+# Why 20: the length of the list (the problem).
 SHOWN = 20
 
 
@@ -43,9 +43,16 @@ def mark(person_id):
 
 
 def newest(person_id, count):
-    """Why the filter on the mark: cleared views are still stored, and must never come back."""
-    found = views.find({"person_id": person_id, "seen_at": {"$gt": mark(person_id)}})
-    return list(found.sort([("seen_at", -1), ("product_id", 1)]).limit(count))
+    """Why the filter on the mark: cleared views are still stored, and must never come back. Why the mark is read again: a
+    clear and a new view between the two reads would show the cleared views beside the new one."""
+    cleared = mark(person_id)
+    while True:
+        found = views.find({"person_id": person_id, "seen_at": {"$gt": cleared}})
+        found = list(found.sort([("seen_at", -1), ("product_id", 1)]).limit(count))
+        now = mark(person_id)
+        if now == cleared:
+            return found
+        cleared = now
 
 
 @router.post("/people/{person_id}/views", status_code=201)

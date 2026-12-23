@@ -1,0 +1,32 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-person-lock
+title: One SQL database, and a lock on the person who saves
+summary: >-
+  Keep each saved home as one row, numbered by the database. A save locks the row of its person first, so two
+  phones of one person cannot go over the limit together.
+how:
+  - >-
+    To save a home, `saved_server.py` opens a transaction and locks the row of the person in `people`, which it
+    inserts first for somebody new.
+  - >-
+    It reads the homes of the person. A home that is already there is fine and keeps its place, also in a full
+    list. A new one in a list of 50 is answered with 409.
+  - >-
+    A new row takes the next number from the sequence in `saved_db.sql`. The list is read by that number,
+    largest first, from one index.
+  - >-
+    Taking a home out is one delete, with the same answer when it was not there.
+why:
+  - >-
+    The check and the insert belong together. The lock keeps a second phone out until the first one is done.
+  - >-
+    The number comes from the database and not from the clock of a server, so "newest first" is right also when
+    the clocks of two servers differ.
+  - >-
+    The unique key on person and home means that a home can never be in the list twice.
+tradeoffs:
+  - >-
+    A save needs a transaction with several statements, where a delete or a look at the list needs one.
+  - >-
+    The database must be split by person once the saves are too many for one machine.

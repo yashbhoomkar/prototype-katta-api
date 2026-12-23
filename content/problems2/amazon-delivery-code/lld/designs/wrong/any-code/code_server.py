@@ -7,7 +7,7 @@ from katta import OperationalError
 
 router = APIRouter()
 db = sql("code_db")
-# Why 5: the limit of problem.yaml.
+# Why 5: the limit of the problem.
 MAX_TRIES = 5
 # Why 12 bytes: an id that nobody hits by chance.
 ID_BYTES = 12

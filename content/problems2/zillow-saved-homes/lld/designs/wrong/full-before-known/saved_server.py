@@ -5,7 +5,7 @@ from katta import OperationalError
 
 router = APIRouter()
 db = sql("saved_db")
-# Why 50: the limit of problem.yaml.
+# Why 50: the limit of the problem.
 MAX_HOMES = 50
 
 

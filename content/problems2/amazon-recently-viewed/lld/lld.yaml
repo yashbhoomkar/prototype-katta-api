@@ -19,6 +19,7 @@ sample_workload:
       at: "{n}"
     keep:
       - product_id
+      - person_id
   endpoints:
     POST /people/{person_id}/views:
       - body:

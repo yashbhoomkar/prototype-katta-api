@@ -1,7 +1,7 @@
 # A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
 # Why: says in words what this drawing shows.
 expect: correct
-why: Document database with 280 partitions and 1 read copies, no cache, 277 servers in each of 3 zones.
+why: Key-value table with 300 partitions, no cache, 416 servers in each of 2 zones.
 # Why zone null: a managed part whose copies the provider spreads over all zones.
 parts:
   - id: chat
@@ -23,7 +23,7 @@ parts:
     name: Servers (zone a)
     zone: zone-a
     sizes:
-      copies: 277
+      copies: 416
     serves:
       - POST /people/{person_id}/messages
       - POST /people/{person_id}/read
@@ -33,34 +33,21 @@ parts:
     name: Servers (zone b)
     zone: zone-b
     sizes:
-      copies: 277
-    serves:
-      - POST /people/{person_id}/messages
-      - POST /people/{person_id}/read
-      - GET /people/{person_id}/unread
-  - id: api_c
-    kind: server
-    name: Servers (zone c)
-    zone: zone-c
-    sizes:
-      copies: 277
+      copies: 416
     serves:
       - POST /people/{person_id}/messages
       - POST /people/{person_id}/read
       - GET /people/{person_id}/unread
   - id: store
-    kind: document-database
-    name: Document database
+    kind: key-value-store
+    name: Key-value table
     zone: null
     sizes:
-      shards: 280
-      replicas: 1
+      shards: 300
 arrows:
   - { from: chat, to: lb }
   - { from: app, to: lb }
   - { from: lb, to: api_a }
   - { from: lb, to: api_b }
-  - { from: lb, to: api_c }
   - { from: api_a, to: store }
   - { from: api_b, to: store }
-  - { from: api_c, to: store }

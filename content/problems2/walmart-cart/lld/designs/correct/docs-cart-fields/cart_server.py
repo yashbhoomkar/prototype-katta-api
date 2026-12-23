@@ -5,7 +5,7 @@ from katta import ConnectionFailure, DuplicateKeyError
 
 router = APIRouter()
 carts = docs("carts")
-# Why: the limits of problem.yaml.
+# Why: the limits of the problem.
 MAX_PRODUCTS = 30
 MAX_COUNT = 20
 

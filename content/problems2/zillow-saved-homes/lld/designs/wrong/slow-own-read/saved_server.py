@@ -7,7 +7,7 @@ from katta import BotoCoreError, ClientError
 
 router = APIRouter()
 table = kv("saved")
-# Why 50: the limit of problem.yaml.
+# Why 50: the limit of the problem.
 MAX_HOMES = 50
 # Why 8: two or three devices change one list at a time; a loop without an end could never answer.
 MAX_TRIES = 8

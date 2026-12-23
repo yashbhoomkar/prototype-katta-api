@@ -8,11 +8,11 @@ from katta import ConnectionFailure, DuplicateKeyError
 
 router = APIRouter()
 lines = docs("lines")
-# Why 100: the limit of problem.yaml.
+# Why 100: the limit of the problem.
 MAX_WAITING = 100
 # Why 12 bytes: an id that nobody hits by chance, so nobody can look at another group.
 ID_BYTES = 12
-# Why 2 days: problem.yaml promises that a guest_id stays known for one; the second covers servers whose clocks differ.
+# Why 2 days: the problem promises that a guest_id stays known for one; the second covers servers whose clocks differ.
 KEEP_S = 2 * 86400
 
 

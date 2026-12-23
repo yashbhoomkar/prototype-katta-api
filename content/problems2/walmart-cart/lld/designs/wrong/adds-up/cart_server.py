@@ -5,7 +5,7 @@ from katta import OperationalError
 
 router = APIRouter()
 db = sql("cart_db")
-# Why: the limits of problem.yaml.
+# Why: the limits of the problem.
 MAX_PRODUCTS = 30
 MAX_COUNT = 20
 

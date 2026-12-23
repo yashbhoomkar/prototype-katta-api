@@ -1,0 +1,33 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cart-lock
+title: One SQL database, and a lock on the cart that changes
+summary: >-
+  Keep every product of a cart as its own row. A change first locks the row of its customer, so the limit on
+  products holds also when two devices add at the same moment.
+how:
+  - >-
+    To put a product in, `cart_server.py` opens a transaction and locks the row of the customer in `carts`. For
+    a new customer it inserts that row first, because a lock needs a row.
+  - >-
+    With the lock held it reads the products of the cart. A new product in a cart that already has 30 is
+    answered with 409. Otherwise one statement inserts the product or sets its count.
+  - >-
+    Taking a product out is one delete by key. It gives the same answer when the product was not there.
+  - >-
+    Showing a cart is one query on the primary key of `items`, which already has the products of a customer in
+    order.
+why:
+  - >-
+    Counting the products and adding one are two steps. Without the lock, two devices could both see room for
+    one more and both add a product.
+  - >-
+    The lock is on one customer, so the carts of different customers never wait for each other.
+  - >-
+    Setting the count instead of adding to it makes a repeated request harmless.
+tradeoffs:
+  - >-
+    Each change takes several statements inside a transaction, so the database does more work for a write than a
+    store that saves the cart as one record.
+  - >-
+    With more customers than one database can write for, you must split it by customer.

@@ -7,7 +7,7 @@ from katta import OperationalError
 
 router = APIRouter()
 db = sql("line_db")
-# Why 100: the limit of problem.yaml.
+# Why 100: the limit of the problem.
 MAX_WAITING = 100
 # Why 12 bytes: an id that nobody hits by chance, so nobody can look at another group.
 ID_BYTES = 12

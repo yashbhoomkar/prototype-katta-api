@@ -7,7 +7,7 @@ from katta import OperationalError
 
 router = APIRouter()
 db = sql("views_db")
-# Why 20: the length of the list (problem.yaml).
+# Why 20: the length of the list (the problem).
 SHOWN = 20
 # Why 8: a few devices of one person report at once; a loop without an end could never answer.
 MAX_TRIES = 8

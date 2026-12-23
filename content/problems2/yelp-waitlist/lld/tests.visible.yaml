@@ -13,7 +13,7 @@
   title: The first group that fits is called
   why: Four people do not fit at a table for two.
   kind: example
-  catches: [ wrong/first-anyway ]
+  catches: [ wrong/called-again, wrong/first-anyway ]
   steps:
     - { send: POST /restaurants/r-1/line, body: { name: ana, people: 4 }, expect: { status: 201, body: { guest_id: $a } } }
     - { send: POST /restaurants/r-1/line, body: { name: ben, people: 2 }, expect: { status: 201, body: { guest_id: $b } } }
@@ -39,7 +39,7 @@
   title: A guest is called once
   why: And nobody is called when nobody fits.
   kind: example
-  catches: [ wrong/called-again ]
+  catches: [ wrong/called-again, wrong/first-anyway ]
   steps:
     - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201, body: { guest_id: $a } } }
     - { send: POST /restaurants/r-1/call, body: { seats: 2 }, expect: { status: 200, body: { guest_id: $a } } }
@@ -51,7 +51,7 @@
   title: The line closes at 100 groups
   why: The endpoint lists 409 line_closed; a call makes room.
   kind: example
-  catches: [ wrong/no-limit ]
+  catches: [ wrong/called-again, wrong/no-limit, wrong/same-place ]
   steps:
     - { send: POST /restaurants/r-1/line, body: { name: g1, people: 2 }, expect: { status: 201 } }
     - { send: POST /restaurants/r-1/line, body: { name: g2, people: 2 }, expect: { status: 201 } }

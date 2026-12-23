@@ -3,7 +3,7 @@
   title: Two tables and one group
   why: Exactly one call gets the group.
   kind: race
-  catches: [ wrong/read-then-write, wrong/called-again ]
+  catches: [ wrong/called-again, wrong/read-then-write ]
   steps:
     - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201 } }
     - { at_once: [ { send: POST /restaurants/r-1/call, body: { seats: 2 } }, { send: POST /restaurants/r-1/call, body: { seats: 4 } } ] }
@@ -13,7 +13,7 @@
   title: Two tables and two groups
   why: Each table gets its own group, so both are called.
   kind: race
-  catches: [ wrong/read-then-write ]
+  catches: [ wrong/called-again, wrong/read-then-write ]
   steps:
     - { send: POST /restaurants/r-1/line, body: { name: ana, people: 2 }, expect: { status: 201, body: { guest_id: $a } } }
     - { send: POST /restaurants/r-1/line, body: { name: ben, people: 2 }, expect: { status: 201, body: { guest_id: $b } } }

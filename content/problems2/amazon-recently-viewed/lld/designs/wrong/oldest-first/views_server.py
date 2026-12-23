@@ -5,7 +5,7 @@ from katta import OperationalError
 
 router = APIRouter()
 db = sql("views_db")
-# Why 20: the length of the list (problem.yaml).
+# Why 20: the length of the list (the problem).
 SHOWN = 20
 
 

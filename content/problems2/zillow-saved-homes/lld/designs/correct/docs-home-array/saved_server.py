@@ -5,7 +5,7 @@ from katta import ConnectionFailure, DuplicateKeyError
 
 router = APIRouter()
 lists = docs("saved")
-# Why 50: the limit of problem.yaml.
+# Why 50: the limit of the problem.
 MAX_HOMES = 50
 
 
@@ -47,9 +47,15 @@ def save_home(person_id: str, home_id: str):
 
 @router.delete("/people/{person_id}/saved/{home_id}")
 def unsave_home(person_id: str, home_id: str):
-    """Why the condition: the size goes down only if the home was there."""
+    """Why the whole array in the condition: it is replaced only if nobody saved or took out a home since the read."""
     try:
-        lists.update_one({"_id": person_id, "homes": home_id}, {"$pull": {"homes": home_id}, "$inc": {"size": -1}})
+        while True:
+            homes = (lists.find_one({"_id": person_id}) or {"homes": []})["homes"]
+            if home_id not in homes:
+                break
+            rest = [h for h in homes if h != home_id]
+            if lists.update_one({"_id": person_id, "homes": homes}, {"$set": {"homes": rest, "size": len(rest)}}).matched_count:
+                break
     except ConnectionFailure:
         fail(503, "unavailable")
     return {"saved": False}
