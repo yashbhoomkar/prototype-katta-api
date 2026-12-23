@@ -1,0 +1,4 @@
+Wrong: sql-queue-click-batches, but the function writes one row for every click of the batch instead of one for the batch.
+Drawing: the same.
+Fails: the load tests of the re-test, because the database cannot take a write for every click.
+Sizes: drawing.yaml.

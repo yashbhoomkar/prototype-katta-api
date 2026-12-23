@@ -126,6 +126,8 @@ class WorkerPart(Part, Failable):
         self.copies = [WorkerCopy(i) for i in range(1, n + 1)]
         # Why 1 to the batch cap: 24 11.5, batch size is MaxNumberOfMessages (1 to 10) and defaults to 1.
         self._batch = _setting(spec, name, "batch_size", 1, 1, batch_max)
+        # Why: set only by the meter's batch run for a stream (meter/batches.js), whose consumer polls many records
+        self._poll_size = spec.get("meter_poll") or self._batch
         timeout = spec.get("handler_timeout_ms")
         if timeout is not None and (type(timeout) is not int or timeout < 1):
             raise PartConfigError(f"worker {name!r}: handler_timeout_ms must be a whole number of ms, at least 1")
@@ -483,7 +485,7 @@ class WorkerPart(Part, Failable):
         self._stats["polls"] += 1
         self._rows = None
         try:
-            batch = c.consumer.poll(timeout_ms=0, max_records=self._batch)
+            batch = c.consumer.poll(timeout_ms=0, max_records=self._poll_size)
         except Exception:  # noqa: BLE001  (a reader-visible client error; the loop tries again next tick)
             self._stats["source_errors"] += 1
             return None

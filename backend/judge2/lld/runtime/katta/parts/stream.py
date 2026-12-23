@@ -83,6 +83,11 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
         if type(partitions) is not int or partitions < 1:
             raise PartConfigError("the event stream's partition count (on the canvas) must be a whole number, at least 1")
         self.partitions = partitions
+        # Why: the meter's batch run (meter/batches.js) needs one partition's batch; the hub keeps its partitions
+        self.one_partition = bool(spec.get("meter_one_partition"))
+        # Why at once there too: the burst was sent together, and one poll must find the whole batch waiting
+        if self.one_partition:
+            self._propagation_ms = 0
         self.auto_create, self.topics = parse_stream(spec.get("config"), spec.get("lines"), name, partitions)
         self._rng = env.rand.stream(f"stream:{name}")
         self._members = {}
@@ -180,6 +185,8 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
             partition = partition_for_key(key, count) if key is not None else self._rng.randrange(count)
         elif not 0 <= partition < count:
             raise AssertionError("Unrecognized partition")
+        if self.one_partition:
+            partition = 0
         timestamp = params.get("timestamp_ms")
         if timestamp is None:
             timestamp = self._clock.epoch_ms
