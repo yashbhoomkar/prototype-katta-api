@@ -2326,3 +2326,61 @@ kinds:
         read: "2026-12-23"
         estimate: false
         why: "Largest cluster volume."
+
+  file-storage:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One Regional Amazon EFS file system with Elastic throughput. It has no unit the reader sizes; its limits are quotas."
+      size:
+        file_system:
+          value: 1
+          unit: "file system"
+          source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+          read: "2026-12-23"
+          estimate: false
+          why: "The unit itself."
+    throughput:
+      reads_per_s:
+        value: 250000
+        unit: "read operations/s"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Reads of frequently accessed data a second, by default."
+      writes_per_s:
+        value: 50000
+        unit: "write operations/s"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Writes a second, by default."
+    latency:
+      read_ms:
+        value: 1
+        unit: "ms"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one read operation."
+      write_ms:
+        value: 2.7
+        unit: "ms"
+        source: https://docs.aws.amazon.com/efs/latest/ug/performance.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Time of one write operation."
+    limits:
+      name_max_bytes:
+        value: 255
+        unit: "bytes"
+        source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Longest file or folder name."
+      locks_max:
+        value: 512
+        unit: "locks per file"
+        source: https://docs.aws.amazon.com/efs/latest/ug/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Locks held on one file at once."

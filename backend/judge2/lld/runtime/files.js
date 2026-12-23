@@ -188,6 +188,8 @@ const RUNTIME_FILES = [
   'katta/parts/graph_cypher.py',
   'katta/parts/graph.py',
   'katta/clients/graph.py',
+  'katta/parts/files.py',
+  'katta/clients/files.py',
 ]
 
 module.exports = { RUNTIME_DIR, RUNTIME_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }

@@ -12,7 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
-  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
+  'realtime-gateway': 'realtime gateway (WebSocket)', notification: 'notification service (push, email, SMS)', 'file-storage': 'shared file system', 'graph-database': 'graph database', 'time-series-database': 'time-series database', 'vector-database': 'vector database', workflow: 'workflow',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -160,6 +160,18 @@ const CLIENTS = Object.freeze({
     tip: () => 'A path pattern needs an upper bound (*1..3). A unique property (see the file) makes finding a node by it direct.',
     down: ['ServiceUnavailable'], slow: ['ServiceUnavailable'],
   },
+  'file-storage': {
+    call: 'files',
+    rows: (v) => [
+      [`${v}.open("hello.txt", "w").write("hi")`, `under ${v}.mount of ${v}.yaml; also with ${v}.open(...) as f:`],
+      [`text = ${v}.open("hello.txt").read()`, 'modes "r", "w", "a", "x" (only if new); add "b" for bytes'],
+      [`names = ${v}.listdir(".")`, 'also exists, stat(path).st_size, makedirs, remove'],
+      [`${v}.rename("hello.txt", "done.txt")`, 'atomic; replaces the target'],
+      [`${v}.flock(${v}.open("job.lock", "w"), ${v}.LOCK_EX | ${v}.LOCK_NB)`, 'BlockingIOError when another holds it; LOCK_UN or close lets go'],
+    ],
+    tip: () => 'Write a temporary file and rename it, so a reader never sees half a file.',
+    down: ['OSError'], slow: ['TimeoutError'], builtinErrors: true,
+  },
   queue: {
     call: 'queue',
     rows: (v) => [
@@ -259,7 +271,8 @@ const partBlock = (to, { byStem, out, endpoints }) => {
     const errors = [...new Set([...client.down, ...client.slow])]
     return [
       head,
-      `  from katta import ${[client.call, ...errors].join(', ')}`,
+      // Why: some clients raise Python's own errors, which are not imported
+      `  from katta import ${[client.call, ...(client.builtinErrors ? [] : errors)].join(', ')}`,
       `  ${to.stem} = ${client.call}("${to.name}")${client.pick ? client.pick(to.name) : ''}`,
       ...client.rows(to.stem, to.name).map(codeLine),
       ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),
@@ -534,6 +547,10 @@ const FILES = Object.freeze({
   'graph-database': () => ({
     does: 'the uniqueness constraints.',
     lines: ['constraints:', '  - {label: User, property: id}'],
+  }),
+  'file-storage': (self) => ({
+    does: 'where the file system is mounted.',
+    lines: [`mount: /mnt/${self.stem}   # the default`],
   }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',

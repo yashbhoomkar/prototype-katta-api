@@ -17,6 +17,7 @@ const KINDS = [
   'vector-database',
   'time-series-database',
   'graph-database',
+  'file-storage',
   'workflow',
   'notification',
   'realtime-gateway',

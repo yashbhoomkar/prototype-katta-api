@@ -472,6 +472,7 @@ def _resolvers(world):
         "realtime": _by_part_name(world, "realtime-gateway", "realtime gateway"),
         "notify": _by_part_name(world, "notification", "notification service"),
         "workflow": _by_part_name(world, "workflow", "workflow"),
+        "files": _by_part_name(world, "file-storage", "shared file system"),
         "graph": _by_part_name(world, "graph-database", "graph database"),
         "timeseries": _by_part_name(world, "time-series-database", "time-series database"),
         "vector": _by_part_name(world, "vector-database", "vector database"),

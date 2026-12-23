@@ -205,6 +205,7 @@ const MODELS = Object.freeze({
     failoverS: num('graph-database', 'failover_s'), groupBytes: num('graph-database', 'storage_max_tib') * 2 ** 40,
     nouns: split('reads', 'writes'),
   },
+  'file-storage': { ...managed('file-storage', 'reads_per_s', num('file-storage', 'read_ms')), pool: readsAre(/^(open|read|listdir|stat|flock|close)/), rate: split(num('file-storage', 'reads_per_s'), num('file-storage', 'writes_per_s')), typical: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), p99: split(num('file-storage', 'read_ms'), num('file-storage', 'write_ms')), nouns: split('reads', 'writes') },
 })
 
 module.exports = { MODELS, timeOf }
