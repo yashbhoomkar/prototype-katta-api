@@ -41,9 +41,10 @@ function statementOf(hop) {
 }
 
 // One transaction that ended at `end`: how long its first locked row was held, and which reads went to the primary.
-function close(open, end) {
+// `changer`: its COMMIT, when that changed rows that were there (mutations), which Spanner holds from the first read.
+function close(open, end, changer = null) {
   // Why the whole transaction: its statements run on one connection, and one that writes or locks is on the primary
-  const primary = open.statements.some((s) => s.statement.write || s.statement.forUpdate)
+  const primary = Boolean(changer) || open.statements.some((s) => s.statement.write || s.statement.forUpdate)
   let first = null
   for (const { hop, statement } of open.statements) {
     const meter = hop.detail.meter
@@ -53,6 +54,7 @@ function close(open, end) {
     if (!first && statement.locks && statement.rows > 0) first = hop
   }
   // Why to the end of the COMMIT: every call to another part and every sleep in between keeps the row locked
+  if (!first && changer) first = open.statements.length ? open.statements[0].hop : null
   if (first) Object.assign(first.detail.meter, { holds: 1, heldMs: end - first.start_ms })
 }
 
@@ -74,14 +76,18 @@ function priceSql(traces, kinds) {
       if (kinds[hop.part] !== SQL || !detail || !detail.meter) continue
       if (detail.kind === 'begin') open.set(hop.part, { statements: [] })
       else if (ENDS.has(detail.kind)) {
-        if (open.has(hop.part)) close(open.get(hop.part), hop.end_ms)
+        // Why: a Spanner commit carries its own writes (mutations); the rows count on it, after the one flush it pays
+        if (detail.mutated) detail.meter.units = 1 + detail.mutated * ROW_UNITS
+        if (open.has(hop.part)) close(open.get(hop.part), hop.end_ms, detail.mutated && detail.updates ? hop : null)
         open.delete(hop.part)
       } else if (typeof detail.sql === 'string') {
         const statement = statementOf(hop)
         if (statement.write) detail.meter.units = writeUnits(statement.rows, Boolean(detail.tx))
         // Why alone too: FOR UPDATE can only run on the primary, inside a transaction or not
         if (statement.forUpdate) Object.assign(detail.meter, { forUpdate: true, units: PRIMARY_READ_UNITS })
-        if (detail.tx && open.has(hop.part)) open.get(hop.part).statements.push({ hop, statement })
+        // Why opened here too: Spanner sends no BEGIN; its transaction begins with its first statement
+        if (detail.tx && !open.has(hop.part)) open.set(hop.part, { statements: [] })
+        if (detail.tx) open.get(hop.part).statements.push({ hop, statement })
       }
     }
   }

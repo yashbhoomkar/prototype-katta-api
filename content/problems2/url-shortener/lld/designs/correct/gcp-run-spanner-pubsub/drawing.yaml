@@ -1,0 +1,15 @@
+# drawing.yaml -- the sizes this design is judged on, and which Google Cloud service each part is (`component`, the
+# canvas's own id). The reader sets both on the canvas; they are not a file of theirs.
+# Why 64 copies and 3 balancer nodes: the rush hour of 12,000 requests a second at the HLD judge's 200 a copy.
+lb: { nodes: 3, component: gcp.cloud-load-balancing }
+link_server: { copies: 64, component: gcp.cloud-run }
+# Why a cache: one viral link is read more than one split of the database can serve. Why a replica: losing one node or a
+# zone leaves the hot links cached.
+link_cache: { nodes: 2, replicas: 1, component: gcp.memorystore }
+# Why a replica: losing one node or a zone leaves the database up.
+links_db: { replicas: 1, component: gcp.spanner }
+link_opens: { component: gcp.pubsub }
+# Why 64 copies: each records one click at a time and the rush hour sends 12,000 a second.
+click_logger: { copies: 64, component: gcp.cloud-run }
+# Why 8 nodes: the rush hour's click writes spread over them.
+clicks_log: { shards: 8, component: gcp.bigtable }

@@ -526,6 +526,10 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
     def pending_push_deliveries(self, target=None):
         return [dict(d) for d in self._push if target is None or d["target"] == target]
 
+    # Why the smallest and not the first: a subscription's own delay can make a later publish due earlier
+    def next_push_ms(self):
+        return min((d["due_ms"] for d in self._push), default=float("inf"))
+
     def take_push_deliveries(self, target=None):
         """Remove and return the due pushes (for `target`, or all), keeping the rest in order.
 

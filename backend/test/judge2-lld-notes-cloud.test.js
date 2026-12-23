@@ -43,8 +43,9 @@ const GENERIC = {
   queue: (n) => `queues:\n  ${n}: {}\n`,
   scheduler: () => 'schedules:\n  nightly:\n    cron: "0 3 * * *"\n    target: sink\n    payload: {job: nightly}\n',
   'wide-column-database': (n) => `CREATE TABLE ${n} (row_key text PRIMARY KEY, cf text);\n`,
+  'sql-database': () => 'CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT);\n',
 }
-const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }) }
+const MAKERS = { 'object-storage': K.blobPart, 'key-value-store': K.kvPart, 'document-database': K.docsPart, 'search-engine': K.searchPart, queue: K.queuePart, pubsub: K.topicPart, 'event-stream': K.streamPart, 'wide-column-database': K.cqlPart, 'sql-database': K.sqlPart, scheduler: (n, text) => ({ ...K.kvPart(n, text), kind: 'scheduler' }) }
 const fixture = (component) => {
   const block = blockOf(component)
   const notes = graph(component)
@@ -116,7 +117,7 @@ for (const component of SERVICES) {
   if (blockOf(component) !== 'scheduler') test(`${component}: the generic client the note names works on the part too`, async () => {
     const also = notes.of('app').parts[NAME].find((l) => l.includes('Also works:')).split('Also works: ')[1]
     const [imports, open] = also.split('; ')
-    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': 'get_item(Key={"PartitionKey": "a", "RowKey": "1"})', queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})` }[blockOf(component)]
+    const call = { 'object-storage': 'list_objects_v2()', 'key-value-store': 'get_item(Key={"PartitionKey": "a", "RowKey": "1"})', queue: 'send_message(MessageBody="x")', pubsub: 'publish(Message="x")', 'event-stream': 'send(value="x").get()', 'document-database': 'find_one({})', 'wide-column-database': `execute("SELECT * FROM ${name} WHERE row_key = %s", ("a1",))`, 'search-engine': `search(index="${name}", body={})`, 'sql-database': 'execute("SELECT 1")' }[blockOf(component)]
     const trace = await inWorld(component, [`${NAME}.${call}`], [], [imports, open])
     assert.equal(trace.error, null, trace.error?.message)
   })
@@ -137,6 +138,8 @@ test('what the notes say comes back does come back', async () => {
   assert.equal(await value('azure.ai-search', { after: 3, read: 'doc["name"]' }), 'Asha')
   assert.equal(await value('gcp.cloud-storage', { after: 3, read: '[data.decode(), names]' }).then(String), 'hello,a1.txt')
   assert.equal(await value('gcp.firestore', { after: 4, read: '[doc["name"], names]' }).then(String), 'Asha,a1')
+  assert.equal(await value('gcp.agent-search', { after: 3, read: 'doc["title"]' }), 'Asha')
+  assert.equal(await value('gcp.spanner', { after: 3, read: '[row[0], rows[0][1]]' }).then(String), 'Asha,Asha')
   assert.equal(await value('gcp.bigtable', { after: 4, read: '[row.get_cells("cf", "name")[0].value.decode(), [r.row_key.decode() for r in rows]]' }).then(String), 'Asha,a1')
 })
 

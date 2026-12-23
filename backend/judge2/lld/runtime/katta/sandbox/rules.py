@@ -185,9 +185,29 @@ CLOUD_MODULES["katta.gcp"] = frozenset((
     "flask CloudEvent futures exceptions retry timestamp_pb2 duration_pb2 TimeoutError auth service_account "
     "compute_engine firestore firestore_v1 base_query field_path vector base_vector_query "
     "bigtable data row_filters row_set column_family read_modify_write_rules "
+    "spanner spanner_v1 param_types batch_v1 discoveryengine_v1 "
 ).split())
+# Why both: the Spanner docs write `from google.cloud import spanner` and `from google.cloud.spanner_v1 import ...`
+_SPANNER_NAMES = ("Client KeySet KeyRange COMMIT_TIMESTAMP param_types JsonObject FixedSizePool BurstyPool "
+                  "PingingPool TransactionPingingPool")
+_PARAM_TYPES = ("STRING BYTES BOOL INT64 FLOAT64 FLOAT32 DATE TIMESTAMP NUMERIC JSON UUID PG_NUMERIC PG_JSONB PG_OID "
+                "INTERVAL Array Struct StructField")
 # Why modules of their own: the Firestore docs import these names from the SDK's modules of the same names
-for _module, _names in (("base_query", "FieldFilter And Or BaseCompositeFilter"), ("field_path", "FieldPath"),
+for _module, _names in (("spanner", _SPANNER_NAMES), ("spanner_v1", _SPANNER_NAMES), ("param_types", _PARAM_TYPES),
+                        ("batch_v1", "BatchServiceClient Job TaskGroup TaskSpec ComputeResource Environment Volume NFS GCS "
+                                     "ServiceAccount JobNotification Task LifecyclePolicy StatusEvent CreateJobRequest "
+                                     "GetJobRequest DeleteJobRequest CancelJobRequest ListJobsRequest ListTasksRequest "
+                                     "GetTaskRequest Runnable AllocationPolicy LogsPolicy JobStatus TaskStatus"),
+                        ("discoveryengine_v1", "SearchServiceClient DocumentServiceClient CompletionServiceClient "
+                                               "UserEventServiceClient ConversationalSearchServiceClient "
+                                               "RecommendationServiceClient DataStoreServiceClient EngineServiceClient "
+                                               "SearchRequest Document UserEvent SearchInfo DocumentInfo PageInfo "
+                                               "CompletionInfo TransactionInfo UserInfo ImportDocumentsRequest "
+                                               "ImportUserEventsRequest PurgeDocumentsRequest PurgeUserEventsRequest "
+                                               "CompleteQueryRequest AdvancedCompleteQueryRequest GetDocumentRequest "
+                                               "DeleteDocumentRequest ListDocumentsRequest CreateDocumentRequest "
+                                               "UpdateDocumentRequest WriteUserEventRequest CollectUserEventRequest"),
+                        ("base_query", "FieldFilter And Or BaseCompositeFilter"), ("field_path", "FieldPath"),
                         ("vector", "Vector"), ("base_vector_query", "DistanceMeasure"),
                         ("data", "BigtableDataClient SetCell DeleteRangeFromColumn DeleteAllFromFamily DeleteAllFromRow "
                                  "AddToCell RowMutationEntry ReadRowsQuery RowRange Row Cell IncrementRule "
