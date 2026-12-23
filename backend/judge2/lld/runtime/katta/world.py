@@ -17,6 +17,9 @@ from .clients.docs import make_docs_client
 from .clients.kv import make_kv_client
 from .clients.redis import make_redis_client
 from .clients.search import make_search_client
+from .clients.realtime import make_realtime_client
+from .clients.notification import make_notification_client
+from .clients.workflow import make_workflow_client
 from .cloud import part_provider
 from .clients.sql import make_sql_client
 from .clients.queue import make_queue_client
@@ -40,7 +43,7 @@ from .sandbox.rules import CLOUD_MODULES
 from .sandbox.guard import count_call
 from .parts.kv_conditions import Attr, Key
 from .clock import Clock
-from .parts.base import (CallContext, Cause, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
+from .parts.base import (CallContext, Cause, ClientFacing, Delivering, Duplicating, Failable, Linked, PartConfigError, PartEnv, PartLinks, PushSource,
                          Purgeable, Request, Session, Stateful, Transactional, WorkSource)
 from .parts.registry import part_class
 from .parts.scheduler import FireSource
@@ -62,6 +65,10 @@ _ACTIONS = {
 }
 # Why these two (L10a): the meter asks which tables grow (L-G14) and drops an edge cache to see what a miss costs.
 _ACTIONS.update({"sizes": (Stateful, "sizes"), "purge": (Purgeable, "purge")})
+# Why: what a user's app does in a test (faults/client.js); the reader's code cannot open its callers' sockets
+_ACTIONS.update({"connect": (ClientFacing, "connect"), "disconnect": (ClientFacing, "disconnect"),
+                 "received": (ClientFacing, "received")})
+_ACTIONS.update({"delivered": (Delivering, "delivered"), "unreachable": (Delivering, "unreachable")})
 # Why (L4d): a test scripts an outside service's failures ("fail the next 2 calls with 503") as a world action.
 _ACTIONS["script"] = (Scriptable, "script")
 # Why (L6 part 2): a test may look at a scheduler's produced fires, or take and settle them by hand (the timeline does
@@ -238,6 +245,9 @@ class World:
         self.sandbox.bind_public("cql", make_cql_client(self))
         self.sandbox.bind_public("blob", make_blob_client(self))
         self.sandbox.bind_public("search", make_search_client(self))
+        self.sandbox.bind_public("realtime", make_realtime_client(self))
+        self.sandbox.bind_public("notify", make_notification_client(self))
+        self.sandbox.bind_public("workflow", make_workflow_client(self))
         # Why kept (L6 part 2): the timeline makes the same reader-facing calls a framework makes, through these clients.
         clients = {"queue": make_queue_client(self), "topic": make_topic_client(self),
                    "stream": make_stream_client(self)}

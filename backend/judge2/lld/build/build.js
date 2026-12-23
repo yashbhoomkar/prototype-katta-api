@@ -6,7 +6,7 @@
 // give their own. The one world built here also yields stage 2's findings (katta/entry.py check_design): building it
 // imports the reader's code, the costly step, so it is done once and wiring/ reads what it found.
 const { loadWorkspace } = require('../load/workspace')
-const { readCanvas, partSpecs, frontdoorFromCanvas } = require('./canvas')
+const { readCanvas, partSpecs, frontdoorFromCanvas, entryArrows } = require('./canvas')
 
 // Why one order for every list of findings: the same design must show the same list on every run and on both sides
 // (browser and server), and the reader reads a file's mistakes top to bottom. Findings without a file come first.
@@ -53,7 +53,7 @@ async function buildDesign({ canvas, files: given, problem = null, runtime, late
   // Why kept apart: a file of no part is shown as "Unused" by the screen (21 section 4.2), never judged as one; a
   // .py among them may still be a helper a part imports, which the sandbox loads like any module.
   const extraFiles = Object.keys(files).filter((f) => !partFiles.has(f)).sort()
-  const { frontdoor, errors: callerErrors } = frontdoorFromCanvas(problem, read.clients, read.arrows)
+  const { frontdoor, errors: callerErrors } = frontdoorFromCanvas(problem, read.clients, entryArrows(read.parts, read.arrows))
   const result = { ok: false, stage: 'build', errors: [], parts: [], frontdoor, files: Object.fromEntries(read.parts.map((p) => [p.id, p.file])), extraFiles, workspace, wiringFound: [] }
   if (errors.length) return { ...result, errors: sortViolations(errors) }
 

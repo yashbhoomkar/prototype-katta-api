@@ -1969,3 +1969,146 @@ kinds:
         why: "Largest request body; an email provider's cap (SES v2 40 MB, v1 10 MB)."
         others:
           aws_ses_v1: "SES v1 API: 10 MB per message"
+
+  realtime-gateway:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One gateway unit serving up to 1,000 concurrent WebSocket connections. A canvas node count of N means N units."
+      size:
+          connections:
+            value: 1000
+            unit: "concurrent connections"
+            source: https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model
+            read: "2026-12-23"
+            estimate: false
+            why: "The HLD judge figure for one unit (judge2/hld/capacity.yaml)."
+    throughput:
+      messages_per_s:
+        value: 10000
+        unit: "messages/s per account per region (default)"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Account throttle quota across WebSocket callbacks; a message to N connections counts N."
+    latency:
+      send_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one send call: the canvas figure for this block (content/components.json)."
+        reasoning: "No published figure."
+    limits:
+      message_max_kb:
+        value: 128
+        unit: "KB per message"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest message payload."
+
+  notification:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account of a managed push, email and SMS service in one region. It has no unit the reader sizes; its limits are quotas."
+      size:
+          account:
+            value: 1
+            unit: "account"
+            source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+            read: "2026-12-23"
+            estimate: false
+            why: "The unit itself."
+    throughput:
+      push_per_s:
+        value: 30000
+        unit: "messages/s per account (us-east-1)"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Publish quota; a mobile push is one publish."
+      email_per_s:
+        value: 10
+        unit: "messages/s"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Email delivery rate."
+        reasoning: "SNS documents 10/s per email subscription; SES rates differ per account and publishes no default."
+      sms_per_s:
+        value: 20
+        unit: "messages/s"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Default SMS delivery rate."
+    latency:
+      send_ms:
+        value: 10
+        unit: "ms"
+        source: https://docs.aws.amazon.com/general/latest/gr/sns.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one send call: the same as a pub/sub publish call in this file."
+        reasoning: "No published figure."
+    limits:
+      batch_max:
+        value: 50
+        unit: "recipients per call"
+        source: https://docs.aws.amazon.com/ses/latest/dg/quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Destinations of one bulk send."
+
+  workflow:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One account's Standard workflows in one region. It has no unit the reader sizes; its limits are quotas."
+      size:
+          account:
+            value: 1
+            unit: "account"
+            source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+            read: "2026-12-23"
+            estimate: false
+            why: "The unit itself."
+    throughput:
+      starts_per_s:
+        value: 300
+        unit: "StartExecution/s (us-east-1 refill rate)"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "New executions a second; more are throttled."
+      transitions_per_s:
+        value: 5000
+        unit: "state transitions/s"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Every state entered is one transition."
+    latency:
+      call_ms:
+        value: 50
+        unit: "ms"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one API call: the canvas figure for this block (content/components.json)."
+        reasoning: "No published figure."
+    limits:
+      history_max:
+        value: 25000
+        unit: "events per execution"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "An execution that records more fails."
+      payload_max_kib:
+        value: 256
+        unit: "KiB"
+        source: https://docs.aws.amazon.com/step-functions/latest/dg/service-quotas.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest input or output of a state or execution."

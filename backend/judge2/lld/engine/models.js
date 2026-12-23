@@ -64,6 +64,9 @@ const sql = () => ({
   nouns: split('reads', 'writes'),
 })
 
+// Why send_batch counts as push: the call does not say its channels, and push is what is sent in bulk
+const NOTIFY_POOL = { send_email: 'email', send_sms: 'sms' }
+
 const MODELS = Object.freeze({
   server: {
     layout: stateless('copies', 2), pool: one,
@@ -185,6 +188,11 @@ const MODELS = Object.freeze({
   dns: { ...managed('dns', 'queries_per_s', num('dns', 'uncached_answer_ms')), nouns: same('queries') },
   scheduler: { ...managed('scheduler', 'fires_per_s', num('scheduler', 'fire_delay_ms')), nouns: same('fires') },
   'external-service': { ...managed('external-service', 'default_rate_limit_per_s', num('external-service', 'typical_ms'), num('external-service', 'p99_ms')), nouns: same('requests') },
+  // Why by nodes: the HLD judge counts its gateway units (units_from: nodes), each taken at the send quota
+  'realtime-gateway': { ...managed('realtime-gateway', 'messages_per_s', num('realtime-gateway', 'send_ms')), layout: stateless('nodes'), nouns: same('messages') },
+  // Why a pool per channel: each channel has its own provider quota
+  notification: { ...managed('notification', 'push_per_s', num('notification', 'send_ms')), pool: (operation) => NOTIFY_POOL[operation] || 'push', rate: { push: num('notification', 'push_per_s'), email: num('notification', 'email_per_s'), sms: num('notification', 'sms_per_s'), all: num('notification', 'push_per_s') }, nouns: same('messages') },
+  workflow: { ...managed('workflow', 'starts_per_s', num('workflow', 'call_ms')), nouns: same('executions') },
 })
 
 module.exports = { MODELS, timeOf }

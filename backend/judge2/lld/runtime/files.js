@@ -201,6 +201,14 @@ const RUNTIME_FILES = [
   'katta/sandbox/imports.py',
   'katta/sandbox/restricted_builtins.py',
   'katta/sandbox/core.py',
+  'katta/parts/managed.py',
+  'katta/clients/managed.py',
+  'katta/parts/realtime.py',
+  'katta/clients/realtime.py',
+  'katta/parts/notification.py',
+  'katta/clients/notification.py',
+  'katta/parts/workflow.py',
+  'katta/clients/workflow.py',
 ]
 
 module.exports = { RUNTIME_DIR, RUNTIME_FILES, runtimeFilePath: (rel) => path.join(RUNTIME_DIR, rel) }

@@ -180,7 +180,7 @@ test('swapped names and smuggled fields change no size, kind or arrow of the jud
 // Intent: what a worker or function reads and what starts it are read from the arrows, and a part with no simulator is left out with its arrows
 test('sources and triggers come from the drawing, and parts with no simulator are left out', () => {
   const drawing = {
-    parts: ['queue', 'worker', 'pubsub', 'function', 'workflow'].map((kind, i) => ({ id: `n${i}`, kind })),
+    parts: ['queue', 'worker', 'pubsub', 'function', 'not-simulated'].map((kind, i) => ({ id: `n${i}`, kind })),
     arrows: [{ from: 'n0', to: 'n1' }, { from: 'n2', to: 'n3' }, { from: 'n4', to: 'n1' }],
   }
   const { canvas } = canvasFromDrawing({ drawing, names: { n0: 'jobs', n1: 'worker', n2: 'news', n3: 'fn' }, blockOf: () => undefined })

@@ -29,6 +29,7 @@ import json
 from .parts.queue import find_queues, next_message_ms
 from .parts.scheduler import FireSource
 from .parts.base import PartConfigError, PushSource, config_line
+from .parts.http_types import HttpRequest, TransportSignal
 from .trace import Trace
 
 # Why 100 ms: the plan's timeline step (section 6); finer steps cost Pyodide time, coarser ones blur visibility timeouts.
@@ -90,6 +91,7 @@ class Timeline:
         self._clock = world.clock
         self._queue, self._topic, self._stream = clients["queue"], clients["topic"], clients["stream"]
         self._fire_sources = []      # scheduler part names, canvas order
+        self._task_sources = []      # workflow part names, canvas order
         self._push_sources = []      # pub/sub part names, canvas order
         self._workers = []           # worker parts, canvas order
         self._mappings = []          # (function, queue client, batch size, queue part): event source mappings
@@ -119,6 +121,9 @@ class Timeline:
                 if isinstance(part, FireSource):
                     self._fire_sources.append(name)
                     self._wire_targets(part, spec)
+                if part.kind == "workflow":
+                    self._task_sources.append(name)
+                    self._wire_tasks(part)
                 if isinstance(part, PushSource):
                     self._push_sources.append(name)
                 app = getattr(part, "app", None)
@@ -239,6 +244,20 @@ class Timeline:
                 return "topic", name if name in p.topics else next(iter(p.topics))
         return None
 
+    def _wire_tasks(self, part):
+        """Resolve every Task's resource now, as a schedule's target: a bad name is the file's mistake."""
+        for state, name, method, path in part.targets():
+            target = self._world.part(name)
+            if method is not None:
+                found = ("http", name) if target is not None and target.kind == "server" else None
+                want = "a server on the canvas"
+            else:
+                found = self._resolve_target(name, False)
+                want = "a function, queue or topic on the canvas (a server is written \"name POST /path\")"
+            if found is None:
+                raise PartConfigError(f"state {state!r}: Resource {name!r} is not {want}", part.target_line(state))
+            self._targets[(name, method)] = found
+
     # ---- the step loop ------------------------------------------------------------------------------------------
     def advance(self, ms):
         """Move the clock `ms` forward in steps on the 100 ms grid, running a step at each one and at the end.
@@ -272,6 +291,8 @@ class Timeline:
         if self._pushes or any(self._world.part(name).pending_push_deliveries() for name in self._push_sources):
             return True
         now = self._clock.now_ms
+        if any(self._world.part(name).next_task_ms() != float("inf") for name in self._task_sources):
+            return True
         if any(f.due_ms() != float("inf") for f in self._world.flushers):
             return True
         return (any(part.has_work() for part in self._workers) or any(app.pending() for app in self._apps) or
@@ -298,6 +319,8 @@ class Timeline:
         wake = min((max(now, f.due_ms()) for f in world.flushers), default=float("inf"))
         for name in self._fire_sources:
             wake = min(wake, max(now, world.part(name).next_fire_ms()))
+        for name in self._task_sources:
+            wake = min(wake, max(now, world.part(name).next_task_ms()))
         for name in self._push_sources:
             wake = min(wake, max(now, world.part(name).next_push_ms()))
         # Why the retries too: a push that failed or waits for its function has its own next time
@@ -327,6 +350,8 @@ class Timeline:
                 for item in items:
                     self._deliver_fire(name, item)
                 items = self._world.part(name).take_fires()
+        for name in self._task_sources:
+            self._run_tasks(name)
         self._run_pushes()
         for part in self._workers:
             with self._delivery(None):
@@ -422,6 +447,51 @@ class Timeline:
             return True, None
         except Exception as exc:  # noqa: BLE001  (any client error is a failed delivery attempt)
             return False, f"{type(exc).__name__}: {exc}"
+
+    # ---- workflows ----------------------------------------------------------------------------------------------
+    def _run_tasks(self, name):
+        """Run the tasks due now, one attempt each; a next state that is a Task runs in the next step."""
+        world = self._world
+        source = world.part(name)
+        for task in source.take_tasks():
+            _, method, path = source.states[task["state"]]["target"]
+            resource = source.states[task["state"]]["target"][0]
+            with world.cause.of(task["causes"]), self._delivery((name, source.copy, f"task {task['state']}")) as trace:
+                ok, value, error, cause = self._do_task(self._targets[(resource, method)], method, path, task["input"])
+                source.report(task["execution"], ok, value, error, cause)
+                trace.response = {"outcome": "ok" if ok else "error", "execution": task["execution"],
+                                  "error": None if ok else f"{error}: {cause}"}
+
+    def _do_task(self, target, method, path, data):
+        """(ok, answer, error name, cause) of one task attempt. Why a raise is a failed attempt: Retry handles it."""
+        how, name = target
+        try:
+            if how == "invoke":
+                if not self._world.has_code(name):
+                    return False, None, "States.TaskFailed", f"function {name!r} has no handler file"
+                res = self._world.live_call(name, "TASK", (data,), {})
+                if res["outcome"] == "ok":
+                    return True, json.loads(json.dumps(res["value"])), None, None
+                err = res.get("error") or {}
+                default = "Lambda.TooManyRequestsException" if res["outcome"] == "throttled" else "States.TaskFailed"
+                if res["outcome"] == "timeout":
+                    default = "States.Timeout"
+                return False, None, err.get("errorType") or default, err.get("errorMessage") or res["outcome"]
+            if how == "http":
+                req = HttpRequest(method, path, {}, {"content-type": "application/json"}, json.dumps(data))
+                out = self._world.live_call(name, "HTTP", (req,), {"timeout_ms": None}).to_dict()
+                if out["status_code"] < 400:
+                    return True, out["body"], None, None
+                return False, None, "States.Http.StatusCode", f"status {out['status_code']}"
+            if how == "queue":
+                self._queue(name).send_message(MessageBody=_body(data))
+            else:
+                self._topic(name).publish(Message=_body(data))
+            return True, data, None, None
+        except TransportSignal as exc:
+            return False, None, "States.TaskFailed", type(exc).__name__
+        except Exception as exc:  # noqa: BLE001  (a client error or an answer that is not JSON is a failed attempt)
+            return False, None, type(exc).__name__, str(exc)
 
     # ---- pub/sub pushes -----------------------------------------------------------------------------------------
     def _run_pushes(self):

@@ -14,6 +14,9 @@ const KINDS = [
   'sql-database', 'cache', 'key-value-store', 'document-database', 'wide-column-database', 'object-storage',
   'search-engine', 'queue', 'pubsub', 'event-stream', 'worker', 'function', 'scheduler', 'server',
   'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'external-service',
+  'workflow',
+  'notification',
+  'realtime-gateway',
 ]
 
 // official docs only (owner rule for L1); the one GitHub host is the OpenSearch project's own documentation source,

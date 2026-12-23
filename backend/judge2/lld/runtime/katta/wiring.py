@@ -478,6 +478,9 @@ def _resolvers(world):
         "blob": lambda n: _one(_owners(world, "object-storage", "buckets", n), "bucket", n),
         "topic": lambda n: _one(_owners(world, "pubsub", "topics", n), "topic", n),
         "docs": docs, "search": search, "queue": queue, "stream": stream, "http": http,
+        "realtime": _by_part_name(world, "realtime-gateway", "realtime gateway"),
+        "notify": _by_part_name(world, "notification", "notification service"),
+        "workflow": _by_part_name(world, "workflow", "workflow"),
     }
 
 
@@ -701,6 +704,11 @@ def _check_references(world, specs, found):
                     if holder is not None:
                         found.need(name, holder, file, config_line(lines, "schedules", schedule, field),
                                    f"schedule {schedule!r}: {field} {ref!r}")
+        elif part.kind == "workflow":
+            for state, target, method, _ in part.targets():
+                holder = target if method is not None else _reference_part(world, target, False)
+                if holder is not None:
+                    found.need(name, holder, file, part.target_line(state), f"state {state!r}: {target!r}")
         elif part.kind == "queue":
             for qname, st in part.queues.items():
                 if st.dlq is not None:
