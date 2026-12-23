@@ -1,0 +1,37 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: kv-sort-key
+title: One key-value table partitioned by chat
+summary: >-
+  Keep all messages of a chat together in one partition, sorted by send time. A conditional write makes sure a
+  retried send is kept once.
+how:
+  - >-
+    A send in `chat_server.py` first writes a mark for the sender and `client_msg_id`, only if that mark is not
+    there yet. A retry finds the mark and reuses the first message.
+  - >-
+    It then writes the message under a sort key that starts with the send time and ends with random characters.
+  - >-
+    Opening a chat queries that partition backwards for the latest 20 messages with a consistent read, then
+    turns them oldest first.
+  - >-
+    A message id holds the chat and the sort key, so a lookup by id reads one item and needs no second table.
+why:
+  - >-
+    Almost every request is about one chat, so the chat is a natural partition key. Writes spread over many
+    chats and no one chat is very busy.
+  - >-
+    Reading the newest 20 items costs the same however long the chat is, and you see your own message at once
+    because the read is consistent.
+  - >-
+    With up to 500 crore messages, a store that splits itself into partitions fits better than one SQL primary
+    taking all the dinner rush writes.
+tradeoffs:
+  - >-
+    A new send takes two writes, and the marks stay in the table and take space.
+  - >-
+    The send time comes from each server's clock, so two messages sent almost together can be listed in the
+    wrong order if the clocks differ.
+  - >-
+    You can only ask the questions the keys were built for. Searching all messages of one sender would need
+    another table or index.

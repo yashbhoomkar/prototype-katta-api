@@ -1,5 +1,5 @@
 # api_a.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): one row for each post in SQL, the feed is built when it is opened (the newest 20 rows),
+# The design: one row for each post in SQL, the feed is built when it is opened (the newest 20 rows),
 # and a cache keeps a built feed for 30 seconds.
 import json
 import secrets
@@ -10,15 +10,15 @@ from katta import ConnectionError, OperationalError
 router = APIRouter()
 db = sql("posts_db")
 cache = redis("feed_cache")
-# Why 30 seconds: the oldest a feed may be (problem.yaml), so a copy that was missed by the delete is still in time.
+# Why 30 seconds: the oldest a feed may be, so a copy that was missed by the delete is still in time.
 FEED_SECONDS = 30
-# Why 20: a feed holds only the newest 20 posts (problem.yaml).
+# Why 20: a feed holds only the newest 20 posts.
 FEED_SIZE = 20
 # Why 8 bytes: a random id, so two posts never share one, whichever copy made them.
 ID_BYTES = 8
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class Post(BaseModel):
     text: str
 
@@ -69,7 +69,7 @@ def newest(user_id):
 
 @router.get("/feeds/{user_id}")
 def open_feed(user_id: str):
-    """Why: opening the app reads one feed (problem.yaml)."""
+    """Why: opening the app reads one feed."""
     posts = cached_feed(user_id)
     if posts is None:
         posts = newest(user_id)
@@ -79,7 +79,7 @@ def open_feed(user_id: str):
 
 @router.post("/feeds/{user_id}/posts")
 def publish(user_id: str, body: Post):
-    """Why the database first: a post is accepted only when it is kept (problem.yaml)."""
+    """Why the database first: a post is accepted only when it is kept."""
     post_id = secrets.token_hex(ID_BYTES)
     try:
         db.execute("INSERT INTO posts (post_id, user_id, text) VALUES (%s, %s, %s)", (post_id, user_id, body.text))
