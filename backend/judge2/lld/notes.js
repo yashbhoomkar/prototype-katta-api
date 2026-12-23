@@ -22,6 +22,12 @@ const CLIENTS = Object.freeze({
       [`rows = ${v}.execute("SELECT id, name FROM items").fetchall()`, 'a list of tuples'],
     ],
     tip: (name) => `sql("${name}", row_factory="dict") gives row["name"] instead. One value is still a tuple: ("a1",)`,
+    // Why apart from `rows`: its lines only run together, where every row above is a call of its own
+    block: (v) => [
+      `with ${v}.transaction():   # all or nothing: commits at the end, rolls back if an exception leaves it`,
+      `    ${v}.execute("SELECT name FROM items WHERE id = %s FOR UPDATE", ("a1",))   # others wait to change this row`,
+      `    ${v}.execute("UPDATE items SET name = %s WHERE id = %s", ("B", "a1"))`,
+    ],
     down: ['OperationalError'], slow: ['QueryCanceled'],
   },
   'wide-column-database': {
@@ -169,6 +175,7 @@ const partBlock = (to, { byStem, out, endpoints }) => {
       `  from katta import ${[client.call, ...errors].join(', ')}`,
       `  ${to.stem} = ${client.call}("${to.name}")${client.pick ? client.pick(to.name) : ''}`,
       ...client.rows(to.stem, to.name).map(codeLine),
+      ...(client.block ? client.block(to.stem).map((line) => `  ${line}`) : []),
       ...(client.tip ? [`  ${client.tip(to.name)}`] : []),
       raises(client.down, client.slow),
     ]

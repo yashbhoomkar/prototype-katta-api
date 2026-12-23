@@ -158,6 +158,33 @@ class ConnectionTimeout(OperationalError):
     pass
 
 
+# Why: psycopg's class for a statement sent while the transaction is aborted by an earlier error (25P02)
+class InFailedSqlTransaction(InternalError):
+    sqlstate = "25P02"
+
+
+# Why: two transactions that wait for each other's rows; the retry a reader writes catches this name
+class DeadlockDetected(OperationalError):
+    sqlstate = "40P01"
+
+
+# Why: FOR UPDATE NOWAIT on a row another transaction holds
+class LockNotAvailable(OperationalError):
+    sqlstate = "55P03"
+
+
+class Rollback(Exception):
+    """psycopg.Rollback: raised inside `with db.transaction():` to roll it back without an error leaving the block.
+    Why not a database Error: psycopg's is a plain control signal, so `except Error` must not catch it."""
+
+    # Why a class default: a reader's subclass may not call `__init__`
+    transaction = None
+
+    def __init__(self, transaction=None):
+        super().__init__()
+        self.transaction = transaction
+
+
 # ---- cache: redis-py ---------------------------------------------------------------------------------------------
 
 # Why redis-py's tree: `except RedisError` catches everything the cache client raises, and each subclass name is what readers catch.
@@ -646,7 +673,8 @@ PUBLIC_ERRORS = {_EXPORTED_AS.get(cls, cls.__name__): cls for cls in (
     InternalError, NotSupportedError, UniqueViolation, NotNullViolation, CheckViolation, ForeignKeyViolation,
     UndefinedTable, UndefinedColumn, AmbiguousColumn, UndefinedFunction, DatatypeMismatch, _PgSyntaxError,
     DivisionByZero, StringDataRightTruncation, NumericValueOutOfRange, InvalidTextRepresentation, FeatureNotSupported,
-    QueryCanceled, AdminShutdown, ConnectionTimeout,
+    QueryCanceled, AdminShutdown, ConnectionTimeout, InFailedSqlTransaction, DeadlockDetected, LockNotAvailable,
+    Rollback,
     RedisError, ResponseError, OutOfMemoryError, ConnectionError, TimeoutError, RedisDataError,
     BotoCoreError, ReadTimeoutError, ParamValidationError, ClientError, ConditionalCheckFailedException, ResourceNotFoundException,
     PyMongoError, ConnectionFailure, AutoReconnect, NetworkTimeout, ServerSelectionTimeoutError, ConfigurationError,

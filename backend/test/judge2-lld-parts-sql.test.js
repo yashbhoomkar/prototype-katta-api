@@ -465,12 +465,7 @@ def handle():
 // Why: each refusal of 24-FORMATS.md 1.2 and decision 7 must name the feature (so the reader knows what to change) and
 // carry psycopg's SyntaxError class and SQLSTATE 42601 (24-FORMATS.md 1.4 table, "refused statement").
 for (const [label, query, needle] of [
-  ['BEGIN', 'BEGIN', /transactions are not available yet; use one atomic statement/],
-  ['COMMIT', 'COMMIT', /transactions are not available yet/],
-  ['ROLLBACK', 'ROLLBACK', /transactions are not available yet/],
-  ['SAVEPOINT', 'SAVEPOINT a', /transactions are not available yet/],
-  ['FOR UPDATE', 'SELECT code FROM links WHERE code = %s FOR UPDATE', /FOR UPDATE is not available: transactions are not available yet/],
-  ['SKIP LOCKED', 'SELECT code FROM links FOR UPDATE SKIP LOCKED', /FOR UPDATE is not available/],
+  // the transaction statements and locks that stay refused are in judge2-lld-sql-transactions.test.js
   ['several statements', 'SELECT 1; SELECT 2', /several statements in one string are not available/],
   ['CREATE from code', 'CREATE TABLE t (a INT)', /CREATE is not available from code: the schema lives in links_db\.sql/],
   ['ALTER from code', 'ALTER TABLE links ADD COLUMN x INT', /ALTER is not available from code/],

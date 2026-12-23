@@ -5,7 +5,7 @@ of a URL shortener is one SELECT and one INSERT, repeated), so the text is analy
 (`SqlPart` keeps it by the exact SQL text; 23-LLD-JUDGE-PLAN.md section 6, "no repeated work per request").
 """
 
-from ..errors import ProgrammingError, SqlSyntaxError
+from ..errors import FeatureNotSupported, ProgrammingError, SqlSyntaxError, UndefinedTable
 from .sql_lex import Refused, refuse_subset, render, rewrite_functions, significant, tokenize
 from .sql_rewrite import rewrite_operators
 
@@ -14,7 +14,16 @@ from .sql_rewrite import rewrite_operators
 REFUSED_STATEMENT_ERROR = SqlSyntaxError
 
 _ALLOWED_FIRST = {"SELECT": "select", "INSERT": "insert", "UPDATE": "update", "DELETE": "delete", "WITH": "select"}
-_TX_FIRST = {"BEGIN", "START", "COMMIT", "END", "ROLLBACK", "SAVEPOINT", "RELEASE", "ABORT"}
+# Why these: the statements that begin and end a transaction, with PostgreSQL's two synonyms (START, END)
+_CONTROL_FIRST = {"BEGIN": "begin", "START": "begin", "COMMIT": "commit", "END": "commit", "ROLLBACK": "rollback"}
+# Why refused rather than run as read committed: the reader would believe in a protection that is not there
+_ISOLATION_MESSAGE = ("only the READ COMMITTED isolation level is available (PostgreSQL's default); REPEATABLE READ and "
+                      "SERIALIZABLE are not: lock the rows with SELECT ... FOR UPDATE")
+_SAVEPOINT_MESSAGE = ("SAVEPOINT is not available as a statement; put a `with db.transaction():` inside another one, "
+                      "which is a savepoint")
+# Why these: PostgreSQL does not lock the rows of a result that is not rows of a table (error 0A000)
+_NO_LOCK_WORDS = frozenset({"DISTINCT", "GROUP", "HAVING", "UNION", "INTERSECT", "EXCEPT", "OVER"})
+_AGGREGATES = frozenset({"COUNT", "SUM", "MIN", "MAX", "AVG"})
 _DDL_FIRST = {"CREATE", "ALTER", "DROP"}
 _NOT_ALIAS = {"FROM", "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "HAVING", "UNION", "INTO", "ON", "AS"}
 
@@ -22,23 +31,33 @@ _NOT_ALIAS = {"FROM", "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "HAVING", "U
 class Translated:
     """The analysed form of one statement text (immutable after creation, shared by every call with that text)."""
 
-    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins")
+    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks", "reads", "targets")
 
     # Why: all fields are fixed here; the object is shared by every call with the same SQL text, so nothing may
     #   change it later
-    def __init__(self, sqlite, style, count, names, kind, origins):
+    def __init__(self, sqlite, style, count, names, kind, origins, locks=(), reads=False, targets=None):
         self.sqlite = sqlite    # the SQLite statement text, placeholders as `?`
         self.style = style      # "positional", "named" or None
         self.count = count      # how many placeholders
         self.names = names      # for "named": the key of each `?`, in order (a name used twice appears twice)
-        self.kind = kind        # "select", "insert", "update" or "delete": the meter's read/write split
+        self.kind = kind        # "select", "insert", "update", "delete" (the meter's split), "begin", "commit", "rollback"
         self.origins = origins  # {output column alias: the table column it copies}, for typed results
+        # Why kept though one request never waits: a race needs to know which rows a statement locks, and how it waits.
+        # One ("wait" | "nowait" | "skip", `_probe`'s pieces) per FOR UPDATE clause.
+        self.locks = locks
+        self.reads = reads      # a write that also reads rows by SELECT: two can both read before either writes
+        # Why: a race asks which rows a failed write was after. (table, probe SQL, slices of the parameters) or None
+        self.targets = targets
 
 
 # Why one message per family: the reader learns what to do instead, not only that it is refused.
 def _refuse_first(word, schema_file):
-    if word in _TX_FIRST:
-        return "transactions are not available yet; use one atomic statement"
+    if word in ("SAVEPOINT", "RELEASE"):
+        return _SAVEPOINT_MESSAGE
+    if word == "ABORT":
+        return "ABORT is not available; write ROLLBACK"
+    if word == "LOCK":
+        return "LOCK TABLE is not available; lock rows with SELECT ... FOR UPDATE"
     if word in _DDL_FIRST:
         return f"{word} is not available from code: the schema lives in {schema_file}"
     if word == "TRUNCATE":
@@ -163,6 +182,197 @@ def _origins(sig, kind):
     return out
 
 
+def _control(sig, kind):
+    """Check the words after BEGIN, START, COMMIT, END or ROLLBACK; only plain forms and READ COMMITTED pass."""
+    words = [t.up or t.text for t in sig]
+    rest = words[1:]
+    if words[0] == "START":
+        if rest[:1] != ["TRANSACTION"]:
+            raise Refused("syntax error: write START TRANSACTION")
+        rest = rest[1:]
+    elif rest[:1] in (["WORK"], ["TRANSACTION"]):
+        rest = rest[1:]
+    if not rest or (kind == "begin" and rest == ["ISOLATION", "LEVEL", "READ", "COMMITTED"]):
+        return
+    if "SERIALIZABLE" in rest or "REPEATABLE" in rest:
+        raise Refused(_ISOLATION_MESSAGE)
+    if kind == "rollback" and rest[0] == "TO":
+        raise Refused(_SAVEPOINT_MESSAGE)
+    raise Refused(f"{words[0]} {' '.join(rest)} is not available; write {words[0]} alone")
+
+
+def _level(sig, i):
+    """(start, end) of the query that holds token `i`: the inside of the nearest parentheses, else the statement."""
+    depth, start = 0, 0
+    for j in range(i - 1, -1, -1):
+        if sig[j].text == ")":
+            depth += 1
+        elif sig[j].text == "(":
+            if depth == 0:
+                start = j + 1
+                break
+            depth -= 1
+    depth = 0
+    for j in range(i, len(sig)):
+        if sig[j].text == "(":
+            depth += 1
+        elif sig[j].text == ")":
+            if depth == 0:
+                return start, j
+            depth -= 1
+    return start, len(sig)
+
+
+def _check_lockable(query):
+    """Refuse FOR UPDATE where PostgreSQL does (`query`: the tokens of the query before the clause). Why it matters: a
+    reader's `SELECT count(*) ... FOR UPDATE` fails at work, so it must not pass as a guard here."""
+    j, n, selects = 0, len(query), False
+    while j < n:
+        t = query[j]
+        if t.text == "(" and j + 1 < n and query[j + 1].up == "SELECT":
+            # Why skipped: what an inner query counts or groups does not change which rows this one returns
+            depth = 0
+            while j < n:
+                depth += 1 if query[j].text == "(" else -1 if query[j].text == ")" else 0
+                if depth == 0:
+                    break
+                j += 1
+        elif t.kind == "word":
+            selects = selects or t.up == "SELECT"
+            if t.up in _NO_LOCK_WORDS or (t.up in _AGGREGATES and j + 1 < n and query[j + 1].text == "("):
+                what = "aggregate functions" if t.up in _AGGREGATES else "window functions" if t.up == "OVER" else f"{t.up}"
+                raise FeatureNotSupported(f"FOR UPDATE is not allowed with {what}")
+        j += 1
+    if not selects:
+        raise Refused("syntax error: FOR UPDATE belongs to a SELECT")
+
+
+def _strip_locking(sig):
+    """Take the `FOR UPDATE [OF t, ...] [NOWAIT | SKIP LOCKED]` clauses out of `sig` (SQLite has none) and say what
+    they were: (the remaining tokens, one (first token of its query, its closing `)` or None, of names, wait) per
+    clause)."""
+    locks, out, i, n = [], [], 0, len(sig)
+
+    def word(j):
+        return sig[j].up if j < n else None
+
+    while i < n:
+        if not (sig[i].up == "FOR" and word(i + 1) == "UPDATE"):
+            out.append(sig[i])
+            i += 1
+            continue
+        start, _ = _level(sig, i)
+        query = sig[start:i]
+        first_clause = next((k for k, t in enumerate(query) if t.up == "FOR"), len(query))
+        _check_lockable(query[:first_clause])
+        j, of, wait = i + 2, [], "wait"
+        if word(j) == "OF":
+            while True:
+                j += 1
+                if j < n and sig[j].text.lower() == "public" and j + 2 < n and sig[j + 1].text == ".":
+                    j += 2
+                if j >= n or sig[j].kind not in ("word", "qident"):
+                    raise Refused("syntax error: FOR UPDATE OF names a table")
+                name = _name_of(sig[j])
+                if not any(t.kind in ("word", "qident") and _name_of(t) == name for t in query):
+                    raise UndefinedTable(f'relation "{name}" in FOR UPDATE clause not found in FROM clause')
+                of.append(name)
+                j += 1
+                if j >= n or sig[j].text != ",":
+                    break
+        if word(j) == "NOWAIT":
+            j, wait = j + 1, "nowait"
+        elif word(j) == "SKIP" and word(j + 1) == "LOCKED":
+            j, wait = j + 2, "skip"
+        if j < n and sig[j].text != ")" and word(j) not in ("LIMIT", "OFFSET", "FOR"):
+            raise Refused(f"syntax error: {sig[j].text!r} after FOR UPDATE")
+        end = _level(sig, i)[1]
+        locks.append((sig[start], sig[end] if end < n else None, tuple(of), wait))
+        # Why blanked, not deleted: the output is rendered from every token, spacing and comments included
+        for t in sig[i:j]:
+            t.text = ""
+        i = j
+    return out, tuple(locks)
+
+
+# Why these cannot be a table's alias: they are what may follow a table name in FROM.
+_AFTER_TABLE = frozenset({"WHERE", "ORDER", "LIMIT", "OFFSET", "JOIN", "LEFT", "RIGHT", "INNER", "CROSS", "FULL",
+                          "NATURAL", "ON", "USING", "GROUP", "WINDOW"})
+
+
+def _probe(tokens, first, end, of):
+    """How a race asks which rows one FOR UPDATE locks: the query as (head, tail) around its FROM, to select rowids in
+    between; [(table, the name the query calls it)]; and where its placeholders are (how many before, how many in it).
+    Why from the final token texts: the probe must read exactly what the statement reads."""
+    a = tokens.index(first)
+    b = len(tokens) if end is None else tokens.index(end)
+    sig = [t for t in significant(tokens[a:b]) if t.text]
+    at = next((i for i, t in _depth_zero(sig) if t.up == "FROM"), None)
+    if at is None:
+        return "", "", (), 0, 0
+    cut = tokens.index(sig[at])
+    refs, wanted = [], True
+    rest = [(i, t) for i, t in _depth_zero(sig) if i > at]
+    for i, t in rest:
+        if t.up in ("WHERE", "ORDER", "LIMIT", "OFFSET", "GROUP", "WINDOW"):
+            break
+        if t.text == "," or t.up == "JOIN":
+            wanted = True
+        elif wanted and t.kind in ("word", "qident"):
+            wanted, alias = False, t
+            after = sig[i + 1:i + 3]
+            if after and after[0].up == "AS":
+                alias = after[1]
+            elif after and after[0].kind in ("word", "qident") and after[0].up not in _AFTER_TABLE:
+                alias = after[0]
+            if not of or _name_of(alias) in of or _name_of(t) in of:
+                refs.append((_name_of(t), alias.text))
+    holes = [sum(t.kind in ("ppos", "pname") for t in part) for part in (tokens[:a], tokens[a:b])]
+    return "".join(t.text for t in tokens[a:cut]), "".join(t.text for t in tokens[cut:b]), tuple(refs), holes[0], holes[1]
+
+
+def _targets(tokens, kind):
+    """How a race asks which rows a write is after: an UPDATE's or DELETE's table under its own WHERE; every row for an
+    upsert, whose conflicting row only the insert itself can find. None for a plain insert: it is after no row."""
+    sig = [t for t in significant(tokens) if t.text]
+    top = {}
+    for i, t in _depth_zero(sig):
+        if t.kind == "word":
+            top.setdefault(t.up, i)
+    verb = top.get(kind.upper())
+    if verb is None or (kind == "insert" and "UPDATE" not in top):
+        return None
+    at = verb + (1 if kind == "update" else 2)  # past INSERT INTO / DELETE FROM
+    if at >= len(sig):
+        return None
+    name = at + 2 if at + 2 < len(sig) and sig[at + 1].text == "." else at
+
+    # Why positions in the whole statement: the probe binds only the parameters of the pieces it keeps
+    def holes(upto):
+        return sum(t.kind in ("ppos", "pname") for t in tokens[:upto])
+
+    # Why from the final token texts, as `_probe`: the probe must read exactly what the statement reads
+    def text(a, b):
+        return "".join(t.text for t in tokens[a:b])
+
+    # Why the statement's end for a clause that is absent: slicing up to it then takes everything that is there
+    def start_of(word):
+        return tokens.index(sig[top[word]]) if word in top else len(tokens)
+
+    cte = tokens.index(sig[verb])  # Why kept in front: the WHERE may name a WITH list
+    with_list, slices = text(0, cte), [(0, holes(cte))]
+    if kind == "insert":
+        return _name_of(sig[name]), f"{with_list}SELECT _rowid_ FROM {sig[name].text}", tuple(slices)
+    if kind == "update" and "SET" not in top:
+        return None
+    end = start_of("SET") if kind == "update" else min(start_of("WHERE"), start_of("RETURNING"))
+    a, b = start_of("WHERE"), start_of("RETURNING")
+    slices.append((holes(a), holes(b if a < b else a)))
+    where = text(a, b)
+    return (_name_of(sig[name]), f"{with_list}SELECT _rowid_ FROM {text(tokens.index(sig[at]), end)} {where}",
+            tuple(slices))
+
+
 def translate_statement(text, params_given, schema_file):
     """Analyse one statement text; raise the psycopg error the reader would see when it is outside the subset."""
     tokens = tokenize(text)
@@ -183,8 +393,21 @@ def translate_statement(text, params_given, schema_file):
     first = sig[0].up if sig[0].kind == "word" else sig[0].text
     kind = _ALLOWED_FIRST.get(first)
     if kind is None:
+        kind = _CONTROL_FIRST.get(first)
+        if kind is not None:
+            try:
+                _control(sig, kind)
+            except Refused as r:
+                raise REFUSED_STATEMENT_ERROR(r.message) from None
+            return Translated("", None, 0, (), kind, {})
+        if first == "SET" and any(t.up in ("SERIALIZABLE", "REPEATABLE") for t in sig):
+            raise REFUSED_STATEMENT_ERROR(_ISOLATION_MESSAGE)
         raise REFUSED_STATEMENT_ERROR(_refuse_first(first, schema_file))
     try:
+        locks = ()
+        # Why guarded by a plain test: statements without the words pay nothing
+        if any(t.up == "FOR" for t in sig):
+            sig, locks = _strip_locking(sig)
         refuse_subset(sig)
         if first == "WITH":  # the verb after the CTE list decides read or write
             verb = next((t.up for _, t in _depth_zero(sig) if t.kind == "word" and t.up in ("SELECT", "INSERT", "UPDATE", "DELETE")), "SELECT")
@@ -229,4 +452,7 @@ def translate_statement(text, params_given, schema_file):
         rewrite_operators(sig)
     except Refused as r:
         raise REFUSED_STATEMENT_ERROR(r.message) from None
-    return Translated(render(tokens), style, count, tuple(names), kind, origins)
+    probes = tuple((wait, _probe(tokens, start, end, of)) for start, end, of, wait in locks)
+    reads = kind != "select" and any(t.up == "SELECT" for t in sig)
+    targets = None if kind == "select" else _targets(tokens, kind)
+    return Translated(render(tokens), style, count, tuple(names), kind, origins, probes, reads, targets)

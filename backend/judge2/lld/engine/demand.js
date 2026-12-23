@@ -2,7 +2,7 @@
 // each cache's hit ratio worked out again for the load, the data size and the cache's state being asked about.
 'use strict'
 
-const { mix } = require('../meter/costs')
+const { mix, addExtras, perCall } = require('../meter/costs')
 const { hitRatio } = require('../meter/hitRatio')
 const { GROUPS } = require('../meter/workload')
 const { spreadsFor } = require('./design')
@@ -96,20 +96,21 @@ function endpointsAt(costs, goals, load) {
 function share(rows, set, to) {
   const sums = new Map()
   for (const r of rows.filter((row) => set.includes(row.part))) {
-    const sum = sums.get(r.operation) || { operation: r.operation, kind: r.kind, count: 0, size: 0, got: [] }
-    sum.count += r.count
+    const sum = sums.get(r.operation) || { operation: r.operation, kind: r.kind, calls: 0, size: 0, got: [] }
+    addExtras(sum, r, r.count)
     sum.size += r.count * r.bytes
     sum.got.push(r.part)
     sums.set(r.operation, sum)
   }
   const shared = []
   const done = new Set()
-  for (const { got, size, count, ...row } of sums.values()) {
+  for (const { got, size, calls, ...sum } of sums.values()) {
+    const row = perCall(sum, calls)
     const parts = to(got, row.operation)
     // Why left as they are with nobody to share with: the calls are still made, and fail where they were
     if (!parts.length) continue
     done.add(row.operation)
-    shared.push(...parts.map((part) => ({ ...row, part, count: count / parts.length, bytes: Math.round(size / count) })))
+    shared.push(...parts.map((part) => ({ ...row, part, count: calls / parts.length, bytes: Math.round(size / calls) })))
   }
   return [...rows.filter((r) => !set.includes(r.part) || !done.has(r.operation)), ...shared]
 }

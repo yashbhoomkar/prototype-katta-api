@@ -1,0 +1,1 @@
+Wrong: the seat is read and then inserted inside a transaction, but a plain SELECT locks nothing. Must fail L-S-tb-07, L-S-tb-08 and L-G10: two fans at once both get it.

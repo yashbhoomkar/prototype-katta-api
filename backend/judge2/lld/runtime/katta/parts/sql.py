@@ -11,13 +11,15 @@ import sqlite3
 import uuid
 
 from ..errors import (AmbiguousColumn, CheckViolation, DataError, DatatypeMismatch, DivisionByZero, ForeignKeyViolation,
-                      InterfaceError, IntegrityError, InvalidTextRepresentation, NotNullViolation, NumericValueOutOfRange,
-                      OperationalError, ProgrammingError, QueryCanceled, SqlSyntaxError, StringDataRightTruncation,
-                      UndefinedColumn, UndefinedFunction, UndefinedTable, UniqueViolation)
-from .base import Failable, Part, Stateful, approx_bytes, ms_to_us
+                      InFailedSqlTransaction, InterfaceError, IntegrityError, InvalidTextRepresentation, NotNullViolation,
+                      NumericValueOutOfRange, OperationalError, ProgrammingError, QueryCanceled, SqlSyntaxError,
+                      StringDataRightTruncation, UndefinedColumn, UndefinedFunction, UndefinedTable, UniqueViolation)
+from .base import Failable, Part, Stateful, Transactional, approx_bytes, ms_to_us
 from .registry import register
+from .sql_race import RaceTransactions, RaceWait
 from .sql_schema import SchemaError, translate_schema
 from .sql_statement import translate_statement
+from .sql_tx import ALONE, LOST_MESSAGE, Transactions
 from .sql_values import adapt_param, date_from_epoch_ms, iso_from_epoch_ms, make_converters
 
 # Why a cap: a reader that builds SQL text with string formatting makes a new distinct statement per call; without a
@@ -28,6 +30,11 @@ MAX_CACHED_STATEMENTS = 512
 _UNIQUE, _PRIMARYKEY, _NOTNULL, _CHECK, _FOREIGNKEY, _DATATYPE = 2067, 1555, 1299, 275, 787, 3091
 
 _AFTER_FAILED = re.compile(r"failed: (.*)$")
+
+# Why a set: these statements manage the transaction instead of running in SQLite as written
+_CONTROL = frozenset({"begin", "commit", "rollback"})
+
+_ABORTED_MESSAGE = "current transaction is aborted, commands ignored until end of transaction block"
 
 # Why a table: SQLite names an unaliased expression column after the text it was given, which after the translation is
 # the simulator's own function (`katta_now()`); PostgreSQL names these columns `now`, `current_date` and
@@ -102,7 +109,7 @@ def _map_sqlite_error(err):
 # Why: one simulated PostgreSQL database; Failable (kill, restart, slow) and Stateful (flush, snapshot) are the fault
 #   and test hooks of 24-FORMATS.md
 @register("sql-database")
-class SqlPart(Part, Failable, Stateful):
+class SqlPart(Part, Failable, Stateful, Transactional):
     # Why: build the SQLite database and its schema once, at world start; a bad schema stops the world with its file
     #   and line instead of failing a request
     def __init__(self, name, spec, env):
@@ -123,9 +130,10 @@ class SqlPart(Part, Failable, Stateful):
         self._udf_error = None
         self._stats = {"statements": 0, "reads": 0, "writes": 0, "rows_returned": 0, "rows_changed": 0, "errors": 0}
 
-        # Why isolation_level=None: autocommit, so every statement is atomic and no implicit transaction is left
-        # open (transactions are refused at the statement level, 24-FORMATS.md decision 7).
+        # Why isolation_level=None: autocommit, so a statement alone is atomic and the only transactions are the ones
+        # the reader opens (sql_tx.py issues BEGIN and COMMIT itself).
         self._db = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
+        self._txs = Transactions(self._db)
         self._install_functions()
         # Why foreign keys on: SQLite ignores REFERENCES unless asked; PostgreSQL always enforces them.
         self._db.execute("PRAGMA foreign_keys = ON")
@@ -144,18 +152,23 @@ class SqlPart(Part, Failable, Stateful):
 
     def _install_functions(self):
         """The functions that make `now()`, `gen_random_uuid()` and `random()` come from the world, not the machine."""
-        clock, stream = self._clock, self._stream
+        clock, stream, txs = self._clock, self._stream, self._txs
         last = [None, None]
 
+        # Why the transaction's start inside one: PostgreSQL's now() does not move until the transaction ends
+        def now_ms():
+            started = txs.now_ms()
+            return clock.epoch_ms if started is None else started
+
         def katta_now():
-            # Why a one-entry memo: one statement may call now() per row, and the clock only moves between calls.
-            ms = clock.epoch_ms
+            # Why a one-entry memo: one statement may call now() per row, and the time only moves between calls.
+            ms = now_ms()
             if last[0] != ms:
                 last[0], last[1] = ms, iso_from_epoch_ms(ms)
             return last[1]
 
         self._db.create_function("katta_now", 0, katta_now)
-        self._db.create_function("katta_today", 0, lambda: date_from_epoch_ms(clock.epoch_ms))
+        self._db.create_function("katta_today", 0, lambda: date_from_epoch_ms(now_ms()))
         self._db.create_function("katta_uuid", 0, lambda: str(uuid.UUID(int=stream.getrandbits(128), version=4)))
         # Why override SQLite's random(): its own returns a 64-bit integer from the OS; PostgreSQL's is a float in
         # [0, 1), and a draw from the machine would make two runs of one seed differ.
@@ -173,46 +186,227 @@ class SqlPart(Part, Failable, Stateful):
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
+        session = ctx.session or ALONE
         if request.op != "execute":
-            raise ValueError(f"the SQL part has no operation {request.op!r}")
+            return self._block(request, session, ctx)
         query, params = request.args
         ctx.operation = "execute"
         if self.down:
             ctx.latency_us = self._refused_us
             self._stats["errors"] += 1
-            raise OperationalError(f'connection failed: connection to server for "{self.name}" refused (the database is down)')
+            self._txs.lose(session.key)  # Why: a refused connection ends this session's transaction
+            raise self._refused()
         try:
             prepared = self._prepare(query, params is not None)
             kind = prepared.translated.kind
             ctx.operation = kind.upper()
-            base_us = self._read_us if kind == "select" else self._write_us
-            ctx.latency_us = base_us
             binding = self._bind(prepared.translated, params)
+            if kind in _CONTROL:
+                self._transaction_step(kind, session, ctx)
+                return {"rows": None, "columns": None, "rowcount": -1}
+            tx = self._txs.open.get(session.key)
+            # Why a write in a transaction costs the round trip only: its log flush is paid once, by the COMMIT (23 14.4)
+            base_us = self._read_us if kind == "select" or tx is not None else self._write_us
+            ctx.latency_us = base_us
             total_us = base_us + self.extra_latency_ms * 1000
             if total_us > self._timeout_ms * 1000:
                 # Why the statement is not run: a timed-out statement is cancelled by the server and rolled back.
                 ctx.latency_us = self._timeout_ms * 1000
                 raise QueryCanceled("canceling statement due to statement timeout")
             ctx.latency_us = total_us
+            self._txs.check_alive(tx)
+            if tx is not None and tx.failed:
+                raise InFailedSqlTransaction(_ABORTED_MESSAGE)
+            self._txs.admit(session)
             if prepared.plan is None:
                 prepared.plan = self._explain(prepared.translated.sqlite, binding)
             ctx.detail = {"sql": query, "kind": kind, "plan": prepared.plan}
-            self._udf_error = None
-            reply = self._run(prepared, binding)
+            if tx is not None:
+                ctx.detail["tx"] = True  # Why: the meter prices it without a commit and times how long its locks last
+            reply = self._txs.run(session, prepared, binding, self._run, self._stats)
+        except RaceWait:
+            ctx.latency_us, ctx.detail = 0, None  # Why: the statement has not happened yet; it is made again
+            raise
         except sqlite3.Error as err:
             self._stats["errors"] += 1
+            self._txs.mark_failed(session.key)
             # Why the function's own error first: SQLite wraps it in a generic OperationalError that names nothing.
             raise (self._udf_error or _map_sqlite_error(err)) from None
         except OverflowError:
             self._stats["errors"] += 1
+            self._txs.mark_failed(session.key)
             raise NumericValueOutOfRange("integer out of range") from None
-        except Exception:
+        except Exception as err:
             self._stats["errors"] += 1
+            # Why only with a SQLSTATE: the server saw those; a wrong placeholder count never leaves the client and
+            # does not abort a PostgreSQL transaction
+            if getattr(err, "sqlstate", None):
+                self._txs.mark_failed(session.key)
             raise
         self._stats["statements"] += 1
         self._stats["reads" if kind == "select" else "writes"] += 1
         ctx.detail["rows"] = reply["rowcount"]
+        # Why noted: only a transaction that changed or locked a row has anything its COMMIT must flush
+        if tx is not None and reply["rowcount"] > 0 and (kind != "select" or prepared.translated.locks):
+            tx.wrote = True
         return reply
+
+    # ---- transactions -----------------------------------------------------------------------------------------
+    def _refused(self):
+        return OperationalError(f'connection failed: connection to server for "{self.name}" refused (the database is down)')
+
+    def _block(self, request, session, ctx):
+        """The calls that are not statements: a `with db.transaction():` entered or left, and the world's rollback of
+        what a request left open."""
+        if request.op == "abandon":
+            # Why no fault or timeout applies: the server itself drops the transaction of a session that is gone
+            ctx.operation, ctx.detail, ctx.latency_us = "ROLLBACK", {"kind": "rollback"}, self._read_us
+            self._txs.finish(request.args[0], False)
+            return None
+        if request.op not in ("enter", "exit"):
+            raise ValueError(f"the SQL part has no operation {request.op!r}")
+        try:
+            return self._transaction_step(request.op, session, ctx, *request.args)
+        except sqlite3.Error as err:
+            self._stats["errors"] += 1
+            raise _map_sqlite_error(err) from None
+        except Exception:
+            self._stats["errors"] += 1
+            raise
+
+    def _transaction_step(self, action, session, ctx, token=None, ok=True):
+        """One round trip that begins, ends or nests a transaction. `action`: "begin", "commit", "rollback" (the
+        statements), "enter", "exit" (the block; `token` is its depth, `ok` false when an exception left it)."""
+        key = session.key
+        tx = self._txs.open.get(key)
+        savepoint = tx.blocks[token] if action == "exit" and tx is not None and token < len(tx.blocks) else None
+        ends = action in ("commit", "rollback") or (action == "exit" and savepoint is None)
+        if action == "enter":
+            label = "BEGIN" if tx is None else "SAVEPOINT"
+        elif action == "begin":
+            label = "BEGIN"
+        else:
+            commit = action != "rollback" and ok
+            # Why: PostgreSQL answers the COMMIT of an aborted transaction by rolling it back, without an error
+            if ends and tx is not None and tx.failed:
+                commit = False
+            if savepoint is None:
+                label = "COMMIT" if commit else "ROLLBACK"
+            else:
+                label = "RELEASE" if commit else "ROLLBACK TO SAVEPOINT"
+        ctx.operation = label
+        ctx.detail = {"kind": label.lower()}
+        flushes = label == "COMMIT" and tx is not None and tx.wrote
+        # Why said: PostgreSQL writes no log for such a commit, so the meter must not bill it as a write
+        if label == "COMMIT" and not flushes:
+            ctx.detail["read_only"] = True
+        base_us = self._write_us if flushes else self._read_us
+        total_us = base_us + self.extra_latency_ms * 1000
+        if self.down or total_us > self._timeout_ms * 1000:
+            ctx.latency_us = self._refused_us if self.down else self._timeout_ms * 1000
+            if self.down:
+                self._txs.lose(key)
+            if tx is not None:
+                # Why ended here: the reader's code will not send this COMMIT or ROLLBACK again
+                if ends:
+                    self._txs.finish(key, False)
+                else:
+                    if action == "exit":
+                        del tx.blocks[token:]
+                    tx.failed = True
+            if self.down:
+                raise self._refused()
+            raise QueryCanceled("canceling statement due to statement timeout")
+        ctx.latency_us = total_us
+        if action in ("enter", "begin"):
+            self._txs.check_alive(tx)
+            if tx is not None and tx.failed:
+                raise InFailedSqlTransaction(_ABORTED_MESSAGE)
+            if tx is None:
+                tx = self._txs.begin(session, self._clock.epoch_ms)
+                name = None
+            elif action == "enter":
+                name = self._txs.savepoint(tx)
+            else:
+                return None  # Why: PostgreSQL only warns "there is already a transaction in progress"
+            if action == "enter":
+                tx.blocks.append(name)
+                return {"token": len(tx.blocks) - 1}
+            return None
+        # Why nothing to do: COMMIT or ROLLBACK with none open (or for a block a statement already ended) only warns
+        if tx is None or (action == "exit" and token >= len(tx.blocks)):
+            return None
+        if tx.lost:
+            if ends:
+                self._txs.finish(key, False)
+            else:
+                del tx.blocks[token:]
+            # Why silent for a rollback: what it would undo is already undone
+            if label.startswith("ROLLBACK"):
+                return None
+            raise OperationalError(LOST_MESSAGE)
+        if ends:
+            self._txs.finish(key, label == "COMMIT")
+            return None
+        del tx.blocks[token:]
+        if label == "ROLLBACK TO SAVEPOINT":
+            self._txs.rollback_to(tx, savepoint)
+        elif tx.failed:
+            raise InFailedSqlTransaction(_ABORTED_MESSAGE)
+        else:
+            self._txs.release(tx, savepoint)
+        return None
+
+    def leftover(self, key):
+        tx = self._txs.open.get(key)
+        if tx is None:
+            return False
+        if tx.lost:
+            self._txs.finish(key, False)  # Why no call: the connection that would carry the ROLLBACK is gone
+            return False
+        return True
+
+    def disconnect(self, name, copy=None):
+        self._txs.lose_host(name, copy)
+
+    # ---- races ----------------------------------------------------------------------------------------------
+    # Why swapped, not switched on inside: a request alone keeps SQLite's own transaction and pays nothing for races
+    def begin_race(self, race):
+        self._txs = RaceTransactions(self._db, race)
+
+    # Why a fresh one: every racing session has ended, and what follows runs one request at a time again
+    def end_race(self):
+        self._txs = Transactions(self._db)
+
+    # Why by request: a request can hold one session per level of server calls
+    def open_sessions(self, request_id):
+        return [key for key in self._txs.open if key[0] == request_id]
+
+    # Why the raw call arguments: the runner pauses the call before the part ever handles it
+    def take_read(self, key, args):
+        query, params = args
+        try:
+            prepared = self._prepare(query, params is not None)
+            self._txs.take_read(key, prepared)
+        except Exception:  # noqa: BLE001 - a statement that cannot be read fails when it is made, with its own error
+            pass
+
+    # ---- faults ---------------------------------------------------------------------------------------------
+    # Why both lose everything: a stopped or restarted server keeps no uncommitted change
+    def kill(self):
+        self._txs.lose_all()
+        super().kill()
+
+    def restart(self):
+        self._txs.lose_all()
+        super().restart()
+
+    # Why only the flag (no lose_all): fail_next refuses one call; that session's transaction is lost in `handle`
+    def drop_call(self):
+        self.down = True
+
+    def drop_done(self):
+        self.down = False
 
     # Why distinct_statements: a growing number is the sign of SQL built by string formatting, which the meter reports.
     def stats(self):
@@ -220,6 +414,8 @@ class SqlPart(Part, Failable, Stateful):
 
     # Why the parameters and rows only: the statement's text is not data the database reads or writes.
     def meter_bytes(self, request, reply):
+        if request.op != "execute":
+            return 1  # Why the smallest: a BEGIN or COMMIT carries no data
         return approx_bytes(request.args[1]) + approx_bytes(reply["rows"] if reply else None)
 
     # ---- statements -------------------------------------------------------------------------------------------
@@ -263,8 +459,10 @@ class SqlPart(Part, Failable, Stateful):
         return [{"id": r[0], "parent": r[1], "detail": r[3]} for r in rows]
 
     # Why fetch everything first: RETURNING rows must be stepped to the end before rowcount and later statements are valid.
-    def _run(self, prepared, binding):
-        cur = self._db.execute(prepared.translated.sqlite, binding)
+    # Why `text`: a race may run the statement with a CTE in front of it (sql_race._over_start).
+    def _run(self, prepared, binding, text=None):
+        self._udf_error = None  # Why here: a race runs a statement again, and an earlier try's error is not this one's
+        cur = self._db.execute(text or prepared.translated.sqlite, binding)
         desc = cur.description
         if desc is None:
             n = cur.rowcount
@@ -324,6 +522,7 @@ class SqlPart(Part, Failable, Stateful):
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):
         """Empty every table (and restart the id counters); the schema stays. For the `flush` fault and test setup."""
+        self._txs.lose_all()  # Why first: an emptied database kept no open work, and the pragma below needs none open
         # Why foreign keys off for a moment: tables are emptied in name order, which may delete a parent first.
         self._db.execute("PRAGMA foreign_keys = OFF")
         try:

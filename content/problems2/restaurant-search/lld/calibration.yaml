@@ -142,7 +142,7 @@ expected:
     fails: [L-G12]
   wrong/slow-menu-check:
     verdict: Time Limit Exceeded
-    fails: [L-S-rs-20]
+    fails: [L-S-rs-20, L-G14]
   wrong/soonest-before-whole-dish:
     verdict: Wrong Answer
     fails: [L-S-rs-04, L-G04, L-G05, L-G06, L-G07, L-G09, L-G12]

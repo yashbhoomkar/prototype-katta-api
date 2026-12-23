@@ -69,6 +69,18 @@ for (const [kind, client] of Object.entries(CLIENTS)) {
   }
 }
 
+// Why: the block is the only multi-line example, so it runs as written here, and what its comments promise holds
+test('sql-database: the note\'s transaction block runs as written and commits', async () => {
+  const note = noteOf('sql-database')
+  const block = CLIENTS['sql-database'].block(NAME)
+  for (const line of block) assert.ok(note.join('\n').includes(line), line)
+  const trace = await inWorld('sql-database', [`${NAME}.execute("INSERT INTO items (id, name) VALUES ('a1', 'A')")`, ...block,
+    `return ${NAME}.execute("SELECT name FROM items").fetchone()[0]`])
+  assert.equal(trace.error, null, trace.error?.message)
+  assert.equal(trace.response, 'B')
+  assert.deepEqual(trace.hops.map((h) => h.operation).filter((o) => ['BEGIN', 'COMMIT'].includes(o)), ['BEGIN', 'COMMIT'])
+})
+
 test('what the notes say comes back does come back', async () => {
   const expect = async (kind, body, value) => {
     const trace = await inWorld(kind, body)

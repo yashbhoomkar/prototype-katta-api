@@ -84,10 +84,11 @@ function runOnce(ctx, test) {
     // Why L-G10's model check is not repeated here: all its schedules go to the model in one call below
     const own = test.check && test.check.name === 'matches_model' ? { ...test, check: null } : test
     const failure = judgeRun(ctx, own, results, schedule.after_bindings || out.bindings, schedule.after_stopped, schedule)
-    if (failure) return { failure: { ...failure, schedule: schedule.label }, traces: tracesOf(results, schedule) }
+    // Why `told` and not the label: the reader reads this
+    if (failure) return { failure: { ...failure, schedule: schedule.told }, traces: tracesOf(results, schedule) }
   }
   const byModel = getCheck('matches_model').judgeSchedules(ctx, test, pre.filter((r) => r.trace).map((r) => eventOf(r.request, r.trace)), race.schedules)
-  if (byModel) return { failure: { ...byModel.failure, schedule: byModel.schedule.label }, traces: tracesOf(resultsOf(byModel.schedule), byModel.schedule) }
+  if (byModel) return { failure: { ...byModel.failure, schedule: byModel.schedule.told }, traces: tracesOf(resultsOf(byModel.schedule), byModel.schedule) }
   const first = judged[0]
   return { failure: null, traces: first ? tracesOf(resultsOf(first), first) : tracesOf(pre, null) }
 }
