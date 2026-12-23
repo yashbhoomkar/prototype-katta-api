@@ -404,6 +404,27 @@ const GOOGLE = Object.freeze({
       lines: [`CREATE TABLE ${self.name} (`, '    row_key text PRIMARY KEY,', '    cf text', `) WITH families = 'cf:maxversions=1';   -- or maxage=7d, joined by || or &&`],
     }),
   }),
+  // The database is the part; its tables are the part's .sql file, the items table of every SQL note
+  'gcp.spanner': gcp({
+    kind: 'Spanner database',
+    uses: () => ['spanner', 'exceptions'],
+    open: (v, name) => `${v} = spanner.Client().instance("main").database("${name}")`,
+    rows: (v) => [
+      [`with ${v}.batch() as batch: batch.insert_or_update("items", ("id", "name"), [("a1", "Asha")])`, 'mutations, committed together; insert() raises exceptions.AlreadyExists for a taken id'],
+      [`with ${v}.snapshot() as snapshot: row = snapshot.execute_sql("SELECT name FROM items WHERE id = @id", params={"id": "a1"}).one_or_none()`, 'a list: row[0]; None if no row'],
+      [`with ${v}.snapshot() as snapshot: rows = list(snapshot.read("items", ["id", "name"], spanner.KeySet(keys=[["a1"]])))`, 'rows by primary key, each a list'],
+      [`n = ${v}.run_in_transaction(lambda transaction: transaction.execute_update("UPDATE items SET name = 'B' WHERE id = 'a1'"))`, 'DML; the rows changed'],
+    ],
+    block: (v) => [
+      'def rename(transaction):   # serializable: it runs again if another transaction changed what it read',
+      '    if transaction.execute_sql("SELECT name FROM items WHERE id = \'a1\'").one_or_none():',
+      '        transaction.update("items", ["id", "name"], [["a1", "C"]])   # written at the commit',
+      `${v}.run_in_transaction(rename)`,
+    ],
+    ...DOWN,
+    // Why always: the database is the part itself, so any .sql file of it is the database's tables
+    declares: () => true,
+  }),
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
@@ -414,7 +435,7 @@ const CLOUDS = Object.freeze({ ...AZURE_ROWS, ...GOOGLE })
 const MODULES = Object.freeze({
   services: Object.freeze({
     'gcp.cloud-storage': 'storage', 'gcp.pubsub': 'pubsub_v1', 'gcp.cloud-tasks': 'tasks_v2', 'gcp.cloud-scheduler': 'scheduler_v1', 'gcp.eventarc': 'eventarc_publishing_v1',
-    'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable',
+    'gcp.cloud-run-functions': 'functions_v2', 'gcp.firestore': 'firestore', 'gcp.bigtable': 'bigtable', 'gcp.spanner': 'spanner',
   }),
   classes: Object.freeze({ EventarcClient: 'eventarc_v1', BigtableDataClient: 'data', 'Table[data]': 'data' }),
   // the methods the list names on Table that only the data client's table has
@@ -434,6 +455,7 @@ const MAKES = Object.freeze({
     'firestore.CollectionReference.document': 'firestore.DocumentReference', 'firestore.DocumentReference.collection': 'firestore.CollectionReference',
     'firestore.Client.transaction': 'firestore.Transaction', 'firestore.Client.batch': 'firestore.WriteBatch',
     'data.BigtableDataClient.get_table': 'data.Table', 'bigtable.Client.instance': 'bigtable.Instance', 'bigtable.Instance.table': 'bigtable.Table',
+    'spanner.Client.instance': 'spanner.Instance', 'spanner.Instance.database': 'spanner.Database',
   }),
 })
 // Which provider's operation list (cloud/ops/<name>.json) holds the classes of each module

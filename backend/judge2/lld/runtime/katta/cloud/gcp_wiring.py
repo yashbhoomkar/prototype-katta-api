@@ -20,9 +20,12 @@ _METHODS = {"bucket": ("blob", 0, "bucket_name", True), "lookup_bucket": ("blob"
             "job_path": ("job", 2, "job", True), "channel_path": ("topic", 2, "channel", True),
             "message_bus_path": ("topic", 2, "message_bus", True),
             "channel_connection_path": ("topic", 2, "channel_connection", True),
-            "table": ("table", 0, "table_id", True), "get_table": ("table", 1, "table_id", True)}
+            "table": ("table", 0, "table_id", True), "get_table": ("table", 1, "table_id", True),
+            "database": ("spanner", 0, "database_id", True)}
 # Why: what a file that uses Bigtable imports; `table(...)` is too plain a word to be read without it
 _BIGTABLE = frozenset(("bigtable", "data", "BigtableDataClient"))
+# Why: what a file that uses Spanner imports; `.database(...)` is read only there
+_SPANNER = frozenset(("spanner", "spanner_v1"))
 # Why: `storage.Bucket(client, "name")` names a bucket too
 _CLASSES = {"Bucket": ("blob", 1, "name", True)}
 # Why: these take a "gs://bucket/object" URL; an object in its place was checked where it was made
@@ -88,6 +91,8 @@ def call(node, names, consts):
     if client == "blob" and (own or "storage" not in names.values()):
         return None
     if client == "table" and (own or not _BIGTABLE & set(names.values())):
+        return None
+    if client == "spanner" and (own or not _SPANNER & set(names.values())):
         return None
     arg = node.args[at] if len(node.args) > at else next((k.value for k in node.keywords if k.arg == keyword), None)
     if arg is None:
@@ -168,16 +173,21 @@ def _databases(world, name):
     return [n for n in parts if name in (n, n.replace("_", "-"))]
 
 
+def _spanner(world, name):
+    """A Spanner database is a SQL part, found by its name, also written with hyphens."""
+    return [n for n, _ in world.parts_of_kind("sql-database") if name in (n, n.replace("_", "-"))]
+
+
 def _jobs(world, name):
     """A Cloud Scheduler job is a schedule of a scheduler part's file."""
     return [n for n, p in world.parts_of_kind("scheduler") if any(s == name for s, _, _ in p.targets())]
 
 
 NOUNS = {"blob": "bucket", "topic": "topic", "subscription": "subscription", "queue": "queue", "job": "job",
-         "database": "database", "table": "table"}
+         "database": "database", "table": "table", "spanner": "database"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "topic": _of("pubsub", "topics"), "subscription": _subscriptions,
           "queue": _of("queue", "queues"), "job": _jobs, "database": _databases,
-          "table": _of("wide-column-database", "tables")}
+          "table": _of("wide-column-database", "tables"), "spanner": _spanner}
 # Why: the generic client a wrong-provider message names; a scheduler has none
 GENERIC = {"blob": "blob", "topic": "topic", "subscription": "topic", "queue": "queue", "job": None,
-           "database": "docs", "table": "cql"}
+           "database": "docs", "table": "cql", "spanner": "sql"}

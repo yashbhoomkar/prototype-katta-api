@@ -26,6 +26,7 @@ const RUNTIME_FILES = [
   'katta/parts/sql_tx.py',
   // L17: what two racing requests see of each other (READ COMMITTED, row locks)
   'katta/parts/sql_race.py',
+  'katta/parts/sql_native.py',
   'katta/parts/sql.py',
   'katta/parts/cache_eviction.py',
   'katta/parts/cache.py',
@@ -71,6 +72,8 @@ const RUNTIME_FILES = [
   'katta/cloud/gcp/storage.py',
   'katta/cloud/gcp/firestore.py',
   'katta/cloud/gcp/bigtable.py',
+  'katta/cloud/gcp/spanner.py',
+  'katta/cloud/gcp/spanner_sql.py',
   'katta/cloud/gcp/pubsub.py',
   'katta/cloud/gcp/worker.py',
   'katta/cloud/gcp/tasks.py',
