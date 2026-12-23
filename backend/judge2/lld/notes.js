@@ -173,8 +173,10 @@ const SCALED = Object.freeze({
   'sql-database': ['row', 'PRIMARY KEY and UNIQUE'],
   'document-database': ['document', '_id and unique indexes'],
 })
-const scaled = ({ block, sizes }) => {
-  if (!Object.hasOwn(SCALED, block)) return []
+const scaled = (part) => {
+  const { block, sizes } = part
+  // Why not for a part with its cloud's own library: Cosmos DB, for one, keeps ids unique only within a partition the reader picks, and its own note says so
+  if (!Object.hasOwn(SCALED, block) || rowOf(part)?.open) return []
   const [item, unique] = SCALED[block]
   return [
     ...(sizes?.shards > 1 ? [`Shards: each ${item} lives on one shard, picked for you (no shard key). ${unique} still hold across all shards.`] : []),

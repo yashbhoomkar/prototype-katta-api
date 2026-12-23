@@ -344,3 +344,11 @@ for (const [kind, repeat, read] of [
     assert.deepEqual(traces[0].response, ['A', error])
   })
 }
+
+// Why: Cosmos DB keeps ids unique only within a partition, so the generic promise would be false for it
+test('a part with its cloud\'s own library does not get the generic words on shards', () => {
+  const sizes = { shards: 4, replicas: 2 }
+  const parts = [{ stem: 'app', block: 'server', name: 'app', serves: [] }, { stem: NAME, block: 'document-database', name: NAME, component: 'azure.cosmos-db', sizes }]
+  const notes = drawingNotes({ parts, arrows: [{ from: 'app', to: NAME }], endpoints: [] })
+  assert.doesNotMatch([...notes.of('app').parts[NAME], ...notes.of(NAME).lines].join('\n'), /still hold across all shards/)
+})
