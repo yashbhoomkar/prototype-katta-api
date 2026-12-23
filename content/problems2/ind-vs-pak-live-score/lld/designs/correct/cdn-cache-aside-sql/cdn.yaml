@@ -2,7 +2,7 @@
 cdn:
   origin: lb
   behaviors:
-    # Why 3 seconds: with the 2 seconds behind it a score is at most 5 seconds old (problem.yaml).
+    # Why 3 seconds: with the 2 seconds behind it a score is at most 5 seconds old.
     # Why error_ttl_seconds 0: a score that was not found yet must show as soon as it exists.
     - path: "/matches/*/score"
       cache: true

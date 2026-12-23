@@ -1,0 +1,36 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cache-aside
+title: Posts in SQL with the built feed cached
+summary: >-
+  Store each post as one row and build a feed when it is opened, from the newest 20 rows of that user. A built
+  feed is cached for a short time.
+how:
+  - >-
+    A post goes to `api_a.py`, which inserts one row into `posts_db` with a random id and then deletes that
+    user's cached feed.
+  - >-
+    An open reads `feed_cache`. On a miss it reads the newest 20 posts by row number, using the index in
+    `posts_db.sql`, and caches them for 30 seconds.
+  - >-
+    If the database cannot be reached the post is refused with 503, and if the cache cannot be reached the
+    server reads the database.
+why:
+  - >-
+    Two posts never write the same row, so none can overwrite another. Keeping one ready feed document would
+    need care when two posts arrive together.
+  - >-
+    Opens far outnumber posts, so the cache saves most of the queries, and the database stays the only record of
+    a post.
+  - >-
+    The row number gives the order in which the database accepted posts, so clocks on different servers do not
+    matter.
+tradeoffs:
+  - >-
+    Old posts are never removed, so the table keeps growing although a feed shows only the newest 20.
+  - >-
+    A feed built just before a new post can be cached just after it, and then stays old until it expires, at
+    most 30 seconds.
+  - >-
+    With real fan-out, where one post goes to every follower, you would choose again between building feeds on
+    read and on write.

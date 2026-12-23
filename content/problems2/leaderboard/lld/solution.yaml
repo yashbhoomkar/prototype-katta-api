@@ -1,0 +1,36 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-cache-aside
+title: A SQL table with an ordered index and a short list cache
+summary: >-
+  Keep one row for each player in SQL, let an index return a game's top 100 in order, and cache each list for a
+  few seconds.
+how:
+  - >-
+    A submit goes to `score_server.py`, which refuses a score below zero and otherwise writes one
+    insert-or-update keyed on the player.
+  - >-
+    Because the player is the primary key, moving to another game replaces the old row and the player leaves the
+    first game's list.
+  - >-
+    A top list is read from `list_cache`. On a miss the server takes the first 100 rows from the index in
+    `scores_db.sql` and caches them for 4 seconds.
+  - >-
+    If the cache cannot be reached, the server reads the database instead.
+why:
+  - >-
+    About a thousand games run at once and everyone keeps refreshing, so each list is read far more often than
+    it needs to be rebuilt.
+  - >-
+    A list may be 5 seconds old, so the server can let an entry expire and never has to update it on a submit.
+  - >-
+    The database is the record, so a cache restart loses nothing. A sorted list kept only in the cache would
+    have to be rebuilt.
+tradeoffs:
+  - >-
+    A new score can take a few seconds to show, even to the player who sent it.
+  - >-
+    When an entry expires, several requests can run the same query before the cache is filled again.
+  - >-
+    If lists had to be exact at every moment, or ranks far below the top were needed, a sorted set updated on
+    every submit would fit better.

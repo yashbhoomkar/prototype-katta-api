@@ -1,12 +1,12 @@
 # api_b.py -- the same handlers as api_a.py, for the second group of servers.
-# Calibration design (correct): one key-value item for each user and clock minute, raised by an atomic add.
+# The design: one key-value item for each user and clock minute, raised by an atomic add.
 import time
 
 from katta import APIRouter, BotoCoreError, ClientError, HTTPException, kv
 
 router = APIRouter()
 table = kv("call_counts")
-# Why 100: problem.yaml allows the 100th call of a minute and refuses the 101st.
+# Why 100: the problem allows the 100th call of a minute and refuses the 101st.
 LIMIT = 100
 MINUTE = 60
 
@@ -18,7 +18,7 @@ def this_minute():
 
 @router.post("/users/{user_id}/check")
 def check(user_id: str):
-    """Why: partners' calls are counted and answered at once (problem.yaml, POST /users/{user_id}/check)."""
+    """Why: partners' calls are counted and answered at once (POST /users/{user_id}/check)."""
     minute = this_minute()
     try:
         # Why ADD with UPDATED_NEW: one atomic write that adds and returns, so two calls get two different numbers.
@@ -30,7 +30,7 @@ def check(user_id: str):
             ReturnValues="UPDATED_NEW",
         )
     except (ClientError, BotoCoreError):
-        # Why 503: a call that was not counted must not be answered with a made-up count (problem.yaml rules).
+        # Why 503: a call that was not counted must not be answered with a made-up count (a rule of the problem).
         raise HTTPException(503, detail={"error": "unavailable"})
     calls = int(out["Attributes"]["calls"])
     return {"allowed": calls <= LIMIT, "calls": calls}

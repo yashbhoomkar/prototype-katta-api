@@ -1,0 +1,39 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-version-check
+title: One SQL row for each order with a guarded step change
+summary: >-
+  Store each order as one row with its step number and move it only from the step before. Status reads use a
+  cache, and pushes go through a queue.
+how:
+  - >-
+    A new order is one insert. The unique `idempotency_key` in `orders_db.sql` makes a repeat return the same
+    order.
+  - >-
+    A status read in `order_server.py` looks in `status_cache` first. The cached step can only move forward.
+  - >-
+    A change runs an update that succeeds only while the row is still at the step before. It then updates the
+    cache and puts a message on the queue.
+  - >-
+    `push_worker.py` sends the push with the order and step as the idempotency key. A failed push stays on the
+    queue and is tried again.
+  - >-
+    The history needs no table of its own: an order at a step has passed every step before it.
+why:
+  - >-
+    Two changes can arrive together. The check inside the update lets only one of them move the order, with no
+    lock to manage.
+  - >-
+    Most requests read the status of orders being delivered, so a cache takes much of the load, and the database
+    answers if the cache does not.
+  - >-
+    The queue lets the courier get an answer without waiting for the push.
+tradeoffs:
+  - >-
+    If the cache write after a change fails, a read can show the old status until a later write or until the
+    entry expires.
+  - >-
+    If the queue refuses the message, the change is kept but the courier gets 503, and the push happens only if
+    the courier sends it again.
+  - >-
+    The history has no times. If you needed when each step happened, you would store one row for each event.

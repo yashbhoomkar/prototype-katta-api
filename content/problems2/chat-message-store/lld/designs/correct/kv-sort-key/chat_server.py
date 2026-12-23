@@ -1,5 +1,5 @@
 # chat_server.py -- the server's handlers. Copies are set on the canvas.
-# Calibration design (correct): one key-value table partitioned by chat; a conditional put decides each send once, and
+# The design: one key-value table partitioned by chat; a conditional put decides each send once, and
 # the sort key of a message starts with its send time.
 import base64
 import json
@@ -11,13 +11,13 @@ from katta import BotoCoreError, ClientError
 
 router = APIRouter()
 table = kv("messages")
-# Why 20: an open shows the latest 20 messages of a chat (problem.yaml).
+# Why 20: an open shows the latest 20 messages of a chat.
 LATEST = 20
 # Why 4 bytes: two messages of one chat in the same millisecond must not share a sort key.
 TAIL_BYTES = 4
 
 
-# Why a model: the body is declared as in FastAPI; main.py has already checked its types (24-FORMATS.md 14.2).
+# Why a model: the body is declared as in FastAPI; main.py has already checked its types.
 class Send(BaseModel):
     sender_id: str
     body: str
@@ -72,7 +72,7 @@ def view(chat_id, sort_key, item):
 
 @router.post("/chats/{chat_id}/messages")
 def send(chat_id: str, message: Send):
-    """Why: a person sends a message; a retry gets the first one back (problem.yaml)."""
+    """Why: a person sends a message; a retry gets the first one back."""
     sent_ms = int(time.time() * 1000)
     mark = {"chat_id": chat_id, "sk": "send#" + json.dumps([message.sender_id, message.client_msg_id]),
             "message_sk": f"msg#{sent_ms:013d}#{secrets.token_hex(TAIL_BYTES)}", "sender_id": message.sender_id,
@@ -88,7 +88,7 @@ def send(chat_id: str, message: Send):
 
 @router.get("/chats/{chat_id}/messages")
 def open_chat(chat_id: str):
-    """Why: opening a chat reads its latest messages (problem.yaml)."""
+    """Why: opening a chat reads its latest messages."""
     try:
         # Why backwards with a limit: it reads 20 items of one partition, however long the chat is.
         page = table.query(KeyConditionExpression=Key("chat_id").eq(chat_id) & Key("sk").begins_with("msg#"),
@@ -100,7 +100,7 @@ def open_chat(chat_id: str):
 
 @router.get("/messages/{message_id}")
 def get_message(message_id: str):
-    """Why: a message id opens the message (problem.yaml); 200 or 404."""
+    """Why: a message id opens the message; 200 or 404."""
     key = key_of(message_id)
     item = read(key) if key else None
     if item is None:
