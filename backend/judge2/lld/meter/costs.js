@@ -79,8 +79,11 @@ const summarize = (samples, kinds) => ({
 // how long one message takes, which is that reader's own calls and no one else's.
 // Why in this order: a reader's calls follow its own hop, until the next reader's hop or the next queue call.
 function consumerCalls(traces, kinds) {
+  // Why the batched ones left out: the sample's messages go one at a time; only its records, made one after another,
+  // are taken several at once, and a run for ten messages counted as one message made each look ten times as dear
+  const single = traces.filter((t) => !t.hops.some((h) => HANDLER_KINDS.has(kinds[h.part]) && h.detail?.meter?.causes?.length > 1))
   const readers = new Map()
-  for (const trace of traces) {
+  for (const trace of single) {
     let current = null
     for (const hop of callsIn([trace])) {
       const kind = kinds[hop.part]
@@ -116,4 +119,4 @@ function mix(hit, miss, ratio) {
     .map(({ size, calls, ...row }) => ({ ...perCall(row, calls), count: calls, bytes: Math.round(size / calls) }))
 }
 
-module.exports = { SLEEP, summarize, perRequest, callsIn, operationOf, mix, consumerCalls, addExtras, perCall }
+module.exports = { HANDLER_KINDS, QUEUE_CALL, SLEEP, summarize, perRequest, callsIn, operationOf, mix, consumerCalls, addExtras, perCall }

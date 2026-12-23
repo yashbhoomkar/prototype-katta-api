@@ -1,0 +1,4 @@
+Correct: links in Spanner with Memorystore for Redis in front of the opens; every open publishes a click to a Pub/Sub topic, and a worker on Cloud Run logs one Bigtable row per click.
+Drawing: marketing and customer -> lb (Cloud Load Balancing) -> link_server -> links_db (Spanner), link_cache and link_opens (Pub/Sub) -> click_logger -> clicks_log (Bigtable).
+Why mutations for a picked code and a read-write transaction for an alias: a picked code only has to be new, which insert() refuses by itself; an alias must be read before it may be taken over, and the transaction keeps two creates from both winning it.
+Sizes: drawing.yaml.

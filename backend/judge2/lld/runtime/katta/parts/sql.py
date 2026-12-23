@@ -130,6 +130,8 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._udf_error = None
         self._stats = {"statements": 0, "reads": 0, "writes": 0, "rows_returned": 0, "rows_changed": 0, "errors": 0}
 
+        self._native = None      # what only Spanner asks, on its first call (parts/sql_native.py)
+        self._changed_ms = None  # when a row last changed
         # Why isolation_level=None: autocommit, so a statement alone is atomic and the only transactions are the ones
         # the reader opens (sql_tx.py issues BEGIN and COMMIT itself).
         self._db = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
@@ -150,8 +152,10 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._tables = [r[0] for r in self._db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
 
-    def _install_functions(self):
-        """The functions that make `now()`, `gen_random_uuid()` and `random()` come from the world, not the machine."""
+    def _install_functions(self, db=None):
+        """The functions that make `now()`, `gen_random_uuid()` and `random()` come from the world, not the machine.
+        `db`: a copy of the database that needs them too (a snapshot's)."""
+        db = db or self._db
         clock, stream, txs = self._clock, self._stream, self._txs
         last = [None, None]
 
@@ -167,12 +171,12 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 last[0], last[1] = ms, iso_from_epoch_ms(ms)
             return last[1]
 
-        self._db.create_function("katta_now", 0, katta_now)
-        self._db.create_function("katta_today", 0, lambda: date_from_epoch_ms(now_ms()))
-        self._db.create_function("katta_uuid", 0, lambda: str(uuid.UUID(int=stream.getrandbits(128), version=4)))
+        db.create_function("katta_now", 0, katta_now)
+        db.create_function("katta_today", 0, lambda: date_from_epoch_ms(now_ms()))
+        db.create_function("katta_uuid", 0, lambda: str(uuid.UUID(int=stream.getrandbits(128), version=4)))
         # Why override SQLite's random(): its own returns a 64-bit integer from the OS; PostgreSQL's is a float in
         # [0, 1), and a draw from the machine would make two runs of one seed differ.
-        self._db.create_function("random", 0, stream.random)
+        db.create_function("random", 0, stream.random)
 
         def katta_nz(divisor):
             # Why: `a / katta_nz(b)` lets SQLite divide as it always does but stops a zero divisor first; PostgreSQL
@@ -182,9 +186,13 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 raise ZeroDivisionError("division by zero")
             return divisor
 
-        self._db.create_function("katta_nz", 1, katta_nz)
+        db.create_function("katta_nz", 1, katta_nz)
 
     # ---- the Part contract ------------------------------------------------------------------------------------
+    def spanner_schema(self):
+        """The tables, keys and indexes of the file for Spanner's reads and mutations (no call: it reads the schema)."""
+        return self.spanner().schema()
+
     def primary_key(self, table):
         """(the table's name, its primary key columns), or None when the schema has no such table. Why: a cloud
         library's SQL output binding upserts by the key, so the build must know it (no call: it reads the schema)."""
@@ -198,7 +206,21 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         session = ctx.session or ALONE
         if request.op != "execute":
             return self._block(request, session, ctx)
-        query, params = request.args
+        query, params, *options = request.args
+        # Why a third argument: only a cloud library sends one (Spanner's serializable transactions, parts/sql_native.py)
+        if options:
+            return self.spanner().handle(query, params, options[0], session, ctx)
+        return self.statement(query, params, session, ctx)
+
+    def spanner(self):
+        """What only Spanner asks of this part. Why loaded here: a design without the library never loads it."""
+        if self._native is None:
+            from .sql_native import SqlNative
+            self._native = SqlNative(self)
+        return self._native
+
+    def statement(self, query, params, session, ctx):
+        """One statement of `session`: what every client's `execute` is."""
         ctx.operation = "execute"
         if self.down:
             ctx.latency_us = self._refused_us
@@ -255,6 +277,8 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         self._stats["statements"] += 1
         self._stats["reads" if kind == "select" else "writes"] += 1
         ctx.detail["rows"] = reply["rowcount"]
+        if tx is None and kind != "select" and reply["rowcount"]:
+            self._changed_ms = self._clock.epoch_ms  # a stale read of Spanner asks when the data last changed
         # Why noted: only a transaction that changed or locked a row has anything its COMMIT must flush
         if tx is not None and reply["rowcount"] > 0 and (kind != "select" or prepared.translated.locks):
             tx.wrote = True
@@ -356,6 +380,8 @@ class SqlPart(Part, Failable, Stateful, Transactional):
             raise OperationalError(LOST_MESSAGE)
         if ends:
             self._txs.finish(key, label == "COMMIT")
+            if flushes:
+                self._changed_ms = self._clock.epoch_ms
             return None
         del tx.blocks[token:]
         if label == "ROLLBACK TO SAVEPOINT":
@@ -393,6 +419,9 @@ class SqlPart(Part, Failable, Stateful, Transactional):
 
     # Why the raw call arguments: the runner pauses the call before the part ever handles it
     def take_read(self, key, args):
+        # Why not for Spanner: it locks or checks what it reads, so no statement acts on rows as they were before
+        if len(args) > 2:
+            return
         query, params = args
         try:
             prepared = self._prepare(query, params is not None)
@@ -425,6 +454,8 @@ class SqlPart(Part, Failable, Stateful, Transactional):
     def meter_bytes(self, request, reply):
         if request.op != "execute":
             return 1  # Why the smallest: a BEGIN or COMMIT carries no data
+        if len(request.args) > 2:
+            return self._native.meter_bytes(request, reply)
         return approx_bytes(request.args[1]) + approx_bytes(reply["rows"] if reply else None)
 
     # ---- statements -------------------------------------------------------------------------------------------

@@ -3,17 +3,15 @@
 // price, as the generic clients do, with the SDK's errors. No cloud is called.
 const { test, before } = require('node:test')
 const assert = require('node:assert')
-const fs = require('fs')
-const path = require('path')
 const K = require('./judge2LldKit')
+const { officialList, coverage } = require('./judge2LldCloudKit')
 const { buildDesign } = require('../judge2/lld/build/build')
 const { canvasFromDrawing } = require('../judge2/lld/submit/drawing')
 
 let runtime
 before(async () => { runtime = await K.getPythonRuntime() })
 
-// the official list is the truth about what a finished service must offer
-const LIST = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'judge2', 'lld', 'cloud', 'ops', 'azure.json'), 'utf8')).services
+const LIST = officialList('azure')
 // one bucket and one Azure Tables shaped table, the smallest design both libraries can work on
 const BUCKETS = 'buckets:\n  images: {}\n'
 const TABLES = 'tables:\n  people:\n    partition_key: {name: PartitionKey, type: S}\n    sort_key: {name: RowKey, type: S}\n'
@@ -49,53 +47,21 @@ test('a design without a cloud library loads none of it', async () => {
 
 // Why in the runtime: names, signatures and refusals are Python's to answer
 test('every listed operation of a finished service exists, takes its parameters, or says where to set it', async () => {
-  const specs = JSON.stringify(parts())
-  const answer = runtime.evalTrusted(`
-import inspect, json
-from katta.world import World
-w = World(1, {"a.py": "from katta.azure import BlobClient"}, parts=json.loads(${JSON.stringify(specs)}),
-          latency=json.loads(${JSON.stringify(JSON.stringify(K.loadLatencyTable()))}))
-from katta.cloud import azure
-from katta.sandbox.rules import CLOUD_MODULES
-names = w.sandbox._facades["katta.azure"].__dict__
-services = json.loads(${JSON.stringify(JSON.stringify(Object.fromEntries(Object.entries(LIST).map(([id, s]) => [id, s.operations]))))})
+  // the Python side holds the same list of finished services
+  assert.deepStrictEqual(runtime.evalTrusted('from katta.cloud import azure\nlist(azure.FINISHED)').sort(), [...FINISHED, 'azure.functions'].sort())
+  coverage(runtime, { cloud: 'azure', library: 'katta.azure', file: 'from katta.azure import BlobClient', parts: parts(), finished: FINISHED, prelude: `
 url = "https://katta.blob.core.windows.net"
 made = {"BlobServiceClient": (url,), "ContainerClient": (url, "images"), "BlobClient": (url, "images", "x"),
         "TableClient": (url, "people"), "TableServiceClient": (url,), "QueueClient": (url, "jobs"),
         "QueueServiceClient": (url,), "ServiceBusAdministrationClient": ("ns", None), "CosmosClient": (url, "key"),
         "DatabaseProxy": ("shop",), "ContainerProxy": ("orders",), "ScriptsProxy": ("orders",), "UserProxy": ("u",),
         "SearchClient": (url, "hotels"), "SearchIndexClient": (url, "key"), "SearchIndexerClient": (url, "key")}
-wrong, counts = [], {"run-time": 0, "management": 0}
-for service in azure.FINISHED:
-    if service == "azure.functions":
-        continue
-    for op in services[service]:
-        cls, method = op["name"].split(".")
-        counts[op["use"]] += 1
-        fn = getattr(names.get(cls), method, None)
-        if fn is None:
-            wrong.append(op["name"] + " is missing")
-        elif op["use"] == "run-time":
-            have = inspect.signature(fn).parameters
-            for wanted in op.get("in", {}):
-                p = have.get(wanted.lstrip("*"))
-                if p is None or (wanted.startswith("*")) != (p.kind == p.VAR_POSITIONAL):
-                    wrong.append(op["name"] + " does not take " + wanted)
-        else:
-            try:
-                fn(names[cls](*made[cls]))
-                wrong.append(op["name"] + " did not refuse")
-            except names["HttpResponseError"] as e:
-                if "management operation" not in str(e) or ".yaml" not in str(e):
-                    wrong.append(op["name"] + ": " + str(e))
-declared = CLOUD_MODULES["katta.azure"]
-[wrong, counts, sorted(declared ^ {n for n in names if not n.startswith("__")})]
-`)
-  assert.deepStrictEqual(answer[0], [])
-  // the check before running and the module itself hold one list of names
-  assert.deepStrictEqual(answer[2], [])
-  const ops = FINISHED.flatMap((id) => LIST[id].operations)
-  assert.deepStrictEqual(answer[1], { 'run-time': ops.filter((o) => o.use === 'run-time').length, management: ops.filter((o) => o.use === 'management').length })
+def find(service, cls):
+    return names.get(cls)
+def make(service, cls):
+    return names[cls](*made[cls])
+ERROR = names["HttpResponseError"]
+` })
 })
 
 // One line for every run-time operation, in an order the state allows: a method that only exists and crashes when

@@ -1,0 +1,6 @@
+# link_opens.yaml -- the Pub/Sub topic of the opens and the subscription the click worker pulls.
+# Why 30 s to acknowledge: logging one click takes milliseconds, so a longer deadline would only delay a retry.
+topics:
+  link-opens:
+    subscriptions:
+      - {pull: click-log, lock_seconds: 30}

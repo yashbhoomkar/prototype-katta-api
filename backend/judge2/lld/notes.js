@@ -167,6 +167,23 @@ const allDown = (to, byStem, out) => {
 }
 const raises = (down, slow) => `  Down: raises ${down.join(', ')}. Too slow: raises ${slow.join(' or ')}.`
 
+// Why said: a reader who sets shards or replicas on the canvas asks whether uniqueness and fresh reads still hold. The simulator keeps one copy of the data
+// whatever the sizes are (they only change what the load can be), so both do. `sizes`: what the canvas says about the part
+const SCALED = Object.freeze({
+  'sql-database': ['row', 'PRIMARY KEY and UNIQUE'],
+  'document-database': ['document', '_id and unique indexes'],
+})
+const scaled = (part) => {
+  const { block, sizes } = part
+  // Why not for a part with its cloud's own library: Cosmos DB, for one, keeps ids unique only within a partition the reader picks, and its own note says so
+  if (!Object.hasOwn(SCALED, block) || rowOf(part)?.open) return []
+  const [item, unique] = SCALED[block]
+  return [
+    ...(sizes?.shards > 1 ? [`Shards: each ${item} lives on one shard, picked for you (no shard key). ${unique} still hold across all shards.`] : []),
+    ...(sizes?.replicas > 0 ? ['Replicas: they serve reads, and a read after a write still sees it here (no replica lag), so read as usual.'] : []),
+  ]
+}
+
 // The note of one part a code file has an arrow to, or null when there is nothing to call
 const partBlock = (to, { byStem, out, endpoints }) => {
   const head = `${to.stem}: ${KIND[to.block]}`
@@ -210,10 +227,13 @@ const rowOf = (p) => (p && Object.hasOwn(CLOUDS, p.component) ? CLOUDS[p.compone
 const bare = (text) => text.replace(/#.*$/gm, '')
 // Whether a settings file says `key:`, with that value when one is given
 const declares = (text, key, value) => new RegExp(`(?:^[ \\t]*(?:-[ \\t]+)?|[{,][ \\t]*)["']?${key}["']?[ \\t]*:${value ? `[ \\t]*["']?${value}(?![\\w-])` : ''}`, 'm').test(bare(text))
-// Whether a part's own file is in its cloud's shape: code that makes the app, or settings with the name and keys the library's calls need
+// Whether a part's own file is in its cloud's shape: code that makes the app, or settings with the name and keys the library's calls need. Why `row.declares`
+// and the plain word for its needs: a .cql file is not `key:` text
 const hasShape = (row, p, name) => (row.app
-  ? new RegExp(`\\b${row.app.class}[ \\t]*\\(`).test(bare(p.text))
-  : declares(p.text, name) && (row.needs || []).every(([key, value]) => declares(p.text, key, value)))
+  ? (row.app.mark || new RegExp(`\\b${row.app.class}[ \\t]*\\(`)).test(bare(p.text))
+  : row.declares
+    ? row.declares(p.text, name) && (row.needs || []).every(([word]) => new RegExp(`\\b${word}\\b`).test(p.text))
+    : declares(p.text, name) && (row.needs || []).every(([key, value]) => declares(p.text, key, value)))
 
 // The one answer to which shape a part has, read from what is there and never guessed. A part drawn as a cloud service is that service, unless it has a
 // file and the reader edited it or one of `around` (the parts with an arrow to or from it): then it stays what its own file is now, so code and settings
@@ -239,7 +259,10 @@ const isNamed = (self, feed) => !feed.edited || !TARGET_KEY[feed.block] || decla
 // Whether a function part is its cloud's app of declared functions. A file that already is one stays one. Why every arrow into a new one must have a
 // trigger: the app does not build with one that has none, so a part fed by a service with no trigger (a generic queue) starts from the plain handler
 const isApp = (self, from) => self.block === 'function' && Boolean(rowOf(self)?.app) &&
-  (self.kept || from.every((p) => sendsHttp(p) || (isNamed(self, p) && (p.block === 'scheduler' || Boolean(rowOf(p)?.trigger)))))
+  (self.kept || from.every((p) => sendsHttp(p) || (isNamed(self, p) && (p.block === 'scheduler' || Boolean(triggerOf(self, p))))))
+
+// Why the same library: an app's trigger is written in its own cloud's decorators
+const triggerOf = (self, feed) => (rowOf(feed)?.module === rowOf(self).module ? rowOf(feed).trigger : undefined)
 
 // The functions of an app: its HTTP routes, one per feed and one timer. Why every endpoint when it serves none: the callers that reach it must find a route
 const appOf = (self, from, endpoints) => {
@@ -250,7 +273,7 @@ const appOf = (self, from, endpoints) => {
   if (reached && !routes.length) routes.push(app.any)
   const feeds = new Map()
   for (const p of from) {
-    const trigger = rowOf(p)?.trigger
+    const trigger = triggerOf(self, p)
     const name = trigger && (trigger.one ?? `on_${p.stem}`)
     if (trigger && !feeds.has(name)) feeds.set(name, { decorator: trigger.decorator(p.name), name, param: trigger.param, from: p })
   }
@@ -258,14 +281,33 @@ const appOf = (self, from, endpoints) => {
   return { routes, feeds: [...feeds.values()], timer: timers.length ? { ...app.timer, from: timers } : null }
 }
 
+// The functions written in the starting file. Why one where the cloud runs one entry point per part (`app.one`): an event function when one feed is all
+// that reaches it, else one HTTP function, which every request, push, task and schedule arrives at. It is named like the part, so it is the entry point
+const fileApp = (self, from, endpoints) => {
+  const made = appOf(self, from, endpoints)
+  const { app } = rowOf(self)
+  if (!app.one || !(made.routes.length || made.feeds.length || made.timer)) return made
+  const [feed] = made.feeds
+  if (!made.routes.length && !made.timer && made.feeds.length === 1 && !triggerOf(self, feed.from).http) return { routes: [], feeds: [{ ...feed, name: self.stem }], timer: null }
+  return { routes: [{ ...app.any, name: self.stem }], feeds: [], timer: null }
+}
+
 // What the functions of an app are handed, one paragraph per way in
 const appBlock = (self, from, endpoints) => {
   const { app } = rowOf(self)
   const made = appOf(self, from, endpoints)
   const sections = []
-  if (made.routes.length) sections.push(['A route is run with each HTTP request that matches it.', ...app.httpLines])
-  for (const f of made.feeds) sections.push([`${f.name} runs for the messages of ${f.from.stem}.`, ...rowOf(f.from).trigger.lines])
-  if (made.timer) sections.push([`${made.timer.name} runs when ${made.timer.from.map((p) => `${p.stem}.yaml`).join(' or ')} says.`, ...app.timerLines])
+  const written = app.one ? fileApp(self, from, endpoints) : made
+  const event = app.one && written.feeds.length === 1
+  const name = (given) => (app.one ? self.stem : given)
+  if (made.routes.length) sections.push([app.one ? `${self.stem} is run with each HTTP request.` : 'A route is run with each HTTP request that matches it.', ...app.httpLines])
+  for (const f of made.feeds) {
+    const trigger = triggerOf(self, f.from)
+    // Why the push form: a function that also answers HTTP is handed a message as a request
+    const lines = app.one && !event && !trigger.http ? trigger.push : trigger.lines
+    sections.push([`${name(f.name)} runs for the messages of ${f.from.stem}.`, ...lines])
+  }
+  if (made.timer) sections.push([`${name(made.timer.name)} runs when ${made.timer.from.map((p) => `${p.stem}.yaml`).join(' or ')} says.`, ...app.timerLines])
   if (!sections.length) return ['Nothing calls this function yet: draw an arrow to it from an API gateway, a queue, a topic or a scheduler.']
   return sections.flatMap((lines, i) => (i ? ['', ...lines] : lines))
 }
@@ -279,7 +321,8 @@ const optionsOf = (part, byStem, out, into) => {
   // the parts a queue has arrows to: the ones that read it
   const readers = (out.get(part.stem) || []).map((stem) => byStem.get(stem))
   const hosted = !readers.some((p) => p.block === 'worker') && readers.some((p) => isApp(p, (into.get(p.stem) || []).map((stem) => byStem.get(stem))))
-  return { base64: hosted, poison: hosted }
+  // Why `target`: a Cloud Tasks queue's example call is a request to the part it sends to
+  return { base64: hosted, poison: hosted, target: readers.find((p) => p.block === 'server' || p.block === 'function')?.stem }
 }
 
 // The note of one cloud part a code file has an arrow to: its library's calls, then the generic client that also works
@@ -287,12 +330,14 @@ const cloudBlock = (to, row, options) => {
   const generic = CLIENTS[to.block]
   return [
     `${to.stem}: ${row.kind}`,
-    `  from ${row.module} import ${[...new Set([...row.uses(options), ...row.down, ...row.slow])].join(', ')}`,
+    // Why cut at the dot: an error may be named inside an imported module (exceptions.NotFound)
+    `  from ${row.module} import ${[...new Set([...row.uses(options), ...(row.down || []), ...(row.slow || [])].map((n) => n.split('.')[0]))].join(', ')}`,
     `  ${row.open(to.stem, to.name, options)}`,
-    ...row.rows(to.stem, to.name).map(codeLine),
+    ...row.rows(to.stem, to.name, options).map(codeLine),
     ...(row.block ? row.block(to.stem, to.name).map((line) => `  ${line}`) : []),
-    raises(row.down, row.slow),
-    `  Also works: from katta import ${generic.call}; ${to.stem} = ${generic.call}("${to.name}")${generic.pick ? generic.pick(to.name) : ''}${options.base64 ? ', sending base64 text' : ''}`,
+    ...(row.down ? [raises(row.down, row.slow)] : []),
+    // Why not always: katta has no client of its own for a scheduler
+    ...(generic ? [`  Also works: from katta import ${generic.call}; ${to.stem} = ${generic.call}("${to.name}")${generic.pick ? generic.pick(to.name) : ''}${options.base64 ? ', sending base64 text' : ''}`] : []),
   ]
 }
 
@@ -450,7 +495,7 @@ const usedBy = (self, from) => from.map((p) => {
 const byDrawingId = (a, b) => ((a.id ?? a.stem) < (b.id ?? b.stem) ? -1 : 1)
 
 // parts: [{ stem, block, name (what a call names), serves, id (the drawing part's; the stem when left out), component (the drawing part's, optional),
-// text (its file, when it has one), edited (the reader changed that file) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
+// text (its file, when it has one), edited (the reader changed that file), sizes (the canvas's numbers, optional) }], a client as { stem: any unique id, block: 'client' }; arrows: [{ from: stem, to: stem }];
 // endpoints: problem.yaml's. Why one pass for the whole drawing: each file's note needs its neighbours, and the lookups are built once.
 // Returns { shape (text that changes when a cloud part's shape does); of(stem) -> { lines, parts: { <stem of a part it has an arrow to>: lines } },
 //   the lines without comment marks; nameOf(stem) -> what a call names inside the part; start(stem) -> what a cloud part changes in the file it starts from (see below) }
@@ -471,7 +516,10 @@ function drawingNotes({ parts, arrows, endpoints }) {
   // Why sorted by name: the same drawing must give the same text, or an untouched file would be rewritten for nothing
   const near = (map, stem) => [...new Set(map.get(stem) || [])].sort().map((s) => byStem.get(s))
   const options = (p) => optionsOf(p, byStem, out, into)
-  const noteOf = (p) => (rowOf(p)?.open ? cloudBlock(p, rowOf(p), options(p)) : partBlock(p, ctx))
+  const noteOf = (p) => {
+    const lines = rowOf(p)?.open ? cloudBlock(p, rowOf(p), options(p)) : partBlock(p, ctx)
+    return lines && [...lines, ...scaled(p).map((line) => `  ${line}`)]
+  }
   return {
     // Why: the page rewrites its untouched files when the shape of a part drawn as a cloud service changes (or a generic one's name), and only then
     shape: parts.filter(rowOf).map(({ stem }) => {
@@ -488,7 +536,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
       if (EXT[self.block] === 'py') {
         const clients = Object.fromEntries(to.filter((p) => rowOf(p)?.open).map((p) => [p.stem, { module: rowOf(p).module, names: rowOf(p).uses(options(p)), line: rowOf(p).open(p.stem, p.name, options(p)) }]))
         const row = self.block === 'worker' ? rowOf(feedOf(from)) : null
-        const app = isApp(self, from) ? { imports: rowOf(self).app.imports, setup: rowOf(self).app.setup, ...appOf(self, from, endpoints || []) } : null
+        const app = isApp(self, from) ? { imports: rowOf(self).app.imports, setup: rowOf(self).app.setup, ...fileApp(self, from, endpoints || []) } : null
         return { clients, worker: row?.worker ? { module: row.module, type: row.worker.type } : null, app }
       }
       // Why a real schedule here: an app's timer trigger does not build until a schedule fires it
@@ -517,6 +565,7 @@ function drawingNotes({ parts, arrows, endpoints }) {
           'What it can say (example names):',
           ...file.lines.map((l) => `  ${l}`),
           ...(file.also ? [file.also] : []),
+          ...scaled(self),
         ],
         parts: {},
       }

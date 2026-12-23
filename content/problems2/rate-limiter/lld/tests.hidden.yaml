@@ -220,7 +220,7 @@
 # Why 99 calls first: one place is left. Why the model: it refuses two answers with the same number.
 - id: L-S-rl-05
   title: "Two calls at the same moment for the last place: only one is allowed"
-  why: "problem.yaml says calls made at the same moment are each counted once, so the two get 100 and 101."
+  why: "problem.yaml says calls made at the same moment are each counted once, so two calls never get the same count."
   kind: race
   catches: [wrong/read-then-write]
   steps:

@@ -94,7 +94,10 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["part", "kind", "calls"],
-        "properties": { "part": { "type": "string" }, "kind": { "type": "string" }, "calls": { "$ref": "#/$defs/rows" } }
+        "properties": {
+          "part": { "type": "string" }, "kind": { "type": "string" }, "calls": { "$ref": "#/$defs/rows" },
+          "batch": { "description": "Messages a function is handed in one run at the peak, when more than one and batching saves it calls (meter/batches.js).", "type": "number", "exclusiveMinimum": 1 }
+        }
       }
     },
     "queries": {

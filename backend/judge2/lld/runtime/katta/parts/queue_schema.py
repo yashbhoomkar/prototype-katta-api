@@ -67,13 +67,17 @@ _TOPIC_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,50}$")
 # Why 10: Service Bus's default max delivery count, which every subscription has
 SERVICE_BUS_MAX_DELIVERY = 10
 _DLQ_FIELDS = frozenset({"queue", "max_receive_count"})
+# Why apart: the settings only a Cloud Tasks queue has, allowed on parts drawn as Google Cloud (or not told). Each is
+# (lowest, highest): 500 a second is the service's largest dispatch rate, -1 means attempts without end
+_TASK_FIELDS = {"max_dispatches_per_second": (0.001, 500), "max_attempts": (-1, 1000),
+                "min_backoff_seconds": (0.001, 3600), "max_backoff_seconds": (0.001, 3600), "max_doublings": (0, 16)}
 
 
 class QueueSettings:
     """The checked settings of one queue, in milliseconds where they are times (the clock counts milliseconds)."""
 
     __slots__ = ("name", "fifo", "visibility_ms", "delay_ms", "retention_ms", "wait_s", "dlq_name", "max_receive",
-                 "content_dedup", "dlq_line", "sessions", "dedup_ms", "max_delivery", "builtin")
+                 "content_dedup", "dlq_line", "sessions", "dedup_ms", "max_delivery", "builtin", "tasks")
 
     # Why every field is set once at load: the request path reads them, never re-checks them.
     def __init__(self, name, fifo, visibility_ms, delay_ms, retention_ms, wait_s, dlq_name, max_receive,
@@ -92,6 +96,7 @@ class QueueSettings:
         self.dedup_ms = dedup_ms          # duplicate detection window, None when the queue has none
         self.max_delivery = max_delivery  # the queue's own dead-letter sub-queue is made at load when set
         self.builtin = builtin            # True for that sub-queue itself
+        self.tasks = None
 
 
 def _whole(value, low, high, what, qname, line):
@@ -102,7 +107,22 @@ def _whole(value, low, high, what, qname, line):
 
 
 # Why one reader of settings: a subscription takes the same ones as a queue
-def _queue(qname, q, lines, defaults, at=None):
+def _task_settings(qname, q, lines, at):
+    """A queue's Cloud Tasks settings, each a number in its range; None when it has none."""
+    out = {}
+    for name, (low, high) in _TASK_FIELDS.items():
+        if name in q:
+            value = q[name]
+            whole = name in ("max_attempts", "max_doublings")
+            if type(value) not in ((int,) if whole else (int, float)) or not low <= value <= high or \
+                    (name == "max_attempts" and value == 0):
+                raise PartConfigError(f"queue {qname!r}: {name} must be a number from {low} to {high}",
+                                      config_line(lines, *at, name))
+            out[name] = value
+    return out or None
+
+
+def _queue(qname, q, lines, defaults, at=None, gcp=False):
     """One queue's settings, each checked at its own line (`at`: where the file holds them)."""
     at = at or ("queues", qname)
     if not isinstance(qname, str) or (at[0] == "queues" and not _QUEUE_NAME.match(qname)):
@@ -111,7 +131,7 @@ def _queue(qname, q, lines, defaults, at=None):
     q = q if q is not None else {}
     if not isinstance(q, dict):
         raise PartConfigError(f"queue {qname!r} must be a mapping of settings", config_line(lines, *at))
-    unknown = sorted(set(q) - _FIELDS)
+    unknown = sorted(set(q) - _FIELDS - (set(_TASK_FIELDS) if gcp else set()))
     if unknown:
         raise PartConfigError(f"queue {qname!r}: unknown setting {unknown[0]!r}; known: {', '.join(sorted(_FIELDS))}",
                               config_line(lines, *at, unknown[0]))
@@ -170,11 +190,14 @@ def _queue(qname, q, lines, defaults, at=None):
         if dl is not None:
             raise PartConfigError(f"queue {qname!r}: give max_delivery_count (its own dead-letter sub-queue) or "
                                   "dead_letter (a queue you name), not both", line)
-    return QueueSettings(qname, fifo, vis * 1000, delay * 1000, retention * 1000, wait, dlq_name, max_receive, content,
-                         dlq_line, sessions, dedup, most)
+    settings = QueueSettings(qname, fifo, vis * 1000, delay * 1000, retention * 1000, wait, dlq_name, max_receive,
+                             content, dlq_line, sessions, dedup, most)
+    if gcp:
+        settings.tasks = _task_settings(qname, q, lines, at)
+    return settings
 
 
-def parse_queues(config, lines, part_name, defaults):
+def parse_queues(config, lines, part_name, defaults, gcp=False):
     """The queues of `<name>.yaml`; with none declared, one standard queue named after the part (24 8.5's default).
 
     `defaults` holds the capacity numbers the file falls back on (visibility_s, retention_max_s, wait_max_s).
@@ -194,7 +217,7 @@ def parse_queues(config, lines, part_name, defaults):
         return {} if config.get("topics") else {part_name: _queue(part_name, {}, lines, defaults)}
     if not isinstance(queues, dict) or not queues:
         raise PartConfigError("`queues` must map queue names to their settings", config_line(lines, "queues"))
-    return {qname: _queue(qname, q, lines, defaults) for qname, q in queues.items()}
+    return {qname: _queue(qname, q, lines, defaults, gcp=gcp) for qname, q in queues.items()}
 
 
 # Why apart from parse_queues: a file without `topics:` must be read as it always was

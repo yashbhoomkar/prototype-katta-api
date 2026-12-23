@@ -73,7 +73,7 @@ def _source_of(spec):
     if isinstance(src, str):
         return src, None
     if isinstance(src, dict) and isinstance(src.get("part"), str):
-        inner = src.get("queue", src.get("topic"))
+        inner = src.get("queue", src.get("subscription", src.get("topic")))
         if inner is not None and not isinstance(inner, str):
             raise PartConfigError("source: the queue or topic it reads is a name")
         return src["part"], inner
@@ -135,7 +135,7 @@ class Timeline:
                                "rule": "wiring", "message": err.message})
         return errors
 
-    def _resolve_source(self, owner, spec):
+    def _resolve_source(self, owner, spec, worker_file=None):
         """(kind, part, queue or topic name) a worker or function reads, checked against the parts on the canvas."""
         found = _source_of(spec)
         if found is None:
@@ -144,6 +144,14 @@ class Timeline:
         part = self._world.part(pname)
         if part is None:
             raise PartConfigError(f"{owner!r} reads from {pname!r}, which is not a part on the canvas")
+        if part.kind == "pubsub" and worker_file is not None and self._world.reads_subscription(worker_file, pname):
+            subs = [s.to for t in part.topics.values() for s in t.subs if s.store is not None]
+            if inner is None and len(subs) == 1:
+                inner = subs[0]
+            if inner not in subs:
+                raise PartConfigError(f"{owner!r} reads from {pname!r}: name the pull subscription it reads "
+                                      f"({', '.join(subs) or 'none declared: add `- pull: name` to a topic'})")
+            return "pubsub", part, inner
         if part.kind == "queue":
             queues = find_queues([(pname, part)], inner or pname)
             if len(queues) != 1:
@@ -161,14 +169,20 @@ class Timeline:
 
     def _wire_worker(self, part, spec):
         """attach_source with the reader-facing client, so every loop call is an ordinary hop (worker.py's L6 note)."""
-        src = self._resolve_source(part.name, spec)
+        file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{part.name}.py"
+        src = self._resolve_source(part.name, spec, file)
         if src is None:
             return
         kind, source, inner = src
-        client = self._queue(inner) if kind == "queue" else self._stream(inner)
-        part.attach_source(kind, client, source)
-        file = spec.get("file") if str(spec.get("file") or "").endswith(".py") else f"{part.name}.py"
-        part.shape = self._world.message_shape(file, kind, source, inner)
+        if kind == "pubsub":
+            # Why a queue to the worker's loop: a pull subscription is received from and acknowledged the same way
+            client, reader, shape = self._world.subscription_reader(source, inner)
+            part.attach_source("queue", client, reader)
+        else:
+            client = self._queue(inner) if kind == "queue" else self._stream(inner)
+            part.attach_source(kind, client, source)
+            shape = self._world.message_shape(file, kind, source, inner)
+        part.shape = shape
         self._workers.append(part)
 
     def _wire_mapping(self, part, spec):
@@ -271,12 +285,17 @@ class Timeline:
     def _next_work_ms(self):
         """The earliest time a step can do anything: now = step the grid, infinity = nothing is coming.
 
-        Why so strict: a scheduler, a topic or a waiting push may act at any step between two grid points, and then
-        every step must run; only queue consumers can say when their next message comes."""
+        Why every kind of source is asked: one that could not say when it acts next would make every step run, and a
+        design with a topic or a schedule then spent minutes on a test's "advance: 1d" (each step asks every copy)."""
         now = self._clock.now_ms
-        if self._fire_sources or self._push_sources or self._pushes:
-            return now
-        wake = min((max(now, f.due_ms()) for f in self._world.flushers), default=float("inf"))
+        world = self._world
+        wake = min((max(now, f.due_ms()) for f in world.flushers), default=float("inf"))
+        for name in self._fire_sources:
+            wake = min(wake, max(now, world.part(name).next_fire_ms()))
+        for name in self._push_sources:
+            wake = min(wake, max(now, world.part(name).next_push_ms()))
+        # Why the retries too: a push that failed or waits for its function has its own next time
+        wake = min(wake, max(now, min((p[0] for p in self._pushes), default=float("inf"))))
         for part in self._workers:
             wake = min(wake, part.next_work_ms(now))
         for _, client, _, source in self._mappings:

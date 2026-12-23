@@ -39,8 +39,8 @@ function testResult(test, outcome) {
   const verdict = failureVerdict(test.stage, f.trace ? f.trace.error : f.error || null)
   // Why named: a limit fails inside whichever test met it, and the reader should see which rule it was (L-G13)
   const limit = verdict.endsWith('Limit Exceeded') ? { limit: 'L-G13' } : {}
-  // Why nothing but the title for a hidden test: the reader's code could otherwise print hidden inputs back (21 7.4)
-  if (test.visibility === 'hidden') return { ...out, status: 'fail', verdict, ...limit, summary: test.title }
+  // Why no inputs or answers for a hidden test, only the rule it checks (`why`): the reader's code could otherwise print hidden inputs back (21 7.4)
+  if (test.visibility === 'hidden') return { ...out, status: 'fail', verdict, ...limit, summary: test.title, ...(test.why ? { why: test.why } : {}) }
   // Why no step when f.step is null: the design could not run at all, so no step is to blame (review of PR #171)
   // Why `where` may be given: a failure of the design (L-G14) belongs to no step, and '' then leaves the place out
   const where = f.where ?? (f.check ? `check ${f.check}` : f.step == null ? 'before the first step' : `step ${f.step + 1}${f.send !== undefined ? `, request ${f.send + 1} sent at once` : ''}`)

@@ -15,7 +15,7 @@ import ast
 from urllib.parse import unquote, urlsplit
 
 from .clients.http import HTTP_KINDS
-from .cloud import topic_of, wrong_provider
+from .cloud import CLOUD_NAMES, topic_of, wrong_provider
 from .parts.base import PartConfigError, config_line
 from .parts.function import check_queue_timeout
 from .parts.queue import find_queues
@@ -96,15 +96,39 @@ _ACCOUNT_CALLS = {
 # Why: `get_container_client` is both Blob's and Cosmos DB's; the classes a module imports say which it means
 _BLOB_CLASSES = frozenset(("BlobServiceClient", "ContainerClient", "BlobClient"))
 _COSMOS_CLASSES = frozenset(("CosmosClient", "DatabaseProxy", "ContainerProxy", "PartitionKey", "exceptions"))
-# Why: what a finding calls the thing named, for each client
-_NOUNS = {"blob": "container", "cosmos": "container", "container": "container", "index": "search index",
-          "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub",
-          "topic": "topic"}
-_HOLDS = {"blob": ("object-storage", "buckets"), "cosmos": ("document-database", "collections"),
-          "kv": ("key-value-store", "tables"), "queue": ("queue", "queues"), "bus_topic": ("queue", "bus_topics"),
-          "stream": ("event-stream", "topics"), "topic": ("pubsub", "topics"), "index": ("search-engine", "indexes")}
-# Why: the generic client a wrong-provider message names, where it is not the table's own key
-_GENERIC = {"bus_topic": "topic", "index": "search"}
+
+
+def _held(kind, attr):
+    """Who holds `name` among the `attr` of the parts of `kind`."""
+    return lambda world, name: _owners(world, kind, attr, name)
+
+
+# Why per cloud: each library calls the thing by its own word, and the same client key may sit on other parts
+_AZURE_OWNERS = {"blob": _held("object-storage", "buckets"), "cosmos": _held("document-database", "collections"),
+                 "kv": _held("key-value-store", "tables"), "queue": _held("queue", "queues"),
+                 "bus_topic": _held("queue", "bus_topics"), "stream": _held("event-stream", "topics"),
+                 "topic": _held("pubsub", "topics"), "index": _held("search-engine", "indexes")}
+# Why "container": Blob Storage's and Cosmos DB's `get_container_client` look the same, so both are asked
+_AZURE_OWNERS["container"] = lambda world, name: (_AZURE_OWNERS["blob"](world, name) +
+                                                  _AZURE_OWNERS["cosmos"](world, name))
+_AZURE_TABLES = ({"blob": "container", "cosmos": "container", "container": "container", "index": "search index",
+                  "kv": "table", "queue": "queue", "bus_topic": "topic", "stream": "event hub", "topic": "topic"},
+                 _AZURE_OWNERS, {"bus_topic": "topic", "index": "search"})
+
+
+def _gcp():
+    """Why imported on use: a design that names no cloud library loads nothing of any."""
+    from .cloud import gcp_wiring
+    return gcp_wiring
+
+
+def _tables(cloud):
+    """(what a finding calls the thing, who holds it, the generic client a wrong-provider message names when that is
+    not the client's own key) of one cloud's library."""
+    if cloud == "azure":
+        return _AZURE_TABLES
+    found = _gcp()
+    return found.NOUNS, found.OWNERS, found.GENERIC
 
 
 def _bindings(tree):
@@ -202,6 +226,10 @@ def _url_call(node, how, names, bound):
     return client, name or None, how
 
 
+# Why: a call to the whole account names no container, so the kind of part it reaches is told here
+_ACCOUNT_KINDS = {"blob": "object-storage", "cosmos": "document-database", "kv": "key-value-store", "queue": "queue"}
+
+
 def _account_calls(node, names):
     """[(client, _EVERY or _FIRST, method)] for a call that names no container or table: it reaches the account's
     parts, chosen by the runtime."""
@@ -268,17 +296,18 @@ def _cloud_call(node, names, consts, bound):
 
 
 def _imports(tree, local_modules):
-    """(generic client aliases, cloud or None, local name -> cloud class, modules imported with `*`, local modules
-    imported) of one module. Why apart from the calls: a module also sees what its helpers import."""
-    aliases, cloud, classes, stars, imports = {}, None, {}, set(), set()
+    """(generic client aliases, cloud -> {local name: what it imports from that library}, cloud modules imported with
+    `*`, local modules imported) of one module. Why apart from the calls: a module also sees what its helpers import."""
+    aliases, clouds, stars, imports = {}, {}, set(), set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module in CLOUD_MODULES:
-            cloud = node.module.rpartition(".")[2]
+            # Why the second name: `katta.gcp.data` is a module of the `gcp` library
+            names = clouds.setdefault(node.module.split(".")[1], {})
             for a in node.names:
                 if a.name == "*":
                     stars.add(node.module)
                 else:
-                    classes[a.asname or a.name] = a.name
+                    names[a.asname or a.name] = a.name
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "katta":
             for a in node.names:
                 if a.name in PUBLIC_CLIENTS:
@@ -288,17 +317,34 @@ def _imports(tree, local_modules):
                            if m in local_modules)
         elif isinstance(node, ast.Import):
             imports.update(a.name for a in node.names if a.name in local_modules)
-    return aliases, cloud, classes, stars, imports
+    return aliases, clouds, stars, imports
 
 
-def _calls(tree, aliases, cloud, classes, stars):
+def _sdk_calls(node, clouds, consts, bound):
+    """[(client, name or None, the call as written, cloud)] of one call to a cloud library. Why the first cloud that
+    knows the call: a file may use two libraries, and a call belongs to one."""
+    for cloud, names in clouds.items():
+        if cloud == "gcp":
+            sdk = _gcp().call(node, names, consts)
+            found = [sdk] if sdk else []
+        else:
+            sdk = _cloud_call(node, names, consts, bound)
+            found = [sdk] if sdk else _account_calls(node, names)
+        if found:
+            return [(*c, cloud) for c in found]
+    return []
+
+
+def _calls(tree, aliases, clouds, stars):
     """[(client, name or None, line, column, cloud or None, the call as written)] of one module's tree."""
     consts = _module_constants(tree)
     bound = _bindings(tree)
     if stars:
         # Why only the names the module writes: `*` brings in every class, and which are used says what is meant
         used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-        classes = {**{n: n for module in stars for n in CLOUD_MODULES[module] & used}, **classes}
+        for module in stars:
+            cloud = module.split(".")[1]
+            clouds = {**clouds, cloud: {**{n: n for n in CLOUD_MODULES[module] & used}, **clouds.get(cloud, {})}}
     calls = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -307,13 +353,13 @@ def _calls(tree, aliases, cloud, classes, stars):
             client = aliases[node.func.id]
             arg = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "name"), None)
             found = [(client, None if arg is None else _text(arg, consts), client, None)]
-        elif cloud:
-            sdk = _cloud_call(node, classes, consts, bound)
-            found = [(*c, cloud) for c in ([sdk] if sdk else _account_calls(node, classes))]
         else:
-            continue
+            found = _sdk_calls(node, clouds, consts, bound)
         calls.extend((client, name, node.lineno, node.col_offset, provider, how)
                      for client, name, how, provider in found)
+    if "gcp" in clouds:
+        calls.extend((client, name, node.lineno, node.col_offset, "gcp", "resource name")
+                     for client, name, node in _gcp().resource_names(tree, consts))
     # Why sorted: ast.walk is breadth-first, and findings must come in the file's own order.
     calls.sort(key=lambda c: (c[2], c[3]))
     return calls
@@ -333,20 +379,20 @@ def scan_modules(sources):
         own[module_name_for(path)] = _imports(trees[path], local)
     out = {}
     for path, tree in trees.items():
-        aliases, cloud, classes, stars, imports = own[module_name_for(path)]
-        classes, stars = dict(classes), set(stars)
+        aliases, clouds, stars, imports = own[module_name_for(path)]
+        clouds, stars = dict(clouds), set(stars)
         todo, seen = list(imports), {module_name_for(path)}
         while todo:
             m = todo.pop()
             if m in seen or m not in own:
                 continue
             seen.add(m)
-            _, theirs, their_classes, their_stars, more = own[m]
-            cloud = cloud or theirs
-            classes = {**their_classes, **classes}
+            _, theirs, their_stars, more = own[m]
+            for cloud, names in theirs.items():
+                clouds[cloud] = {**names, **clouds.get(cloud, {})}
             stars |= their_stars
             todo.extend(more)
-        out[path] = (_calls(tree, aliases, cloud, classes, stars), imports)
+        out[path] = (_calls(tree, aliases, clouds, stars), imports)
     return out
 
 
@@ -483,7 +529,7 @@ def _check_calls(world, specs, sources, found):
             continue
         for client, name, line, col, provider, how in scanned[path][0]:
             if name in (_EVERY, _FIRST):
-                kind = _HOLDS[client][0]
+                kind = _ACCOUNT_KINDS[client]
                 mine = [n for n, _ in world.parts_of_kind(kind) if world.provider_of(n) in (None, provider)]
                 # Why the same choice as the runtime (cloud/azure gateway and road): the arrow needed is the one used
                 for target in mine if name is _EVERY else mine[:1]:
@@ -491,16 +537,17 @@ def _check_calls(world, specs, sources, found):
                         found.need(caller, target, path, line, f"{how}() in {caller}", col)
                 continue
             if name is None and how in _URL_CALLS:
-                found.add(path, line, f"{how}(...) needs a URL with its {_NOUNS[client]} written out as text"
+                found.add(path, line, f"{how}(...) needs a URL with its {_AZURE_TABLES[0][client]} written out as text"
                                       f"{' (or the .url of a client made here)' if client == 'blob' else ''}, so its "
                                       "arrow can be checked", column=col)
                 continue
             if name is None:
                 # Why refused (Decided by Claude, owner to confirm): a name made while running cannot be checked
                 # against the arrows, and 21 section 7.1 asks that every call follows one.
-                what = "part" if provider is None else _NOUNS[client]
-                found.add(path, line, f"{how}(...) must name its {what} with text, like {how}(\"name\"), so its "
-                                      "arrow can be checked", column=col)
+                what = "part" if provider is None else _tables(provider)[0][client]
+                said = f'{how}(...) must name its {what} with text, like {how}("name")' if how != "resource name" else \
+                    f"a resource name must end in the {what}'s name written as text"
+                found.add(path, line, f"{said}, so its arrow can be checked", column=col)
                 continue
             if provider is None:
                 target, why = resolve[client](name)
@@ -508,12 +555,33 @@ def _check_calls(world, specs, sources, found):
                 owners, mine = _cloud_owners(world, client, name, provider)
                 if owners and not mine:
                     continue  # Why: check_providers has reported it as a build finding
-                target, why = _one(mine, _NOUNS[client], name)
+                target, why = _one(mine, _tables(provider)[0][client], name)
             if target is None:
                 found.add(path, line, f"{how}({name!r}): {why}", column=col)
                 continue
             for caller in parts:
                 found.need(caller, target, path, line, f"{how}({name!r}) in {caller}", col)
+        _check_task_targets(world, path, sources[path], scanned[path][0], found)
+
+
+def _check_task_targets(world, path, source, calls, found):
+    """A Cloud Tasks URL is sent by the queue, so it needs the arrow queue -> part. Why only a file that names one
+    queue: with two, which queue a URL goes to is not known before running (the client checks it then)."""
+    if "tasks_v2" not in source:
+        return
+    queues = set()
+    for client, name, _, _, provider, _ in calls:
+        if client == "queue" and provider == "gcp" and name is not None:
+            queues.update(_cloud_owners(world, client, name, provider)[1])
+    if len(queues) != 1:
+        return
+    queue = next(iter(queues))
+    reachable = frozenset(n for kind in (*HTTP_KINDS, "function") for n, _ in world.parts_of_kind(kind))
+    tree = ast.parse(source)
+    for url, node in _gcp().task_urls(tree, _module_constants(tree)):
+        target = _gcp().url_target(url, reachable.__contains__)
+        if target is not None:
+            found.need(queue, target[0], path, node.lineno, f"a task for {url} from {queue}", node.col_offset)
 
 
 def _cloud_owners(world, client, name, provider):
@@ -522,8 +590,7 @@ def _cloud_owners(world, client, name, provider):
     if client == "queue":
         owners = [p.name for p, _ in find_queues(world.parts_of_kind("queue"), name)]
     else:
-        holds = (_HOLDS["blob"], _HOLDS["cosmos"]) if client == "container" else (_HOLDS[client],)
-        owners = [p for kind, attr in holds for p in _owners(world, kind, attr, name)]
+        owners = _tables(provider)[1][client](world, name)
     return owners, [p for p in owners if world.provider_of(p) in (None, provider)]
 
 
@@ -537,11 +604,17 @@ def check_providers(world, sources):
                 continue
             owners, mine = _cloud_owners(world, client, name, provider)
             if owners and not mine:
-                generic = _GENERIC.get(client, client)
+                nouns, _, generics = _tables(provider)
+                generic = generics.get(client, client)
                 if generic in ("cosmos", "container"):
                     generic = "docs" if world.has_part(owners[0], "document-database") else "blob"
-                message = wrong_provider(provider, f"{_NOUNS[client]} {name!r}", owners[0], world.provider_of(owners[0]),
-                                         generic)
+                what = f"{nouns[client]} {name!r}"
+                if generic is None:
+                    cloud = CLOUD_NAMES[provider].split(" ", 1)[1]
+                    message = f"{what} is in {owners[0]}, another cloud's part: draw {CLOUD_NAMES[provider]} part " \
+                              f"for {cloud} libraries"
+                else:
+                    message = wrong_provider(provider, what, owners[0], world.provider_of(owners[0]), generic)
                 out.append({"file": path, "line": line, "column": col, "rule": "provider",
                             "message": f"{how}({name!r}): {message}"})
     return out
@@ -559,6 +632,13 @@ def _check_consumers(world, specs, found):
             continue
         part = world.part(name)
         app = getattr(part, "app", None)
+        # Why not for a Cloud Tasks queue: the page writes `source` for every arrow from a queue, and that arrow is right
+        # here: the queue itself sends each task to the function (the note of the queue asks for the arrow)
+        if app is not None and spec.get("source") is not None and not getattr(app, "reads_source", True) \
+                and world.component_of(spec["source"]) != "gcp.cloud-tasks":
+            found.add(spec.get("file") or name, 1, f"{name} has a `source` on the canvas, but a Cloud Run function "
+                                                   "reads no queue: give the queue a Cloud Tasks task with the "
+                                                   "function's URL, or subscribe the function to a topic (`to:`)")
         if app is not None:
             # Why its own check: its decorators, not the canvas `source`, say what starts it; and the queue timeout
             # rule is Lambda's (the Functions host renews the lock of a long run)

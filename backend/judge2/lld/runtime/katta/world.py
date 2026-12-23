@@ -255,9 +255,14 @@ class World:
         self.function_host = None
         # Why only when a file names it: a design without a cloud library loads none of that code
         for dotted in CLOUD_MODULES:
-            if any(dotted in text for path, text in files.items() if path.endswith(".py")):
+            if dotted.count(".") == 1 and any(dotted in text for path, text in files.items() if path.endswith(".py")):
                 library = importlib.import_module(f".cloud.{dotted.rpartition('.')[2]}", __package__)
-                self.sandbox.bind_module(dotted, library.build(self))
+                names = library.build(self)
+                self.sandbox.bind_module(dotted, names)
+                # Why: `from katta.gcp.exceptions import NotFound` imports a module of the library by its name
+                for sub in CLOUD_MODULES:
+                    if sub.startswith(dotted + "."):
+                        self.sandbox.bind_module(sub, vars(names[sub.rpartition(".")[2]]))
         # Why after every name is bound and only when the files are clean: importing runs the reader's code, which
         # imports katta names and must never run code the static check refused.
         # Why a wiring error does not stop the import (L7): the build stage must still see every import and handler
@@ -412,6 +417,18 @@ class World:
                  and node.module == "katta.azure" for a in node.names}
         return worker.shape(kind, source, inner, self.component_of(source.name), names,
                             times(self.sandbox.facade_attr("datetime", "datetime")))
+
+    def reads_subscription(self, file, part):
+        """Whether a worker may read a subscription of `part`: at work that is a Pub/Sub consumer process, so only a
+        file that imports the Google library, on a part drawn as Google Cloud or not told."""
+        return "katta.gcp" in self._files.get(file, "") and self.provider_of(part) in (None, "gcp")
+
+    def subscription_reader(self, part, sub):
+        """(client, source, message shape) of a worker that reads the pull subscription `sub` of `part`."""
+        from .cloud.gcp import common, worker
+        client, source = worker.reader(self, part, sub)
+        when = common.time_modules(self.sandbox.facade_attr("datetime", "datetime"), None)[2]
+        return client, source, worker.shape(client, when)
 
     # Why public: the timeline reads parts by name (a source, a target) and must not reach into _parts
     def part(self, name):
