@@ -14,11 +14,15 @@ const SCHEMA = `CREATE TABLE events (id INTEGER PRIMARY KEY, booked INTEGER NOT 
 CREATE TABLE bookings (id SERIAL PRIMARY KEY, event INTEGER NOT NULL REFERENCES events (id), who TEXT NOT NULL);
 CREATE TABLE seats (code TEXT PRIMARY KEY, who TEXT NOT NULL);
 CREATE TABLE notes (who TEXT NOT NULL);
-CREATE TABLE jobs (id INTEGER PRIMARY KEY, worker TEXT);`
+CREATE TABLE jobs (id INTEGER PRIMARY KEY, worker TEXT);
+CREATE TABLE shelf (id INTEGER PRIMARY KEY, holder TEXT UNIQUE, stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0));
+CREATE TABLE tags (id INTEGER PRIMARY KEY, event INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE);`
 const SEED = `
 def setup():
     db.execute("INSERT INTO events (id) VALUES (1), (2)")
     db.execute("INSERT INTO jobs (id) VALUES (1), (2), (3), (4)")
+    db.execute("INSERT INTO shelf (id, holder) VALUES (1, 'x'), (2, NULL)")
+    db.execute("INSERT INTO tags VALUES (1, 1)")
 `
 // Why one header: every reader file needs the connection, the errors and a way to report which error it met.
 const HEAD = `from katta import (sql, Rollback, UniqueViolation, DeadlockDetected, LockNotAvailable, QueryCanceled,
@@ -436,6 +440,124 @@ def bump(who):
     assert.strictEqual(s.order, `${'A'.repeat(stop)}BB${s.order.slice(stop + 2)}`, 'B did not wait')
   })
 }
+
+// ---- the state a commit leaves --------------------------------------------------------------------------------------
+// Why: the commit applies a final state; row by row in the order touched, row 2 takes 'x' while row 1 still has it.
+test('a unique value moved from one row to another commits', () => {
+  const result = race(`
+def move(who):
+    with db.transaction():
+        db.execute("UPDATE shelf SET stock = 1 WHERE id = 2")
+        db.execute("UPDATE shelf SET holder = NULL WHERE id = 1")
+        db.execute("UPDATE shelf SET holder = 'x' WHERE id = 2")
+    return "moved"
+def add(who):
+    db.execute("INSERT INTO shelf (id, holder) VALUES (3, %s)", (who,))
+    return "added"
+`, [['move', 'a'], ['add', 'b']])
+  every(result, (s, label) => {
+    assert.deepStrictEqual(answers(s), ['moved', 'added'], label)
+    assert.deepStrictEqual(table(s, 'shelf').map((r) => r[1]), [null, 'x', 'b'], label)
+  })
+})
+
+// Why: applying a state removes and rewrites rows, which must not look like a delete to ON DELETE CASCADE.
+test('a changed parent keeps its cascading children, and a deleted one still takes them', () => {
+  const result = race(`
+def keep(who):
+    with db.transaction():
+        db.execute("UPDATE events SET booked = 1 WHERE id = 1")
+        db.execute("SELECT 1 FROM jobs")
+    return one("SELECT count(*) FROM tags")
+def drop(who):
+    with db.transaction():
+        db.execute("DELETE FROM events WHERE id = 1")
+    return one("SELECT count(*) FROM tags")
+`, [['keep', 'a'], ['drop', 'b']], { schedules: [[[0, null]]] })
+  assert.deepStrictEqual(answers(result.schedules[0]), [1, 0])
+})
+
+// ---- errors that depend on the row ----------------------------------------------------------------------------------
+// Why the holder reads once more before its end: that is where a schedule can stop it with the row still locked
+const STOCK = (end) => `
+from katta import CheckViolation
+def restock(who):
+    with db.transaction():
+        db.execute("UPDATE shelf SET stock = 5 WHERE id = 1")
+        db.execute("SELECT 1 FROM jobs")
+        ${end}
+    return "restocked"
+def take(row):
+    try:
+        db.execute("UPDATE shelf SET stock = stock - 1 WHERE id = %s", (row,))
+    except CheckViolation:
+        return "empty"
+    return "taken"
+`
+
+// Why: PostgreSQL waits for the row, then computes and checks the new form from what it finds.
+test('a CHECK that fails on the old row waits and passes on the committed one', () => {
+  const result = race(STOCK('pass'), [['restock', 'a'], ['take', 1]])
+  const s = byLabel(race(STOCK('pass'), [['restock', 'a'], ['take', 1]], AFTER_INSERT), 'A2 B A')
+  assert.deepStrictEqual(answers(s), ['restocked', 'taken'])
+  assert.strictEqual(table(s, 'shelf')[0][2], 4)
+  assert.ok(s.order.startsWith('AAAAB'), s.order)
+  // Why the other schedules: taking before the restock commits or after it, never an answer from a stale row
+  every(result, (got, label) => assert.strictEqual(table(got, 'shelf')[0][2], answers(got)[1] === 'taken' ? 4 : 5, label))
+})
+
+test('the same CHECK still fails after a rollback, and at once on a row nobody holds', () => {
+  const rolled = byLabel(race(STOCK('raise Rollback()'), [['restock', 'a'], ['take', 1]], AFTER_INSERT), 'A2 B A')
+  assert.strictEqual(answers(rolled)[1], 'empty')
+  const other = byLabel(race(STOCK('pass'), [['restock', 'a'], ['take', 2]], AFTER_INSERT), 'A2 B A')
+  assert.strictEqual(answers(other)[1], 'empty')
+  assert.ok(other.order.startsWith('AAB'), `it did not wait: ${other.order}`)
+})
+
+// ---- foreign keys ---------------------------------------------------------------------------------------------------
+// Why event 2: the seed gives it no child, so only the racing insert can stand in the delete's way
+const PARENT = `
+def drop(who):
+    try:
+        with db.transaction():
+            db.execute("DELETE FROM events WHERE id = 2")
+            db.execute("SELECT 1 FROM jobs")
+    except ForeignKeyViolation:
+        return "in use"
+    return "dropped"
+def child(who):
+    try:
+        with db.transaction():
+            db.execute("INSERT INTO bookings (event, who) VALUES (2, %s)", (who,))
+            db.execute("SELECT 1 FROM jobs")
+    except ForeignKeyViolation:
+        return "gone"
+    return "made"
+def touch(who):
+    db.execute("UPDATE events SET booked = booked + 1 WHERE id = 2")
+    return "made"
+`
+
+// Why: a new child locks its parent FOR KEY SHARE, so whichever of the two comes second waits and fails.
+test('a delete of a parent and an insert of its child wait for each other', () => {
+  const first = byLabel(race(PARENT, [['drop', 'a'], ['child', 'b']], AFTER_INSERT), 'A2 B A')
+  assert.deepStrictEqual(answers(first), ['dropped', 'gone'])
+  assert.strictEqual(table(first, 'bookings').length, 0)
+  const second = byLabel(race(PARENT, [['child', 'a'], ['drop', 'b']], AFTER_INSERT), 'A2 B A')
+  assert.deepStrictEqual(answers(second), ['made', 'in use'])
+  assert.strictEqual(table(second, 'events').length, 2)
+  every(race(PARENT, [['drop', 'a'], ['child', 'b']]), (s, label) =>
+    assert.ok(['dropped,gone', 'in use,made'].includes(String(answers(s))), `${label}: ${answers(s)}`))
+})
+
+// Why: FOR KEY SHARE stops neither another child nor a change of the parent's other columns.
+test('a second child and a non-key update of the parent do not wait', () => {
+  for (const fn of ['child', 'touch']) {
+    const s = byLabel(race(PARENT, [['child', 'a'], [fn, 'b']], AFTER_INSERT), 'A2 B A')
+    assert.deepStrictEqual(answers(s), ['made', 'made'], fn)
+    assert.ok(s.order.startsWith('AAB'), `${fn} did not wait: ${s.order}`)
+  }
+})
 
 // ---- more than two --------------------------------------------------------------------------------------------------
 test('four transactions queue on one row', () => {

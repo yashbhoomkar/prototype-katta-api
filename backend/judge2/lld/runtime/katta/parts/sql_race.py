@@ -5,6 +5,10 @@ SQLite database holds committed rows only. A statement runs on a scratch copy of
 undone) with its transaction's changes put in; the rows it touched are read back (temp triggers) and kept by the
 transaction until COMMIT puts them in. Race tables hold a few rows, so reading whole tables is fine.
 
+Locks are PostgreSQL's row locks, as far as they can tell apart: `locks` (no other may change the row), `strong` (the
+ones that delete it, change a key or are FOR UPDATE) and `shared` (FOR KEY SHARE on the parent a new or changed foreign
+key names), which only a strong one conflicts with.
+
 A statement that meets another's lock raises RaceWait; race.py runs the holder on and then makes the same call again.
 The statement still sees the rows as they were when it started (`_pending`), except the ones it has to look at again.
 """
@@ -12,7 +16,7 @@ The statement still sees the rows as they were when it started (`_pending`), exc
 import contextlib
 import sqlite3
 
-from ..errors import DeadlockDetected, LockNotAvailable, QueryCanceled
+from ..errors import DeadlockDetected, ForeignKeyViolation, LockNotAvailable, QueryCanceled
 from ..sandbox.errors import RaceSignal
 from .sql_tx import Transaction, Transactions
 
@@ -42,7 +46,7 @@ class Race:
             return None
         database, holder, wanted = wait
         tx = database.open.get(holder)
-        if tx is None or not tx.locks & wanted:
+        if tx is None or not (tx.locks | tx.shared) & wanted:
             del self.waits[waiter]
             return None
         return holder
@@ -70,25 +74,28 @@ class Race:
 class _RaceTx(Transaction):
     """A transaction whose rows are kept here, not in SQLite."""
 
-    __slots__ = ("changes", "locks", "marks")
+    __slots__ = ("changes", "locks", "strong", "shared", "marks")
 
     # Why beside the base fields: what SQLite would keep for one transaction must be kept here for each of them
     def __init__(self, host, started_ms):
         super().__init__(host, started_ms)
         self.changes = {}  # (table, rowid) -> the row as this transaction left it, None once deleted
         self.locks = set()  # (table, rowid) no other transaction may change until this one ends
-        self.marks = []     # one (savepoint, changes, locks) each, to go back to
+        self.strong = set()  # the locked rows that also keep others from referencing them
+        self.shared = set()  # parent rows this one references: others may not delete them or change their key
+        self.marks = []     # one (savepoint, changes, locks, strong, shared) each, to go back to
 
     # Why copies: what follows a savepoint must not change what it goes back to.
     def restore(self):
-        _, changes, locks = self.marks[-1] if self.marks else (None, {}, ())
+        _, changes, locks, strong, shared = self.marks[-1] if self.marks else (None, {}, (), (), ())
         self.changes, self.locks = dict(changes), set(locks)
+        self.strong, self.shared = set(strong), set(shared)
 
 
 class RaceTransactions(Transactions):
     """`Transactions` for the length of a race: several sessions hold transactions at once."""
 
-    __slots__ = ("race", "_columns", "_names", "_serial", "_next_rowid", "_pending", "_current", "_watching")
+    __slots__ = ("race", "_columns", "_names", "_serial", "_next_rowid", "_pending", "_current", "_watching", "_keys", "_fks")
 
     # Why the tables are learned later (_watch): most races never need them
     def __init__(self, db, race):
@@ -98,6 +105,8 @@ class RaceTransactions(Transactions):
         self._current = None
         self._watching = False
         self._columns, self._serial, self._next_rowid = {}, set(), {}
+        self._keys = {}   # table -> column positions of its primary and unique keys: changing one is a key update
+        self._fks = {}    # table -> (its columns' positions, parent table, parent columns) per foreign key
         self._names = {}  # Why: a statement may spell a table in another case than the schema does
 
     # Why nothing to refuse: keeping sessions apart is what this class does.
@@ -124,7 +133,7 @@ class RaceTransactions(Transactions):
     # Why copies of the rows and locks, not a SQLite savepoint: nothing of this transaction is in SQLite.
     def savepoint(self, tx):
         name = f"katta_sp{len(tx.blocks)}"
-        tx.marks.append((name, dict(tx.changes), set(tx.locks)))
+        tx.marks.append((name, dict(tx.changes), set(tx.locks), set(tx.strong), set(tx.shared)))
         return name
 
     def release(self, tx, name):
@@ -146,7 +155,7 @@ class RaceTransactions(Transactions):
         tx = self.open.get(key)
         if tx is not None and not tx.lost:
             tx.lost = True
-            tx.changes, tx.locks, tx.marks = {}, set(), []
+            tx.changes, tx.locks, tx.strong, tx.shared, tx.marks = {}, set(), set(), set(), []
 
     # Why undone at once: PostgreSQL frees an aborted (sub)transaction's locks at the error, not at the ROLLBACK
     def mark_failed(self, key):
@@ -198,43 +207,66 @@ class RaceTransactions(Transactions):
         others = [(k, t) for k, t in self.open.items() if k != key]
         skip = {self._names.get(table) for wait, probe in prepared.translated.locks if wait == "skip"
                 for table, _ in probe[2]}
-        hidden = [row for _, t in others for row in t.locks if row[0] in skip]
+        hidden = [row for _, t in others for row in t.locks | t.shared if row[0] in skip]
         while True:
             stats.update(counted)  # Why: a try that is thrown away must not be counted twice
             with self._scratch():
                 self._put(tx.changes if tx else {})
                 current = self._rows()
                 first = start if start is not None else current
-                view = self._diff(current, self._overlay(first, current, again))
-                self._put(view)
+                seen = self._overlay(first, current, again)  # the rows the statement works on
+                view = self._diff(current, seen)
+                try:
+                    self._put(view)
+                except sqlite3.IntegrityError:
+                    # Why every newer row: old and new forms mixed can hold one unique value twice
+                    again |= set(self._diff(first, current))
+                    continue
                 self._put(dict.fromkeys(hidden))  # Why removed: SKIP LOCKED answers as if they were not there
-                self._db.execute("PRAGMA defer_foreign_keys = OFF")  # the statement's own are checked at once
                 locked = self._locked_by_clauses(prepared.translated, binding)
                 self._db.execute("DELETE FROM temp.katta_touched")
                 reply, error = None, None
                 try:
                     reply = execute(prepared, binding, self._over_start(prepared.translated, first, again))
                     changed, inserted = self._touched()
-                except sqlite3.IntegrityError as err:
-                    if err.sqlite_errorcode not in _UNIQUE_CODES:
-                        raise
+                    parents = self._parents(changed, inserted, seen)
+                    gone = {row for row, value in changed.items()
+                            if row not in inserted and self._key_differs(row, seen.get(row), value)}
+                except (sqlite3.Error, OverflowError) as err:
                     error, changed, inserted = err, {}, set()
+                    # Why here: the failed statement is undone, so the rows it works on are in front of us again
+                    unique = getattr(err, "sqlite_errorcode", None) in _UNIQUE_CODES
+                    aimed = set() if unique else set(locked) | self._targets(prepared.translated, binding)
             if error is not None:
                 unseen = set(self._diff(first, current)) - again  # deleted ones too: the key may be free now
+                if not unique:
+                    # Why before raising: PostgreSQL locks a row and reads its newest form before it computes and
+                    # checks the new one, so a CHECK that fails on the old form may pass after the wait
+                    for holder, other in others:
+                        if aimed & other.locks:
+                            self.race.wait(self, key, holder, aimed & other.locks)
+                    unseen &= aimed
                 if unseen:
                     again |= unseen
                     continue
-                self._wait_if_a_commit_would_help(key, others, tx, view, prepared, binding, execute, stats)
+                if unique:
+                    self._wait_if_a_commit_would_help(key, others, tx, view, prepared, binding, execute, stats)
                 raise error
             # Why waits come first: what the holder leaves decides what the second look sees
             wanted = (set(changed) - inserted) | set(locked)
+            strong = gone | set(locked)
             for holder, other in others:
-                held = wanted & other.locks
+                held = (wanted & other.locks) | (strong & other.shared) | (parents & other.strong)
                 if held:
                     if any(locked.get(row) == "nowait" for row in held):
                         raise LockNotAvailable("could not obtain lock on row in relation")
                     self.race.wait(self, key, holder, held)
-            stale = {row for row in wanted if first.get(row) != current.get(row)} - again
+            stale = {row for row in wanted if first.get(row) != current.get(row)}
+            # Why these two: a foreign key is checked against the newest rows, not the statement's snapshot. A parent
+            # deleted since must fail the insert; a child committed since must fail (or be cascaded by) the delete
+            stale |= {row for row in parents if row in first and self._key_differs(row, first[row], current.get(row))}
+            stale |= self._referencing(gone, seen, self._diff(first, current))
+            stale -= again
             if stale:
                 again |= stale
                 continue
@@ -258,6 +290,8 @@ class RaceTransactions(Transactions):
             else:
                 tx.changes.update(changed)
                 tx.locks.update(changed, locked)
+                tx.strong.update(strong)
+                tx.shared.update(parents)
             return reply
 
     def _wait_if_a_commit_would_help(self, key, others, tx, view, prepared, binding, execute, stats):
@@ -281,7 +315,8 @@ class RaceTransactions(Transactions):
     def _clashes(self, under, candidates, inserted):
         """Which of `candidates` (rows the statement did not see) have a unique key of a row it wrote. Why by trying
         each in SQLite: that covers partial and expression indexes without reading the schema again."""
-        found = set()
+        # Why all removed first: a candidate's old sibling may still hold the value the candidate took from it
+        gone, found = dict.fromkeys(row for row in candidates if row not in inserted), set()
         for row, value in candidates.items():
             # Why at once: only an id written out by hand can give two new rows one rowid, and that is the same key
             if row in inserted:
@@ -289,7 +324,7 @@ class RaceTransactions(Transactions):
                 continue
             try:
                 with self._scratch():
-                    for changes in (*under, {row: value}):
+                    for changes in (*under, gone, {row: value}):
                         self._put(changes)
             except sqlite3.IntegrityError as err:
                 if err.sqlite_errorcode in _UNIQUE_CODES:
@@ -316,6 +351,52 @@ class RaceTransactions(Transactions):
             for row in rows:
                 out[row] = wait
         return out
+
+    def _targets(self, translated, binding):
+        """The rows a write sets out to change. Why asked apart: a statement that failed leaves no trace of them."""
+        if translated.targets is None:
+            return set()
+        table, sql, slices = translated.targets
+        table = self._names.get(table)
+        if table is None:
+            return set()
+        try:
+            found = self._db.execute(sql, tuple(v for a, b in slices for v in binding[a:b])).fetchall()
+        except (sqlite3.Error, OverflowError):
+            # Why every row: the WHERE itself failed; waiting for more holders only delays the same error
+            found = self._db.execute(f'SELECT _rowid_ FROM "{table}"').fetchall()
+        return {(table, r[0]) for r in found}
+
+    def _key_differs(self, row, old, new):
+        """Whether `new` takes away what a foreign key could name: the row is gone or a key column changed."""
+        return old is not None and (new is None or any(old[i] != new[i] for i in self._keys[row[0]]))
+
+    def _parents(self, changed, inserted, seen):
+        """The parent rows the written rows newly name. Why: PostgreSQL locks each FOR KEY SHARE."""
+        found = set()
+        for row, value in changed.items():
+            if value is None:
+                continue
+            old = None if row in inserted else seen.get(row)
+            for columns, parent, names in self._fks[row[0]]:
+                key = [value[i] for i in columns]
+                # Why skipped: a NULL names no parent, and an unchanged key is not checked again
+                if None in key or (old is not None and key == [old[i] for i in columns]):
+                    continue
+                where = " AND ".join(f'"{self._columns[parent][i]}" = ?' for i in names)
+                found.update((parent, r[0]) for r in
+                             self._db.execute(f'SELECT _rowid_ FROM "{parent}" WHERE {where}', key))
+        return found
+
+    def _referencing(self, gone, seen, news):
+        """The rows of `news` (committed since the statement started) that name one of the `gone` parents."""
+        found = set()
+        for parent in gone:
+            for (table, rowid), value in news.items():
+                for columns, named, names in self._fks[table] if value is not None else ():
+                    if named == parent[0] and [value[i] for i in columns] == [seen[parent][i] for i in names]:
+                        found.add((table, rowid))
+        return found
 
     def _over_start(self, translated, start, again):
         """For the second look of a write with a subquery: the subquery still reads the table as it was, only the row
@@ -362,6 +443,31 @@ class RaceTransactions(Transactions):
             for op, body in (("INSERT", f"{log}NEW._rowid_, 1);"), ("DELETE", f"{log}OLD._rowid_, 0);"),
                              ("UPDATE", f"{log}OLD._rowid_, 0); {log}NEW._rowid_, NEW._rowid_ <> OLD._rowid_);")):
                 db.execute(f'CREATE TEMP TRIGGER katta_{op}_{i} AFTER {op} ON main."{table}" BEGIN {body} END')
+        # Why after the loop: a foreign key may name a table that comes later in the alphabet
+        for table, _ in tables:
+            self._learn_keys(table)
+
+    def _learn_keys(self, table):
+        """The keys and foreign keys of one table, as column positions. Why from SQLite: it has parsed them already."""
+        db, position = self._db, {c.lower(): i for i, c in enumerate(self._columns[table])}
+        primary = [r[1].lower() for r in sorted(db.execute(f'PRAGMA table_info("{table}")'), key=lambda r: r[5]) if r[5]]
+        keys = {position[c] for c in primary}
+        # Why not partial or expression indexes: no foreign key can name their columns
+        for index in db.execute(f'PRAGMA index_list("{table}")').fetchall():
+            if index[2] and not index[4]:
+                keys.update(r[1] for r in db.execute(f'PRAGMA index_info("{index[1]}")') if r[1] >= 0)
+        self._keys[table] = keys
+        constraints = {}
+        for r in db.execute(f'PRAGMA foreign_key_list("{table}")'):
+            if r[2].lower() in self._names:  # Why: SQLite lets a schema name a table it never creates
+                constraints.setdefault((r[0], self._names[r[2].lower()]), []).append((r[3], r[4]))
+        self._fks[table] = []
+        for (_, parent), pairs in constraints.items():
+            theirs = {c.lower(): i for i, c in enumerate(self._columns[parent])}
+            # Why the fallback: REFERENCES parent with no column means its primary key
+            named = [to for _, to in pairs] if pairs[0][1] is not None else [
+                r[1] for r in sorted(db.execute(f'PRAGMA table_info("{parent}")'), key=lambda r: r[5]) if r[5]]
+            self._fks[table].append(([position[c.lower()] for c, _ in pairs], parent, [theirs[c.lower()] for c in named]))
 
     @contextlib.contextmanager
     def _scratch(self):
@@ -370,7 +476,6 @@ class RaceTransactions(Transactions):
         db = self._db
         db.execute("SAVEPOINT katta_race")
         try:
-            db.execute("PRAGMA defer_foreign_keys = ON")  # Why: rows are put in one by one, parents not always first
             yield
         finally:
             used = db.execute("SELECT name, seq FROM sqlite_sequence").fetchall() if self._serial else ()
@@ -410,21 +515,26 @@ class RaceTransactions(Transactions):
         return changes
 
     def _put(self, changes):
-        """Write rows as given. Why deletes first: a new row may take a deleted row's unique key."""
-        for (table, rowid), value in sorted(changes.items(), key=lambda item: item[1] is not None):
-            if value is None:
+        """Write rows as given. Why all removed first: `changes` is a final state, and written one by one a unique
+        value moved between rows collides with itself. Why foreign keys off: a row removed to be written again must not
+        cascade, null or refuse; `_commit` checks the result."""
+        if not changes:
+            return
+        self._db.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY, False)
+        try:
+            for table, rowid in changes:
                 self._db.execute(f'DELETE FROM "{table}" WHERE _rowid_ = ?', (rowid,))
-                continue
-            columns = self._columns[table]
-            sets = ", ".join(f'"{c}" = ?' for c in columns)
-            if self._db.execute(f'UPDATE "{table}" SET {sets} WHERE _rowid_ = ?', (*value, rowid)).rowcount:
-                continue
-            names, values = [f'"{c}"' for c in columns], list(value)
-            if table not in self._serial:
-                names.append("_rowid_")
-                values.append(rowid)
-            marks = ", ".join("?" * len(values))
-            self._db.execute(f'INSERT INTO "{table}" ({", ".join(names)}) VALUES ({marks})', values)
+            for (table, rowid), value in changes.items():
+                if value is None:
+                    continue
+                names, values = [f'"{c}"' for c in self._columns[table]], list(value)
+                if table not in self._serial:
+                    names.append("_rowid_")
+                    values.append(rowid)
+                marks = ", ".join("?" * len(values))
+                self._db.execute(f'INSERT INTO "{table}" ({", ".join(names)}) VALUES ({marks})', values)
+        finally:
+            self._db.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_FKEY, True)
 
     def _touched(self):
         """({(table, rowid): the row now, or None}, the ones that are new) of the statement just run."""
@@ -452,9 +562,11 @@ class RaceTransactions(Transactions):
         db = self._db
         db.execute("SAVEPOINT katta_race")
         try:
-            db.execute("PRAGMA defer_foreign_keys = ON")
             self._put(changes)
-            db.execute("RELEASE katta_race")  # Why it may raise: a parent deleted meanwhile fails the foreign key here
+            # Why asked: `_put` writes unchecked, and a DEFERRABLE constraint is only due now
+            if any(self._fks.values()) and db.execute("PRAGMA foreign_key_check").fetchone():
+                raise ForeignKeyViolation("insert or update violates a foreign key constraint")
+            db.execute("RELEASE katta_race")
         finally:
             if db.in_transaction:
                 db.execute("ROLLBACK")

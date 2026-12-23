@@ -131,6 +131,23 @@ test('a transaction that only reads stays on the replicas', () => {
   assert.ok(row(costs, 'SELECT') && !row(costs, 'SELECT in transaction'))
 })
 
+// Why: PostgreSQL flushes no log for a transaction that changed and locked nothing, so its COMMIT is no write
+test('the COMMIT of a transaction that only reads is a read: no write load', () => {
+  const costs = costsOf(handle(['with db.transaction():', '    db.execute("SELECT seen FROM shows WHERE id = 1")']))
+  assert.ok(row(costs, 'COMMIT read only') && !row(costs, 'COMMIT'))
+  const { design, pool } = judged(costs, 500)
+  assert.strictEqual(design.parts.get('main_db').model.pool('COMMIT read only'), 'read')
+  assert.strictEqual(pool('write'), undefined)
+})
+
+test('the COMMIT of a transaction that changed or locked a row stays a write', () => {
+  for (const line of [BUMP, 'db.execute("SELECT seen FROM shows WHERE id = 1 FOR UPDATE")']) {
+    const costs = costsOf(handle(['with db.transaction():', `    ${line}`]))
+    assert.ok(row(costs, 'COMMIT') && !row(costs, 'COMMIT read only'), line)
+    assert.ok(judged(costs, 500).pool('write').demand >= 500, line)
+  }
+})
+
 test('a locked row is said in plain words, with the line that locks it', () => {
   const costs = costsOf(HELD)
   const { design, result, pool } = judged(costs, HOT.rps, HOT)

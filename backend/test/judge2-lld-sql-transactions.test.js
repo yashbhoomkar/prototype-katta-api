@@ -642,3 +642,19 @@ def other():
     assert.deepStrictEqual(control(s.traces[0]), ['BEGIN', 'COMMIT'], s.label)
   }
 })
+
+// Why: the latency must follow the price: only a COMMIT with something to flush waits for the log
+test('a read-only COMMIT takes a read\'s time, a writing one a write\'s', async () => {
+  const [reads, writes] = await traces(`
+def look():
+    with db.transaction():
+        rows()
+def note():
+    with db.transaction():
+        add("a")
+`, ['look', 'note'])
+  const commit = (t) => t.hops.find((h) => h.operation === 'COMMIT')
+  const took = (t) => commit(t).end_ms - commit(t).start_ms
+  assert.deepStrictEqual(commit(reads).detail, { kind: 'commit', read_only: true })
+  assert.ok(took(reads) < took(writes), `${took(reads)} ms, ${took(writes)} ms`)
+})

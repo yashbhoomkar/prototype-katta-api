@@ -9,6 +9,7 @@ const { test, before } = require('node:test')
 const assert = require('node:assert')
 const { getPythonRuntime, loadLatencyTable, queuePart, topicPart, sqlPart } = require('./judge2LldKit')
 const { yamlConfig } = require('../judge2/lld/load/workspace')
+const { paceOf } = require('../judge2/lld/engine/timeline')
 
 before(async () => { await getPythonRuntime() })
 
@@ -350,4 +351,18 @@ test('pub/sub push to a down function waits without traces, then runs once it is
   assert.deepStrictEqual(r.deliveries.map((d) => [d.response.attempt, d.response.outcome, d.logs]), [[1, 'ok', ['o-1']]])
   assert.ok(r.deliveries[0].start_ms >= 1000, String(r.deliveries[0].start_ms))
   assert.deepStrictEqual([r.timeline.pushes, r.timeline.pending_pushes], [1, 0])
+})
+
+// Why by hand: the pace is plain arithmetic on the pool's room, which a world would only hide.
+const paceWith = (row) => paceOf({ parts: new Map([['db', { model: { pool: () => 'write' } }]]) },
+  { capacity: 1000, calls: [{ part: 'db', operation: 'INSERT', count: 2, ...row }] },
+  [{ part: 'db', pool: 'write', capacity: 900, live: 300 }])
+
+// Why: the pool's load is in units, so a reader of large statements gets through fewer messages than its call count says
+test('a queue reader of large statements drains at the units the pool has left', () => {
+  assert.strictEqual(paceWith({ units: 10 }), 30)
+})
+
+test('a queue reader of one-row statements keeps its pace', () => {
+  assert.strictEqual(paceWith({}), 300)
 })
