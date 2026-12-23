@@ -1,0 +1,1 @@
+Wrong: a failed write is swallowed and the upload still answers 200. Must fail L-G08.

@@ -39,9 +39,10 @@ _TRUE = frozenset({"1", "on", "t", "true", "y", "yes"})
 _FALSE = frozenset({"0", "off", "f", "false", "n", "no"})
 # Why a strict pattern: int("1_000") and int(" 4 ") are both accepted by Python but only the second by pydantic.
 _INT_TEXT = re.compile(r"^\s*[+-]?\d+\s*$")
-# Why these names: the problem description writes JSON Schema type words; each maps to one kind.
+# Why these names: the problem description writes JSON Schema type words; each maps to one kind. Why "list" too:
+# problem.yaml writes it for a list field (a menu's dishes), and without it main.py cannot be made.
 SCHEMA_KINDS = {"string": "str", "integer": "int", "number": "float", "boolean": "bool", "object": "dict",
-                "array": "list"}
+                "array": "list", "list": "list"}
 # Why these constraint names: pydantic's Field arguments that 24 14.2 keeps (Query validators ge, le, min_length,
 # max_length) plus pattern, gt and lt, which the same Field takes.
 CONSTRAINTS = ("min_length", "max_length", "pattern", "ge", "le", "gt", "lt")

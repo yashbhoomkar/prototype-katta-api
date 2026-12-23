@@ -1,0 +1,1 @@
+Wrong: the load balancer checks each copy only every 60 seconds. Must fail a part dies (L-G15i).

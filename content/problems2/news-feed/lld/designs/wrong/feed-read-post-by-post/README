@@ -1,0 +1,1 @@
+Wrong: an open asks the database for each of its 20 posts on its own. Must fail L-G15a: 21 queries for one feed.

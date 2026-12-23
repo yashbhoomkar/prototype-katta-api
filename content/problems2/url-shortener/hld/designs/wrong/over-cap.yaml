@@ -7,7 +7,7 @@
 expect: wrong
 # Why: says in words what this drawing shows, and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: one server group of 80 copies, above the cap of 64 copies
+  Same as correct design A except for the one flaw: one server group of 1,100 copies, above the cap of 1,000 copies
   for one part. Must fail the caps check (a Design Error), whatever else is true.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
@@ -29,12 +29,12 @@ parts:
     name: Load balancer
     zone: null
     sizes: { nodes: 3 }
-  # 80 copies, above the cap of 64: the flaw.
+  # 1,100 copies, above the cap of 1,000: the flaw.
   - id: api_a
     kind: server
     name: API servers (zone a)
     zone: zone-a
-    sizes: { copies: 80 }
+    sizes: { copies: 1100 }
     serves: ["GET /links/{code}", "POST /links"]
   # The same servers in zone b, within the cap.
   - id: api_b

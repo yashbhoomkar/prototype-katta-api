@@ -1,0 +1,9 @@
+# lb.yaml -- the load balancer's rules. Why one group: this design is judged on the smallest drawing.
+# Why 60 s: the database library waits 30 s for a database that cannot be reached; the balancer must wait longer, so
+# the server can still answer 503.
+load_balancer:
+  timeout_seconds: 60
+  rules:
+    - forward_to: api_a
+  target_groups:
+    api_a: {}

@@ -1,11 +1,12 @@
-// L-G07 (23-LLD-JUDGE-PLAN.md section 7.1): every queue delivers each message twice.
+// L-G07 (23-LLD-JUDGE-PLAN.md section 7.1): every queue and stream delivers each message twice.
 'use strict'
 
 const { isRead, isSend, sourceSteps, faultStep, waitStep, absorbWaits, withSteps } = require('./common')
 
 module.exports = {
   id: 'duplicate_message',
-  needs: Object.freeze({ kinds: Object.freeze(['queue']), what: 'queue' }),
+  // Why streams too: a consumer that stops before its commit is handed the same records again
+  needs: Object.freeze({ kinds: Object.freeze(['queue', 'event-stream']), what: 'queue or stream' }),
   // Why writes only: messages come from writes; a read-only test sends none
   appliesTo: (test) => test.steps.some((s) => isSend(s) && !isRead(s)),
   // Why a wait after each write: the queue's consumers run only while the clock moves, so both copies of a message

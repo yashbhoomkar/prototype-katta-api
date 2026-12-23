@@ -45,7 +45,10 @@ function producerFor(ep, param, endpoints) {
     .map((other) => ({ ep: other, ex: successExamples(other)[0] }))
     .filter((p) => p.ex)
   return made.find((p) => !pathParams(p.ep).length) ||
-    made.find((p) => p.ep.method !== 'GET' && !pathParams(p.ep).includes(param) && pathParams(p.ep).every((q) => mapOf(mapOf(p.ex.request).path)[q] !== undefined)) || null
+    made.find((p) => p.ep.method !== 'GET' && !pathParams(p.ep).includes(param) && pathParams(p.ep).every((q) => mapOf(mapOf(p.ex.request).path)[q] !== undefined)) ||
+    // Why a PUT on the same path last: PUT /matches/{id}/score is what makes GET /matches/{id}/score answer, though the id is
+    // in its path, not one it makes
+    made.find((p) => ep.method === 'GET' && p.ep.method === 'PUT' && p.ep.path === ep.path) || null
 }
 
 // The set-up steps and the send of one example's request. `values` overrides path values (a broken parameter).
@@ -86,7 +89,7 @@ function requestOf(ep, ex, endpoints, values = {}) {
 
 // One row per success example of each endpoint. Why every success example and not one: each shows a different case
 // of the same response (with and without an optional field), and each must have the described shape.
-function exampleRows(endpoints) {
+function exampleRows(endpoints, index, visibleRows) {
   const rows = []
   for (const ep of endpoints) {
     const examples = successExamples(ep)
@@ -95,16 +98,31 @@ function exampleRows(endpoints) {
       continue
     }
     examples.forEach((ex, i) => {
-      const { setup, send } = requestOf(ep, ex, endpoints)
       const status = ep.response.status
       const row = generic('L-G01', `${key(ep)} answers its example${ex.name ? ` (${ex.name})` : ''}`, ep, `${key(ep)} example ${i + 1}`)
-      row.steps = [...setup, { ...send, expect: { status } }]
+      const made = storedRow(ep, endpoints, index, visibleRows)
+      if (made) {
+        row.steps = [...made.steps.slice(0, -1), { ...made.steps[made.steps.length - 1], expect: { status } }]
+        row.from = made.from
+      } else {
+        const { setup, send } = requestOf(ep, ex, endpoints)
+        row.steps = [...setup, { ...send, expect: { status } }]
+      }
       // Why no check without a body: a response with no body (204) is judged by its status alone
       if (ep.response.body) row.check = { name: 'matches_schema', params: { shape: ep.response.body, status } }
       rows.push({ row })
     })
   }
   return rows
+}
+
+// For an example that needs something stored which the description cannot make (a path value no endpoint returns, on an
+// endpoint with a 404 for an unknown one): the steps of the first visible test that gets the success answer, or null.
+// Why the test's own request too: its set-up stored the thing under the test's names, not the example's
+function storedRow(ep, endpoints, index, visibleRows) {
+  const lists404 = (ep.errors || []).some((e) => e.status === 404)
+  if (!lists404 || pathParams(ep).every((p) => producerFor(ep, p, endpoints))) return null
+  return visibleTestRow(ep, { status: ep.response.status }, index, visibleRows)
 }
 
 // ---- L-G02 ---------------------------------------------------------------------------------------------------------
@@ -168,7 +186,8 @@ function limitRow(ep, error, endpoints) {
   return null
 }
 
-// Source (2): the set-up and step of the first visible test that expects exactly this error, or null.
+// Source (2): the set-up and step of the first visible test that expects exactly this answer (an error's status and code,
+// or a success status alone), or null.
 // Why no at_once in the set-up: a race has no one order, so it cannot set up the state one request needs.
 function visibleTestRow(ep, error, index, visibleRows) {
   for (const test of visibleRows) {
@@ -176,7 +195,7 @@ function visibleTestRow(ep, error, index, visibleRows) {
     for (let k = 0; k < test.steps.length; k++) {
       const s = test.steps[k]
       if (s.at_once) break
-      if (!s.send || !s.expect || s.expect.status !== error.status || mapOf(s.expect.body).error !== error.code) continue
+      if (!s.send || !s.expect || s.expect.status !== error.status || (error.code && mapOf(s.expect.body).error !== error.code)) continue
       const space = s.send.indexOf(' ')
       const found = findEndpoint(index, s.send.slice(0, space), s.send.slice(space + 1))
       if (!found || found.raw !== ep) continue
@@ -227,7 +246,7 @@ const endpointIndex = (endpoints) => endpoints.map((e) => ({ method: e.method, p
 // tests.visible.yaml; `index` is endpointIndex of its endpoints.
 function shapeRows(problem, visibleRows, index) {
   const endpoints = Array.isArray(mapOf(problem).endpoints) ? problem.endpoints : []
-  return [...exampleRows(endpoints), ...errorRows(endpoints, index, visibleRows)]
+  return [...exampleRows(endpoints, index, visibleRows), ...errorRows(endpoints, index, visibleRows)]
 }
 
 module.exports = { shapeRows, endpointIndex, breakValue, names, producerFor }

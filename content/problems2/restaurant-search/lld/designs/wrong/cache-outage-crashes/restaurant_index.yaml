@@ -1,0 +1,12 @@
+# restaurant_index.yaml -- the search index. Shards and replicas are set on the canvas.
+indexes:
+  restaurants:
+    fields:
+      rid:    {type: keyword}
+      name:   {type: keyword}
+      area:   {type: keyword}
+      eta:    {type: integer}
+      open:   {type: boolean}
+      # Why keyword, not text: a dish or a word of a dish must be equal, never part of one.
+      dishes: {type: keyword}
+      words:  {type: keyword}

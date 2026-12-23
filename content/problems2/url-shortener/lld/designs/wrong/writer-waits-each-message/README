@@ -1,0 +1,2 @@
+Wrong: the worker waits a second in every message before it sets the expiry.
+Must fail: queues catch up (L-G15l): after a burst the worker is too slow to empty the queue in time.

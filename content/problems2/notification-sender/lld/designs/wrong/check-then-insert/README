@@ -1,0 +1,1 @@
+Wrong: the key is looked up and then written, so two sends at once make two notifications. Must fail L-G10 and L-S-ns-09.

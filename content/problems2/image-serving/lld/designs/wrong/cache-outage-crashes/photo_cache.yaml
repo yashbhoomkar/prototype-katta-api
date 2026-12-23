@@ -1,0 +1,5 @@
+# photo_cache.yaml  -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 4gb a node: the hot photos the CDN misses; more memory only raises the hit share.
+maxmemory: 4gb
+# Why allkeys-lru: every entry is a copy of what is stored, so the least recently viewed can always go.
+maxmemory-policy: allkeys-lru

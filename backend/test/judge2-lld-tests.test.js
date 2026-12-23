@@ -316,7 +316,7 @@ test('rows are checked at load: unknown checks, bad parameters and what the exec
   ]
   const { errors } = prepareSuite({ problem, lld: { tests_version: 1, seed: 1 }, visible: rows })
   assert.deepStrictEqual(errors, [
-    'L-S-us-91: no check named "no_such_check" (the checks are exactly_one_success, at_most_one_success, distinct, equals, same_response, matches_schema, matches_model)',
+    'L-S-us-91: no check named "no_such_check" (the checks are exactly_one_success, at_most_one_success, distinct, equals, same_response, matches_schema, matches_model, outside_calls)',
     'L-S-us-92: distinct params/values: must NOT have fewer than 2 items',
     'L-S-us-93: exactly_one_success counts the requests of an at_once step; this test has none',
     'L-S-us-94: an at_once step sends exactly two requests for now',

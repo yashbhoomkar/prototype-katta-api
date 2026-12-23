@@ -1,0 +1,158 @@
+# The chat message store's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says
+# what hidden tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why two server groups: the dinner rush needs about 110 copies on the HLD judge and one part may have 64.
+  parts:
+    - { id: app, kind: client, caller: chat_app }
+    - { id: lb, kind: load-balancer }
+    - { id: chat_server, kind: server, sizes: { copies: 2 } }
+    - { id: chat_server_b, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [app, lb]
+    - [lb, chat_server]
+    - [lb, chat_server_b]
+  files:
+    # Why the default: round robin over both groups with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: [chat_server, chat_server_b]
+        target_groups:
+          chat_server: {}
+          chat_server_b: {}
+    # Why one line: the second group runs the same code, so each design writes it once
+    chat_server_b.py: |
+      from chat_server import router  # the second group of servers runs the same handlers
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: messages_db.sql, part: { id: messages_db, kind: sql-database }, from: [chat_server, chat_server_b, chat_writer] }
+    - { file: messages_table.yaml, part: { id: messages_table, kind: key-value-store }, from: [chat_server, chat_server_b] }
+    - { file: messages_wc.cql, part: { id: messages_wc, kind: wide-column-database }, from: [chat_server, chat_server_b] }
+    - { file: chat_cache.yaml, part: { id: chat_cache, kind: cache }, from: [chat_server, chat_server_b, chat_writer] }
+    - { file: chat_jobs.yaml, part: { id: chat_jobs, kind: queue }, from: [chat_server, chat_server_b] }
+    - { file: chat_writer.py, part: { id: chat_writer, kind: worker, settings: { source: chat_jobs } }, from: [chat_jobs] }
+    - { file: push_service.yaml, part: { id: push_service, kind: external-service }, from: [chat_server, chat_server_b] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/cache-delete-after-send:
+    verdict: Wrong Answer
+    fails: [L-S-cm-12]
+  wrong/cache-never-cleared:
+    verdict: Wrong Answer
+    fails: [L-S-cm-12, L-S-cm-13]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/check-then-insert:
+    verdict: Wrong Answer
+    fails: [L-S-cm-10, L-G10]
+  wrong/client-id-alone:
+    verdict: Wrong Answer
+    fails: [L-S-cm-05, L-S-cm-11, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-S-cm-14, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/empty-chat-minutes-from-1970:
+    verdict: Time Limit Exceeded
+    fails: [L-G01, L-S-cm-03, L-S-cm-12, L-S-cm-13, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/every-open-kept:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/keeps-only-twenty:
+    verdict: Wrong Answer
+    fails: [L-S-cm-07, L-G04, L-G06, L-G08, L-G12, L-G14]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15i]
+  wrong/message-id-per-copy:
+    verdict: Runtime Error
+    fails: [L-S-cm-02, L-S-cm-05, L-S-cm-07, L-S-cm-09, L-S-cm-11, L-S-cm-13, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12, L-G14]
+  wrong/messages-expire:
+    verdict: Wrong Answer
+    fails: [L-S-cm-08, L-S-cm-14, L-G11]
+  wrong/messages-in-memory:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-S-cm-14, L-G04, L-G06, L-G10, L-G11, L-G12, L-G14]
+  wrong/messages-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-G05, L-G09, L-G14]
+  wrong/missing-message-crash:
+    verdict: Runtime Error
+    fails: [L-G02, L-S-cm-06, L-G06, L-G08, L-G11, L-G12]
+  wrong/newest-first:
+    verdict: Wrong Answer
+    fails: [L-S-cm-02, L-S-cm-05, L-S-cm-07, L-S-cm-09, L-S-cm-13, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/next-number-read-then-write:
+    verdict: Wrong Answer
+    fails: [L-S-cm-11, L-G10]
+  wrong/no-index-on-chat:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/oldest-twenty:
+    verdict: Wrong Answer
+    fails: [L-S-cm-07, L-G04, L-G06, L-G08, L-G12]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/open-lists-every-chat:
+    verdict: Wrong Answer
+    fails: [L-S-cm-03, L-G04, L-G06, L-G08, L-G11, L-G12, L-G14]
+  wrong/ordered-by-random-id:
+    verdict: Wrong Answer
+    fails: [L-S-cm-02, L-S-cm-07, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/other-error-code:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-cm-06, L-G06, L-G08, L-G11, L-G12]
+  wrong/queued-send-stored-twice:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-cm-01, L-S-cm-02, L-S-cm-03, L-S-cm-04, L-S-cm-05, L-S-cm-07, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-S-cm-11, L-S-cm-12, L-S-cm-13, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/read-log-too-slow:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k, L-G15l]
+  wrong/read-receipt-on-the-chat:
+    verdict: "Doesn't Scale"
+    fails: [L-G15e, L-G15j]
+  wrong/reads-messages-one-by-one:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/retry-forgotten-after-an-hour:
+    verdict: Wrong Answer
+    fails: [L-S-cm-08, L-S-cm-10, L-G09, L-G10, L-G11]
+  wrong/retry-moves-the-message:
+    verdict: Wrong Answer
+    fails: [L-S-cm-09, L-G06, L-G11]
+  wrong/retry-stores-twice:
+    verdict: Wrong Answer
+    fails: [L-S-cm-04, L-S-cm-08, L-S-cm-09, L-S-cm-10, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12]
+  wrong/send-waits-for-push:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15g, L-G15h, L-G15i]
+  wrong/too-few-shards:
+    verdict: Not Fault Tolerant
+    fails: [L-G15j]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]

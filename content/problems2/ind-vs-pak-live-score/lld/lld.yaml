@@ -1,0 +1,71 @@
+# The LLD judge's own settings for the live score (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14).
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-ls-NN); the checker refuses an id with any other prefix.
+short: ls
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a miss, a hit, an update), so a
+  # few of each give the same averages as thousands.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 100 first: the reads then find real scores. The meter spreads them over 10 matches, the "handful" of the story.
+  warm_records: 100
+  record:
+    send: PUT /matches/{match_id}/score
+    body: { score: "IND {n}/4 (19.2)" }
+    keep: [match_id]
+  endpoints:
+    "GET /matches/{match_id}/score": [{}]
+    "PUT /matches/{match_id}/score":
+      - body: { score: "IND {n}/4 (19.3)" }
+generic:
+  settings:
+    # Why 20 sequences of 12 requests: random sequences (L-G11) mix updates, reads and clock moves, and 20 seeds stay
+    # within the Submit time budget (23 section 12).
+    # Why these clock moves: 2 s is inside the 5 a score may be behind, 6 s is just past it and 1 m is past most copies.
+    L-G11:
+      reason: A score may be 5 seconds old, so the clock moves are just inside and just past that limit.
+      sequences: 20
+      steps_per_sequence: 12
+      advances: ["2s", "6s", "1m"]
+  skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/in-memory-scores]
+    L-G02: [wrong/missing-is-empty]
+    L-G03: [wrong/in-memory-scores]
+    L-G04: [wrong/in-memory-scores]
+    L-G05: [wrong/scores-only-in-cache]
+    L-G06: [wrong/same-score-refused]
+    L-G07: [wrong/worker-empties-on-redelivery]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    L-G10: [wrong/check-then-insert]
+    L-G11: [wrong/time-of-the-read]
+    L-G12: [wrong/lazy-health-check]
+    L-G13: [wrong/read-waits-for-news]
+    L-G14: [wrong/history-without-index]
+    # Why one design for several: with a handful of matches the CDN is what carries the load, so without it every load and
+    # failure test breaks at once.
+    L-G15a: [wrong/cdn-keeps-nothing]
+    L-G15b: [wrong/update-waits-for-push]
+    L-G15c: [wrong/cdn-keeps-nothing]
+    L-G15d: [wrong/cdn-keeps-nothing]
+    L-G15e: [wrong/cdn-keeps-nothing]
+    L-G15f: [wrong/cdn-keeps-nothing]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/cdn-keeps-nothing]
+    L-G15j: [wrong/cdn-keeps-nothing]
+    L-G15k: [wrong/cdn-keeps-nothing]
+    L-G15l: [wrong/view-counted-by-queue]

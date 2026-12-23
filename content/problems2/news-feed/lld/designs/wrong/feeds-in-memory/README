@@ -1,0 +1,1 @@
+Wrong: the feeds live in the server's memory. Must fail L-S-nf-01, L-S-nf-07, L-G03 and L-G04: another copy, or a restarted one, does not have them.

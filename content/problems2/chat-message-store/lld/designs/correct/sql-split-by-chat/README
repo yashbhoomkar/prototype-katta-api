@@ -1,0 +1,3 @@
+Correct: one SQL database split by chat (shards set on the canvas). The primary key (chat, sender, client id) with INSERT ... ON CONFLICT DO NOTHING makes a retry the same message, an index keeps each chat in send order, and a message id carries its chat.
+Drawing: chat app -> lb -> chat_server, chat_server_b -> messages_db.
+Sizes: drawing.yaml.

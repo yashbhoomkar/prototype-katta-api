@@ -6,7 +6,7 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+version: 2
 slug: order-status-updates
 title: Design order status updates
 # Why medium: the level of the problem it replaces.
@@ -98,6 +98,8 @@ endpoints:
         request: { path: { order_id: o81 } }
         response: { status: 200, body: { order_id: o81, events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 } ] } }
     safe_to_retry: true
+    rules:
+      - A change shows in the history at once.
     work_per_request:
       - Read every status the order has had, at most five.
 
@@ -165,11 +167,12 @@ endpoints:
       - { status: 404, code: not_found, when: no order has this order_id }
       - { status: 409, code: bad_transition, when: "a step is skipped, taken back or follows delivered; nothing is stored and nobody is told" }
     examples:
-      - name: the food is picked up
+      # Why the first step: both judges send a success example to an order that was just placed.
+      - name: the cooking starts
+        request: { path: { order_id: o81 }, body: { status: preparing } }
+        response: { status: 200, body: { order_id: o81, status: preparing, seq: 2 } }
+      - name: a skipped step, asked of an order just placed
         request: { path: { order_id: o81 }, body: { status: picked_up } }
-        response: { status: 200, body: { order_id: o81, status: picked_up, seq: 3 } }
-      - name: a skipped step
-        request: { path: { order_id: o81 }, body: { status: delivered } }
         response: { status: 409, body: { error: bad_transition } }
     # Why true: sending the status an order already has changes nothing.
     safe_to_retry: true
@@ -214,10 +217,12 @@ targets:
   max_error_rate: 0.01
   recover_within_s: 30
 
-# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm.
 caps:
-  # Why 40: rush hour is 3,000 requests a second, 15 servers in all, so this is generous.
-  copies: 40
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 8

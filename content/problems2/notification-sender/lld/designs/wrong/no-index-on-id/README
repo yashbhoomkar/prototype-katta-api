@@ -1,0 +1,1 @@
+Wrong: the results table has no index on the id, so each lookup reads every row. Must fail L-G14.

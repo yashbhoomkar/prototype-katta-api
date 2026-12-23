@@ -2,6 +2,8 @@
 // and what in their own files causes it when the meter knows. Why apart: the tests decide pass or fail, this only says why.
 'use strict'
 
+const { SLEEP } = require('../meter/costs')
+
 // Why rounded: every number is an estimate from a sample, and whole numbers are enough to act on
 const fmt = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-US')
 const percent = (share) => (share === Infinity ? 'far over 100 %' : `${fmt(share * 100)} %`)
@@ -51,6 +53,12 @@ function cause(design, costs, result, pool, { emptied = false } = {}) {
   const cached = e.cache && e.cache !== pool.part && e.missCalls && on(e.missCalls) > on(e.hitCalls || [])
   const rows = cached ? e.missCalls : [...e.calls, ...e.after]
   const each = on(rows)
+  // Why bytes apart: the pool counts them, not calls, so "1 byte of lb" would say nothing
+  if (pool.pool === 'bytes') {
+    const kb = rows.filter(mine).reduce((sum, r) => sum + r.count * r.bytes, 0) / 1000
+    const carries = `${fmt(Math.max(1, Math.round(kb)))} KB through ${pool.part}`
+    return cached ? ` Each ${e.name} that misses ${e.cache} carries ${carries}, and ${percent(1 - e.hit)} miss.` : ` Each ${e.name} carries ${carries}.`
+  }
   // Why nothing to say at one call of the request itself: the peak is then simply more than the units take
   if (!cached && each <= 1 && ['server', 'load-balancer'].includes(design.parts.get(pool.part).kind)) return ''
   // Why upper case on both sides: a document call is "find" in the rows and the statement's first word in the queries
@@ -87,12 +95,15 @@ function perMessage(design, result, name) {
   const counts = new Map()
   for (const row of consumer.calls) {
     const target = design.parts.get(row.part)
+    // Why left out here and said below: a sleep is not a call of a part
+    if (!target) continue
     const noun = target.model.nouns[target.model.pool(row.operation)] ?? target.model.nouns.all
     const key = `${row.part} ${noun}`
     counts.set(key, { part: row.part, noun, count: (counts.get(key)?.count || 0) + row.count })
   }
   const calls = [...counts.values()].map((c) => `${plural(Math.max(1, Math.round(c.count)), c.noun)} of ${c.part}`)
-  return ` Each message makes ${calls.join(' and ')}.`
+  const slept = consumer.calls.filter((r) => r.part === SLEEP).reduce((ms, r) => ms + r.count, 0)
+  return `${calls.length ? ` Each message makes ${calls.join(' and ')}.` : ''}${slept ? ` Each message also sleeps ${fmt(slept)} ms (time.sleep in your code).` : ''}`
 }
 
 // An endpoint over its speed target: the part that takes most of the time, and why.
@@ -105,6 +116,9 @@ function tooSlow(design, costs, result, e, target) {
     return { row, typical, worst: model.p99[kind] ?? model.p99.all, total: row.count * typical + (model.p99[kind] ?? model.p99.all) - typical }
   }
   const top = e.missCalls && e.hit < 0.99 ? e.missCalls : e.calls
+  // Why first: a sleep longer than the rest is what to take out, and it is no part's time
+  const slept = e.calls.filter((r) => r.part === SLEEP).reduce((ms, r) => ms + r.count, 0)
+  if (slept > e.p99 / 2) return `${e.name}: the 99th percentile is ${fmt(e.p99)} ms, over the ${fmt(target)} ms target. Your code sleeps ${fmt(slept)} ms in each request (time.sleep), and the caller waits for it.`
   const slowest = top.filter((r) => design.parts.has(r.part)).map(time).reduce((a, b) => (b.total > a.total ? b : a))
   return `${e.name}: the 99th percentile is ${fmt(e.p99)} ms, over the ${fmt(target)} ms target. Most of it is ${slowest.row.part}: ${plural(Math.max(1, Math.round(slowest.row.count)), 'calls')} of about ${fmt(slowest.typical)} ms, ${fmt(slowest.worst)} ms at worst.`
 }

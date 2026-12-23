@@ -4,8 +4,9 @@
 # Source: the old statement content/problems/image-serving.json (story, endpoints, errors, limits and data are kept).
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
-# Why 1: the first version of this problem here; a judge records which description it judged against.
-version: 1
+# Why 2: the responses name the photo `image_id` (was `id`), the same name as in the view's path, so the judge's
+# example check (L-G01) can upload a photo and then view it; a judge records which description it judged against.
+version: 2
 slug: image-serving
 title: Design image upload and serving
 # Why medium: the old statement's level.
@@ -51,7 +52,7 @@ endpoints:
       body:
         type: object
         fields:
-          id: { type: string, description: The name that was asked for }
+          image_id: { type: string, description: The name that was asked for }
           restaurant_id: { type: string, description: The restaurant the photo belongs to }
           photo: { type: string, description: "The photo, exactly as it was uploaded" }
     errors:
@@ -59,7 +60,7 @@ endpoints:
     examples:
       - name: a photo that exists
         request: { path: { image_id: img-7Kq2 } }
-        response: { status: 200, body: { id: img-7Kq2, restaurant_id: r1, photo: "JPEG:biryani-front-view:0123456789abcdef" } }
+        response: { status: 200, body: { image_id: img-7Kq2, restaurant_id: r1, photo: "JPEG:biryani-front-view:0123456789abcdef" } }
       - name: a name that was never made
         request: { path: { image_id: nowhere } }
         response: { status: 404, body: { error: not_found } }
@@ -94,7 +95,7 @@ endpoints:
       body:
         type: object
         fields:
-          id: { type: string, description: The name of the new photo; no two photos ever get the same name }
+          image_id: { type: string, description: The name of the new photo; no two photos ever get the same name }
           restaurant_id: { type: string, description: The restaurant the photo belongs to }
     errors:
       - { status: 400, code: empty_photo, when: the photo is the empty string; nothing is stored }
@@ -102,7 +103,7 @@ endpoints:
     examples:
       - name: a new photo
         request: { path: { restaurant_id: r1 }, body: { photo: "JPEG:biryani-front-view:0123456789abcdef" } }
-        response: { status: 200, body: { id: img-7Kq2, restaurant_id: r1 } }
+        response: { status: 200, body: { image_id: img-7Kq2, restaurant_id: r1 } }
     # Why false: a retried upload makes a second photo with a new name; the old statement makes no retry promise.
     safe_to_retry: false
     rules:
@@ -152,8 +153,9 @@ targets:
 # Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
 # Claude's choice, owner to confirm.
 caps:
-  # Why 40: with 16 parts it keeps servers alone far below 60,000 views a second, however they are split.
-  copies: 40
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   replicas: 5
   # Why 64: enough cache nodes to hold all 200 GB of hot photos (45 of them), and enough load balancer nodes.
   nodes: 64

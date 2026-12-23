@@ -1,0 +1,10 @@
+load_balancer:
+  rules:
+    - forward_to: [chat_server, chat_server_b]
+  target_groups:
+    chat_server:
+      # Wrong on purpose: a dead copy is noticed after 50 minutes.
+      health_check: { interval_seconds: 300, unhealthy_threshold: 10 }
+    chat_server_b:
+      # Wrong on purpose: a dead copy is noticed after 50 minutes.
+      health_check: { interval_seconds: 300, unhealthy_threshold: 10 }

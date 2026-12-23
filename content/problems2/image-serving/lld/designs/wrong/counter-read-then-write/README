@@ -1,0 +1,1 @@
+Wrong: the next name is read and then written in two calls. Must fail L-S-is-07 and L-G10: two uploads get one name.

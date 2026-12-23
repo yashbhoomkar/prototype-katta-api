@@ -1,0 +1,4 @@
+# send_cache.yaml -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+maxmemory: 1gb
+# Why allkeys-lru: what is kept here may be dropped to make room.
+maxmemory-policy: allkeys-lru

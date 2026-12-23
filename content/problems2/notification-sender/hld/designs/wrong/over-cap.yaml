@@ -7,7 +7,7 @@
 expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: each worker part has 80 copies, over the cap of 64.
+  Same as correct design A except for the one flaw: each worker part has 1,100 copies, over the cap of 1,000.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -29,21 +29,21 @@ parts:
     name: "API servers (zone a)"
     zone: zone-a
     sizes: { copies: 22 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # 22 servers in zone b; 66 in all do 13,200 requests a second.
   - id: api_b
     kind: server
     name: "API servers (zone b)"
     zone: zone-b
     sizes: { copies: 22 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # 22 servers in zone c; 66 in all do 13,200 requests a second.
   - id: api_c
     kind: server
     name: "API servers (zone c)"
     zone: zone-c
     sizes: { copies: 22 }
-    serves: ["POST /notifications", "GET /notifications/{notification_id}"]
+    serves: ["POST /notifications", "GET /notifications/{id}"]
   # Holds accepted sends until a worker has handled them, and hands them out again after a crash; 16 partitions
   # take 16,000 sends a second.
   - id: stream
@@ -51,24 +51,24 @@ parts:
     name: "Send stream"
     zone: null
     sizes: { shards: 16 }
-  # 80 workers in zone a: the flaw, over the cap of 64 copies in one part.
+  # 1,100 workers in zone a: the flaw, over the cap of 1,000 copies in one part.
   - id: w_a
     kind: worker
     name: "Delivery workers (zone a)"
     zone: zone-a
-    sizes: { copies: 80 }
-  # 80 workers in zone b: the flaw, over the cap of 64 copies in one part.
+    sizes: { copies: 1100 }
+  # 1,100 workers in zone b: the flaw, over the cap of 1,000 copies in one part.
   - id: w_b
     kind: worker
     name: "Delivery workers (zone b)"
     zone: zone-b
-    sizes: { copies: 80 }
-  # 80 workers in zone c: the flaw, over the cap of 64 copies in one part.
+    sizes: { copies: 1100 }
+  # 1,100 workers in zone c: the flaw, over the cap of 1,000 copies in one part.
   - id: w_c
     kind: worker
     name: "Delivery workers (zone c)"
     zone: zone-c
-    sizes: { copies: 80 }
+    sizes: { copies: 1100 }
   # One record per idempotency key, written only if it is new; 8 partitions take 8,000 writes a second (500 bytes
   # is one write unit), more than the workers ask.
   - id: store

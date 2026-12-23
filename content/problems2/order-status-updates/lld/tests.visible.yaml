@@ -1,0 +1,198 @@
+# Order status updates' problem-specific LLD tests that the reader sees (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why visible: each one checks a rule or an error the reader can read in problem.yaml, so Run in the browser shows the
+# request, the expected and the actual response. Requests alternate between server copies (L-G03 is always on).
+
+# Why first: the main path, place an order and then read it.
+- id: L-S-os-01
+  title: A new order is placed and can be read
+  why: problem.yaml says a new order starts as placed, with seq 1, and its history holds that one step.
+  kind: example
+  catches: [wrong/orders-in-memory, wrong/created-201]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 } ] } }
+
+# Why: the courier app sends a change again when the first answer is lost.
+- id: L-S-os-02
+  title: The same status sent again changes nothing
+  why: problem.yaml says sending the status an order already has is not an error and changes nothing.
+  kind: example
+  catches: [wrong/same-status-refused]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: placed }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 } ] } }
+
+# Why both after the change: the second request may be a late retry.
+- id: L-S-os-03
+  title: The same key gives the same order
+  why: problem.yaml says the same key with the same customer and restaurant answers the same order.
+  kind: invariant
+  catches: [wrong/repeat-key-makes-new-order]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5532 }
+      expect: { status: 200, body: { order_id: "$p", status: placed, seq: 1 } }
+  check: { name: distinct, params: { values: ["$o", "$p"] } }
+
+# Why read after every step: a copy of the status must follow each change.
+- id: L-S-os-04
+  title: An order moves one step at a time to delivered
+  why: problem.yaml gives the five steps in order and says a change is shown at once.
+  kind: example
+  catches: [wrong/stale-status-copy, wrong/history-written-by-worker]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: PUT /orders/$o/status
+      body: { status: picked_up }
+      expect: { status: 200, body: { order_id: "$o", status: picked_up, seq: 3 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 }, { status: picked_up, seq: 3 } ] } }
+    - send: PUT /orders/$o/status
+      body: { status: on_the_way }
+      expect: { status: 200, body: { order_id: "$o", status: on_the_way, seq: 4 } }
+    - send: PUT /orders/$o/status
+      body: { status: delivered }
+      expect: { status: 200, body: { order_id: "$o", status: delivered, seq: 5 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: delivered, seq: 5 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 }, { status: picked_up, seq: 3 }, { status: on_the_way, seq: 4 }, { status: delivered, seq: 5 } ] } }
+
+# Why the reads at the end: a refusal that still writes would pass the refused steps.
+- id: L-S-os-05
+  title: A skipped or earlier step is refused
+  why: problem.yaml says a step that is skipped, taken back or follows delivered gives 409 bad_transition and stores nothing.
+  kind: example
+  catches: [wrong/steps-can-be-skipped, wrong/status-goes-back]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: picked_up }
+      expect: { status: 409, body: { error: bad_transition } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: preparing }
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: PUT /orders/$o/status
+      body: { status: placed }
+      expect: { status: 409, body: { error: bad_transition } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: preparing, seq: 2 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 } ] } }
+    - send: PUT /orders/$o/status
+      body: { status: picked_up }
+      expect: { status: 200, body: { order_id: "$o", status: picked_up, seq: 3 } }
+    - send: PUT /orders/$o/status
+      body: { status: on_the_way }
+      expect: { status: 200, body: { order_id: "$o", status: on_the_way, seq: 4 } }
+    - send: PUT /orders/$o/status
+      body: { status: delivered }
+      expect: { status: 200, body: { order_id: "$o", status: delivered, seq: 5 } }
+    - send: PUT /orders/$o/status
+      body: { status: on_the_way }
+      expect: { status: 409, body: { error: bad_transition } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 }, { status: preparing, seq: 2 }, { status: picked_up, seq: 3 }, { status: on_the_way, seq: 4 }, { status: delivered, seq: 5 } ] } }
+
+# Why customer and restaurant apart: a design may compare only one of them.
+- id: L-S-os-06
+  title: Another order's key gives 409 key_reused
+  why: problem.yaml says a key that belongs to another customer or restaurant gives 409 and nothing is stored.
+  kind: example
+  catches: [wrong/key-owner-not-checked]
+  steps:
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: POST /orders
+      body: { customer_id: c2, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 409, body: { error: key_reused } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r8, idempotency_key: cart-5531 }
+      expect: { status: 409, body: { error: key_reused } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: GET /orders/$o/history
+      expect: { status: 200, body: { order_id: "$o", events: [ { status: placed, seq: 1 } ] } }
+
+# Why the good request with the same key: a refused one must not use it up.
+- id: L-S-os-07
+  title: A blank field is refused and stores nothing
+  why: problem.yaml says an empty or all-spaces field gives 400 invalid_order, and a refused request does not use up its key.
+  kind: example
+  catches: [wrong/key-used-by-refused-order]
+  steps:
+    - send: POST /orders
+      body: { customer_id: "", restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 400, body: { error: invalid_order } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: "   ", idempotency_key: cart-5531 }
+      expect: { status: 400, body: { error: invalid_order } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: " " }
+      expect: { status: 400, body: { error: invalid_order } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+
+# Why all three endpoints: each must answer a missing order, not read it as there.
+- id: L-S-os-08
+  title: An unknown order or status is refused
+  why: problem.yaml lists 404 not_found for an unknown order and 400 invalid_status for an unknown status.
+  kind: example
+  catches: [wrong/missing-order-crashes, wrong/unknown-status-as-bad-step]
+  steps:
+    - send: GET /orders/nothing/status
+      expect: { status: 404, body: { error: not_found } }
+    - send: GET /orders/nothing/history
+      expect: { status: 404, body: { error: not_found } }
+    - send: PUT /orders/nothing/status
+      body: { status: preparing }
+      expect: { status: 404, body: { error: not_found } }
+    - send: POST /orders
+      body: { customer_id: c1, restaurant_id: r7, idempotency_key: cart-5531 }
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }
+    - send: PUT /orders/$o/status
+      body: { status: cooked }
+      expect: { status: 400, body: { error: invalid_status } }
+    - send: GET /orders/$o/status
+      expect: { status: 200, body: { order_id: "$o", status: placed, seq: 1 } }

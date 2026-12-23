@@ -1,0 +1,1 @@
+Wrong: a name with no object crashes the handler. Must fail L-S-is-02 (500 instead of 404).

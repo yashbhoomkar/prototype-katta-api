@@ -1,0 +1,3 @@
+Correct: the scores are one document a player, the truth. Each game's list is a sorted set, filled with the game's top 100 from the documents and kept 4 seconds. A submit saves the document, then changes that player in the sets that exist, so nobody is added to a set that was not filled. The score is stored negated, so the set's own order is highest first and ties by player id.
+Drawing: apps -> CDN (keeps nothing) -> lb -> score_server -> players_db and list_cache.
+Sizes: drawing.yaml.

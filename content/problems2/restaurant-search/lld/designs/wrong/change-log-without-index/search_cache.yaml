@@ -1,0 +1,5 @@
+# search_cache.yaml  -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 1gb a node: the popular words in their areas are about 0.2 GB of answers.
+maxmemory: 1gb
+# Why allkeys-lru: every entry is a copy of what the search engine finds, so the least recently used can always go.
+maxmemory-policy: allkeys-lru

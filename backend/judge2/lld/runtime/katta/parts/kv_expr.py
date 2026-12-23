@@ -340,7 +340,9 @@ class Binding:
                 if seg[0] == "name":
                     self.name(seg)
         elif kind != "const":
-            for part in node[1:]:
+            # Why all of a projection: it is a tuple of paths with no kind in front, and skipping its first path left
+            # that path's #name marked unused, so the request was refused though DynamoDB takes it
+            for part in node[1:] if type(kind) is str else node:
                 if type(part) is tuple or type(part) is dict:
                     self.use(part)
 

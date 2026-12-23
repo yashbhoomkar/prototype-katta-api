@@ -1,0 +1,176 @@
+# Restaurant search's problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of rules the reader can read in problem.yaml; showing their inputs would let code
+# special-case them. The reader sees only the title of a hidden test that fails.
+
+# Why a menu with green in one dish and curry in another: a search for either word would list it.
+- id: L-S-rs-14
+  title: Two words must be the whole dish
+  why: problem.yaml says green curry does not find thai green curry.
+  kind: example
+  catches: [wrong/any-word-matches]
+  steps:
+    - send: PUT /restaurants/r1
+      body: { name: Anand, area: a1, eta_minutes: 10, dishes: ["Thai Green Curry"] }
+      expect: { status: 200, body: { restaurant_id: r1, is_open: true } }
+    - send: PUT /restaurants/r2
+      body: { name: Bombay, area: a1, eta_minutes: 10, dishes: ["Green Tea", "Red Curry"] }
+      expect: { status: 200, body: { restaurant_id: r2, is_open: true } }
+    - send: PUT /restaurants/r3
+      body: { name: Chennai, area: a1, eta_minutes: 30, dishes: ["Green Curry"] }
+      expect: { status: 200, body: { restaurant_id: r3, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: green curry, area: a1 }
+      expect: { status: 200, body: { query: green curry, area: a1, results: [{ restaurant_id: r3, name: Chennai, eta_minutes: 30 }] } }
+
+# Why 12: more than the 10 a search engine gives when it is not asked for more.
+- id: L-S-rs-15
+  title: Every matching restaurant is listed
+  why: problem.yaml says every matching restaurant is listed, best first.
+  kind: example
+  catches: [wrong/first-ten-only]
+  steps:
+    - send: PUT /restaurants/r12
+      body: { name: Stall 12, area: a1, eta_minutes: 22, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r12, is_open: true } }
+    - send: PUT /restaurants/r11
+      body: { name: Stall 11, area: a1, eta_minutes: 21, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r11, is_open: true } }
+    - send: PUT /restaurants/r10
+      body: { name: Stall 10, area: a1, eta_minutes: 20, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r10, is_open: true } }
+    - send: PUT /restaurants/r09
+      body: { name: Stall 09, area: a1, eta_minutes: 19, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r09, is_open: true } }
+    - send: PUT /restaurants/r08
+      body: { name: Stall 08, area: a1, eta_minutes: 18, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r08, is_open: true } }
+    - send: PUT /restaurants/r07
+      body: { name: Stall 07, area: a1, eta_minutes: 17, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r07, is_open: true } }
+    - send: PUT /restaurants/r06
+      body: { name: Stall 06, area: a1, eta_minutes: 16, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r06, is_open: true } }
+    - send: PUT /restaurants/r05
+      body: { name: Stall 05, area: a1, eta_minutes: 15, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r05, is_open: true } }
+    - send: PUT /restaurants/r04
+      body: { name: Stall 04, area: a1, eta_minutes: 14, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r04, is_open: true } }
+    - send: PUT /restaurants/r03
+      body: { name: Stall 03, area: a1, eta_minutes: 13, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r03, is_open: true } }
+    - send: PUT /restaurants/r02
+      body: { name: Stall 02, area: a1, eta_minutes: 12, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r02, is_open: true } }
+    - send: PUT /restaurants/r01
+      body: { name: Stall 01, area: a1, eta_minutes: 11, dishes: ["Vada Pav"] }
+      expect: { status: 200, body: { restaurant_id: r01, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: vada pav, area: a1 }
+      expect: { status: 200, body: { query: vada pav, area: a1, results: [{ restaurant_id: r01, name: Stall 01, eta_minutes: 11 }, { restaurant_id: r02, name: Stall 02, eta_minutes: 12 }, { restaurant_id: r03, name: Stall 03, eta_minutes: 13 }, { restaurant_id: r04, name: Stall 04, eta_minutes: 14 }, { restaurant_id: r05, name: Stall 05, eta_minutes: 15 }, { restaurant_id: r06, name: Stall 06, eta_minutes: 16 }, { restaurant_id: r07, name: Stall 07, eta_minutes: 17 }, { restaurant_id: r08, name: Stall 08, eta_minutes: 18 }, { restaurant_id: r09, name: Stall 09, eta_minutes: 19 }, { restaurant_id: r10, name: Stall 10, eta_minutes: 20 }, { restaurant_id: r11, name: Stall 11, eta_minutes: 21 }, { restaurant_id: r12, name: Stall 12, eta_minutes: 22 }] } }
+
+# Why the empty search first: it fills any kept answer of nothing.
+- id: L-S-rs-16
+  title: A search that found nothing shows a new listing within a minute
+  why: problem.yaml says an answer may be only a minute behind the listings, also an empty one.
+  kind: example
+  catches: [wrong/nothing-kept-for-an-hour]
+  steps:
+    - send: GET /restaurants/search
+      query: { query: dosa, area: a1 }
+      expect: { status: 200, body: { query: dosa, area: a1, results: [] } }
+    - send: PUT /restaurants/r7
+      body: { name: Dosa Corner, area: a1, eta_minutes: 15, dishes: ["Dosa"] }
+      expect: { status: 200, body: { restaurant_id: r7, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: dosa, area: a1 }
+      expect: { status: 200, body: { query: dosa, area: a1, results: [{ restaurant_id: r7, name: Dosa Corner, eta_minutes: 15 }] } }
+
+# Why no expected answers: either may go first, but the restaurant ends closed.
+- id: L-S-rs-17
+  title: Listed again and closed at the same moment
+  why: problem.yaml says listing again keeps a closed restaurant closed, also when both happen at once.
+  kind: race
+  catches: [wrong/relist-reads-then-writes]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, is_open: true } }
+    - at_once:
+        - send: PUT /restaurants/r7
+          body: { name: Thai Corner, area: a1, eta_minutes: 20, dishes: ["Pad Thai"] }
+        - send: PUT /restaurants/r7/open
+          body: { is_open: false }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+  check: matches_model
+
+# Why a search before the change: it fills any kept answer.
+- id: L-S-rs-18
+  title: A new delivery time reorders the results
+  why: problem.yaml says a change is searchable within a minute, and the soonest delivery comes first.
+  kind: example
+  catches: [wrong/answers-kept-five-minutes]
+  steps:
+    - send: PUT /restaurants/r1
+      body: { name: Anand, area: a1, eta_minutes: 10, dishes: ["Idli"] }
+      expect: { status: 200, body: { restaurant_id: r1, is_open: true } }
+    - send: PUT /restaurants/r2
+      body: { name: Bombay, area: a1, eta_minutes: 20, dishes: ["Idli"] }
+      expect: { status: 200, body: { restaurant_id: r2, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: idli, area: a1 }
+      expect: { status: 200, body: { query: idli, area: a1, results: [{ restaurant_id: r1, name: Anand, eta_minutes: 10 }, { restaurant_id: r2, name: Bombay, eta_minutes: 20 }] } }
+    - send: PUT /restaurants/r1
+      body: { name: Anand, area: a1, eta_minutes: 30, dishes: ["Idli"] }
+      expect: { status: 200, body: { restaurant_id: r1, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: idli, area: a1 }
+      expect: { status: 200, body: { query: idli, area: a1, results: [{ restaurant_id: r2, name: Bombay, eta_minutes: 20 }, { restaurant_id: r1, name: Anand, eta_minutes: 30 }] } }
+
+# Why the listing at the end: its answer says whether the restaurant is open, and the search must agree with it.
+- id: L-S-rs-19
+  title: Closed and opened at the same moment, the search agrees
+  why: problem.yaml says an opening or closing is searchable within a minute; two at once must end the same everywhere.
+  kind: race
+  catches: [wrong/worker-indexes-the-message]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 25, dishes: ["Pad Thai"] }
+      expect: { status: 200, body: { restaurant_id: r7, is_open: true } }
+    - at_once:
+        - send: PUT /restaurants/r7/open
+          body: { is_open: false }
+        - send: PUT /restaurants/r7/open
+          body: { is_open: true }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: thai, area: a1 }
+    - send: PUT /restaurants/r7
+      body: { name: Thai Corner, area: a1, eta_minutes: 15, dishes: ["Pad Thai"] }
+  check: matches_model
+
+# Why 100: the size problem.yaml gives for a menu.
+- id: L-S-rs-20
+  title: A full menu of 100 dishes is kept
+  why: problem.yaml says a listing has about 100 dish names.
+  kind: example
+  catches: [wrong/slow-menu-check]
+  steps:
+    - send: PUT /restaurants/r7
+      body: { name: Paneer House, area: a1, eta_minutes: 25, dishes: ["Paneer 001", "Paneer 002", "Paneer 003", "Paneer 004", "Paneer 005", "Paneer 006", "Paneer 007", "Paneer 008", "Paneer 009", "Paneer 010", "Paneer 011", "Paneer 012", "Paneer 013", "Paneer 014", "Paneer 015", "Paneer 016", "Paneer 017", "Paneer 018", "Paneer 019", "Paneer 020", "Paneer 021", "Paneer 022", "Paneer 023", "Paneer 024", "Paneer 025", "Paneer 026", "Paneer 027", "Paneer 028", "Paneer 029", "Paneer 030", "Paneer 031", "Paneer 032", "Paneer 033", "Paneer 034", "Paneer 035", "Paneer 036", "Paneer 037", "Paneer 038", "Paneer 039", "Paneer 040", "Paneer 041", "Paneer 042", "Paneer 043", "Paneer 044", "Paneer 045", "Paneer 046", "Paneer 047", "Paneer 048", "Paneer 049", "Paneer 050", "Paneer 051", "Paneer 052", "Paneer 053", "Paneer 054", "Paneer 055", "Paneer 056", "Paneer 057", "Paneer 058", "Paneer 059", "Paneer 060", "Paneer 061", "Paneer 062", "Paneer 063", "Paneer 064", "Paneer 065", "Paneer 066", "Paneer 067", "Paneer 068", "Paneer 069", "Paneer 070", "Paneer 071", "Paneer 072", "Paneer 073", "Paneer 074", "Paneer 075", "Paneer 076", "Paneer 077", "Paneer 078", "Paneer 079", "Paneer 080", "Paneer 081", "Paneer 082", "Paneer 083", "Paneer 084", "Paneer 085", "Paneer 086", "Paneer 087", "Paneer 088", "Paneer 089", "Paneer 090", "Paneer 091", "Paneer 092", "Paneer 093", "Paneer 094", "Paneer 095", "Paneer 096", "Paneer 097", "Paneer 098", "Paneer 099", "Paneer 100"] }
+      expect: { status: 200, body: { restaurant_id: r7, dishes: 100, is_open: true } }
+    - advance: 61s
+    - send: GET /restaurants/search
+      query: { query: paneer 100, area: a1 }
+      expect: { status: 200, body: { query: paneer 100, area: a1, results: [{ restaurant_id: r7, name: Paneer House, eta_minutes: 25 }] } }
+    - send: GET /restaurants/search
+      query: { query: paneer, area: a1 }
+      expect: { status: 200, body: { query: paneer, area: a1, results: [{ restaurant_id: r7, name: Paneer House, eta_minutes: 25 }] } }
+

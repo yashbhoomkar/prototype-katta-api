@@ -15,6 +15,8 @@ const LIMIT_VERDICTS = Object.freeze({
   MemoryLimitExceeded: 'Memory Limit Exceeded',
   // Why memory: a response too large is the same budget, the bytes one request may hold (L-G13, "response size")
   ResponseTooLarge: 'Memory Limit Exceeded',
+  // Why memory again: the run made more records of itself than can be read back (env/pyodideNode.js)
+  OutputTooLarge: 'Memory Limit Exceeded',
 })
 
 // Why these names: the stages of 21 section 7.1 that L8 judges; build and wiring keep their own (Compile Error,

@@ -20,6 +20,7 @@ const CHECKS = Object.freeze(Object.fromEntries([
   require('./same_response'),
   require('./matches_schema'),
   require('./matches_model'),
+  require('./outside_calls'),
 ].map((c) => [c.id, c])))
 
 // Why compiled once per process and lazily: problems load many times in the tests and once per server start.

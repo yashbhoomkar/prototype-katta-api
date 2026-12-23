@@ -70,6 +70,16 @@
         }
       }
     },
+    "outside_service": {
+      "description": "The figures of the outside service this problem calls. The judge holds every design to them; what the stand-in's own file says is ignored. Without this, the capacity table's default.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests_per_second"],
+      "properties": {
+        "requests_per_second": { "description": "Calls a second the service takes, all stand-ins together.", "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "file": { "description": "The outside service's file, shown to the reader read-only. The judge puts it on every outside-service part, whatever the reader sent.", "type": "string", "minLength": 1, "maxLength": 20000 }
+      }
+    },
     "generic": {
       "description": "This problem's numbers for the generic tests L-G01 to L-G15l (23 section 7.1) and the ones it skips. Why both live here: a generic test that wrongly fails a correct design of this problem gets a setting or a skip in this file, each with its reason (23 section 8, rule 2).",
       "type": "object",

@@ -1,0 +1,1 @@
+Wrong: a send looks for its client id and then inserts; two at once both insert. Must fail L-S-cm-10 and L-G10.

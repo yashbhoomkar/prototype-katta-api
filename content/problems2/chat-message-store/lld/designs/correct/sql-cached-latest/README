@@ -1,0 +1,3 @@
+Correct: the SQL design split by chat, with a cache of each chat's latest 20. A send gives the chat a new cache token after its write; an open reads the list kept under the current token, so a list read before a send is never shown after it.
+Drawing: chat app -> lb -> chat_server, chat_server_b -> messages_db and chat_cache.
+Sizes: drawing.yaml.

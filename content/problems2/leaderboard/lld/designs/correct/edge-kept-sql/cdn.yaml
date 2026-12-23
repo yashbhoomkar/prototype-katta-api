@@ -1,0 +1,9 @@
+cdn:
+  origin: lb
+  behaviors:
+    - path: "/games/*/top"
+      cache: true
+      # Why at most 4 s: a list may be 5 seconds old (problem.yaml), and this is its only copy.
+      ttl: { min_seconds: 0, default_seconds: 4, max_seconds: 4 }
+      # Why 0: a kept error would be served after the database is back
+      error_ttl_seconds: 0

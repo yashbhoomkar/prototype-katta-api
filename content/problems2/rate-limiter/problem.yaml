@@ -6,7 +6,9 @@
 # Figures marked "Claude's choice, owner to confirm" are proposals, not decisions.
 
 # Why: a judge records which description it judged against, so raise this on every change a reader could notice.
-version: 1
+# Why 2: the LLD tests (phase L14) rely on two things version 1 did not say: which cuts of the minute pass, and what a
+# check answers when the database does not. Claude's choice, owner to confirm.
+version: 2
 slug: rate-limiter
 title: Design a rate limiter
 # Why easy: it is the same level as the problem it replaces (content/judges/rate-limiter.json and the old statement).
@@ -149,11 +151,11 @@ targets:
   recover_within_s: 30
 
 # Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
-# Claude's choice, owner to confirm. One server copy does about 200 requests a second (capacity.yaml) and the busiest
-# moment the judge tries is about 39,600 requests a second (198 copies), so 128 copies a part lets two or three server
-# groups carry it. One partition does 1,000 writes a second and the correct drawings use 40 to 48.
+# Claude's choice, owner to confirm. One partition does 1,000 writes a second and the correct drawings use 40 to 48.
 caps:
-  copies: 128
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16
@@ -164,10 +166,13 @@ caps:
 # Why: every behaviour that a test relies on is written here where the reader can see it.
 rules:
   - A user's count starts again each minute. Calls made more than a minute ago do not count, so a user who made 150 calls is counted from zero in the next minute.
-  - How the minute is cut is yours to choose, whole clock minutes or the last 60 seconds counted back from each call. Calls made together are in one minute either way.
+  # Why three: a counter that starts at the user's first call and lives 60 seconds is as common as the other two.
+  - "How the minute is cut is yours to choose: whole clock minutes, 60 seconds from the user's first call, or the last 60 seconds counted back from each call. Calls made together are in one minute whichever you pick."
   # Why: the old statement's rule that the counts end in a database; a cache that is emptied loses what only it held.
   - The counts end in a database. A counter kept only in a cache is lost as soon as the cache is emptied.
   - A cache that is slow or down must never stop a check or a dashboard read.
+  # Why: a limiter that lets a call through without counting it answers with a count it does not have.
+  - If the database does not answer, reply with status 503. Never answer with a count you did not get from your data.
   # Why "now and then": the old statement allows a lost count, so no "never lost" promise is made.
   - A check must keep working when a machine dies. A count that is lost now and then is fine, because a counter lives only a minute.
   # Why 2 x: the old statement's headroom figure.

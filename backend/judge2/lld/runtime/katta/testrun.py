@@ -107,6 +107,7 @@ def _run_steps(world, steps, bindings, first_index):
     step's index in the whole test, also for the steps after a race."""
     results = []
     stopped_at_limit = {}
+    over = False  # a request of this test passed a limit, so the test has already failed
     for offset, step in enumerate(steps):
         if "advance_ms" in step:
             world.advance(step["advance_ms"])
@@ -125,7 +126,7 @@ def _run_steps(world, steps, bindings, first_index):
             world.tick_parts()
             done = [world.perform(act["part"], act["action"], act.get("args")) for act in step["actions"]]
             # Why the answers only for the meter: it reads table sizes; a test's faults answer nothing it needs
-            results.append({"actions": step["actions"], **({"results": done} if world.meter else {})})
+            results.append({"actions": step["actions"], **({"results": done} if world.meter or step.get("keep") else {})})
             continue
         try:
             send = _concrete(step["send"], bindings)
@@ -136,12 +137,15 @@ def _run_steps(world, steps, bindings, first_index):
             return results, {"step": first_index + offset, "message": f"${err.name} was never captured"}
         # Why only marked sends: a mark says the send is one of the meter's samples of that endpoint
         endpoint = (step.get("mark") or {}).get("endpoint")
-        if stopped_at_limit.get(endpoint, 0) >= _GIVE_UP_AFTER:
+        # Why the rest of a test's requests are not sent: each may run to the limit again, and a test with two hundred
+        # of them would judge for minutes to reach the same verdict. The meter's samples go by _GIVE_UP_AFTER instead.
+        if stopped_at_limit.get(endpoint, 0) >= _GIVE_UP_AFTER or (over and not endpoint):
             results.append({"skipped": True})
             continue
         trace = world.send(send).to_dict()
         if endpoint and (trace.get("error") or {}).get("kind") in _LIMIT_KINDS:
             stopped_at_limit[endpoint] = stopped_at_limit.get(endpoint, 0) + 1
+        over = over or (trace.get("error") or {}).get("kind") in _LIMIT_KINDS
         _bind(step, trace, bindings)
         results.append({"request": send, "trace": trace})
     return results, None

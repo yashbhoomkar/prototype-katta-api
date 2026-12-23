@@ -1,0 +1,73 @@
+# The news feed's problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: they are other cases of rules the reader can read; showing their inputs would let code special-case them.
+# The reader sees only the title of a hidden test that fails (21 section 7.4).
+# Wording of titles: Claude's choice, the owner approves it (21 section 13, row 19).
+
+# Why the model: either post may be first, but both must be in the feed afterwards.
+- id: L-S-nf-07
+  title: "Two posts to one feed at the same moment are both kept"
+  why: problem.yaml says an accepted post is never lost; two posts at once must not overwrite each other.
+  kind: race
+  catches: [wrong/read-then-write-the-feed, wrong/feeds-in-memory]
+  steps:
+    # Why a post first: the two at once then change a feed that is there, not only make a new one.
+    - send: POST /feeds/user-7/posts
+      body: { text: "Udupi Corner opens at seven" }
+      expect: { status: 200 }
+    - at_once:
+        - send: POST /feeds/user-7/posts
+          body: { text: "Two for one at Udupi Corner today" }
+          expect: { status: 200 }
+        - send: POST /feeds/user-7/posts
+          body: { text: "Chai Point closes early on Sunday" }
+          expect: { status: 200 }
+    - advance: 31s
+    - send: GET /feeds/user-7
+      expect: { status: 200, body: { user_id: user-7 } }
+  check: matches_model
+
+# Why a week: longer than anything a design keeps only for speed.
+- id: L-S-nf-08
+  title: "A post is still in the feed a week later"
+  why: problem.yaml says an accepted post is never lost; only 20 newer posts push it out.
+  kind: example
+  catches: [wrong/posts-expire]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Udupi Corner has masala dosa back on the menu" }
+      expect: { status: 200, body: { id: "$a" } }
+    - advance: 7d
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+
+# Why the same words twice: two posts, two ids.
+- id: L-S-nf-09
+  title: "The same words posted twice are two posts"
+  why: problem.yaml says every accepted post gets its own id, also when the same text is sent again.
+  kind: invariant
+  catches: [wrong/id-from-the-text]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Udupi Corner has masala dosa back on the menu" }
+      expect: { status: 200, body: { id: "$a" } }
+    - send: POST /feeds/user-1001/posts
+      body: { text: "Udupi Corner has masala dosa back on the menu" }
+      expect: { status: 200, body: { id: "$b" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$b", text: "Udupi Corner has masala dosa back on the menu" }, { id: "$a", text: "Udupi Corner has masala dosa back on the menu" }] } }
+  check: { name: distinct, params: { values: ["$a", "$b"] } }
+
+# Why spaces, quotes and other scripts: a text that is trimmed or re-encoded shows here.
+- id: L-S-nf-10
+  title: "A text comes back exactly as it was sent"
+  why: problem.yaml says a post's text comes back in the feed exactly as it was sent.
+  kind: example
+  catches: [wrong/text-trimmed]
+  steps:
+    - send: POST /feeds/user-1001/posts
+      body: { text: "  Flat 20 % off: \u20b999 thali, \"today only\" \ud83c\udf5b  " }
+      expect: { status: 200, body: { id: "$a" } }
+    - advance: 31s
+    - send: GET /feeds/user-1001
+      expect: { status: 200, body: { user_id: user-1001, posts: [{ id: "$a", text: "  Flat 20 % off: \u20b999 thali, \"today only\" \ud83c\udf5b  " }] } }

@@ -1,0 +1,1 @@
+Wrong: the id is a hash of the text, so the same words posted twice share one id. Must fail L-S-nf-09.

@@ -1,0 +1,5 @@
+# list_jobs.yaml -- the queue of games whose list is to be built.
+queues:
+  list_jobs:
+    # Why 30 s: a build takes milliseconds, so a message is only seen again if its worker died.
+    visibility_timeout_seconds: 30

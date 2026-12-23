@@ -1,0 +1,564 @@
+# The leaderboard's problem-specific LLD tests that only Submit runs (23-LLD-JUDGE-PLAN.md section 7.2).
+# Why hidden: other cases of rules the reader can read in problem.yaml; showing their inputs would let code
+# special-case them. The reader sees only the title of a hidden test that fails.
+
+# Why 4 equal scores at places 99 to 102: only the two lowest ids may take the last two places.
+- id: L-S-lb-08
+  title: A list holds only the 100 highest scores, ties included
+  why: problem.yaml says at most 100 entries, highest first, and on equal scores the lower player id first.
+  kind: example
+  catches: [wrong/whole-game-listed, wrong/ties-in-reverse, wrong/ties-by-arrival]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-000, score: 1000 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-001, score: 999 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-002, score: 998 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-003, score: 997 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-004, score: 996 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-005, score: 995 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-006, score: 994 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-007, score: 993 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-008, score: 992 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-009, score: 991 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-010, score: 990 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-011, score: 989 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-012, score: 988 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-013, score: 987 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-014, score: 986 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-015, score: 985 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-016, score: 984 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-017, score: 983 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-018, score: 982 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-019, score: 981 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-020, score: 980 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-021, score: 979 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-022, score: 978 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-023, score: 977 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-024, score: 976 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-025, score: 975 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-026, score: 974 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-027, score: 973 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-028, score: 972 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-029, score: 971 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-030, score: 970 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-031, score: 969 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-032, score: 968 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-033, score: 967 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-034, score: 966 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-035, score: 965 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-036, score: 964 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-037, score: 963 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-038, score: 962 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-039, score: 961 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-040, score: 960 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-041, score: 959 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-042, score: 958 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-043, score: 957 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-044, score: 956 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-045, score: 955 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-046, score: 954 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-047, score: 953 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-048, score: 952 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-049, score: 951 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-050, score: 950 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-051, score: 949 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-052, score: 948 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-053, score: 947 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-054, score: 946 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-055, score: 945 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-056, score: 944 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-057, score: 943 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-058, score: 942 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-059, score: 941 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-060, score: 940 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-061, score: 939 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-062, score: 938 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-063, score: 937 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-064, score: 936 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-065, score: 935 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-066, score: 934 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-067, score: 933 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-068, score: 932 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-069, score: 931 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-070, score: 930 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-071, score: 929 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-072, score: 928 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-073, score: 927 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-074, score: 926 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-075, score: 925 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-076, score: 924 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-077, score: 923 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-078, score: 922 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-079, score: 921 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-080, score: 920 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-081, score: 919 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-082, score: 918 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-083, score: 917 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-084, score: 916 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-085, score: 915 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-086, score: 914 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-087, score: 913 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-088, score: 912 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-089, score: 911 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-090, score: 910 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-091, score: 909 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-092, score: 908 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-093, score: 907 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-094, score: 906 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-095, score: 905 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-096, score: 904 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-097, score: 903 }
+    - send: POST /games/game-7/scores
+      body: { player_id: tie-d, score: 500 }
+    - send: POST /games/game-7/scores
+      body: { player_id: tie-b, score: 500 }
+    - send: POST /games/game-7/scores
+      body: { player_id: tie-c, score: 500 }
+    - send: POST /games/game-7/scores
+      body: { player_id: tie-a, score: 500 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-low, score: 1 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-zero, score: 0 }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-000, score: 1000 }, { player_id: player-001, score: 999 }, { player_id: player-002, score: 998 }, { player_id: player-003, score: 997 }, { player_id: player-004, score: 996 }, { player_id: player-005, score: 995 }, { player_id: player-006, score: 994 }, { player_id: player-007, score: 993 }, { player_id: player-008, score: 992 }, { player_id: player-009, score: 991 }, { player_id: player-010, score: 990 }, { player_id: player-011, score: 989 }, { player_id: player-012, score: 988 }, { player_id: player-013, score: 987 }, { player_id: player-014, score: 986 }, { player_id: player-015, score: 985 }, { player_id: player-016, score: 984 }, { player_id: player-017, score: 983 }, { player_id: player-018, score: 982 }, { player_id: player-019, score: 981 }, { player_id: player-020, score: 980 }, { player_id: player-021, score: 979 }, { player_id: player-022, score: 978 }, { player_id: player-023, score: 977 }, { player_id: player-024, score: 976 }, { player_id: player-025, score: 975 }, { player_id: player-026, score: 974 }, { player_id: player-027, score: 973 }, { player_id: player-028, score: 972 }, { player_id: player-029, score: 971 }, { player_id: player-030, score: 970 }, { player_id: player-031, score: 969 }, { player_id: player-032, score: 968 }, { player_id: player-033, score: 967 }, { player_id: player-034, score: 966 }, { player_id: player-035, score: 965 }, { player_id: player-036, score: 964 }, { player_id: player-037, score: 963 }, { player_id: player-038, score: 962 }, { player_id: player-039, score: 961 }, { player_id: player-040, score: 960 }, { player_id: player-041, score: 959 }, { player_id: player-042, score: 958 }, { player_id: player-043, score: 957 }, { player_id: player-044, score: 956 }, { player_id: player-045, score: 955 }, { player_id: player-046, score: 954 }, { player_id: player-047, score: 953 }, { player_id: player-048, score: 952 }, { player_id: player-049, score: 951 }, { player_id: player-050, score: 950 }, { player_id: player-051, score: 949 }, { player_id: player-052, score: 948 }, { player_id: player-053, score: 947 }, { player_id: player-054, score: 946 }, { player_id: player-055, score: 945 }, { player_id: player-056, score: 944 }, { player_id: player-057, score: 943 }, { player_id: player-058, score: 942 }, { player_id: player-059, score: 941 }, { player_id: player-060, score: 940 }, { player_id: player-061, score: 939 }, { player_id: player-062, score: 938 }, { player_id: player-063, score: 937 }, { player_id: player-064, score: 936 }, { player_id: player-065, score: 935 }, { player_id: player-066, score: 934 }, { player_id: player-067, score: 933 }, { player_id: player-068, score: 932 }, { player_id: player-069, score: 931 }, { player_id: player-070, score: 930 }, { player_id: player-071, score: 929 }, { player_id: player-072, score: 928 }, { player_id: player-073, score: 927 }, { player_id: player-074, score: 926 }, { player_id: player-075, score: 925 }, { player_id: player-076, score: 924 }, { player_id: player-077, score: 923 }, { player_id: player-078, score: 922 }, { player_id: player-079, score: 921 }, { player_id: player-080, score: 920 }, { player_id: player-081, score: 919 }, { player_id: player-082, score: 918 }, { player_id: player-083, score: 917 }, { player_id: player-084, score: 916 }, { player_id: player-085, score: 915 }, { player_id: player-086, score: 914 }, { player_id: player-087, score: 913 }, { player_id: player-088, score: 912 }, { player_id: player-089, score: 911 }, { player_id: player-090, score: 910 }, { player_id: player-091, score: 909 }, { player_id: player-092, score: 908 }, { player_id: player-093, score: 907 }, { player_id: player-094, score: 906 }, { player_id: player-095, score: 905 }, { player_id: player-096, score: 904 }, { player_id: player-097, score: 903 }, { player_id: tie-a, score: 500 }, { player_id: tie-b, score: 500 } ] } }
+
+# Why 101 players: the one just below the list must come back when a listed score falls.
+- id: L-S-lb-09
+  title: When a listed player drops, the next one moves into the list
+  why: problem.yaml says the list is the game's 100 highest scores now, at most 5 seconds old.
+  kind: example
+  catches: [wrong/list-never-refilled]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-000, score: 1000 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-001, score: 999 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-002, score: 998 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-003, score: 997 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-004, score: 996 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-005, score: 995 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-006, score: 994 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-007, score: 993 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-008, score: 992 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-009, score: 991 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-010, score: 990 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-011, score: 989 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-012, score: 988 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-013, score: 987 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-014, score: 986 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-015, score: 985 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-016, score: 984 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-017, score: 983 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-018, score: 982 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-019, score: 981 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-020, score: 980 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-021, score: 979 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-022, score: 978 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-023, score: 977 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-024, score: 976 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-025, score: 975 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-026, score: 974 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-027, score: 973 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-028, score: 972 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-029, score: 971 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-030, score: 970 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-031, score: 969 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-032, score: 968 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-033, score: 967 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-034, score: 966 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-035, score: 965 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-036, score: 964 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-037, score: 963 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-038, score: 962 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-039, score: 961 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-040, score: 960 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-041, score: 959 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-042, score: 958 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-043, score: 957 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-044, score: 956 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-045, score: 955 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-046, score: 954 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-047, score: 953 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-048, score: 952 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-049, score: 951 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-050, score: 950 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-051, score: 949 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-052, score: 948 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-053, score: 947 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-054, score: 946 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-055, score: 945 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-056, score: 944 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-057, score: 943 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-058, score: 942 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-059, score: 941 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-060, score: 940 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-061, score: 939 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-062, score: 938 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-063, score: 937 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-064, score: 936 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-065, score: 935 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-066, score: 934 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-067, score: 933 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-068, score: 932 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-069, score: 931 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-070, score: 930 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-071, score: 929 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-072, score: 928 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-073, score: 927 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-074, score: 926 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-075, score: 925 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-076, score: 924 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-077, score: 923 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-078, score: 922 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-079, score: 921 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-080, score: 920 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-081, score: 919 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-082, score: 918 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-083, score: 917 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-084, score: 916 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-085, score: 915 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-086, score: 914 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-087, score: 913 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-088, score: 912 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-089, score: 911 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-090, score: 910 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-091, score: 909 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-092, score: 908 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-093, score: 907 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-094, score: 906 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-095, score: 905 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-096, score: 904 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-097, score: 903 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-098, score: 902 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-099, score: 901 }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-100, score: 900 }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-000, score: 1000 }, { player_id: player-001, score: 999 }, { player_id: player-002, score: 998 }, { player_id: player-003, score: 997 }, { player_id: player-004, score: 996 }, { player_id: player-005, score: 995 }, { player_id: player-006, score: 994 }, { player_id: player-007, score: 993 }, { player_id: player-008, score: 992 }, { player_id: player-009, score: 991 }, { player_id: player-010, score: 990 }, { player_id: player-011, score: 989 }, { player_id: player-012, score: 988 }, { player_id: player-013, score: 987 }, { player_id: player-014, score: 986 }, { player_id: player-015, score: 985 }, { player_id: player-016, score: 984 }, { player_id: player-017, score: 983 }, { player_id: player-018, score: 982 }, { player_id: player-019, score: 981 }, { player_id: player-020, score: 980 }, { player_id: player-021, score: 979 }, { player_id: player-022, score: 978 }, { player_id: player-023, score: 977 }, { player_id: player-024, score: 976 }, { player_id: player-025, score: 975 }, { player_id: player-026, score: 974 }, { player_id: player-027, score: 973 }, { player_id: player-028, score: 972 }, { player_id: player-029, score: 971 }, { player_id: player-030, score: 970 }, { player_id: player-031, score: 969 }, { player_id: player-032, score: 968 }, { player_id: player-033, score: 967 }, { player_id: player-034, score: 966 }, { player_id: player-035, score: 965 }, { player_id: player-036, score: 964 }, { player_id: player-037, score: 963 }, { player_id: player-038, score: 962 }, { player_id: player-039, score: 961 }, { player_id: player-040, score: 960 }, { player_id: player-041, score: 959 }, { player_id: player-042, score: 958 }, { player_id: player-043, score: 957 }, { player_id: player-044, score: 956 }, { player_id: player-045, score: 955 }, { player_id: player-046, score: 954 }, { player_id: player-047, score: 953 }, { player_id: player-048, score: 952 }, { player_id: player-049, score: 951 }, { player_id: player-050, score: 950 }, { player_id: player-051, score: 949 }, { player_id: player-052, score: 948 }, { player_id: player-053, score: 947 }, { player_id: player-054, score: 946 }, { player_id: player-055, score: 945 }, { player_id: player-056, score: 944 }, { player_id: player-057, score: 943 }, { player_id: player-058, score: 942 }, { player_id: player-059, score: 941 }, { player_id: player-060, score: 940 }, { player_id: player-061, score: 939 }, { player_id: player-062, score: 938 }, { player_id: player-063, score: 937 }, { player_id: player-064, score: 936 }, { player_id: player-065, score: 935 }, { player_id: player-066, score: 934 }, { player_id: player-067, score: 933 }, { player_id: player-068, score: 932 }, { player_id: player-069, score: 931 }, { player_id: player-070, score: 930 }, { player_id: player-071, score: 929 }, { player_id: player-072, score: 928 }, { player_id: player-073, score: 927 }, { player_id: player-074, score: 926 }, { player_id: player-075, score: 925 }, { player_id: player-076, score: 924 }, { player_id: player-077, score: 923 }, { player_id: player-078, score: 922 }, { player_id: player-079, score: 921 }, { player_id: player-080, score: 920 }, { player_id: player-081, score: 919 }, { player_id: player-082, score: 918 }, { player_id: player-083, score: 917 }, { player_id: player-084, score: 916 }, { player_id: player-085, score: 915 }, { player_id: player-086, score: 914 }, { player_id: player-087, score: 913 }, { player_id: player-088, score: 912 }, { player_id: player-089, score: 911 }, { player_id: player-090, score: 910 }, { player_id: player-091, score: 909 }, { player_id: player-092, score: 908 }, { player_id: player-093, score: 907 }, { player_id: player-094, score: 906 }, { player_id: player-095, score: 905 }, { player_id: player-096, score: 904 }, { player_id: player-097, score: 903 }, { player_id: player-098, score: 902 }, { player_id: player-099, score: 901 } ] } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-000, score: 0 }
+      expect: { status: 200, body: { player_id: player-000, game_id: game-7, score: 0 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-001, score: 999 }, { player_id: player-002, score: 998 }, { player_id: player-003, score: 997 }, { player_id: player-004, score: 996 }, { player_id: player-005, score: 995 }, { player_id: player-006, score: 994 }, { player_id: player-007, score: 993 }, { player_id: player-008, score: 992 }, { player_id: player-009, score: 991 }, { player_id: player-010, score: 990 }, { player_id: player-011, score: 989 }, { player_id: player-012, score: 988 }, { player_id: player-013, score: 987 }, { player_id: player-014, score: 986 }, { player_id: player-015, score: 985 }, { player_id: player-016, score: 984 }, { player_id: player-017, score: 983 }, { player_id: player-018, score: 982 }, { player_id: player-019, score: 981 }, { player_id: player-020, score: 980 }, { player_id: player-021, score: 979 }, { player_id: player-022, score: 978 }, { player_id: player-023, score: 977 }, { player_id: player-024, score: 976 }, { player_id: player-025, score: 975 }, { player_id: player-026, score: 974 }, { player_id: player-027, score: 973 }, { player_id: player-028, score: 972 }, { player_id: player-029, score: 971 }, { player_id: player-030, score: 970 }, { player_id: player-031, score: 969 }, { player_id: player-032, score: 968 }, { player_id: player-033, score: 967 }, { player_id: player-034, score: 966 }, { player_id: player-035, score: 965 }, { player_id: player-036, score: 964 }, { player_id: player-037, score: 963 }, { player_id: player-038, score: 962 }, { player_id: player-039, score: 961 }, { player_id: player-040, score: 960 }, { player_id: player-041, score: 959 }, { player_id: player-042, score: 958 }, { player_id: player-043, score: 957 }, { player_id: player-044, score: 956 }, { player_id: player-045, score: 955 }, { player_id: player-046, score: 954 }, { player_id: player-047, score: 953 }, { player_id: player-048, score: 952 }, { player_id: player-049, score: 951 }, { player_id: player-050, score: 950 }, { player_id: player-051, score: 949 }, { player_id: player-052, score: 948 }, { player_id: player-053, score: 947 }, { player_id: player-054, score: 946 }, { player_id: player-055, score: 945 }, { player_id: player-056, score: 944 }, { player_id: player-057, score: 943 }, { player_id: player-058, score: 942 }, { player_id: player-059, score: 941 }, { player_id: player-060, score: 940 }, { player_id: player-061, score: 939 }, { player_id: player-062, score: 938 }, { player_id: player-063, score: 937 }, { player_id: player-064, score: 936 }, { player_id: player-065, score: 935 }, { player_id: player-066, score: 934 }, { player_id: player-067, score: 933 }, { player_id: player-068, score: 932 }, { player_id: player-069, score: 931 }, { player_id: player-070, score: 930 }, { player_id: player-071, score: 929 }, { player_id: player-072, score: 928 }, { player_id: player-073, score: 927 }, { player_id: player-074, score: 926 }, { player_id: player-075, score: 925 }, { player_id: player-076, score: 924 }, { player_id: player-077, score: 923 }, { player_id: player-078, score: 922 }, { player_id: player-079, score: 921 }, { player_id: player-080, score: 920 }, { player_id: player-081, score: 919 }, { player_id: player-082, score: 918 }, { player_id: player-083, score: 917 }, { player_id: player-084, score: 916 }, { player_id: player-085, score: 915 }, { player_id: player-086, score: 914 }, { player_id: player-087, score: 913 }, { player_id: player-088, score: 912 }, { player_id: player-089, score: 911 }, { player_id: player-090, score: 910 }, { player_id: player-091, score: 909 }, { player_id: player-092, score: 908 }, { player_id: player-093, score: 907 }, { player_id: player-094, score: 906 }, { player_id: player-095, score: 905 }, { player_id: player-096, score: 904 }, { player_id: player-097, score: 903 }, { player_id: player-098, score: 902 }, { player_id: player-099, score: 901 }, { player_id: player-100, score: 900 } ] } }
+
+# Why: the edge of the check, one side of it is an error and the other is not.
+- id: L-S-lb-10
+  title: A score of zero is accepted and listed
+  why: problem.yaml says a score is zero or more.
+  kind: example
+  catches: [wrong/zero-refused]
+  steps:
+    - send: POST /games/game-6/scores
+      body: { player_id: player-5, score: 0 }
+      expect: { status: 200, body: { player_id: player-5, game_id: game-6, score: 0 } }
+    - advance: 6s
+    - send: GET /games/game-6/top
+      expect: { status: 200, body: { game_id: game-6, entries: [ { player_id: player-5, score: 0 } ] } }
+
+# Why another game and a new player: the check must come before any part of the write.
+- id: L-S-lb-11
+  title: A refused score for another game moves nobody
+  why: "problem.yaml says a score below zero stores nothing: the player's old score and game stay as they were."
+  kind: example
+  catches: [wrong/leaves-old-game-first, wrong/no-score-check]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 50 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 50 } }
+    - send: POST /games/game-8/scores
+      body: { player_id: player-1, score: -1 }
+      expect: { status: 400, body: { error: invalid_score } }
+    - send: POST /games/game-8/scores
+      body: { player_id: player-2, score: -3 }
+      expect: { status: 400, body: { error: invalid_score } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1, score: 50 } ] } }
+    - send: GET /games/game-8/top
+      expect: { status: 200, body: { game_id: game-8, entries: [] } }
+
+# Why 9, 1000 and 999999999: as text 9 would come first, and no program can afford to step through every score.
+- id: L-S-lb-12
+  title: Scores far apart are ranked as numbers
+  why: problem.yaml says a score is an integer, zero or more, and the highest comes first.
+  kind: example
+  catches: [wrong/scores-ranked-as-text, wrong/walks-every-score]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 9 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 9 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-2, score: 999999999 }
+      expect: { status: 200, body: { player_id: player-2, game_id: game-7, score: 999999999 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-3, score: 1000 }
+      expect: { status: 200, body: { player_id: player-3, game_id: game-7, score: 1000 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-2, score: 999999999 }, { player_id: player-3, score: 1000 }, { player_id: player-1, score: 9 } ] } }
+
+# Why a day and then at once: the new player may still be missing, the two of yesterday may not.
+- id: L-S-lb-13
+  title: A score a day later keeps the earlier players listed
+  why: problem.yaml says scores are kept in a database and a list shows the scores of the game, however old they are.
+  kind: invariant
+  catches: [wrong/new-score-starts-a-short-list]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 50 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 50 } }
+    - send: POST /games/game-7/scores
+      body: { player_id: player-2, score: 40 }
+      expect: { status: 200, body: { player_id: player-2, game_id: game-7, score: 40 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200, body: { game_id: game-7, entries: [ { player_id: player-1, score: 50 }, { player_id: player-2, score: 40 } ] } }
+    - advance: 1d
+    - send: POST /games/game-7/scores
+      body: { player_id: player-3, score: 60 }
+      expect: { status: 200, body: { player_id: player-3, game_id: game-7, score: 60 } }
+    - advance: 1s
+    - send: GET /games/game-7/top
+      expect: { status: 200 }
+  check: matches_model
+
+# Why the model: either score may be the later one, but only its game lists the player.
+- id: L-S-lb-14
+  title: One player's two scores at once leave the player in one list
+  why: problem.yaml says a player has one score and plays in one game at a time.
+  kind: race
+  catches: [wrong/moves-by-delete-then-insert, wrong/read-then-insert]
+  steps:
+    - at_once:
+        - send: POST /games/game-7/scores
+          body: { player_id: player-1, score: 60 }
+        - send: POST /games/game-8/scores
+          body: { player_id: player-1, score: 70 }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200 }
+    - send: GET /games/game-8/top
+      expect: { status: 200 }
+  check: matches_model
+
+# Why: a list read, changed and written back by two requests at once loses one of them.
+- id: L-S-lb-15
+  title: Two players who score at the same moment are both listed
+  why: problem.yaml says an accepted score shows in the list of its game within 5 seconds.
+  kind: race
+  catches: [wrong/list-rewritten-by-two]
+  steps:
+    - send: POST /games/game-7/scores
+      body: { player_id: player-1, score: 10 }
+      expect: { status: 200, body: { player_id: player-1, game_id: game-7, score: 10 } }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200 }
+    - at_once:
+        - send: POST /games/game-7/scores
+          body: { player_id: player-2, score: 60 }
+        - send: POST /games/game-7/scores
+          body: { player_id: player-3, score: 70 }
+    - advance: 6s
+    - send: GET /games/game-7/top
+      expect: { status: 200 }
+  check: matches_model

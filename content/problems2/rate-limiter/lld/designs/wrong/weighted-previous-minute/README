@@ -1,0 +1,1 @@
+Wrong: a part of the previous clock minute is added as an estimate of the last 60 seconds. Must fail L-S-rl-09: calls more than a minute old are counted.

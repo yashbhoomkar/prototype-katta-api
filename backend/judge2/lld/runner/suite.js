@@ -52,6 +52,10 @@ function prepareSuite({ problem, lld, visible = [], hidden = [], model = null })
   tests.push(...genericTests({ problem, lld, endpoints: index, seed, errors, hasModel: model !== null, visible: tests.filter((t) => t.layer === 'L-S' && t.visibility === 'visible' && !t.skip) }))
   return {
     testsVersion: lld ? lld.tests_version : null,
+    // Why on the suite: the build writes it on every outside-service part (build/build.js setOutsideRates)
+    outsideRate: lld?.outside_service?.requests_per_second ?? null,
+    // Why from lld.yaml: the one copy that Run, Submit, the calibration and the reader's page all read
+    outsideFile: lld?.outside_service?.file ?? null,
     problemVersion: lld ? lld.problem_version : null,
     seed,
     model,

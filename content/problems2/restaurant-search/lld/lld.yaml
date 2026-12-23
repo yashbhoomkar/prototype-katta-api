@@ -1,0 +1,64 @@
+# The LLD judge's own settings for restaurant search (23-LLD-JUDGE-PLAN.md sections 2, 7 and 8).
+# Why this file exists: it holds what only the LLD judge needs (sample workload, generic-test settings and skips, tests
+# version). The reader never sees it and the HLD judge never reads it (D14). Schema: backend/judge2/lld/schema/lld.schema.json.
+# Claude's choice, owner to confirm: every number below.
+
+# Why: the short slug of this problem's test ids (L-S-rs-NN); the checker refuses an id with any other prefix.
+short: rs
+# Why 1: the first version of these tests; raise it on every change to a test, a setting or a skip.
+tests_version: 1
+# Why: the problem.yaml version the tests were written against (its `version`), so a later edit of the text is noticed.
+problem_version: 2
+# Why one fixed seed: the same seed gives the same ids, the same race switches and the same result everywhere.
+seed: 1
+
+sample_workload:
+  # Why 100, and at least 12 an endpoint: one request's calls depend only on its kind (a search that hits or misses the
+  # cache, a listing, an opening), so a few of each give the same averages as thousands. It runs on every Run.
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  # Why 100: the sample spreads them over 10 restaurants, all in one area, so a search finds 10, a usual result page.
+  warm_records: 100
+  record:
+    send: PUT /restaurants/{restaurant_id}
+    # Why {pad}: one long name fills the listing to its 5,000 bytes (problem.yaml).
+    body: { name: "Kitchen {n}", area: "a1", eta_minutes: 25, dishes: ["Pad Thai", "Green Curry", "{pad}"] }
+    keep: [restaurant_id]
+  endpoints:
+    "GET /restaurants/search":
+      - query: { query: "thai", area: "a1" }
+    "PUT /restaurants/{restaurant_id}":
+      - body: { name: "Kitchen {n}", area: "a1", eta_minutes: 30, dishes: ["Pad Thai", "Green Curry", "{pad}"] }
+    "PUT /restaurants/{restaurant_id}/open":
+      - body: { is_open: true }
+generic:
+  settings: {}
+  skips: []
+  # Why: the wrong designs that must fail each generic test (23 section 8, rule 1).
+  catches:
+    L-G01: [wrong/created-201]
+    L-G02: [wrong/other-error-code]
+    L-G04: [wrong/in-memory-listings]
+    L-G05: [wrong/listings-only-in-cache]
+    L-G06: [wrong/open-flips]
+    L-G07: [wrong/new-document-per-message]
+    L-G08: [wrong/write-error-as-success]
+    L-G09: [wrong/cache-outage-crashes]
+    # Why this one: a listing and an opening sent at once must end as one of the two orders, and a made-up restaurant does not.
+    L-G10: [wrong/open-makes-a-restaurant]
+    L-G11: [wrong/relist-reopens]
+    L-G12: [wrong/slow-health-check]
+    L-G14: [wrong/change-log-without-index]
+    L-G15a: [wrong/too-few-copies]
+    L-G15b: [wrong/too-few-copies]
+    L-G15c: [wrong/too-few-copies]
+    L-G15d: [wrong/too-few-copies]
+    L-G15e: [wrong/searches-counted-in-one-row]
+    L-G15f: [wrong/one-search-node]
+    L-G15g: [wrong/one-database]
+    L-G15h: [wrong/servers-in-one-zone]
+    L-G15i: [wrong/lazy-health-check]
+    L-G15j: [wrong/reads-every-result-from-database]
+    L-G15k: [wrong/one-search-node]
+    L-G15l: [wrong/indexer-rewrites-the-area]

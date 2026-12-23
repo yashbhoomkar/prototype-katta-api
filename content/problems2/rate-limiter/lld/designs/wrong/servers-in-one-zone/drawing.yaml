@@ -1,0 +1,6 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas.
+# Why sized: its mistake is found by the design re-test (L-G15), which needs a sized drawing.
+lb: { nodes: 6 }
+api_a: { copies: 110, zone: a }
+api_b: { copies: 110, zone: a }
+counters_table: { shards: 48 }

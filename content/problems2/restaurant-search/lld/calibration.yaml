@@ -1,0 +1,160 @@
+# Restaurant search's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what hidden
+# tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why two server parts: rush hour needs more copies than one part may have (problem.yaml caps).
+  parts:
+    - { id: customer, kind: client, caller: customer_app }
+    - { id: restaurant, kind: client, caller: restaurant_app }
+    - { id: lb, kind: load-balancer }
+    - { id: api_a, kind: server, sizes: { copies: 2 } }
+    - { id: api_b, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [customer, lb]
+    - [restaurant, lb]
+    - [lb, api_a]
+    - [lb, api_b]
+  files:
+    # Why the default: round robin over both server groups with the usual health checks; a design may bring its own
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: [api_a, api_b]
+        target_groups:
+          api_a: {}
+          api_b: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs
+  optional:
+    - { file: listings_db.sql, part: { id: listings_db, kind: sql-database }, from: [api_a, api_b, indexer, stream_indexer, index_fn] }
+    - { file: listings_table.yaml, part: { id: listings_table, kind: key-value-store }, from: [api_a, api_b, indexer, stream_indexer] }
+    - { file: listings_docs.yaml, part: { id: listings_docs, kind: document-database }, from: [api_a, api_b, indexer, stream_indexer, index_fn] }
+    - { file: search_cache.yaml, part: { id: search_cache, kind: cache }, from: [api_a, api_b, indexer] }
+    - { file: restaurant_index.yaml, part: { id: restaurant_index, kind: search-engine }, from: [api_a, api_b, indexer, stream_indexer, index_fn] }
+    - { file: index_jobs.yaml, part: { id: index_jobs, kind: queue }, from: [api_a, api_b] }
+    - { file: listing_changes.yaml, part: { id: listing_changes, kind: event-stream }, from: [api_a, api_b] }
+    - { file: indexer.py, part: { id: indexer, kind: worker, settings: { source: index_jobs } }, from: [index_jobs] }
+    - { file: stream_indexer.py, part: { id: stream_indexer, kind: worker, settings: { source: listing_changes } }, from: [listing_changes] }
+    - { file: index_fn.py, part: { id: index_fn, kind: function, settings: { source: index_jobs } }, from: [index_jobs] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/answers-kept-five-minutes:
+    verdict: Wrong Answer
+    fails: [L-S-rs-08, L-S-rs-09, L-S-rs-16, L-S-rs-18, L-G04, L-G06, L-G07, L-G08, L-G12]
+  wrong/any-word-matches:
+    verdict: Wrong Answer
+    fails: [L-S-rs-14]
+  wrong/area-not-in-cache-key:
+    verdict: Wrong Answer
+    fails: [L-S-rs-07, L-S-rs-09, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12]
+  wrong/blank-dish-counted:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-rs-11, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/change-log-without-index:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-G02, L-S-rs-01, L-S-rs-02, L-S-rs-03, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-07, L-S-rs-08, L-S-rs-09, L-S-rs-10, L-S-rs-11, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-17, L-S-rs-18, L-S-rs-19, L-S-rs-20, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/empty-query-searches:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-rs-13, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/first-ten-only:
+    verdict: Wrong Answer
+    fails: [L-S-rs-15]
+  wrong/in-memory-listings:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-rs-01, L-S-rs-02, L-S-rs-03, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-07, L-S-rs-08, L-S-rs-09, L-S-rs-10, L-S-rs-11, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-17, L-S-rs-18, L-S-rs-19, L-S-rs-20, L-G04, L-G06, L-G11, L-G12, L-G14]
+  wrong/indexer-rewrites-the-area:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15h, L-G15j, L-G15l]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15c, L-G15d, L-G15i]
+  wrong/listings-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-S-rs-17, L-G05, L-G09]
+  wrong/menu-only-grows:
+    verdict: Wrong Answer
+    fails: [L-S-rs-09, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/new-document-per-message:
+    verdict: Wrong Answer
+    fails: [L-S-rs-08, L-S-rs-09, L-S-rs-18, L-S-rs-19, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/nothing-kept-for-an-hour:
+    verdict: Wrong Answer
+    fails: [L-S-rs-08, L-S-rs-16, L-G04, L-G06, L-G07, L-G08, L-G12]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h]
+  wrong/one-search-node:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/open-flips:
+    verdict: Wrong Answer
+    fails: [L-S-rs-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/open-makes-a-restaurant:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-rs-12, L-G04, L-G06, L-G07, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/open-not-indexed:
+    verdict: Wrong Answer
+    fails: [L-S-rs-08, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/other-error-code:
+    verdict: Wrong Response
+    fails: [L-G02, L-S-rs-11, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/part-of-a-word:
+    verdict: Wrong Answer
+    fails: [L-S-rs-03, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/query-not-cleaned:
+    verdict: Wrong Answer
+    fails: [L-S-rs-02, L-G04, L-G05, L-G06, L-G07, L-G09, L-G12]
+  wrong/reads-every-result-from-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15j]
+  wrong/relist-reads-then-writes:
+    verdict: Wrong Answer
+    fails: [L-S-rs-17]
+  wrong/relist-reopens:
+    verdict: Wrong Answer
+    fails: [L-S-rs-10, L-S-rs-17, L-S-rs-19, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/saved-before-checks:
+    verdict: Wrong Answer
+    fails: [L-S-rs-11, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G12]
+  wrong/searches-counted-in-one-row:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/shown-twice:
+    verdict: Wrong Answer
+    fails: [L-S-rs-01, L-S-rs-02, L-S-rs-04, L-S-rs-05, L-S-rs-06, L-S-rs-09, L-S-rs-14, L-S-rs-15, L-S-rs-16, L-S-rs-18, L-S-rs-20, L-G04, L-G05, L-G06, L-G07, L-G08, L-G09, L-G11, L-G12]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/slow-menu-check:
+    verdict: Time Limit Exceeded
+    fails: [L-S-rs-20]
+  wrong/soonest-before-whole-dish:
+    verdict: Wrong Answer
+    fails: [L-S-rs-04, L-G04, L-G05, L-G06, L-G07, L-G09, L-G12]
+  wrong/ties-by-id:
+    verdict: Wrong Answer
+    fails: [L-S-rs-05, L-G04, L-G05, L-G06, L-G07, L-G09, L-G12]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/worker-indexes-the-message:
+    verdict: Wrong Answer
+    fails: [L-S-rs-17, L-S-rs-19]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]

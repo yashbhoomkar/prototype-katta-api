@@ -57,8 +57,8 @@
   defaults: {}
 
 - id: L-G07
-  title: Every queue message arrives twice
-  why: Queues deliver at least once, so a consumer must handle the same message again.
+  title: Every message arrives twice
+  why: Queues and streams deliver at least once, so a consumer must handle the same message again.
   shown: visible
   transformer: duplicate_message
   verdict: Wrong Answer
@@ -239,7 +239,7 @@
   defaults: { fault: flush, at_s: 10, factor: 1 }
 
 - id: L-G15l
-  title: Queues catch up
+  title: Queues and streams catch up
   why: After a burst the waiting work must be done in good time.
   shown: visible
   kind: backlog

@@ -1,0 +1,1 @@
+Wrong: the client id alone marks a send, so a second sender with the same one gets the first message. Must fail L-S-cm-05.

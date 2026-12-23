@@ -1,0 +1,8 @@
+# counters_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  call_counts:
+    # Why this key: the user spreads the writes over the partitions, the minute gives each window its own item.
+    partition_key: {name: user_id, type: S}
+    sort_key: {name: minute, type: N}
+    # Why: an old minute's count is of no use (problem.yaml), so the table removes it.
+    ttl_attribute: expires_at

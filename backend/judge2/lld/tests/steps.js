@@ -65,6 +65,7 @@ function normalizeRow(row, meta) {
   const steps = row.steps.map((s) => {
     if (s.send) return sendStep(s, meta.endpoints, bound, true)
     if (s.advance) return { type: 'advance', ms: advanceMs(s.advance) }
+    if (s.stand_in) return { type: 'fault', fault: 'stand_in', params: s.stand_in }
     return { type: 'at_once', sends: s.at_once.map((x) => sendStep(x, meta.endpoints, bound, false)) }
   })
   const atOnceIndex = steps.findIndex((s) => s.type === 'at_once')
@@ -225,7 +226,8 @@ function anyProblem(list, response, bindings, capturedHere) {
 // the requests in order with their answers (`events`, for matches_model).
 // Why per run: in a race each schedule is its own run, and the rule must hold in every one of them.
 // Why by `origin`: a check's step numbers are those of the test it was written for, also after a transformer
-function checkInput(test, results, bindings, schedule) {
+// Why `outside`: the calls each outside service logged, for a check that asked for them (checks/outside_calls.js)
+function checkInput(test, results, bindings, schedule, outside = []) {
   const steps = []
   test.steps.forEach((s, i) => {
     const at = s.origin === undefined ? i : s.origin
@@ -235,6 +237,7 @@ function checkInput(test, results, bindings, schedule) {
     steps,
     atOnce: schedule ? schedule.traces.map(responseOf) : [],
     bindings,
+    outside,
     lastSendIndex: test.lastSendIndex,
     events: results.filter((r) => r && r.trace).map((r) => eventOf(r.request, r.trace)),
   }

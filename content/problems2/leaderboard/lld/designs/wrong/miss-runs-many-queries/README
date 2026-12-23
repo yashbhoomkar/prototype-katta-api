@@ -1,0 +1,1 @@
+Wrong: a list that is not in the cache reads each player's score with its own query. Must fail caches emptied at the peak (L-G15k).

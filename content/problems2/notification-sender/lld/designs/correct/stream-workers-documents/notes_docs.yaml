@@ -1,0 +1,3 @@
+# notes_docs.yaml -- document database. Sizes (replicas, shards) are set on the canvas.
+collections:
+  notes: {}

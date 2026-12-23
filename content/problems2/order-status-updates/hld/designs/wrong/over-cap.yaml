@@ -7,7 +7,7 @@
 expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: each server part has 50 copies, over the cap of 40.
+  Same as correct design A except for the one flaw: each server part has 1,100 copies, over the cap of 1,000.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -28,26 +28,26 @@ parts:
     name: "Load balancer"
     zone: null
     sizes: { nodes: 3 }
-  # 50 servers in zone a: the flaw, over the cap of 40 copies in one part.
+  # 1,100 servers in zone a: the flaw, over the cap of 1,000 copies in one part.
   - id: api_a
     kind: server
     name: "API servers (zone a)"
     zone: zone-a
-    sizes: { copies: 50 }
+    sizes: { copies: 1100 }
     serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
-  # 50 servers in zone b: the flaw, over the cap of 40 copies in one part.
+  # 1,100 servers in zone b: the flaw, over the cap of 1,000 copies in one part.
   - id: api_b
     kind: server
     name: "API servers (zone b)"
     zone: zone-b
-    sizes: { copies: 50 }
+    sizes: { copies: 1100 }
     serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
-  # 50 servers in zone c: the flaw, over the cap of 40 copies in one part.
+  # 1,100 servers in zone c: the flaw, over the cap of 1,000 copies in one part.
   - id: api_c
     kind: server
     name: "API servers (zone c)"
     zone: zone-c
-    sizes: { copies: 50 }
+    sizes: { copies: 1100 }
     serves: ["GET /orders/{order_id}/status", "GET /orders/{order_id}/history", "POST /orders", "PUT /orders/{order_id}/status"]
   # Keeps the status of orders being watched; a change overwrites it, so it is never old. 2 nodes, so one lost
   # node leaves one.

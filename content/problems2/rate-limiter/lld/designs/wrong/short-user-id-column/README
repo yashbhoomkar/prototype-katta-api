@@ -1,0 +1,1 @@
+Wrong: the user id column takes 64 characters, though any text is a user id. Must fail L-S-rl-10.

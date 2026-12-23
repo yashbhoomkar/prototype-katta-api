@@ -1,0 +1,5 @@
+# status_cache.yaml  -- Redis settings. Sizes (nodes, replicas) are set on the canvas.
+# Why 1gb a node: 500 thousand watched orders of about 200 bytes each are about 0.1 GB.
+maxmemory: 1gb
+# Why allkeys-lru: every entry is a copy of the database, so the least recently read can always go.
+maxmemory-policy: allkeys-lru

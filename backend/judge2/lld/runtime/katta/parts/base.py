@@ -91,7 +91,7 @@ class CallContext:
     raise are kept by the world.
     """
 
-    __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache", "causes", "pin")
+    __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache", "causes", "pin", "one_call")
 
     # Why every field starts empty: a part sets only what it knows (latency, operation label, detail).
     def __init__(self, clock, rand):
@@ -107,6 +107,8 @@ class CallContext:
         self.causes = None
         # Why: the race runner's copy pin, for a front part that picks among several servers (lb.py)
         self.pin = None
+        # Why: a part killed for this one call (fail_next) can tell it from an outage: the call drops, the server stays
+        self.one_call = False
 
 
 class PartEnv:
@@ -288,7 +290,7 @@ class WorkSource:
 
 
 class Duplicating:
-    """A queue that can deliver every message twice: the generic test L-G07 (23 section 7.1, "Duplicate message").
+    """A queue or stream that can deliver every message twice: the generic test L-G07 (23 section 7.1, "Duplicate message").
 
     Why a switch on the part (set by tests through `World.perform`, never by the reader): at-least-once delivery means
     a correct consumer must tolerate a second copy, and only a forced copy of EVERY message proves it does.

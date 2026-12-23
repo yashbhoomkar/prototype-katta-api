@@ -1,0 +1,8 @@
+# drawing.yaml -- the sizes this design is judged on. The reader sets them on the canvas; they are not a file of theirs.
+# Why 30 servers: rush hour is 3,000 requests a second and the HLD judge counts 200 a copy, with room for a lost zone.
+# Why 4 partitions: 3,000 strong reads and about 200 writes a second at rush hour, with room to grow. Why 30 function
+# copies: the HLD judge counts 10 changes a second a copy.
+lb: { nodes: 3 }
+order_server: { copies: 30 }
+orders_table: { shards: 4 }
+push_fn: { copies: 30 }

@@ -1,0 +1,74 @@
+# The visible problem tests of the notification sender (23-LLD-JUDGE-PLAN.md section 7.2). The reader sees every step.
+# Why visible: each one shows a rule or an example of problem.yaml.
+
+# Why 3m: the promise is 3 minutes, so a check after it must read sent.
+- id: L-S-ns-01
+  title: An accepted send is queued, then sent
+  why: problem.yaml says a send is accepted as queued and delivered within 3 minutes.
+  kind: example
+  catches: [wrong/never-records-result]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Match starts at 8, free raita on every order", idempotency_key: "match-42-u1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+
+# Why no status on the repeat: it may answer queued, sent or failed.
+- id: L-S-ns-02
+  title: The same key twice is one notification
+  why: problem.yaml says a repeated send with the same key gives the same notification.
+  kind: example
+  catches: [wrong/random-id-per-send, wrong/ids-in-server-memory]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Match starts at 8", idempotency_key: "match-42-u1" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Match starts at 8", idempotency_key: "match-42-u1" }
+      expect: { status: 202, body: { id: "$n" } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+
+# Why the same key again: a key kept for a refused send would swallow the good one.
+- id: L-S-ns-03
+  title: A refused send does not use up its key
+  why: problem.yaml says a refused send is not delivered and its key stays free.
+  kind: example
+  catches: [wrong/key-claimed-before-check]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "", body: "Hi", idempotency_key: "k9" }
+      expect: { status: 400, body: { error: invalid_notification } }
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Hi", idempotency_key: "k9" }
+      expect: { status: 202, body: { id: "$n", status: queued } }
+    - advance: 3m
+    - send: GET /notifications/$n
+      expect: { status: 200, body: { id: "$n", status: sent } }
+
+# Why these two: the example already covers the empty user.
+- id: L-S-ns-04
+  title: An empty body or an empty key is refused
+  why: problem.yaml says any of the three fields empty gives invalid_notification.
+  kind: example
+  catches: [wrong/checks-user-only, wrong/other-error-code]
+  steps:
+    - send: POST /notifications
+      body: { user_id: "u1", body: "", idempotency_key: "k1" }
+      expect: { status: 400, body: { error: invalid_notification } }
+    - send: POST /notifications
+      body: { user_id: "u1", body: "Hi", idempotency_key: "" }
+      expect: { status: 400, body: { error: invalid_notification } }
+
+# Why the example id: it is the one the problem page shows.
+- id: L-S-ns-05
+  title: An id nobody sent reads queued
+  why: problem.yaml says an unknown id reads queued and is not an error.
+  kind: example
+  catches: [wrong/unknown-is-404]
+  steps:
+    - send: GET /notifications/n7Qp2x
+      expect: { status: 200, body: { id: n7Qp2x, status: queued } }

@@ -1,0 +1,1 @@
+Wrong: a submit deletes the player's rows and inserts the new one. Must fail L-S-lb-14: two submits at once leave the player in two games.

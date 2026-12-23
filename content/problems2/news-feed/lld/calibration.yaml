@@ -1,0 +1,137 @@
+# The news feed's LLD calibration (23-LLD-JUDGE-PLAN.md section 8, rules 1, 2 and 5). Server only: it says what
+# hidden tests catch, so it is never bundled for the browser.
+# Why this file exists: `npm run judge2:lld:calibrate` judges every folder of designs/ on the drawing below and compares
+# the result with `expected`. A correct design needs no entry: Accepted, nothing failed. A wrong design names its verdict
+# and exactly the tests it fails; without a drawing.yaml of its own its design re-test (L-G15) results are not compared,
+# because the smallest drawing fails them whatever the code does.
+# Change an entry only when the design or a test is meant to change the outcome.
+
+drawing:
+  # Why: the smallest drawing every design of this problem fits on; a design's drawing.yaml sizes it
+  parts:
+    - { id: reader, kind: client, caller: reader_app }
+    - { id: poster, kind: client, caller: poster_app }
+    - { id: lb, kind: load-balancer }
+    - { id: api_a, kind: server, sizes: { copies: 2 } }
+  arrows:
+    - [reader, lb]
+    - [poster, lb]
+    - [lb, api_a]
+  # Why the default: one server group behind the balancer; a design with more groups brings its own lb.yaml
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: api_a
+        target_groups:
+          api_a: {}
+  # Why by file: a design draws the parts it has a file for, each with the arrows its code needs.
+  optional:
+    - { file: posts_db.sql, part: { id: posts_db, kind: sql-database }, from: [api_a] }
+    - { file: feeds_table.yaml, part: { id: feeds_table, kind: key-value-store }, from: [api_a, post_writer] }
+    - { file: feeds_db.yaml, part: { id: feeds_db, kind: document-database }, from: [api_a, post_writer] }
+    - { file: feed_cache.yaml, part: { id: feed_cache, kind: cache }, from: [api_a, post_writer] }
+    - { file: post_jobs.yaml, part: { id: post_jobs, kind: queue }, from: [api_a] }
+    - { file: post_writer.py, part: { id: post_writer, kind: worker, settings: { source: post_jobs } }, from: [post_jobs] }
+
+# Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake
+expected:
+  wrong/cache-never-cleared:
+    verdict: Wrong Answer
+    fails: [L-S-nf-05, L-G04, L-G06, L-G08, L-G12]
+  wrong/cache-outage-crashes:
+    verdict: Runtime Error
+    fails: [L-G09]
+  wrong/cached-answer-differs:
+    verdict: Wrong Answer
+    fails: [L-S-nf-05, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/created-201:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-nf-01, L-S-nf-03, L-S-nf-04, L-S-nf-05, L-S-nf-06, L-S-nf-07, L-S-nf-08, L-S-nf-09, L-S-nf-10, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12]
+  wrong/empty-feed-404:
+    verdict: Wrong Response
+    fails: [L-G01, L-S-nf-02, L-G06, L-G09, L-G11, L-G12]
+  wrong/feed-read-post-by-post:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15b, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15k]
+  wrong/feeds-in-memory:
+    verdict: Wrong Answer
+    fails: [L-S-nf-01, L-S-nf-03, L-S-nf-04, L-S-nf-05, L-S-nf-07, L-S-nf-08, L-S-nf-09, L-S-nf-10, L-G04, L-G06, L-G11, L-G12]
+  wrong/id-from-the-text:
+    verdict: Wrong Answer
+    fails: [L-S-nf-09, L-G11]
+  wrong/id-per-copy:
+    verdict: Wrong Answer
+    fails: [L-S-nf-07, L-S-nf-09, L-G10, L-G11]
+  wrong/lazy-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12, L-G15c, L-G15i]
+  wrong/miss-asks-post-by-post:
+    verdict: Not Fault Tolerant
+    fails: [L-G15k]
+  wrong/next-id-read-then-write:
+    verdict: Wrong Answer
+    fails: [L-S-nf-07, L-G10]
+  wrong/no-index-on-user:
+    verdict: "Doesn't Scale"
+    fails: [L-G14]
+  wrong/no-limit:
+    verdict: Wrong Answer
+    fails: [L-S-nf-04, L-G04, L-G05, L-G06, L-G09, L-G12]
+  wrong/oldest-first:
+    verdict: Wrong Answer
+    fails: [L-S-nf-03, L-S-nf-04, L-S-nf-05, L-S-nf-07, L-S-nf-09, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12]
+  wrong/oldest-twenty-kept:
+    verdict: Wrong Answer
+    fails: [L-S-nf-04, L-G04, L-G05, L-G06, L-G09, L-G12]
+  wrong/one-cache-for-all-feeds:
+    verdict: Wrong Answer
+    fails: [L-S-nf-06, L-G04, L-G06, L-G08, L-G11, L-G12]
+  wrong/one-database:
+    verdict: Not Fault Tolerant
+    fails: [L-G15g, L-G15h, L-G15i]
+  wrong/one-database-no-cache:
+    verdict: Not Fault Tolerant
+    fails: [L-G15j]
+  wrong/one-slow-worker:
+    verdict: "Doesn't Scale"
+    fails: [L-G15a, L-G15c, L-G15d, L-G15e, L-G15f, L-G15g, L-G15h, L-G15i, L-G15j, L-G15l]
+  wrong/ordered-by-random-id:
+    verdict: Wrong Answer
+    fails: [L-S-nf-04, L-S-nf-07, L-G04, L-G05, L-G06, L-G09, L-G11, L-G12]
+  wrong/ordered-by-text-id:
+    verdict: Wrong Answer
+    fails: [L-S-nf-04, L-G04, L-G05, L-G06, L-G09, L-G12]
+  wrong/posts-expire:
+    verdict: Wrong Answer
+    fails: [L-S-nf-08]
+  wrong/posts-only-in-cache:
+    verdict: Wrong Answer
+    fails: [L-G05, L-G09, L-G15f]
+  wrong/read-then-write-the-feed:
+    verdict: Wrong Answer
+    fails: [L-S-nf-07]
+  wrong/servers-in-one-zone:
+    verdict: Not Fault Tolerant
+    fails: [L-G15h]
+  wrong/slow-health-check:
+    verdict: Wrong Answer
+    fails: [L-G12]
+  wrong/text-trimmed:
+    verdict: Wrong Answer
+    fails: [L-S-nf-10]
+  wrong/too-few-copies:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d]
+  wrong/view-count-on-the-feed:
+    verdict: "Doesn't Scale"
+    fails: [L-G15c, L-G15d, L-G15e, L-G15j]
+  wrong/walks-back-hour-by-hour:
+    verdict: Time Limit Exceeded
+    fails: [L-G01, L-S-nf-01, L-S-nf-02, L-S-nf-03, L-S-nf-04, L-S-nf-05, L-S-nf-06, L-S-nf-07, L-S-nf-08, L-S-nf-09, L-S-nf-10, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12, L-G14]
+  wrong/worker-gives-the-id:
+    verdict: Wrong Answer
+    fails: [L-G07, L-G12]
+  wrong/write-error-as-success:
+    verdict: Wrong Answer
+    fails: [L-G08]

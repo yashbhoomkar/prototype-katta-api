@@ -1,0 +1,7 @@
+# cheat_check.yaml -- the outside service, read-only.
+outside_service:
+  name: cheat_check
+  endpoints:
+    - route: "POST /checks"
+      request: { player_id: string, score: integer }
+      success: { status: 200, body: { verdict: "clean" } }

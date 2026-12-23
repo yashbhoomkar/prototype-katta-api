@@ -1,0 +1,6 @@
+# players_db.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  players:
+    indexes:
+      # Why these three in this order: one game's top 100 is the first 100 entries of the index, ties included.
+      - keys: {game_id: 1, score: -1, _id: 1}

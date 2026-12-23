@@ -1,0 +1,4 @@
+# feeds_db.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index of its own: a feed is only ever asked for by its user, which is its _id.
+  feeds: {}

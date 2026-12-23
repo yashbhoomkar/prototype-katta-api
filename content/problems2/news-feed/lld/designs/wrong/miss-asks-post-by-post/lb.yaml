@@ -1,0 +1,6 @@
+# lb.yaml -- the load balancer's rules.
+load_balancer:
+  rules:
+    - forward_to: api_a
+  target_groups:
+    api_a: {}

@@ -1,0 +1,3 @@
+Correct: one row for each player in a SQL table, with an index on game, score and player id that gives a game's top 100 already in order. The list is cache-aside and kept 4 seconds, so it is never older than the 5 allowed. A submit is one upsert.
+Drawing: apps -> CDN (keeps nothing) -> lb -> score_server -> scores_db and list_cache.
+Sizes: drawing.yaml.

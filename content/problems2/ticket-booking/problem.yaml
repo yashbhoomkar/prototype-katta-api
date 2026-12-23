@@ -193,11 +193,12 @@ targets:
   max_error_rate: 0.01
   recover_within_s: 30
 
-# Why: the most units any one part may have; a bigger design is a Design Error (H-G05). Claude's choice, owner to confirm.
+# Why: the most units any one part may have; a bigger design is a Design Error (H-G05).
+# Claude's choice, owner to confirm.
 caps:
-  # Why 64: one server copy does about 200 requests a second (capacity.yaml) and 10 am is about 9,200, so about 46
-  # copies in all; 64 a part is plenty.
-  copies: 64
+  # Why 1000: the targets one load balancer takes (lld/capacity.yaml), so a server or worker part never has to be drawn
+  # twice to stay under the cap. copies counts only parts that keep no data.
+  copies: 1000
   # Why 5: most read replicas one SQL primary may have (capacity.yaml).
   replicas: 5
   nodes: 16

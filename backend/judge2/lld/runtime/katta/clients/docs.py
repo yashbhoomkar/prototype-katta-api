@@ -399,27 +399,38 @@ def make_docs_client(world):
         return encode(value, datetime_cls)
 
     # Why: one collection object per call, bound to its part and name
-    def collection_of(part_name, cname):
+    def collection_of(part_name, cname, wait_ms):
         # Why the part is fixed in the closure: a collection can only ever reach its own database.
         def run(op, kw):
             kw["collection"] = cname
+            if wait_ms is not None:
+                kw["serverSelectionTimeoutMS"] = wait_ms
             return world.call_part(part_name, op, (), kw)
         return Collection(run, enc, object_id, part_name, cname)
 
     # Why: a collection name, or a database (part) name for pymongo's db['collection'] form
-    def docs(name):
+    # Why serverSelectionTimeoutMS: pymongo's name for how long a call waits for a server before it gives up, so code
+    # that must answer before its caller gives up can say so.
+    def docs(name, serverSelectionTimeoutMS=None):
         if not isinstance(name, str) or not name:
             raise TypeError("name must be an instance of str")
+        wait_ms = serverSelectionTimeoutMS
+        if wait_ms is not None:
+            # Why pymongo's checks: a number of milliseconds, not below 0
+            if type(wait_ms) not in (int, float):
+                raise TypeError("serverSelectionTimeoutMS must be an int or a float")
+            if not 0 <= wait_ms < float("inf"):
+                raise ValueError("serverSelectionTimeoutMS must be 0 or more")
         if any(p == name for p, _ in parts):
-            return Database(lambda cname: collection_of(name, cname), name)
+            return Database(lambda cname: collection_of(name, cname, wait_ms), name)
         found = owners.get(name)
         if found and len(found) > 1:
             raise ConfigurationError(f"collection {name!r} is declared in two document databases ({', '.join(found)}); "
                                      f"use docs(<database>)[{name!r}]")
         if found:
-            return collection_of(found[0], name)
+            return collection_of(found[0], name, wait_ms)
         if len(parts) == 1:
-            return collection_of(parts[0][0], name)
+            return collection_of(parts[0][0], name, wait_ms)
         raise ConfigurationError(f"there is no document database with a collection called {name!r} on the canvas"
                                  if parts else f"there is no document database on the canvas for {name!r}")
 

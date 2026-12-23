@@ -1,0 +1,1 @@
+Wrong: a submit whose write failed still answers 200. Must fail L-G08: the score is lost.

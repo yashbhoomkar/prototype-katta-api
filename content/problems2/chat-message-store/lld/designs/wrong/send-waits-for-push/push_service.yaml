@@ -1,0 +1,7 @@
+# push_service.yaml -- the outside push service that tells the other phone, read-only.
+outside_service:
+  name: push
+  endpoints:
+    - route: "POST /notify"
+      request: { chat_id: string }
+      success: { status: 200, body: { sent: true } }

@@ -1,0 +1,1 @@
+Wrong: the worker adds the change in a score to the sorted set, so a second delivery counts it twice. Must fail L-G07.

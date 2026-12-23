@@ -50,21 +50,21 @@ parts:
     name: "Status servers (zone a)"
     zone: zone-a
     sizes: { copies: 2 }
-    serves: ["GET /notifications/{notification_id}"]
+    serves: ["GET /notifications/{id}"]
   # 2 servers in zone b; 6 in all do 1,200 requests a second.
   - id: stat_b
     kind: server
     name: "Status servers (zone b)"
     zone: zone-b
     sizes: { copies: 2 }
-    serves: ["GET /notifications/{notification_id}"]
+    serves: ["GET /notifications/{id}"]
   # 2 servers in zone c; 6 in all do 1,200 requests a second.
   - id: stat_c
     kind: server
     name: "Status servers (zone c)"
     zone: zone-c
     sizes: { copies: 2 }
-    serves: ["GET /notifications/{notification_id}"]
+    serves: ["GET /notifications/{id}"]
   # Holds accepted sends until a worker has handled them; 16 partitions take 16,000 sends a second.
   - id: stream
     kind: event-stream

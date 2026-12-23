@@ -1,0 +1,1 @@
+Wrong: no index starts with the chat, so an open reads the whole table. Must fail L-G14.

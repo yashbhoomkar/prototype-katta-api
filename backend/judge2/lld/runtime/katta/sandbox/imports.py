@@ -365,7 +365,7 @@ def _make_sim_datetime(clock):
     return SimDatetime, SimDate
 
 
-def _world_modules(clock, rand):
+def _world_modules(clock, rand, sleeper):
     """Facades that depend on the world's clock and seed."""
     mods = {}
 
@@ -394,7 +394,7 @@ def _world_modules(clock, rand):
             raise ValueError("sleep length must be non-negative")
         if ms > Limits.MAX_SLEEP_MS:
             raise ValueError(f"sleep: at most {Limits.MAX_SLEEP_MS // 1000} seconds in the simulated world")
-        clock.advance(ms)
+        sleeper(ms)
 
     def gmtime(seconds=None):
         import time as real_time
@@ -441,8 +441,10 @@ def _world_modules(clock, rand):
     return mods
 
 
-def build_modules(clock, rand):
+def build_modules(clock, rand, sleeper=None):
     """All importable facades for one world, keyed by dotted module name."""
+    # Why a default: with no one to record a sleep, it only moves the simulated clock
+    sleeper = sleeper or clock.advance
     mods = _plain_modules()
-    mods.update(_world_modules(clock, rand))
+    mods.update(_world_modules(clock, rand, sleeper))
     return mods

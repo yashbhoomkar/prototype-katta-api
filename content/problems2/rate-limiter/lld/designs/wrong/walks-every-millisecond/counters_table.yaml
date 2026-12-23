@@ -1,0 +1,7 @@
+# counters_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  call_seconds:
+    # Why the user alone: one item holds a user's whole last minute.
+    partition_key: {name: user_id, type: S}
+    # Why: a user who stops calling leaves no count of use after a minute (problem.yaml).
+    ttl_attribute: expires_at

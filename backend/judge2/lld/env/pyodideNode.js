@@ -26,6 +26,21 @@ function installRuntimeFiles(pyodide) {
   pyodide.runPython(`import sys\nif ${JSON.stringify(RUNTIME_ROOT)} not in sys.path: sys.path.insert(0, ${JSON.stringify(RUNTIME_ROOT)})`)
 }
 
+// What the judge says when Python's answer cannot be read, for one test or one stage: a design can make an answer too
+// large for a string (hundreds of thousands of recorded calls), and that must end as a verdict, never as a crash
+const UNREADABLE = "the design made more output than the judge can read; check for a loop that never ends"
+
+// Why one reader of every answer: each entry point returns JSON text, and each can fail the same way
+function readAnswer(call) {
+  try {
+    return JSON.parse(call())
+  } catch (err) {
+    const message = `${UNREADABLE} (${String(err && err.message).split('\n')[0].slice(0, 200)})`
+    // Why this shape: it is the one a world that cannot be built answers with, which every caller already reports
+    return { ok: false, violations: [{ kind: 'OutputTooLarge', message, file: null, line: null }], error: message, steps: [], traces: [], build: [], wiring: [] }
+  }
+}
+
 // The small API over the Python entry points. JSON strings cross the boundary both ways: no Pyodide proxy objects
 // to destroy, and the same calls work in the browser.
 class PythonRuntime {
@@ -41,27 +56,27 @@ class PythonRuntime {
   // `advance_ms` runs the timeline (katta/timeline.py) and `deliver: true` one step; the answer adds `deliveries`
   // (a trace per worker step, fire, push or function batch) and `timeline` (its counters).
   runInWorld({ seed, files = {}, parts = [], latency = null, calls = [], frontdoor = null }) {
-    return JSON.parse(this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls, frontdoor })))
+    return readAnswer(() => this._entry.run_world(JSON.stringify({ seed, files, parts, latency, calls, frontdoor })))
   }
 
   // Runs requests "at the same time" under every schedule of a race (L5, katta/race.py): run_world's input plus
   // { setup: [calls], requests: [{module, function, args, kwargs, request_id}], schedules?, max_single?, max_double? }
   // -> { ok, violations, error, counts, schedules: [{ label, order, responses, traces, tables, ..., matches_serial }] }.
   runRace(request) {
-    return JSON.parse(this._entry.run_race(JSON.stringify(request)))
+    return readAnswer(() => this._entry.run_race(JSON.stringify(request)))
   }
 
   // One test's steps in a fresh world (L8, katta/testrun.py): run_world's setup plus { steps: [{ send, captures } |
   // { advance_ms } | { at_once: [sends] }] } -> { ok, violations, steps, bindings, stopped }. Why one call per test:
   // captures feed later steps, so the steps run where the world is; the judging stays here in JavaScript.
   runTest(request) {
-    return JSON.parse(this._entry.run_test(JSON.stringify(request)))
+    return readAnswer(() => this._entry.run_test(JSON.stringify(request)))
   }
 
   // The behaviour model over recorded requests (L9, katta/model_judge.py): { model: model.py's text, history: [event],
   // groups: [{ race: [events], after: [events] }] } -> { history: null | reason, groups: [null | reason] }.
   judgeModel(request) {
-    return JSON.parse(this._entry.judge_model(JSON.stringify(request)))
+    return readAnswer(() => this._entry.judge_model(JSON.stringify(request)))
   }
 
   // "Send a request" (D8, L6): one request through main.py into a world kept between sends. run_world's setup
@@ -69,18 +84,18 @@ class PythonRuntime {
   // advance_ms?, actions? } -> { ok, violations, rebuilt, main_py, clock_ms, trace, action_results, part_stats }.
   // The world is rebuilt when the setup changes or `reset` is true, so a stale world never answers for a new design.
   sendRequest(request) {
-    return JSON.parse(this._entry.send_request(JSON.stringify(request)))
+    return readAnswer(() => this._entry.send_request(JSON.stringify(request)))
   }
 
   // The read-only main.py for { endpoints, callers, caller_names } -> { ok, text, error } (the editor shows it).
   mainPy(request) {
-    return JSON.parse(this._entry.main_py(JSON.stringify(request)))
+    return readAnswer(() => this._entry.main_py(JSON.stringify(request)))
   }
 
   // Stages 1 and 2 (L7, katta/entry.py check_design): run_world's setup plus { arrows: [{from, to}] } -> { build:
   // [violations], wiring: [violations] }; wiring is empty while build is not. One world is built for both.
   checkDesign(request) {
-    return JSON.parse(this._entry.check_design(JSON.stringify(request)))
+    return readAnswer(() => this._entry.check_design(JSON.stringify(request)))
   }
 
   // Parses and rule-checks many .py files in one call: { path: text } -> { path: { ok, syntax, violations } }.

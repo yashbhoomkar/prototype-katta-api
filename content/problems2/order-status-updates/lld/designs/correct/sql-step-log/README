@@ -1,0 +1,3 @@
+Correct: nothing is ever updated. A new order is one row, each later step one row in a log whose primary key is the order and the step, so the database refuses a step written twice. The status is the last step in the log. No cache. A worker sends each push.
+Drawing: apps -> lb -> order_server -> orders_db and changes -> push_worker -> push.
+Sizes: drawing.yaml.

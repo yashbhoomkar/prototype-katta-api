@@ -1,0 +1,1 @@
+Wrong: each server remembers the keys it has seen in memory. Must fail L-G03, L-G04, L-G12 and L-S-ns-02.

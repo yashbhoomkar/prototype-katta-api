@@ -1,0 +1,3 @@
+tables:
+  drafts:
+    partition_key: { name: image_id, type: S }

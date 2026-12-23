@@ -1,0 +1,1 @@
+Wrong: the table has no key on the name, so every view reads the whole table. Must fail L-G14.
