@@ -1,33 +1,32 @@
 # Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
 # is judged by the calibration, so the code a reader sees is code that passes.
-design: sql-cart-lock
-title: One SQL database, and a lock on the cart that changes
+design: kv-cart-version
+title: One item per cart in a key-value table, saved with a version check
 summary: >-
-  Keep every product of a cart as its own row. A change first locks the row of its customer, so the limit on
-  products holds also when two devices add at the same moment.
+  Keep the whole cart of a customer as one item in a key-value table. Save it only if nobody else changed it since
+  you read it.
 how:
   - >-
-    To put a product in, `cart_server.py` opens a transaction and locks the row of the customer in `carts`. For
-    a new customer it inserts that row first, because a lock needs a row.
+    Showing the cart is one read by `customer_id`. The server sorts the products and returns them.
   - >-
-    With the lock held it reads the products of the cart. A new product in a cart that already has 30 is
-    answered with 409. Otherwise one statement inserts the product or sets its count.
+    A change reads the cart with its version, edits the products and writes the cart back with the next version.
   - >-
-    Taking a product out is one delete by key. It gives the same answer when the product was not there.
+    The write carries a condition: the version must still be the one that was read. If another device was faster,
+    the write is refused, and `cart_server.py` reads the new cart and tries again, up to 8 times.
   - >-
-    Showing a cart is one query on the primary key of `items`, which already has the products of a customer in
-    order.
+    The count and the limit of 30 products are checked on the cart that was just read, so the check and the write
+    always belong together.
 why:
   - >-
-    Counting the products and adding one are two steps. Without the lock, two devices could both see room for
-    one more and both add a product.
+    More than half of the requests only show the cart, and each of them is one small read.
   - >-
-    The lock is on one customer, so the carts of different customers never wait for each other.
+    Two devices can change different products at the same moment and both changes stay. A plain write of the whole
+    cart would lose one of them.
   - >-
-    Setting the count instead of adding to it makes a repeated request harmless.
+    Every read asks for the newest data, so the laptop shows what the phone just saved.
 tradeoffs:
   - >-
-    Each change takes several statements inside a transaction, so the database does more work for a write than a
-    store that saves the cart as one record.
+    Changing one product writes the whole cart again. That is fine for a small cart, but not for a very long list.
   - >-
-    With more customers than one database can write for, you must split it by customer.
+    Many devices changing one cart at once would have to try again and again. A family cart with many people may
+    need a row for each product instead.

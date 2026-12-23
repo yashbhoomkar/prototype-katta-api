@@ -7,6 +7,7 @@ file stays about running and scheduling, and each shape can be read next to the 
 
 import base64
 import binascii
+import json
 import time as _time
 from urllib.parse import urlencode as _urlencode
 
@@ -131,8 +132,8 @@ def queue_event(queue_name, messages):
     """The SQS trigger's `{"Records": [...]}` from the messages a receive returned (24 12.2, [S159]).
 
     Why the receive's own dicts as input: the world takes them with the queue's public ReceiveMessage, so the record's
-    ids and receipt handle are the ones a delete must name. `messageAttributes` is always empty (Decision 1: the queue
-    subset has none); `attributes` holds what the receive reported (ApproximateReceiveCount when asked for).
+    ids and receipt handle are the ones a delete must name. `messageAttributes` and `attributes` hold what the receive
+    reported: only a katta.aws function's receive asks for more than ApproximateReceiveCount.
     """
     arn = QUEUE_ARN_PREFIX + queue_name
     return {"Records": [{
@@ -140,12 +141,20 @@ def queue_event(queue_name, messages):
         "receiptHandle": m["ReceiptHandle"],
         "body": m["Body"],
         "attributes": dict(m.get("Attributes") or {}),
-        "messageAttributes": {},
+        "messageAttributes": {k: _sqs_attribute(v) for k, v in (m.get("MessageAttributes") or {}).items()},
+        **({"md5OfMessageAttributes": m["MD5OfMessageAttributes"]} if "MD5OfMessageAttributes" in m else {}),
         "md5OfBody": m["MD5OfBody"],
         "eventSource": "aws:sqs",
         "eventSourceARN": arn,
         "awsRegion": REGION,
     } for m in messages]}
+
+
+def _sqs_attribute(attr):
+    """One messageAttributes entry as Lambda's SQS event writes it (lower camel). Why base64: the event is JSON."""
+    if "BinaryValue" in attr:
+        return {"binaryValue": base64.b64encode(attr["BinaryValue"]).decode("ascii"), "dataType": attr["DataType"]}
+    return {"stringValue": attr["StringValue"], "dataType": attr["DataType"]}
 
 
 def push_event(delivery):
@@ -157,6 +166,9 @@ def push_event(delivery):
     Lambda); Decision 6's "raw body" is kept where it matters, since `Message` is exactly what was published with no
     JSON envelope inside it, and the handler reads `event["Records"]` as it does for a queue.
     """
+    # Why the message alone: EventBridge hands its target the event itself, which is what was put on the bus
+    if delivery.get("eventbridge"):
+        return json.loads(delivery["message"])
     attrs = {k: _sns_attribute(v) for k, v in (delivery.get("attributes") or {}).items()}
     return {"Records": [{
         "EventSource": "aws:sns",
@@ -171,6 +183,19 @@ def push_event(delivery):
             "MessageAttributes": attrs,
         },
     }]}
+
+
+def failed_items(value, ids):
+    """The ids a handler's `batchItemFailures` names. Why the whole batch for a malformed answer: Lambda treats an
+    empty or unknown itemIdentifier, or a list of the wrong shape, as a complete failure (docs.aws.amazon.com/lambda,
+    services-sqs-errorhandling and services-kinesis-batchfailurereporting)."""
+    if not isinstance(value, dict) or not value.get("batchItemFailures"):
+        return []
+    listed, known = value["batchItemFailures"], set(ids)
+    if not isinstance(listed, list) or \
+            any(not isinstance(i, dict) or i.get("itemIdentifier") not in known for i in listed):
+        return list(ids)
+    return [i["itemIdentifier"] for i in listed]
 
 
 def _sns_attribute(attr):

@@ -113,7 +113,7 @@ class StreamPart(Part, Failable, Stateful, WorkSource, Duplicating):
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
-        cloud = op.startswith("az.")
+        cloud = op.startswith(("az.", "aws."))
         if cloud:
             self.native()
         handler = self._ops.get(op)

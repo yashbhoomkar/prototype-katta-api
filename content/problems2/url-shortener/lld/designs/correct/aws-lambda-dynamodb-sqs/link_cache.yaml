@@ -1,0 +1,6 @@
+# link_cache.yaml -- ElastiCache for Redis. Sizes (nodes, replicas) are set on the canvas.
+# Why 512mb a node, 1 GB on the two of drawing.yaml: 1 % of 100 million links take 90 % of the opens (problem.yaml),
+# about 0.5 GB of entries; twice that for headroom.
+maxmemory: 512mb
+# Why allkeys-lru: every entry is a copy of the store, so the least recently opened can always go.
+maxmemory-policy: allkeys-lru

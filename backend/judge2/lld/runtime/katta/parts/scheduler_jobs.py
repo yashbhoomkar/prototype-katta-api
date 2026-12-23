@@ -1,4 +1,4 @@
-"""Cloud Scheduler's job operations on the scheduler part: read a job, pause, resume, run now, delete.
+"""Cloud Scheduler's job operations (EventBridge Scheduler's too, with `aws.` names: both prefixes are 4 letters) on the scheduler part: read a job, pause, resume, run now, delete.
 
 Why apart from scheduler.py and loaded on the first such call: a scheduler is otherwise never called from code. The
 jobs are the schedules of the part's file; code cannot add or change one while running.
@@ -20,7 +20,8 @@ def handle(part, request, ctx):
     now = part._clock.now_ms
     part.tick(now)
     live = [st for st in part._states if st.s.name not in part.deleted]
-    if request.op == "gcp.job.list":
+    op = request.op[len("gcp."):]
+    if op == "job.list":
         ctx.detail = {"jobs": len(live)}
         return [_facts(part, st) for st in live]
     name = request.kwargs["job"]
@@ -29,14 +30,14 @@ def handle(part, request, ctx):
         raise ClientError({"Error": {"Code": "NotFound", "Message": "Requested entity was not found."},
                            "ResponseMetadata": {"HTTPStatusCode": 404}}, ctx.operation)
     ctx.detail = {"job": name}
-    if request.op == "gcp.job.pause":
+    if op == "job.pause":
         st.paused = True
-    elif request.op == "gcp.job.resume":
+    elif op == "job.resume":
         st.paused = False
-    elif request.op == "gcp.job.delete":
+    elif op == "job.delete":
         st.paused = True
         part.deleted.add(name)
-    elif request.op == "gcp.job.run":
+    elif op == "job.run":
         # Why at once, paused or not: RunJob forces the job now
         st.runs += 1
         st.counts["fires"] += 1

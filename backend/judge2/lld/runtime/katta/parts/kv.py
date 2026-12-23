@@ -11,7 +11,8 @@ The file is `<name>.yaml` (24 section 3.5):
         partition_key: {name: session_id, type: S}
         sort_key: {name: created_at, type: N}     # optional
         ttl_attribute: expires_at                 # optional, Unix seconds
-        indexes: [...]                            # declared, not yet queryable (24 section 3.2, open question)
+        indexes: [...]                            # queried by boto3's client only (parts/kv_dynamo.py)
+        stream: NEW_AND_OLD_IMAGES                # optional: change records, read with boto3's dynamodbstreams
 """
 
 import base64
@@ -75,6 +76,17 @@ def _json(v):
     return v
 
 
+# Why: the update of an UpdateItem that has no expression
+_NO_UPDATE = {"SET": (), "REMOVE": (), "ADD": (), "DELETE": ()}
+
+
+def _measured(params, reply, *items):
+    """The item's bytes (the larger of before and after), for boto3's ConsumedCapacity; only when it asks."""
+    if "Measure" in params:
+        reply["Bytes"] = max((item_size(i) for i in items if i is not None), default=0)
+    return reply
+
+
 # Why: AWS error messages print a key value as it travels on the wire: binary as base64 (YWJj), not b'abc'
 def _wire(v):
     """A key value (S, N or B) spelled as DynamoDB's error messages spell it."""
@@ -103,8 +115,19 @@ class KvPart(Part, Failable, Stateful):
         self._ops = {"GetItem": (self._get_item, False), "PutItem": (self._put_item, True),
                      "UpdateItem": (self._update_item, True), "DeleteItem": (self._delete_item, True),
                      "Query": (self._query, False)}
-        # Why None until a cloud library calls: per-entity ETags and batches live in parts/kv_native.py
-        self._native = None
+        # Why None until a cloud library calls: per-entity ETags and batches live in parts/kv_native.py, DynamoDB's
+        # own operations in parts/kv_dynamo.py. `_watch` hears each change (indexes and streams).
+        self._native = self._ddb = self._watch = None
+        # Why at once for a table with a stream: writes before the first read of the stream must be recorded
+        if any(t.stream for t in self.tables.values()):
+            self._dynamo()
+
+    # Why: a design without katta.aws must not load or run any of it
+    def _dynamo(self):
+        from .kv_dynamo import KvDynamo
+        if self._ddb is None:
+            self._ddb = KvDynamo(self)
+            self._ops.update(self._ddb.table())
 
     # ---- the Part contract ------------------------------------------------------------------------------------
     def handle(self, request, ctx):
@@ -115,6 +138,9 @@ class KvPart(Part, Failable, Stateful):
             from .kv_native import KvNative
             self._native = KvNative(self)
             self._ops.update(self._native.table())
+            found = self._ops.get(op)
+        elif found is None and op.startswith("ddb."):
+            self._dynamo()
             found = self._ops.get(op)
         if found is None:
             raise ValueError(f"the key-value part has no operation {op!r}")
@@ -211,6 +237,7 @@ class KvPart(Part, Failable, Stateful):
         # Why a parameter: an Azure entity may be 1 MiB (parts/kv_native.py)
         if item_size(item) > limit:
             raise validation("Item size has exceeded the maximum allowed size", op)
+        old = None if self._watch is None else self._find(table, pk, sk)
         if table.sk is None:
             if pk not in table.data:
                 table.count += 1
@@ -224,9 +251,12 @@ class KvPart(Part, Failable, Stateful):
                 table.count += 1
             part.items[sk] = item
         self._track_ttl(table, pk, sk, item)
+        if self._watch is not None:
+            self._watch(table, pk, sk, old, item, False)
 
     def _remove(self, table, pk, sk, from_expiry=False):
         """Delete one item and its expiry entry; an emptied partition is dropped so it costs nothing."""
+        old = None if self._watch is None else self._find(table, pk, sk)
         if table.sk is None:
             if table.data.pop(pk, None) is None:
                 return
@@ -241,6 +271,8 @@ class KvPart(Part, Failable, Stateful):
         table.count -= 1
         if not from_expiry and table.ttl is not None:
             self._expiry.remove((table.name, pk, sk))
+        if old is not None:
+            self._watch(table, pk, sk, old, None, from_expiry)
 
     # ---- expressions ------------------------------------------------------------------------------------------
     def _expr(self, kind, value, op, b):
@@ -283,9 +315,9 @@ class KvPart(Part, Failable, Stateful):
         b.check_unused()
         ctx.detail = {"table": table.name, "found": item is not None}
         if item is None:
-            return _ok()
+            return _measured(params, _ok())
         self._stats["items_returned"] += 1
-        return _ok({"Item": project(item, paths, b) if paths is not None else copy_out(item)})
+        return _measured(params, _ok({"Item": project(item, paths, b) if paths is not None else copy_out(item)}), item)
 
     # Why: PutItem: replace the whole item, after the key checks and the condition
     def _put_item(self, table, params, ctx, op):
@@ -303,14 +335,16 @@ class KvPart(Part, Failable, Stateful):
         self._check_condition(params, old, b, op)
         b.check_unused()
         self._store(table, pk, sk, item, op)
-        return _ok({"Attributes": copy_out(old)} if rv == "ALL_OLD" and old is not None else None)
+        return _measured(params, _ok({"Attributes": copy_out(old)} if rv == "ALL_OLD" and old is not None else None),
+                         old, item)
 
     # Why: UpdateItem: an upsert on a copy, so a failing expression or condition leaves the item untouched
     def _update_item(self, table, params, ctx, op):
         pk, sk = self._key(table, params["Key"], op)
         rv = self._return_values(params, op)
         b = Binding(params.get("ExpressionAttributeNames"), params.get("ExpressionAttributeValues"), op)
-        update = self._expr("update", params["UpdateExpression"], op, b)
+        # Why optional: boto3 allows an UpdateItem with no expression (it makes the item); kv()'s client requires one
+        update = self._expr("update", params["UpdateExpression"], op, b) if "UpdateExpression" in params else _NO_UPDATE
         old = self._find(table, pk, sk)
         ctx.detail = {"table": table.name, "conditional": "ConditionExpression" in params, "existed": old is not None}
         self._check_condition(params, old, b, op)
@@ -321,14 +355,15 @@ class KvPart(Part, Failable, Stateful):
         b.check_unused()
         self._store(table, pk, sk, new, op)
         if rv == "NONE":
-            return _ok()
-        if rv == "ALL_OLD":
-            return _ok({"Attributes": copy_out(old)} if old is not None else None)
-        if rv == "ALL_NEW":
-            return _ok({"Attributes": copy_out(new)})
-        src = new if rv == "UPDATED_NEW" else (old or {})
-        attrs = {n: copy_out(src[n]) for n in dict.fromkeys(touched) if n in src}
-        return _ok({"Attributes": attrs} if attrs else None)
+            attrs = None
+        elif rv == "ALL_OLD":
+            attrs = copy_out(old) if old is not None else None
+        elif rv == "ALL_NEW":
+            attrs = copy_out(new)
+        else:
+            src = new if rv == "UPDATED_NEW" else (old or {})
+            attrs = {n: copy_out(src[n]) for n in dict.fromkeys(touched) if n in src} or None
+        return _measured(params, _ok({"Attributes": attrs} if attrs is not None else None), old, new)
 
     # Why: DeleteItem: deleting a missing item is not an error in DynamoDB, so only the condition can fail
     def _delete_item(self, table, params, ctx, op):
@@ -341,7 +376,8 @@ class KvPart(Part, Failable, Stateful):
         b.check_unused()
         if old is not None:
             self._remove(table, pk, sk)
-        return _ok({"Attributes": copy_out(old)} if rv == "ALL_OLD" and old is not None else None)
+        return _measured(params, _ok({"Attributes": copy_out(old)} if rv == "ALL_OLD" and old is not None else None),
+                         old)
 
     def _key_condition(self, table, node, b, op):
         """(pk value, sort-key test or None) from a KeyConditionExpression, refusing anything DynamoDB refuses."""
@@ -468,32 +504,47 @@ class KvPart(Part, Failable, Stateful):
             else:
                 a = z  # Why: a partition without a sort key holds one item, already returned
         order = range(a, z) if forward else range(z - 1, a - 1, -1)
-        items, scanned, last = [], 0, None
-        for i in order:
-            if limit is not None and scanned >= limit:
-                break
-            item = get(keys[i])
-            scanned += 1
-            last = item
-            if filt is None or evaluate(filt, item, b):
-                items.append(item)
+        out, last, more, size = self._page((get(keys[i]) for i in order), b, filt, paths, limit, select,
+                                           params.get("PageBytes"), "Measure" in params)
         b.check_unused()
-        out = {"Count": len(items), "ScannedCount": scanned}
-        if select != "COUNT":
-            out["Items"] = [project(it, paths, b) if paths is not None else copy_out(it) for it in items]
-            self._stats["items_returned"] += len(items)
-        if limit is not None and scanned == limit and last is not None:
+        if more:
             # Why present whenever the limit stopped the read: DynamoDB does not look ahead to see if more remain.
             lek = {table.pk: last[table.pk]}
             if table.sk is not None:
                 lek[table.sk] = last[table.sk]
             out["LastEvaluatedKey"] = lek
-        self._stats["items_scanned"] += scanned
-        ctx.detail = {"table": table.name, "scanned": scanned, "returned": len(items)}
+        ctx.detail = {"table": table.name, "scanned": out["ScannedCount"], "returned": out["Count"]}
         if ctx.meter:
             # Why: a Scan with a Limit reads that many items and no more, so L-G14 lets it pass
             ctx.detail["bounded"] = limit is not None
+        if "Measure" in params:
+            out["Bytes"] = size
         return _ok(out)
+
+    def _page(self, rows, b, filt, paths, limit, select, max_bytes=None, measure=False):
+        """One page of a Query or Scan over `rows` (items in read order): (reply body, last item read, stopped early,
+        bytes read). Why `max_bytes` only for boto3's client: a page ends at 1 MB there (Query.Pagination)."""
+        items, scanned, last, total, full = [], 0, None, 0, False
+        for item in rows:
+            if limit is not None and scanned >= limit:
+                break
+            if max_bytes is not None or measure:
+                size = item_size(item)
+                if max_bytes is not None and scanned and total + size > max_bytes:
+                    full = True
+                    break
+                total += size
+            scanned += 1
+            last = item
+            if filt is None or evaluate(filt, item, b):
+                items.append(item)
+        out = {"Count": len(items), "ScannedCount": scanned}
+        if select != "COUNT":
+            out["Items"] = [project(it, paths, b) if paths is not None else copy_out(it) for it in items]
+            self._stats["items_returned"] += len(items)
+        self._stats["items_scanned"] += scanned
+        more = last is not None and (full or (limit is not None and scanned == limit))
+        return out, last, more, total
 
     # ---- Stateful ---------------------------------------------------------------------------------------------
     def flush(self):
@@ -502,8 +553,9 @@ class KvPart(Part, Failable, Stateful):
             t.data.clear()
             t.count = 0
         self._expiry.clear()
-        if self._native is not None:
-            self._native.clear()
+        for extra in (self._native, self._ddb):
+            if extra is not None:
+                extra.clear()
 
     # Why the live count only: L-G14 asks which tables grow, not what they hold.
     # Why `.items` with a sort key: a Partition has no length of its own, and asking for one ended the whole judging.

@@ -19,6 +19,110 @@ const tableName = (stem) => {
 // What a part's starting file says before the note, when the row writes one of its own
 const settings = (about, lines) => ({ about, lines })
 
+// ---- AWS -------------------------------------------------------------------------------------------------------------
+
+// Why the client and not the generic one: a reader coming from boto3's docs writes `boto3.client("s3")` and names the bucket on each call; the generic
+// `blob("name")` of the same part stays in the note's "Also works" line
+const AWS = 'katta.aws'
+const aws = (row) => Object.freeze({ module: AWS, ...row })
+
+const AWS_ROWS = Object.freeze({
+  'aws.s3': aws({
+    kind: 'S3 bucket',
+    name: hyphen(3, 'files'),
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("s3")`,
+    rows: (v, name) => [
+      [`${v}.put_object(Bucket="${name}", Key="a1.txt", Body=b"hello")`, 'writes it, over an older one'],
+      [`data = ${v}.get_object(Bucket="${name}", Key="a1.txt")["Body"].read()`, 'bytes; a missing key raises ClientError (NoSuchKey)'],
+      [`names = [o["Key"] for o in ${v}.list_objects_v2(Bucket="${name}", Prefix="a").get("Contents", [])]`, 'a list of str'],
+      [`${v}.delete_object(Bucket="${name}", Key="a1.txt")`, 'a missing key is not an error'],
+    ],
+    down: ['ClientError'], slow: ['ReadTimeoutError'],
+  }),
+  // Why the resource: boto3's DynamoDB examples open a Table from it and pass plain values; `kv("name")` stays in the "Also works" line
+  'aws.dynamodb': aws({
+    kind: 'DynamoDB table',
+    // Why: a table name is at least 3 characters
+    name: (stem) => (stem.length < 3 ? `${stem}_table` : stem),
+    uses: () => ['boto3'],
+    open: (v, name) => `${v} = boto3.resource("dynamodb").Table("${name}")`,
+    rows: (v) => [
+      [`${v}.put_item(Item={"id": "a1", "n": 1}, ConditionExpression="attribute_not_exists(id)")`, 'writes only a new item, else ClientError (ConditionalCheckFailedException)'],
+      [`item = ${v}.get_item(Key={"id": "a1"}).get("Item")`, 'a dict, or None; numbers are Decimal'],
+      [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1})`, 'adds in one step'],
+      [`${v}.delete_item(Key={"id": "a1"})`, 'a missing item is not an error'],
+    ],
+    down: ['ClientError'], slow: ['ReadTimeoutError'],
+  }),
+  // Why the resource here too: a Queue object with send_message and receive_messages is what boto3's SQS guide shows
+  'aws.sqs': aws({
+    kind: 'SQS queue',
+    name: hyphen(3, 'queue'),
+    uses: () => ['boto3'],
+    // Why by URL: it sends no request, so a queue that is down fails at the call, not while the file is loading
+    open: (v, name) => `${v} = boto3.resource("sqs").Queue("https://sqs.us-east-1.amazonaws.com/000000000000/${name}")`,
+    rows: (v) => [
+      [`${v}.send_message(MessageBody="hello")`, 'a dict with "MessageId"'],
+      [`messages = ${v}.receive_messages(MaxNumberOfMessages=10, WaitTimeSeconds=5)`, 'a list, empty when nothing is waiting'],
+    ],
+    block: (v) => [`for message in ${v}.receive_messages(WaitTimeSeconds=5):`, '    message.body', '    message.delete()'],
+    // Why another class for down: a queue that is down refuses the connection, as queue() does
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  // Why the Topic object: it takes the ARN once and sends no request until a publish
+  'aws.sns': aws({
+    kind: 'SNS topic',
+    // Why as it is: SNS takes a topic name of one letter
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v, name) => `${v} = boto3.resource("sns").Topic("arn:aws:sns:us-east-1:000000000000:${name}")`,
+    rows: (v) => [
+      [`${v}.publish(Message="hello")`, 'a dict with "MessageId"; every subscription gets a copy (a queue gets the message body itself, raw delivery, no SNS envelope)'],
+      [`${v}.publish_batch(PublishBatchRequestEntries=[{"Id": "1", "Message": "hello"}])`, 'at most 10, with "Successful" and "Failed" lists'],
+    ],
+    // Why another class for down: a topic that is down refuses the connection, as topic() does
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  // Why the client: EventBridge has no boto3 resource, and the bus is named on each entry
+  'aws.eventbridge': aws({
+    kind: 'EventBridge event bus',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("events")`,
+    rows: (v, name) => [
+      [`${v}.put_events(Entries=[{"Source": "app", "DetailType": "ItemCreated", "Detail": '{"id": "a1"}', "EventBusName": "${name}"}])`,
+        'a dict with "FailedEntryCount" and "Entries"; a failed entry does not raise'],
+    ],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  // Why only reads and State: the file says when a schedule fires and whom it calls
+  'aws.eventbridge-scheduler': aws({
+    kind: 'EventBridge Scheduler',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("scheduler")`,
+    rows: (v) => [
+      [`s = ${v}.get_schedule(Name="nightly")`, 'a dict with "State", "ScheduleExpression" and "Target"'],
+      [`names = [s["Name"] for s in ${v}.list_schedules()["Schedules"]]`, 'the schedules of the file'],
+      [`${v}.delete_schedule(Name="nightly")`, 'it runs no more; new ones are declared in the file, not in code'],
+    ],
+    // Why no `down` and `slow`: the judge's faults do not reach a scheduler's calls, so no error is promised
+    // Why: the schedule the calls name must be declared in the file
+    needs: [['nightly']],
+  }),
+  'aws.kinesis-data-streams': aws({
+    kind: 'Kinesis data stream',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("kinesis")`,
+    rows: (v, name) => [
+      [`${v}.put_record(StreamName="${name}", Data=b"hello", PartitionKey="a1")`, 'a dict with "ShardId" and "SequenceNumber"; one key keeps its order'],
+      [`${v}.put_records(StreamName="${name}", Records=[{"Data": b"hello", "PartitionKey": "a1"}])`, 'at most 500; a failed record does not raise, see "FailedRecordCount"'],
+    ],
+    down: ['ClientError'], slow: ['ClientError'],
+  }),
+})
+
 // ---- Azure -----------------------------------------------------------------------------------------------------------
 
 const AZURE = 'katta.azure'
@@ -455,7 +559,7 @@ const GOOGLE = Object.freeze({
 })
 
 // What each factory method returns, so the page knows a variable's class (scripts/cloud-ops/complete.js writes it into cloud/complete.js)
-const CLOUDS = Object.freeze({ ...AZURE_ROWS, ...GOOGLE })
+const CLOUDS = Object.freeze({ ...AWS_ROWS, ...AZURE_ROWS, ...GOOGLE })
 
 // Which module of `katta.gcp` holds the classes of each service's operation list, and the classes that live elsewhere.
 // Why: Google's libraries are modules (`storage.Client`), so the page knows a class as module.Class
@@ -486,6 +590,6 @@ const MAKES = Object.freeze({
   }),
 })
 // Which provider's operation list (cloud/ops/<name>.json) holds the classes of each module
-const OPS = Object.freeze({ [AZURE]: 'azure', [GCP]: 'gcp' })
+const OPS = Object.freeze({ [AWS]: 'aws', [AZURE]: 'azure', [GCP]: 'gcp' })
 
 module.exports = { CLOUDS, MAKES, OPS, MODULES }

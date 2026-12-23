@@ -5,7 +5,7 @@ from katta import BotoCoreError, ClientError
 
 router = APIRouter()
 table = kv("carts")
-# Why: the limits of the problem.
+# Why: the limits the problem sets.
 MAX_PRODUCTS = 30
 MAX_COUNT = 20
 # Why 8: two or three devices change one cart at a time; a loop without an end could never answer.

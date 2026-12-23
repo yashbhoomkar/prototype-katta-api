@@ -1,0 +1,172 @@
+"""Which calls of `katta.aws` name a part, for the arrow check and the wrong-cloud build error (wiring.py).
+
+Why its own file and not in cloud/aws/: the check before a run reads it and must load no library code.
+
+Why keywords first: boto3 names the resource on the call (`Bucket="x"`), whatever the client is called, so one table of
+keywords covers every operation; the positional forms are the resources and the managed transfers.
+
+A service is added by naming its keyword (and what the value is called) in _KEYWORDS, its resource factories and
+positional calls in _METHODS, and who holds the name in OWNERS.
+"""
+
+import ast
+
+# keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
+_KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic",
+             "FunctionName": "function", "EventBusName": "topic",
+             "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn"}
+# Why: these hold the name inside them (an ARN or a URL), which ends with it
+_CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
+        "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
+        "StreamARN": lambda text: text.rsplit("/", 1)[-1],
+        "TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
+        "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
+        "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
+        "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1]}
+# Why apart from _KEYWORDS: `Name` means a schedule only on these calls
+_SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
+# Why every part of the kind: a listing is a call to the account
+_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream"}
+# Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
+# arrow is checked there
+_GIVEN = ("QueueUrl", "url")
+# Why: batches and transactions name their tables inside these
+_NESTED = ("RequestItems", "TransactItems", "Entries")
+# method -> (client, position of the name, its keyword, fewest positional arguments for that position to mean it). Why
+# the last: `client.upload_fileobj(f, "bucket", "key")` has the bucket second, `bucket.upload_fileobj(f, "key")` has not
+_METHODS = {"Bucket": ("blob", 0, "name", 1), "Object": ("blob", 0, "bucket_name", 2),
+            "ObjectSummary": ("blob", 0, "bucket_name", 2), "upload_file": ("blob", 1, "Bucket", 3),
+            "upload_fileobj": ("blob", 1, "Bucket", 3), "download_file": ("blob", 0, "Bucket", 3),
+            "download_fileobj": ("blob", 0, "Bucket", 3), "copy": ("blob", 1, "Bucket", 3),
+            "generate_presigned_post": ("blob", 0, "Bucket", 2), "Table": ("kv", 0, "name", 1), "Queue": ("queue", 0, "url", 1), "Topic": ("topic", 0, "arn", 1)}
+
+
+def _text(node, consts):
+    """A name written out, or a module constant; None for one only known while running."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    return consts.get(node.id) if isinstance(node, ast.Name) else None
+
+
+def _named(keyword, node, consts):
+    """The resource a keyword's value names, cut out of its ARN or URL."""
+    # Why the last piece of an f-string: f".../{account}/orders" writes the name out
+    if isinstance(node, ast.JoinedStr) and keyword in _CUT and node.values and isinstance(node.values[-1], ast.Constant):
+        tail = str(node.values[-1].value)
+        if "/" in tail or ":" in tail:
+            return tail.rsplit("/" if "/" in tail else ":", 1)[-1]
+    text = _text(node, consts)
+    cut = _CUT.get(keyword)
+    return text if text is None or cut is None else cut(text)
+
+
+def _inside(node, consts, how):
+    """The calls of a batch or a transaction: the keys of RequestItems, and every TableName written inside."""
+    for part in ast.walk(node):
+        if isinstance(part, ast.Dict):
+            for key, value in zip(part.keys, part.values):
+                if isinstance(key, ast.Constant) and key.value in ("TableName", "EventBusName"):
+                    yield _KEYWORDS[key.value], _named(key.value, value, consts), how
+
+
+# Why: the managed transfers whose resource form, with ExtraArgs written by position, is as long as the client form
+_TRANSFERS = frozenset(("upload_file", "upload_fileobj", "download_file", "download_fileobj", "copy"))
+
+
+def _is_resource(node, bound, seen=()):
+    """Whether an expression is a Bucket or Object resource (True), a client (False) or unknown (None)."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return True if node.func.attr in ("Bucket", "Object") else False if node.func.attr == "client" else None
+    if not isinstance(node, ast.Name) or node.id in seen:
+        return None
+    found = {None if v is None else _is_resource(v, bound, (*seen, node.id)) for v in bound.get(node.id, ())}
+    return found.pop() if len(found) == 1 else None
+
+
+def _resource_transfer(node, bound):
+    """Why both tests: the receiver says it when it is bound in this file; a bucket passed in as a parameter is known
+    only by a dict in ExtraArgs' place, which the client form never has there."""
+    known = _is_resource(node.func.value, bound) if isinstance(node.func, ast.Attribute) else None
+    if known is not None:
+        return known
+    third = node.args[2]
+    values = bound.get(third.id, ()) if isinstance(third, ast.Name) else (third,)
+    return bool(values) and all(isinstance(v, ast.Dict) for v in values)
+
+
+def calls(node, names, consts, bound):
+    """[(client, the name as text or None, the call as written)] of one call. `names`: local name -> what it imports
+    from katta.aws."""
+    func = node.func
+    how = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
+    if how is None:
+        return []
+    out, keywords = [], {k.arg: k.value for k in node.keywords}
+    for keyword, client in _KEYWORDS.items():
+        if keyword in keywords:
+            name = _named(keyword, keywords[keyword], consts)
+            if name is not None or keyword not in _GIVEN:
+                out.append((client, name, how))
+    if how in _SCHEDULES and "Name" in keywords:
+        name = _named("Name", keywords["Name"], consts)
+        if name is not None:
+            out.append(("scheduler", name, how))
+    # Why every queue: the URLs of a listing can be any of them
+    if how in _LISTS and "boto3" in names.values():
+        from ..wiring import _EVERY
+        out.append((_LISTS[how], _EVERY, how))
+    # Why: presigned URLs name theirs inside Params
+    for where in (keywords.get("Params"), keywords.get("CopySource"),
+                  node.args[0] if how == "copy" and len(node.args) >= 3 else None):
+        if isinstance(where, ast.Dict):
+            for key, value in zip(where.keys, where.values):
+                if isinstance(key, ast.Constant) and key.value in _KEYWORDS:
+                    out.append((_KEYWORDS[key.value], _named(key.value, value, consts), how))
+        elif where is not None and where is keywords.get("CopySource"):
+            text = _text(where, consts)
+            if text is not None:
+                out.append(("blob", text.lstrip("/").partition("/")[0], how))
+    for name in _NESTED:
+        where = keywords.get(name)
+        if name == "RequestItems" and isinstance(where, ast.Dict):
+            out += [("kv", _named("TableName", key, consts), how) for key in where.keys if key is not None]
+        elif where is not None:
+            out += _inside(where, consts, how)
+    found = _METHODS.get(how)
+    # Why never on the reader's own objects: `self.copy(...)` or `self.Object(...)` is theirs
+    own = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls")
+    if found is None or own or "boto3" not in names.values():
+        return out
+    # Why nothing to add: a resource's bucket was named where the resource was made
+    if how in _TRANSFERS and len(node.args) >= 3 and _resource_transfer(node, bound):
+        return out
+    client, at, keyword, fewest = found
+    if keyword in _KEYWORDS:
+        arg = None   # already read above
+    else:
+        arg = keywords.get(keyword)
+    if arg is None and len(node.args) >= fewest:
+        arg = node.args[at]
+    if arg is not None:
+        name = _named(keyword, arg, consts)
+        if name is not None or keyword not in _GIVEN:
+            out.append((client, name, how))
+    return out
+
+
+# ---- who holds a name -------------------------------------------------------------------------------------------------
+def _of(kind, attr):
+    return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
+
+
+NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function",
+         "scheduler": "schedule", "stream": "stream", "cdn": "distribution"}
+OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
+          "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
+          # Why by part name: a function's name is its part's
+          "cdn": lambda world, name: [n for n, _ in world.parts_of_kind("cdn") if n == name],
+          "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name],
+          "scheduler": lambda world, name: [n for n, p in world.parts_of_kind("scheduler")
+                                            if any(s == name for s, _, _ in p.targets())]}
+# Why empty: the generic client of each has the client's own key (`blob`)
+GENERIC = {"function": None, "scheduler": None, "cdn": None}

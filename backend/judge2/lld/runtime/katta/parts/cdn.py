@@ -313,6 +313,26 @@ class CdnPart(HttpPart, Purgeable):
         out.headers["X-Cache"] = value
         return out
 
+    # ---- katta.aws (cloud/aws/cloudfront.py) ---------------------------------------------------------------------
+    # Why here: an invalidation is the one thing code may ask of a CDN, and only a cloud library has it
+    def handle(self, request, ctx):
+        if not request.op.startswith("aws."):
+            return super().handle(request, ctx)
+        ctx.operation = "CreateInvalidation" if request.op == "aws.invalidate" else "GetInvalidation"
+        ctx.latency_us = self._refused_us
+        made = self.__dict__.setdefault("_invalidations", [])
+        if request.op == "aws.invalidations":
+            return list(made)
+        paths, reference = tuple(request.kwargs["paths"]), request.kwargs["reference"]
+        # Why the same answer again: the caller reference makes a repeated request one invalidation
+        again = next((m for m in made if m["reference"] == reference), None)
+        if again is not None:
+            return again if again["paths"] == paths else None
+        ctx.detail = {"paths": len(paths), "dropped": sum(self.invalidate(p) for p in paths)}
+        made.append({"id": f"I{len(made) + 1:013d}", "paths": paths, "reference": reference,
+                     "at_ms": self._clock.epoch_ms})
+        return made[-1]
+
     # ---- for tests (Decision C7: the reader cannot purge; a test may) ---------------------------------------------
     def invalidate(self, path):
         """Drop stored objects for `path`, or every path under a prefix ending in '*' (CloudFront's invalidation

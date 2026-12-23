@@ -291,7 +291,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         self._next_iid, self._causes = 0, {}
         # Why None until a cloud library calls: publishing a batch and pull delivery live in pubsub_native.py
         # (Event Grid) and pubsub_gcp.py (Google Pub/Sub)
-        self._native = self._gcp = None
+        self._native = self._gcp = self._sns = None
         # Why at once for a retaining subscription: what is published before the first pull must be kept for seek too
         if any(sub.retain_acked for topic in self.topics.values() for sub in topic.subs):
             self.gcp()
@@ -346,7 +346,7 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
     def handle(self, request, ctx):
         op = request.op
         ctx.operation = op
-        if op != "Publish" and not op.startswith(("az.", "gcp.")):
+        if op != "Publish" and not op.startswith(("az.", "gcp.", "sns.")):
             raise ValueError(f"the pub/sub part has no operation {op!r}")
         if self.down:
             ctx.latency_us = self._refused_us
@@ -356,6 +356,11 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         handler = self._publish
         if op.startswith("gcp."):
             handler = self.gcp().table()[op]
+        elif op.startswith("sns."):
+            if self._sns is None:
+                from .pubsub_sns import PubSubSns
+                self._sns = PubSubSns(self)
+            handler = self._sns.table()[op]
         elif op != "Publish":
             if self._native is None:
                 from .pubsub_native import PubSubNative
@@ -482,6 +487,12 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         message, group, dedup_id = params["Message"], params.get("MessageGroupId"), params.get("MessageDeduplicationId")
         delivered, pushed, skipped = [], [], 0
         md5 = hashlib.md5(message.encode("utf-8")).hexdigest()
+        # Why only the field its type names: the receiver digests and returns exactly that one
+        carried = None
+        if params.get("Carry") and attrs:
+            carried = {"attributes": {
+                n: {"DataType": a["DataType"], f: a[f]} for n, a in attrs.items()
+                for f in ("BinaryValue" if a["DataType"].startswith("Binary") else "StringValue",)}}
         for sub in topic.subs:
             if not sub.matches(attrs):
                 skipped += 1
@@ -507,10 +518,10 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                 # (24 9.4). Retry timing is not simulated (unverified how long SNS retries an SQS endpoint).
                 qpart, qstate = sub.queue
                 qpart._process(qstate, now)
-                # Why the raw body and no attributes (24 Decision 6): the queue subset has no message attributes, so
-                # the subscriber gets exactly the published text; the delivery time is capacity.yaml's.
+                # Why the raw body (24 Decision 6): the subscriber gets exactly the published text; attributes travel
+                # only for katta.aws, as SQS message attributes. The delivery time is capacity.yaml's.
                 qpart.store_message(qstate, message, now, self._delivery_ms + qstate.s.delay_ms,
-                                    group if topic.fifo else None, dedup_id if topic.fifo else None, md5)
+                                    group if topic.fifo else None, dedup_id if topic.fifo else None, md5, extra=carried)
                 delivered.append(qstate.s.name)
             else:
                 self._push.append({
@@ -520,7 +531,8 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
                     "timestamp_ms": self._clock.epoch_ms, "due_ms": now + self._delivery_ms,
                     "group_id": group, "sequence_number": seq, "causes": self._cause.ids,
                     "dead_letter": None if sub.dlq is None else sub.dlq[1].s.name,
-                    **({"gcp": params["Extra"]} if "Extra" in params else {})})
+                    **({"gcp": params["Extra"]} if "Extra" in params else {}),
+                    **({"eventbridge": True} if params.get("EventBridge") else {})})
                 pushed.append(sub.push_target)
         self._stats["queue_deliveries"] += len(delivered)
         self._stats["push_deliveries"] += len(pushed)
