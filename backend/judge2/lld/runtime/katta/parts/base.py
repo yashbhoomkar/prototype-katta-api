@@ -5,6 +5,7 @@ the same two calls, `handle(request, ctx)` and `stats()`. Abilities that only so
 mixins (interface segregation): a cache can be killed and flushed, a load balancer can be killed but holds no data.
 """
 
+import collections
 import contextlib
 
 
@@ -44,6 +45,12 @@ def config_line(lines, *path):
             return line
         keys.pop()
     return 1
+
+
+# Why (SQL transactions, 23 section 14): a part that keeps something per connection must know whose call this is. `key`
+# is (request id, depth of reader code): one request's handler, and apart from it the server it calls, stay the same
+# session in every replay of a race. `host` is the code running ("link_server:2"), so its death can end the session.
+Session = collections.namedtuple("Session", "key host")
 
 
 class Request:
@@ -91,7 +98,8 @@ class CallContext:
     raise are kept by the world.
     """
 
-    __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache", "causes", "pin", "one_call")
+    __slots__ = ("clock", "rand", "latency_us", "operation", "detail", "meter", "cache", "causes", "pin", "one_call",
+                 "session")
 
     # Why every field starts empty: a part sets only what it knows (latency, operation label, detail).
     def __init__(self, clock, rand):
@@ -109,6 +117,8 @@ class CallContext:
         self.pin = None
         # Why: a part killed for this one call (fail_next) can tell it from an outage: the call drops, the server stays
         self.one_call = False
+        # Why: whose transaction a call belongs to (None: a part driven without a world)
+        self.session = None
 
 
 class PartEnv:
@@ -202,6 +212,14 @@ class Failable:
     def fail_next(self, on=True):
         self.failing = bool(on)
 
+    # Why apart from kill and restart: a dropped call (fail_next) refuses that one call and leaves the server, and every
+    # other caller's connection, as it was; a part that keeps connections overrides these two.
+    def drop_call(self):
+        self.kill()
+
+    def drop_done(self):
+        self.restart()
+
     # Why data stays: a process restart is not a wipe; the `flush` action models an emptied part.
     def restart(self):
         self.down = False
@@ -229,6 +247,34 @@ class Stateful:
         """{table or collection: how many records}. Why apart from snapshot: the meter asks which tables grow (L-G14)
         and must not copy every row to count them. Empty for a part whose reads never go through a whole table."""
         return {}
+
+
+class Transactional:
+    """A part whose callers can hold something open across calls (a database transaction), which must not outlive the
+    reader code that opened it."""
+
+    def leftover(self, key):
+        """Whether session `key` ended with a transaction to roll back (the world then makes the "abandon" call)."""
+        raise NotImplementedError
+
+    def disconnect(self, name, copy=None):
+        """The compute part `name`, or one `copy` of it, died with its connections."""
+        raise NotImplementedError
+
+    def begin_race(self, race):
+        """Keep the sessions apart until `end_race` (23 section 14.2); `race` is what the parts and the runner share."""
+        raise NotImplementedError
+
+    def end_race(self):
+        raise NotImplementedError
+
+    def open_sessions(self, request_id):
+        """The keys of the sessions of `request_id` that hold something open."""
+        raise NotImplementedError
+
+    def take_read(self, key, args):
+        """Keep what session `key`'s next statement would read, without running it ("both read, then both write")."""
+        raise NotImplementedError
 
 
 class Purgeable:

@@ -1,13 +1,16 @@
 """`sql(name)`: the reader's database connection, shaped like psycopg 3 (24-FORMATS.md section 1.3).
 
 Why this file holds no database logic: it only turns the reader's calls into one request to the part named `name` and
-shapes the reply (cursor, dict rows). The part simulator does the SQL. The connection keeps a single closure and no
+shapes the reply (cursor, dict rows). The part simulator does the SQL. The connection keeps two closures and no
 reference to the world, so the reader cannot reach the part or the world through a plain attribute.
+
+Why no transaction state here: the part keeps it per request (parts/sql_tx.py). `sql(name)` behaves as a pool, so every
+connection object and helper module of one request shares that request's one transaction on a database.
 """
 
 from collections import namedtuple
 
-from ..errors import OperationalError, ProgrammingError
+from ..errors import Error, OperationalError, ProgrammingError, Rollback
 
 # Why a namedtuple: psycopg's `Column` supports `col.name` and `col[0]`; the DB-API 7-tuple order is kept.
 Column = namedtuple("Column", "name type_code display_size internal_size precision scale null_ok")
@@ -90,21 +93,69 @@ class Cursor:
         self._rows = None
 
 
-# Why __slots__ and one closure: the reader holds this object, so it carries nothing but the send function.
+class Transaction:
+    """`with db.transaction():` as in psycopg 3: commit at the end, roll back when an exception leaves the block, a
+    savepoint when one is already open."""
+
+    __slots__ = ("_step", "_token")
+
+    # Why the token starts as None: it also says whether the block is entered.
+    def __init__(self, step):
+        self._step = step
+        self._token = None
+
+    # Why refused twice: psycopg refuses it, and one token cannot stand for two blocks.
+    def __enter__(self):
+        if self._token is not None:
+            raise ProgrammingError("this transaction block is already entered; call db.transaction() again to nest")
+        self._token = self._step("enter")["token"]
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        token, self._token = self._token, None
+        if exc_type is None:
+            self._step("exit", token, True)
+            return False
+        # Why nothing for these: a limit or a race pause is not the reader's exception. A limit's transaction is rolled
+        # back when the request ends; a paused request's stays open for its replay.
+        if not issubclass(exc_type, Exception):
+            return False
+        try:
+            self._step("exit", token, False)
+        except Error:
+            pass  # Why: psycopg lets the exception that left the block through, not the failed rollback's
+        # Why only Rollback is swallowed: it is the block's own "undo and carry on", for this block or the innermost
+        return isinstance(exc, Rollback) and (exc.transaction is None or exc.transaction is self)
+
+
+# Why __slots__ and two closures: the reader holds this object, so it carries nothing but the send functions.
 class Connection:
-    __slots__ = ("_send", "_dict", "_closed")
+    __slots__ = ("_send", "_step", "_dict", "_closed")
 
     # Why a closed flag: psycopg raises OperationalError on a closed connection.
-    def __init__(self, send, as_dict):
+    def __init__(self, send, step, as_dict):
         self._send = send
+        self._step = step
         self._dict = as_dict
         self._closed = False
 
     # Why the check lives here: every cursor of this connection must see the same closed state.
     def _checked_send(self, query, params):
+        self._check_open()
+        return self._send(query, params)
+
+    # Why apart: the block's begin and commit must refuse a closed connection too.
+    def _checked_step(self, *args):
+        self._check_open()
+        return self._step(*args)
+
+    def _check_open(self):
         if self._closed:
             raise OperationalError("the connection is closed")
-        return self._send(query, params)
+
+    # Why a new object per call: nested blocks each need their own token.
+    def transaction(self):
+        return Transaction(self._checked_step)
 
     def execute(self, query, params=None):
         """Run one statement and return its cursor (psycopg: `Connection.execute`)."""
@@ -144,6 +195,10 @@ def make_sql_client(world):
         def send(query, params):
             return world.call_part(name, "execute", (query, params))
 
-        return Connection(send, row_factory == "dict")
+        # Why calls of their own: BEGIN and COMMIT are round trips of the part, traced and counted like statements
+        def step(op, *args):
+            return world.call_part(name, op, args)
+
+        return Connection(send, step, row_factory == "dict")
 
     return sql

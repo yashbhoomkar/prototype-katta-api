@@ -61,9 +61,19 @@ or an `except` block that calls a part while the pause is unwinding gets RaceSwi
 sticky), and that call never reaches the part. If a pause were swallowed anyway, the runner still treats the attempt as
 paused (it reads its own flag, not the outcome).
 
+SQL transactions (L17, 23 section 14.2). The databases keep sessions apart for the racing requests (parts/sql_race.py),
+and a replayed call never reaches them, so a paused request's transaction stays as it was.
+  * Waiting: a statement that meets another's row lock raises RaceWait out of its live call, which is not recorded. The
+    runner lets the holder go on, one call at a time, until the lock is free, then runs the waiter again up to that call.
+    A wait is part of the outcome, never a failure of the schedule.
+  * "Both read, then both write": a step [request, calls, "read"] runs the request to its next call and lets the database
+    keep what that statement would read, without running it; it runs later, against those rows. Enumerated for the
+    writes that read rows by SELECT.
+
 Which schedules (two requests): both one-at-a-time orders; every single switch ("A until its k-th call, B to the end, A
 to the end", every k, both ways round); and double switches ("A until j, B until k, A to the end, B to the end"), all of
-them when few, otherwise a seeded sample. Capped by MAX_SINGLE_SWITCHES and MAX_DOUBLE_SWITCHES. More than two
+them when few, otherwise a seeded sample; and the "both read" ones above. Capped by MAX_SINGLE_SWITCHES and
+MAX_DOUBLE_SWITCHES (also the cap of the "both read" ones). More than two
 requests run only explicit schedules for now.
 
 The full linearizability check (against the behaviour model, model.py) is L9's. `serial_match` here only compares a
@@ -73,6 +83,7 @@ schedule's outcome with the one-at-a-time orders (responses and final SQL rows),
 import copy
 import types
 
+from .parts.sql_race import RaceWait
 from .race_memory import MemorySnapshot, RaceMemoryError, instance_dict, slot_descriptors
 from .rand import Rand
 from .sandbox import owned
@@ -239,6 +250,7 @@ class _RequestRun:
         self.trace = None
         self.diverged = None
         self.attempts = 0
+        self.reads = []  # which of the recorded calls were writes that read by SELECT (for "both read" schedules)
 
 
 def _frozen(value):
@@ -270,7 +282,11 @@ def _exception_state(err):
 class _Attempt:
     """The world's race hook while one attempt of one request runs: replays recorded calls, then runs live ones."""
 
-    def __init__(self, world, run, allowance, live_time, live_rand, order, first):
+    def __init__(self, world, run, allowance, live_time, live_rand, order, first, race, read):
+        self._race = race
+        # Why: at the end of the allowance, have the database read for the next call before pausing (see module text)
+        self._read = read
+        self.waiter = None  # the session that met a lock, when the attempt stopped to wait
         self._world = world
         self._run = run
         # Why an allowance: how many NEW live calls this attempt may make before it pauses (None: no limit).
@@ -325,6 +341,8 @@ class _Attempt:
                                          "something outside its part calls")
         if self._allowance is not None and self._live >= self._allowance:
             self._run.paused_at = (key, seen)
+            if self._read:
+                self._world.take_read(name, op, args)
             self._stop(RaceSwitch)
         self._run.paused_at = None
         if not self.went_live:
@@ -382,8 +400,15 @@ class _Attempt:
         trace = world.current_trace
         first_hop = len(trace.hops) if trace is not None else 0
         record = _Record(key, seen)
+        race = self._race
+        race.pausable, race.saw_read = world.session_key, False
         try:
             value = world.live_call(name, op, args, kwargs)
+        except RaceWait:
+            # Why not recorded: the call did not happen; the next attempt must reach this very one again
+            self.stopped, self.waiter = RaceWait, race.pausable
+            self._run.paused_at = (key, seen)
+            raise
         except Exception as err:
             record.error = err
             record.error_state = _exception_state(err)
@@ -398,6 +423,8 @@ class _Attempt:
     # what it saw the first time.
     def _keep(self, record, trace, first_hop):
         world = self._world
+        if self._race.saw_read:
+            self._run.reads.append(len(self._run.records))
         record.hops = tuple(_hop_copy(h) for h in trace.hops[first_hop:]) if trace is not None else ()
         record.after_time = world.time_state()
         record.after_rand = world.rand.state()
@@ -427,8 +454,19 @@ def _memory_step(world, fn):
         world.race_hook = None
 
 
-def _advance(world, run, target, order):
-    """Run `run` until it has made `target` live calls in all (None: to its end); one attempt at most.
+def _advance(world, race, runs, index, target, order, read=False):
+    """Run request `index` until it has made `target` live calls in all (None: to its end). When it must wait for
+    another request's lock, that one runs on first, then this one is tried again."""
+    run = runs[index]
+    while (waiter := _attempt(world, race, run, target, order, read)) is not None:
+        while (holder := race.blocker(waiter)) is not None:
+            other = next(r for r in runs if r.request_id == holder[0])
+            # Why one call at a time: the waiter goes on as soon as the lock is free
+            _advance(world, race, runs, other.index, len(other.records) + 1, order)
+
+
+def _attempt(world, race, run, target, order, read):
+    """One attempt of one schedule step; the session that must wait, or None when the step is done.
 
     Why one attempt per step: a schedule step is "let this request go on until its next switch point", and every
     attempt but the last one is undone (memory) or thrown away (its trace).
@@ -436,7 +474,7 @@ def _advance(world, run, target, order):
     if run.done:
         return
     allowance = None if target is None else target - len(run.records)
-    if allowance is not None and allowance <= 0 and run.started:
+    if allowance is not None and allowance <= 0 and run.started and not (read and allowance == 0):
         return  # Why: it already made that many calls; another attempt would change nothing
     live_time, live_rand = world.time_state(), world.rand.state()
     sandbox = world.sandbox
@@ -450,7 +488,7 @@ def _advance(world, run, target, order):
         # Why the start state: the replay must see the clock and the draws it saw when it first started.
         world.restore_time(run.start_time)
         world.rand.restore(run.start_rand)
-    attempt = _Attempt(world, run, allowance, live_time, live_rand, order, first)
+    attempt = _Attempt(world, run, allowance, live_time, live_rand, order, first, race, read)
     world.race_hook = attempt
     # Why: a module the attempt imports is saved as it is right after the import and stays imported (add_loaded),
     # and the time the import took is kept for the replay (after_import).
@@ -491,9 +529,9 @@ def _advance(world, run, target, order):
     run.attempts += 1
     if memory.failed is not None:
         raise memory.failed
-    if attempt.stopped is RaceSwitch:
+    if attempt.stopped is RaceSwitch or attempt.stopped is RaceWait:
         _memory_step(world, memory.restore)
-        return
+        return attempt.waiter
     if attempt.stopped is None and attempt.replayed < len(run.records):
         attempt.stopped, attempt.message = RaceDiverged, (
             f"request {run.request_id} finished after {attempt.replayed} calls when run again, but had made "
@@ -508,6 +546,8 @@ def _advance(world, run, target, order):
     run.trace = trace
     if attempt.stopped is RaceDiverged:
         run.diverged = attempt.message
+        # Why: a diverged replay is never resumed, so what it left open would block the schedule's later requests
+        world.end_request(run.request_id)
 
 
 def _summary(trace):
@@ -530,8 +570,9 @@ def _sql_tables(world, snapshots):
 
 def label(steps, count):
     """`[(0, 1), (1, None)]` for two requests -> "A1 B A". Why: a schedule's name in results and test messages."""
-    words = [f"{_LETTERS[i]}{'' if t is None else t}" for i, t in steps]
-    done = {i for i, t in steps if t is None}
+    # Why the "r": a step that ends by reading for its next write
+    words = [f"{_LETTERS[i]}{'' if t is None else t}{'r' if read else ''}" for i, t, *read in steps]
+    done = {i for i, t, *_ in steps if t is None}
     words += [_LETTERS[i] for i in range(count) if i not in done]
     return " ".join(words)
 
@@ -560,7 +601,8 @@ class RaceSpec:
                      frontdoor=self.frontdoor)
 
     def run_schedule(self, steps, world=None):
-        """Run one schedule: `steps` ([request index, live calls or None]), then every request to its end in order.
+        """Run one schedule: `steps` ([request index, live calls or None], plus "read" for a read-first step), then
+        every request to its end in order.
 
         Why `world` may be given: run_race builds one world to check the files and reuses it for the first schedule.
         """
@@ -568,19 +610,22 @@ class RaceSpec:
         world.run_calls(self.setup)
         runs = [_RequestRun(i, spec) for i, spec in enumerate(self.requests)]
         order = []
-        for index, target in steps:
-            _advance(world, runs[index], target, order)
+        race = world.begin_race()
+        for index, target, *read in steps:
+            _advance(world, race, runs, index, target, order, bool(read))
         for run in runs:
-            _advance(world, run, None, order)
+            _advance(world, race, runs, run.index, None, order)
+        world.end_race()
         snapshots = world.snapshots()
         diverged = next(({"request": r.index, "message": r.diverged} for r in runs if r.diverged), None)
         # Why after the snapshot: `tables` and `serial_match` describe what the race itself left behind
         after = self.after(world) if self.after is not None else {}
         return {**after,
             "label": label(steps, len(runs)),
-            "steps": [[i, t] for i, t in steps],
+            "steps": [list(step) for step in steps],
             "order": "".join(_LETTERS[i] for i in order),
             "calls": [len(r.records) for r in runs],
+            "reads": [r.reads for r in runs],
             "attempts": [r.attempts for r in runs],
             "responses": [_summary(r.trace) for r in runs],
             "traces": [None if r.trace is None else r.trace.to_dict() for r in runs],
@@ -612,6 +657,18 @@ def two_request_schedules(calls_a, calls_b, seed, max_single=MAX_SINGLE_SWITCHES
     singles, capped_s = _sample(singles, max(0, min(max_single, MAX_SINGLE_SWITCHES)), rng)
     doubles, capped_d = _sample(doubles, max(0, min(max_double, MAX_DOUBLE_SWITCHES)), rng)
     return singles, doubles, capped_s or capped_d
+
+
+def read_first_schedules(reads_a, reads_b):
+    """"Both read, then both write" for two requests, both ways round. `reads_a`: which of A's calls are writes that
+    read by SELECT. Why also the other's whole run between one's read and write: only so does the one that read
+    earlier write last."""
+    out = []
+    for i, mine, j, theirs in ((0, reads_a, 1, reads_b), (1, reads_b, 0, reads_a)):
+        for k in mine:
+            out.append([(i, k, "read"), (j, None), (i, None)])
+            out += [[(i, k, "read"), (j, m, "read"), (i, None), (j, None)] for m in theirs]
+    return out
 
 
 def serial_match(outcome, serials):
@@ -662,9 +719,10 @@ def _input_error(req):
         if not isinstance(steps, list):
             return f"schedule {n} must be a list of [request index, live calls or null] steps"
         for step in steps:
-            if not (isinstance(step, (list, tuple)) and len(step) == 2):
+            if not (isinstance(step, (list, tuple)) and (len(step) == 2 or (
+                    len(step) == 3 and step[2] == "read" and step[1] is not None))):
                 return f"schedule {n}: each step is [request index, live calls or null]; got {step!r}"
-            index, target = step
+            index, target = step[0], step[1]
             if type(index) is not int or not 0 <= index < len(requests):
                 return f"schedule {n}: request index {index!r} is out of range (0 to {len(requests) - 1})"
             if target is not None and not _is_count(target):
@@ -706,14 +764,20 @@ def _run_schedules(req, spec, world, count, explicit):
     serials = [spec.run_schedule(steps, world if i == 0 else None) for i, steps in enumerate(serial_steps)]
     counts = {"serial": len(serials), "single": 0, "double": 0, "capped": False}
     if explicit is not None:
-        others = [[(i, t) for i, t in steps] for steps in explicit]
+        others = [[tuple(step) for step in steps] for steps in explicit]
     else:
         calls_a, calls_b = serials[0]["calls"][0], serials[1]["calls"][1]
         singles, doubles, capped = two_request_schedules(
             calls_a, calls_b, spec.seed, req.get("max_single", MAX_SINGLE_SWITCHES),
             req.get("max_double", MAX_DOUBLE_SWITCHES))
-        counts.update(single=len(singles), double=len(doubles), capped=capped)
-        others = singles + doubles
+        reading = read_first_schedules(serials[0]["reads"][0], serials[1]["reads"][1])
+        reading, capped_r = _sample(reading, max(0, min(req.get("max_double", MAX_DOUBLE_SWITCHES),
+                                                        MAX_DOUBLE_SWITCHES)),
+                                    Rand(spec.seed).stream("race-reads"))  # its own stream: the others stay as before
+        counts.update(single=len(singles), double=len(doubles), capped=capped or capped_r)
+        if reading:
+            counts["read"] = len(reading)
+        others = singles + doubles + reading
     unused = world if not serials else None
     schedules = serials + [spec.run_schedule(steps, unused if i == 0 else None) for i, steps in enumerate(others)]
     for schedule in schedules:
