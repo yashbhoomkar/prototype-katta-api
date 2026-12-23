@@ -53,7 +53,7 @@ generic:
     L-G07: [wrong/worker-adds-seat-twice]
     L-G08: [wrong/write-error-as-success]
     L-G09: [wrong/cache-outage-crashes]
-    L-G10: [wrong/check-then-insert]
+    L-G10: [wrong/check-then-insert, wrong/transaction-without-lock, wrong/count-then-insert-statement]
     L-G11: [wrong/booking-id-per-copy]
     L-G12: [wrong/slow-health-check]
     L-G13: [wrong/map-walks-every-seat]

@@ -8,10 +8,9 @@ CREATE TABLE restaurants (
     eta_minutes INTEGER  NOT NULL,
     -- Why one text column: the menu is only ever read and written whole.
     dishes      TEXT     NOT NULL,
-    -- Why: names the one set of dish_terms rows that counts, so a new menu goes live by changing this one row, never half.
-    menu_id     TEXT     NOT NULL,
-    -- Why kept: the update that publishes a menu hands back the one it replaced, so two listings at once each remove one.
-    replaced_menu_id TEXT,
+    -- Why kept: the update that stores a listing hands back the one it replaced, so only the changed words are written.
+    replaced_area   TEXT,
+    replaced_dishes TEXT,
     -- Why the default: a restaurant listed for the first time is open.
     is_open     BOOLEAN  NOT NULL DEFAULT TRUE
 );
@@ -23,10 +22,7 @@ CREATE TABLE dish_terms (
     -- Why: a whole dish comes before a word of a dish.
     whole         BOOLEAN NOT NULL,
     restaurant_id TEXT    NOT NULL,
-    menu_id       TEXT    NOT NULL,
-    -- Why this order: a search knows the area and the words, so it reads only its own matches.
-    PRIMARY KEY (area, term, menu_id)
+    -- Why this order: a search knows the area and the words, so it reads only its own matches, and a change of one
+    -- restaurant finds its rows by the same key.
+    PRIMARY KEY (area, term, restaurant_id)
 );
-
--- Why: a replaced menu's rows are deleted by its id, without reading the whole table.
-CREATE INDEX dish_terms_menu ON dish_terms (menu_id);

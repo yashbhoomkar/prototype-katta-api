@@ -1,0 +1,3 @@
+Correct: no cache; a booking is one transaction that makes the seat's row if it is not there, locks it with SELECT ... FOR UPDATE and gives it to the fan if it has none. A transaction that reads without the lock would not be safe.
+Drawing: fans -> lb -> booking_server -> bookings_db.
+Sizes: drawing.yaml.

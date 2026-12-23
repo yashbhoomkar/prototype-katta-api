@@ -10,7 +10,8 @@ const YAML = require('yaml')
 const KINDS = YAML.parse(fs.readFileSync(path.join(__dirname, '..', 'capacity.yaml'), 'utf8')).kinds
 
 // Why these groups: a number's name is unique within its kind, so the caller need not know which group holds it
-const GROUPS = ['throughput', 'latency', 'concurrency', 'limits']
+// Why cost_model too: it holds what one row costs the processor, which prices a statement that changes many rows
+const GROUPS = ['throughput', 'latency', 'concurrency', 'limits', 'cost_model']
 
 // The value of one leaf. Why throws: a part with no number would look infinitely large or infinitely small.
 function num(kind, key) {
@@ -18,6 +19,9 @@ function num(kind, key) {
     const leaf = KINDS[kind] && KINDS[kind][group] && KINDS[kind][group][key]
     if (leaf) return leaf.value
   }
+  // Why the unit's size too: a CPU time per row becomes a share of one unit only when its cores are known
+  const size = KINDS[kind] && KINDS[kind].unit && KINDS[kind].unit.size && KINDS[kind].unit.size[key]
+  if (size) return size.value
   throw new Error(`capacity.yaml: kinds.${kind} has no number ${key}`)
 }
 

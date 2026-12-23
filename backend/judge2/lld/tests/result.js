@@ -49,7 +49,7 @@ function testResult(test, outcome) {
     status: 'fail',
     verdict,
     ...limit,
-    summary: `${test.title}: ${where}${f.schedule ? ` (schedule ${f.schedule})` : ''}${where ? ': ' : ''}${f.reason}`,
+    summary: `${test.title}: ${where}${f.schedule ? ` (what happened: ${f.schedule})` : ''}${where ? ': ' : ''}${f.reason}`,
     details: {
       step: f.step ?? null,
       ...(f.send !== undefined ? { send: f.send } : {}),

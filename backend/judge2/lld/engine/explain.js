@@ -3,6 +3,8 @@
 'use strict'
 
 const { SLEEP } = require('../meter/costs')
+const { ROW_UNITS } = require('../meter/sqlPricing')
+const { timeOf } = require('./models')
 
 // Why rounded: every number is an estimate from a sample, and whole numbers are enough to act on
 const fmt = (n) => (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('en-US')
@@ -22,8 +24,12 @@ const unitWord = (part) => UNIT_WORDS[part.kind] || 'node'
 // `operations`: only the statements that start with one of them, so an open's message does not point at a create's line
 function lines(design, costs, pool, operations) {
   const part = design.parts.get(pool.part)
-  const found = costs.queries.filter((q) => q.part === pool.part && q.file && (pool.pool === 'all' || part.model.pool(q.statement.trim()) === pool.pool) &&
-    (!operations || operations.has(q.statement.trim().split(/\s+/)[0].toUpperCase())))
+  // Why FOR UPDATE apart: it starts like a read and uses the primary as a write does
+  const inPool = (statement) => pool.pool === 'all' || part.model.pool(statement) === pool.pool || (pool.pool === 'write' && /\bfor\s+update\b/i.test(statement))
+  // Why the first word: a row's name may say more ("UPDATE in transaction")
+  const verbs = operations && new Set([...operations].map((o) => o.split(' ')[0].toUpperCase()))
+  const found = costs.queries.filter((q) => q.part === pool.part && q.file && inPool(q.statement.trim()) &&
+    (!verbs || verbs.has(q.statement.trim().split(/\s+/)[0].toUpperCase())))
   const files = new Map()
   for (const q of found) {
     if (!files.has(q.file)) files.set(q.file, new Set())
@@ -45,7 +51,9 @@ function cacheWhy(cache) {
 function cause(design, costs, result, pool, { emptied = false } = {}) {
   const mine = (r) => r.part === pool.part && (pool.pool === 'bytes' || pool.pool === 'slots' || design.parts.get(r.part).model.pool(r.operation) === pool.pool)
   const on = (rows) => rows.reduce((sum, r) => (mine(r) ? sum + r.count : sum), 0)
-  const top = result.endpoints.map((e) => ({ e, rate: e.rps * on([...e.calls, ...e.after]) })).reduce((a, b) => (b.rate > a.rate ? b : a), { rate: 0 })
+  // Why units for the choice: the endpoint that loads the pool most may send few, large statements
+  const load = (rows) => rows.reduce((sum, r) => (mine(r) ? sum + r.count * (r.units ?? 1) : sum), 0)
+  const top = result.endpoints.map((e) => ({ e, rate: e.rps * load([...e.calls, ...e.after]) })).reduce((a, b) => (b.rate > a.rate ? b : a), { rate: 0 })
   if (!top.e) return ''
   const { e } = top
   const noun = nounOf(design, pool)
@@ -64,9 +72,30 @@ function cause(design, costs, result, pool, { emptied = false } = {}) {
   // Why upper case on both sides: a document call is "find" in the rows and the statement's first word in the queries
   const operations = new Set(rows.filter(mine).map((r) => r.operation.toUpperCase()))
   const calls = `${plural(Math.max(1, Math.round(each)), noun)} of ${pool.part}${lines(design, costs, pool, operations)}`
-  if (!cached) return ` Each ${e.name} makes ${calls}.`
+  if (!cached) return ` Each ${e.name} makes ${calls}.${manyRows(rows.filter(mine))}`
   const cache = costs.caches.find((c) => c.part === e.cache)
-  return ` Each ${e.name} that misses ${e.cache} makes ${calls}, and ${percent(1 - e.hit)} miss.${!emptied && e.hit < 0.8 ? cacheWhy(cache) : ''}`
+  return ` Each ${e.name} that misses ${e.cache} makes ${calls}, and ${percent(1 - e.hit)} miss.${!emptied && e.hit < 0.8 ? cacheWhy(cache) : ''}${manyRows(rows.filter(mine))}`
+}
+
+// Why said: the calls alone do not show why one statement that changes many rows fills a database
+function manyRows(rows) {
+  // Why 2: a statement that changes a row or two is priced close to one, and needs no words
+  const big = rows.filter((r) => r.units >= 2)
+  if (!big.length) return ''
+  const units = Math.max(...big.map((r) => r.units))
+  // Why the two forms: alone, the first row comes with the commit (1); in a transaction the COMMIT is counted apart
+  const changed = big.some((r) => r.units === units && r.operation.endsWith('in transaction')) ? units / ROW_UNITS : 1 + (units - 1) / ROW_UNITS
+  return ` A statement there changes about ${fmt(Math.round(changed))} rows, and each row costs the database work, not only the statement.`
+}
+
+// One much-used row past what it takes.
+function hotRow(design, costs, pool) {
+  const at = lines(design, costs, { part: pool.part, pool: 'write' }, new Set(['UPDATE', 'DELETE', 'SELECT']))
+  const rate = `one row takes ${fmt(pool.capacity)} changes a second (${percent(pool.busy)} busy)`
+  if (pool.heldMs) {
+    return `${pool.part}: one much-read key is locked ${fmt(pool.demand)} times a second, and its row is held through a long transaction: about ${fmt(pool.heldMs)} ms from the first lock to the commit. The next request for it waits that long, so ${rate}. A read locks the row in your code${at}. Calls to other parts and sleeps inside the transaction keep it locked: move them out, change the row with one UPDATE, or do not write on a read.`
+  }
+  return `${pool.part}: one much-read key is changed ${fmt(pool.demand)} times a second, and ${rate}. A read changes a row in your code${lines(design, costs, { part: pool.part, pool: 'write' }, new Set(['UPDATE']))}: count elsewhere, or do not write on a read.`
 }
 
 // One pool past what it takes.
@@ -74,9 +103,7 @@ function overload(design, costs, result, pool, options) {
   const part = design.parts.get(pool.part)
   // Why apart: "it takes 0" says less than that nothing is left of it
   if (pool.capacity === 0) return `${pool.part}: no ${unitWord(part)} is left.`
-  if (pool.pool === 'row') {
-    return `${pool.part}: one much-read key is changed ${fmt(pool.demand)} times a second, and one row takes ${fmt(pool.capacity)} changes a second (${percent(pool.busy)} busy). A read changes a row in your code${lines(design, costs, { part: pool.part, pool: 'write' }, new Set(['UPDATE']))}: count elsewhere, or do not write on a read.`
-  }
+  if (pool.pool === 'row') return hotRow(design, costs, pool)
   if (pool.pool === 'slots') return `${pool.part}: ${fmt(pool.demand)} requests wait at once and its copies hold ${fmt(pool.capacity)}. Slow calls fill it.`
   if (part.model.consumer && pool.pool === 'all') {
     return `${pool.part}: ${fmt(pool.demand)} ${part.model.nouns.all} a second arrive and it takes ${fmt(pool.capacity)} (${percent(pool.busy)} busy).${perMessage(design, result, pool.part)}`
@@ -111,9 +138,9 @@ function tooSlow(design, costs, result, e, target) {
   if (e.over) return `${e.name} cannot answer within ${fmt(target)} ms. ${overload(design, costs, result, result.pools.find((p) => p.part === e.over && p.busy > 1))}`
   const time = (row) => {
     const model = design.parts.get(row.part).model
-    const kind = model.pool(row.operation)
-    const typical = model.typical[kind] ?? model.typical.all
-    return { row, typical, worst: model.p99[kind] ?? model.p99.all, total: row.count * typical + (model.p99[kind] ?? model.p99.all) - typical }
+    const typical = timeOf(model, row.operation, 'typical')
+    const worst = timeOf(model, row.operation, 'p99')
+    return { row, typical, worst, total: row.count * typical + worst - typical }
   }
   const top = e.missCalls && e.hit < 0.99 ? e.missCalls : e.calls
   // Why first: a sleep longer than the rest is what to take out, and it is no part's time

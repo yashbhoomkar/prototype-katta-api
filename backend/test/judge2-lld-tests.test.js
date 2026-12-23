@@ -118,7 +118,8 @@ test('race: the alias race fails only under a switched schedule, with its label'
   const suite = { ...shown, problem: read('problem.yaml') }
   const r = await judge('wrong/check-then-insert', { suite, include: 'visible' })
   const race = failing(r).find((x) => x.id === 'L-S-us-07')
-  assert.match(race.details.schedule, /^[AB][0-9]+ /)
+  // Why words: the reader is told what ran between their calls, never the runner's own label ("A1 B A")
+  assert.match(race.details.schedule, /^the (first|second) request paused after [0-9]+ calls? to other parts; /)
   assert.strictEqual(race.details.check, 'exactly_one_success')
   assert.match(race.summary, /2 of the 2 requests sent at once got 201; exactly one must/)
   const ok = await judge('correct/sql-unique-catch', { suite, include: 'visible' })

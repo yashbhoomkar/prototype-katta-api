@@ -2,13 +2,12 @@
 # Calibration design (correct): no search engine; SQL keeps the listings and a word table, and searches are answered from
 # it and kept in a cache for 45 seconds.
 import json
-import uuid
 
 from katta import APIRouter, BaseModel, HTTPException, redis, sql
 from katta import ConnectionError, OperationalError
 
 router = APIRouter()
-# Why one database for listings and words: a change is searchable as soon as it is written, with no queue or worker.
+# Why one database for listings and words: a change is searchable as soon as it is committed, with no queue or worker.
 db = sql("listings_db")
 # Why a cache: most searches repeat, and a word search costs the database more than a lookup by key.
 cache = redis("search_cache")
@@ -55,12 +54,11 @@ def keep(key, results):
 
 
 def find(words, area):
-    """Why the join on menu_id: rows of a menu not yet published, or already replaced, are never shown."""
+    """Why one statement: it sees the words and the listings of one moment, never half of a change."""
     try:
-        # Why no LIMIT: every match is listed. Why one statement: it sees one state of both tables.
+        # Why no LIMIT: every match is listed.
         rows = db.execute(
-            "SELECT r.id, r.name, r.eta_minutes FROM dish_terms t "
-            "JOIN restaurants r ON r.id = t.restaurant_id AND r.menu_id = t.menu_id "
+            "SELECT r.id, r.name, r.eta_minutes FROM dish_terms t JOIN restaurants r ON r.id = t.restaurant_id "
             "WHERE t.area = %s AND t.term = %s AND r.is_open "
             "ORDER BY t.whole DESC, r.eta_minutes, r.name, r.id",
             (area, words)).fetchall()
@@ -85,22 +83,27 @@ def search_restaurants(query: str, area: str):
     return {"query": words, "area": area, "results": results}
 
 
-def add_terms(restaurant_id, area, menu_id, dishes):
-    """Why before the menu is published: a search must find every word the moment the new menu counts."""
-    # Why whole dishes and single words: a search matches either, with one exact lookup, never part of a word.
-    terms = dishes | {word for dish in dishes for word in dish.split()}
-    values = [value for term in sorted(terms) for value in (area, term, term in dishes, restaurant_id, menu_id)]
-    # Why one statement for all rows: one round trip and one commit for a menu of 100 dishes, not one for each word.
-    db.execute("INSERT INTO dish_terms (area, term, whole, restaurant_id, menu_id) VALUES "
-               + ", ".join(["(%s, %s, %s, %s, %s)"] * len(terms)), values)
+def terms_of(area, dishes):
+    """The word rows of a menu in an area, as (area, term, is a whole dish).
+
+    Why whole dishes and single words: a search matches either, with one exact lookup, never part of a word.
+    """
+    terms = set(dishes) | {word for dish in dishes for word in dish.split()}
+    return {(area, term, term in dishes) for term in terms}
 
 
-def drop_terms(menu_id):
-    """Why a failure is let go: the new menu is already kept and searchable, and old rows are never shown."""
-    try:
-        db.execute("DELETE FROM dish_terms WHERE menu_id = %s", (menu_id,))
-    except OperationalError:
-        print("old menu rows left behind:", menu_id)  # Why logged: they take space until someone removes them
+def change_terms(restaurant_id, before, after):
+    """Why only the difference: a new menu mostly repeats the old one, and each row written costs the database work."""
+    gone, new = before - after, after - before
+    if gone:
+        # Why one statement for all rows: one round trip, however many dishes left the menu.
+        db.execute("DELETE FROM dish_terms WHERE area = %s AND restaurant_id = %s AND term IN ("
+                   + ", ".join(["%s"] * len(gone)) + ")",
+                   [next(iter(gone))[0], restaurant_id] + sorted(term for _, term, _ in gone))
+    if new:
+        values = [value for area, term, whole in sorted(new) for value in (area, term, whole, restaurant_id)]
+        db.execute("INSERT INTO dish_terms (area, term, whole, restaurant_id) VALUES "
+                   + ", ".join(["(%s, %s, %s, %s)"] * len(new)), values)
 
 
 @router.put("/restaurants/{restaurant_id}")
@@ -112,24 +115,23 @@ def list_restaurant(restaurant_id: str, body: Listing):
         fail(400, "empty_menu")
     if body.eta_minutes < 1:
         fail(400, "invalid_eta")
-    # Why new each time: two listings at once never share or delete each other's rows.
-    menu_id = str(uuid.uuid4())
     try:
-        add_terms(restaurant_id, body.area, menu_id, dishes)
-        # Why one statement that leaves is_open alone: it swaps the whole listing at once, and a closed restaurant stays
-        # closed, even if it is closed this moment.
-        is_open, replaced = db.execute(
-            "INSERT INTO restaurants (id, name, area, eta_minutes, dishes, menu_id) VALUES (%s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, area = EXCLUDED.area, "
-            "eta_minutes = EXCLUDED.eta_minutes, dishes = EXCLUDED.dishes, "
-            "replaced_menu_id = restaurants.menu_id, menu_id = EXCLUDED.menu_id "
-            "RETURNING is_open, replaced_menu_id",
-            (restaurant_id, body.name, body.area, body.eta_minutes, json.dumps(sorted(dishes)), menu_id)).fetchone()
+        # Why one transaction: a search sees the whole old listing or the whole new one, never half.
+        with db.transaction():
+            # Why first: it locks this restaurant's row, so two listings of one restaurant take turns, and it hands back
+            # the listing it replaced. Why is_open is left alone: a closed restaurant stays closed.
+            is_open, old_area, old_dishes = db.execute(
+                "INSERT INTO restaurants (id, name, area, eta_minutes, dishes) VALUES (%s, %s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, area = EXCLUDED.area, "
+                "eta_minutes = EXCLUDED.eta_minutes, dishes = EXCLUDED.dishes, "
+                "replaced_area = restaurants.area, replaced_dishes = restaurants.dishes "
+                "RETURNING is_open, replaced_area, replaced_dishes",
+                (restaurant_id, body.name, body.area, body.eta_minutes, json.dumps(sorted(dishes)))).fetchone()
+            before = set() if old_dishes is None else terms_of(old_area, set(json.loads(old_dishes)))
+            change_terms(restaurant_id, before, terms_of(body.area, dishes))
     except OperationalError:
-        # Why nothing is undone: rows of a menu that was never published are not shown, and sending again is safe.
+        # Why nothing to clean up: the transaction was rolled back, and sending again is safe.
         fail(503, "unavailable")
-    if replaced is not None:
-        drop_terms(replaced)
     return {"restaurant_id": restaurant_id, "dishes": len(dishes), "is_open": bool(is_open)}
 
 

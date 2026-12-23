@@ -461,6 +461,9 @@ def _advance(world, race, runs, index, target, order, read=False):
     while (waiter := _attempt(world, race, run, target, order, read)) is not None:
         while (holder := race.blocker(waiter)) is not None:
             other = next(r for r in runs if r.request_id == holder[0])
+            # Why once each: the message says who waited for whom, not how many times it was tried
+            if (index, other.index) not in race.waited:
+                race.waited.append((index, other.index))
             # Why one call at a time: the waiter goes on as soon as the lock is free
             _advance(world, race, runs, other.index, len(other.records) + 1, order)
 
@@ -577,6 +580,39 @@ def label(steps, count):
     return " ".join(words)
 
 
+_NTH = ("first", "second", "third")
+
+
+def _who(index):
+    """Why words and not the label's letter: the reader never chose a name for a request."""
+    return f"the {_NTH[index]} request" if index < len(_NTH) else f"request {index + 1}"
+
+
+def told(steps, count, waits):
+    """A schedule in plain words, for a failed test's message. Why beside `label`: "A1r B A" means nothing to a reader,
+    who must learn what ran between their statements, and whether one worked from old rows or had to wait."""
+    said, paused, done = [], set(), set()
+    for index, target, *read in steps:
+        if target is None:
+            said.append(f"{_who(index)} " + ("then finished" if index in paused else "ran from start to end"))
+            done.add(index)
+        elif read:
+            said.append(f"{_who(index)} read what its next write depends on and paused before writing")
+            paused.add(index)
+        else:
+            said.append(f"{_who(index)} paused after {target} call{'' if target == 1 else 's'} to other parts")
+            paused.add(index)
+    for index in range(count):
+        if index not in done:
+            said.append(f"{_who(index)} " + ("then finished" if index in paused else "ran from start to end"))
+    text = "; ".join(said)
+    if any(read for _, _, *read in steps):
+        text += "; a write that had already read did not see the rows changed after its read"
+    for waiter, holder in waits:
+        text += f"; {_who(waiter)} had to wait for a row that {_who(holder)} had locked"
+    return text
+
+
 class RaceSpec:
     """One race: the world's files and parts, the setup steps, and the requests that run at once."""
 
@@ -622,6 +658,7 @@ class RaceSpec:
         after = self.after(world) if self.after is not None else {}
         return {**after,
             "label": label(steps, len(runs)),
+            "told": told(steps, len(runs), race.waited),
             "steps": [list(step) for step in steps],
             "order": "".join(_LETTERS[i] for i in order),
             "calls": [len(r.records) for r in runs],
