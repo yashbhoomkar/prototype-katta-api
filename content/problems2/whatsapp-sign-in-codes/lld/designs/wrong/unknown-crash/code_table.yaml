@@ -1,0 +1,8 @@
+# code_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  phones:
+    # Why the phone: its texts and its limit are read and changed whole.
+    partition_key: {name: phone, type: S}
+  codes:
+    # Why the request: a check names only the request, and codes spread evenly.
+    partition_key: {name: request_id, type: S}

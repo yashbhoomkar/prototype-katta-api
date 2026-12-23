@@ -1,0 +1,24 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-wsc-07
+  title: One code on two devices
+  why: Exactly one signs in.
+  kind: race
+  catches: [ wrong/read-then-write, wrong/works-again ]
+  steps:
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201, body: { request_id: $r } } }
+    - { send: GET /sms/31600000001, expect: { status: 200, body: { texts: [ { code: $k } ] } } }
+    - { at_once: [ { send: POST /codes/$r/check, body: { code: $k } }, { send: POST /codes/$r/check, body: { code: $k } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-wsc-08
+  title: Two requests for the last code at the same moment
+  why: "Not more than three messages: the next one is refused and the phone has three texts."
+  kind: race
+  catches: [ wrong/count-then-write, wrong/no-limit ]
+  steps:
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201 } }
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /codes, body: { phone: "31600000001" } }, { send: POST /codes, body: { phone: "31600000001" } } ] }
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 429, body: { error: too_many } } }
+    - { send: GET /sms/31600000001, expect: { status: 200, body: { texts: [ { request_id: $a }, { request_id: $b }, { request_id: $c } ] } } }
+  check: { name: distinct, params: { values: [ $a, $b, $c ] } }

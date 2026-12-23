@@ -1,0 +1,26 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-show-counter
+title: A number for each comment, and one read a second for each point
+summary: >-
+  Give every comment the next number of its show inside one transaction. Cache the page after a number for one
+  second, so that a crowd shares one read.
+how:
+  - >-
+    A comment locks the row of its show, looks for its comment_key, takes the next number and inserts the comment.
+  - >-
+    The mark `next` is the number of the last comment given. A page is the next 20 numbers after it.
+  - >-
+    `comment_server.py` keeps each page in a cache for 1 second, under the show and the number.
+why:
+  - >-
+    Numbers become visible in their order, so a viewer who moves on never passes a comment that appears later.
+  - >-
+    Most requests ask for what is new at the same few points, and the cache answers them without the database.
+  - >-
+    A comment is at most 1 second late in a page, well inside the 3 seconds.
+tradeoffs:
+  - >-
+    All comments of one show pass through one row, one after the other. That limits how many a show can take.
+  - >-
+    Viewers who fell far behind ask for points that nobody else asks for, and each of those is a read.

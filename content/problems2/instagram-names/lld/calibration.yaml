@@ -1,0 +1,87 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: person
+      kind: client
+      caller: person
+    - id: lb
+      kind: load-balancer
+    - id: name_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - person
+      - lb
+    - - lb
+      - name_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: name_server
+        target_groups:
+          name_server: {}
+  optional:
+    - file: name_db.sql
+      part:
+        id: name_db
+        kind: sql-database
+      from:
+        - name_server
+        - name_worker
+    - file: name_table.yaml
+      part:
+        id: name_table
+        kind: key-value-store
+      from:
+        - name_server
+        - name_worker
+    - file: name_docs.yaml
+      part:
+        id: name_docs
+        kind: document-database
+      from:
+        - name_server
+        - name_worker
+    - file: name_rows.cql
+      part:
+        id: name_rows
+        kind: wide-column-database
+      from:
+        - name_server
+        - name_worker
+    - file: name_cache.yaml
+      part:
+        id: name_cache
+        kind: cache
+      from:
+        - name_server
+        - name_worker
+    - file: name_jobs.yaml
+      part:
+        id: name_jobs
+        kind: queue
+      from:
+        - name_server
+        - name_worker
+    - file: name_worker.py
+      part:
+        id: name_worker
+        kind: worker
+        settings:
+          source: name_jobs
+      from:
+        - name_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/anyone-gives-up: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/capitals-differ: { verdict: "Wrong Answer", fails: [L-S-ign-02, L-S-ign-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/check-says-free: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-01, L-G06, L-G08, L-G12] }
+  wrong/free-at-once: { verdict: "Wrong Answer", fails: [L-S-ign-03, L-S-ign-04, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/many-names: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-03, L-G04, L-G06, L-G08, L-G12] }
+  wrong/no-name-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ign-05, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/own-name-taken: { verdict: "Wrong Answer", fails: [L-S-ign-06, L-G04, L-G06, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-ign-07, L-G10] }

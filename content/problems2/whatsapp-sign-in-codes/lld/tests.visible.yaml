@@ -1,0 +1,76 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-wsc-01
+  title: The code from the text message signs in
+  why: The test reads the message like the phone does.
+  kind: example
+  catches: [ wrong/any-code ]
+  steps:
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201, body: { request_id: $r } } }
+    - { send: GET /sms/31600000001, expect: { status: 200, body: { texts: [ { request_id: $r, code: $k } ] } } }
+    - { send: POST /codes/$r/check, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /codes/$r/check, body: { code: $k }, expect: { status: 200, body: { signed_in: true } } }
+
+- id: L-S-wsc-02
+  title: A code works once
+  why: The endpoint lists 410 ended.
+  kind: example
+  catches: [ wrong/works-again ]
+  steps:
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201, body: { request_id: $r } } }
+    - { send: GET /sms/31600000001, expect: { status: 200, body: { texts: [ { code: $k } ] } } }
+    - { send: POST /codes/$r/check, body: { code: $k }, expect: { status: 200 } }
+    - { send: POST /codes/$r/check, body: { code: $k }, expect: { status: 410, body: { error: ended } } }
+
+- id: L-S-wsc-03
+  title: A code lives 5 minutes
+  why: Good at 299 seconds, over at 301.
+  kind: example
+  catches: [ wrong/never-ends ]
+  steps:
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201, body: { request_id: $r } } }
+    - { send: POST /codes, body: { phone: "31600000002" }, expect: { status: 201, body: { request_id: $s } } }
+    - { send: GET /sms/31600000001, expect: { status: 200, body: { texts: [ { code: $k } ] } } }
+    - { send: GET /sms/31600000002, expect: { status: 200, body: { texts: [ { code: $m } ] } } }
+    - { advance: 299s }
+    - { send: POST /codes/$r/check, body: { code: $k }, expect: { status: 200 } }
+    - { advance: 2s }
+    - { send: POST /codes/$s/check, body: { code: $m }, expect: { status: 410, body: { error: ended } } }
+
+- id: L-S-wsc-04
+  title: 5 wrong tries end the code
+  why: Then even the right one is too late.
+  kind: example
+  catches: [ wrong/any-code, wrong/endless-tries ]
+  steps:
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201, body: { request_id: $r } } }
+    - { send: GET /sms/31600000001, expect: { status: 200, body: { texts: [ { code: $k } ] } } }
+    - { send: POST /codes/$r/check, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /codes/$r/check, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /codes/$r/check, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /codes/$r/check, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /codes/$r/check, body: { code: wrong }, expect: { status: 403, body: { error: wrong_code } } }
+    - { send: POST /codes/$r/check, body: { code: $k }, expect: { status: 410, body: { error: ended } } }
+
+- id: L-S-wsc-05
+  title: At most 3 codes in 10 minutes for one phone
+  why: Another phone is not touched, and later it works again.
+  kind: example
+  catches: [ wrong/no-limit, wrong/one-limit-for-all ]
+  steps:
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201 } }
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201 } }
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201 } }
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 429, body: { error: too_many } } }
+    - { send: POST /codes, body: { phone: "31600000002" }, expect: { status: 201 } }
+    - { advance: 10m }
+    - { advance: 1s }
+    - { send: POST /codes, body: { phone: "31600000001" }, expect: { status: 201 } }
+
+- id: L-S-wsc-06
+  title: Listed errors
+  why: Something that is not a phone number, and an unknown request.
+  kind: example
+  catches: [ wrong/no-phone-check, wrong/unknown-crash ]
+  steps:
+    - { send: POST /codes, body: { phone: hello }, expect: { status: 400, body: { error: invalid_phone } } }
+    - { send: POST /codes/no-request/check, body: { code: "1" }, expect: { status: 404, body: { error: not_found } } }

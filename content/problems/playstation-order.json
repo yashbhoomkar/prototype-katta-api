@@ -1,0 +1,78 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/playstation-order/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "playstation-order",
+  "number": 27,
+  "title": "Design PlayStation order placing",
+  "difficulty": "medium",
+  "topics": [
+    "idempotency",
+    "databases"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A new **PlayStation** goes on sale. A fan presses \"Place order\" on a weak train connection, and the app sends the order again when no answer comes back."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind the button. It takes orders and shows them."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One request_key makes one order, however often it is sent.",
+            "The same key with other products is refused.",
+            "An accepted order is never lost."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "3,000 requests a second",
+              "note": "The minute the sale opens."
+            },
+            {
+              "label": "Place an order",
+              "value": "30 % of the requests",
+              "note": "`POST /orders`"
+            },
+            {
+              "label": "Show an order",
+              "value": "70 % of the requests",
+              "note": "`GET /orders/{order_id}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

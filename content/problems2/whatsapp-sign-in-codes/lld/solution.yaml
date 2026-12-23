@@ -1,0 +1,31 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-phone-lock
+title: A lock on the phone for the limit, a conditional update for each check
+summary: >-
+  Keep one row for each code. Lock a row of the phone while its codes are counted, and let the database decide
+  each check in one update.
+how:
+  - >-
+    A request for a code checks the number first. `code_server.py` then locks the row of the phone, counts its codes
+    of the last 10 minutes and inserts a new one if there are fewer than 3.
+  - >-
+    The text is the row itself: `GET /sms/{phone}` lists the rows of the last 10 minutes by their serial number.
+  - >-
+    A check first updates the row to used, on the condition that the code is right, not used, younger than 5 minutes
+    and has had fewer than 5 wrong tries.
+  - >-
+    If that changes nothing, a second update counts a wrong try. If that changes nothing too, the answer is 410, or
+    404 when there is no such row.
+why:
+  - >-
+    Bots ask for many codes at the same moment. The lock makes them take turns, so no more than 3 texts are paid for.
+  - >-
+    A condition inside the update cannot be passed twice, so a code signs in once.
+  - >-
+    The serial number orders the texts the same way whichever server wrote them.
+tradeoffs:
+  - >-
+    A refused request still takes the lock and reads. A bot that hammers one number keeps that row busy.
+  - >-
+    Old codes stay in the table and must be deleted by a job that runs now and then.

@@ -1,0 +1,9 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-gaq-04
+  title: A large team pushes on Monday morning
+  why: Jobs come at 10 times the peak for two minutes, and none is refused.
+  kind: burst
+  load: { endpoint: "POST /pools/{pool_id}/jobs", multiplier: 10, duration_s: 120 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/far-too-few-partitions, wrong/half-the-servers ]

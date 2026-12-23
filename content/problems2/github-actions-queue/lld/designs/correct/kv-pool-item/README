@@ -1,0 +1,1 @@
+Correct: the open jobs of a pool are one item with a version; every change is written only if nobody was in between.

@@ -1,0 +1,7 @@
+# comment_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  comments:
+    indexes:
+      # Why unique: two comments can never get one number of a show; a page walks this index.
+      - keys: {show_id: 1, n: 1}
+        unique: true

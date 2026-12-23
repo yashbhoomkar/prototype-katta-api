@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ign-01
+  title: Two people want one name
+  why: Exactly one of them gets it.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "PUT /names/{name}" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ign-02
+  title: A name survives the loss of a zone
+  why: A forgotten name goes to somebody else.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /names/{name}" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

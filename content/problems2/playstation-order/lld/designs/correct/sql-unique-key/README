@@ -1,0 +1,1 @@
+Correct: one row for each order with a unique key on the request_key; a repeat finds the row and compares.

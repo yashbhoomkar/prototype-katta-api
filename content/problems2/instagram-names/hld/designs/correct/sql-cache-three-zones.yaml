@@ -1,0 +1,70 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: SQL database with 20 partitions and 1 read copies, a cache of 2 nodes, 85 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: person
+    kind: client
+    name: Instagram app
+    caller: person
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 6
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 85
+    serves:
+      - PUT /names/{name}
+      - DELETE /names/{name}
+      - GET /names/{name}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 85
+    serves:
+      - PUT /names/{name}
+      - DELETE /names/{name}
+      - GET /names/{name}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 85
+    serves:
+      - PUT /names/{name}
+      - DELETE /names/{name}
+      - GET /names/{name}
+  - id: cache
+    kind: cache
+    name: Cache
+    zone: null
+    sizes:
+      nodes: 2
+  - id: store
+    kind: sql-database
+    name: SQL database
+    zone: null
+    sizes:
+      shards: 20
+      replicas: 1
+arrows:
+  - { from: person, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: cache }
+  - { from: api_a, to: store }
+  - { from: api_b, to: cache }
+  - { from: api_b, to: store }
+  - { from: api_c, to: cache }
+  - { from: api_c, to: store }

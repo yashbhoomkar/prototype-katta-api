@@ -1,0 +1,9 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ign-07
+  title: Two people and one name
+  why: Exactly one gets it, whatever the capitals.
+  kind: race
+  catches: [ wrong/capitals-differ, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: PUT /names/maria, body: { person_id: p-1 } }, { send: PUT /names/Maria, body: { person_id: p-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

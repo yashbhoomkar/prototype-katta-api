@@ -1,0 +1,12 @@
+# job_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  pools:
+    # Why the pool: its open jobs are read and changed together.
+    partition_key: {name: pool_id, type: S}
+  finished:
+    # Why the pool and the job_key: a job sent again after it was done must be found.
+    partition_key: {name: pool_id, type: S}
+    sort_key: {name: job_key, type: S}
+  takes:
+    # Why the take: done names only the take.
+    partition_key: {name: take_id, type: S}

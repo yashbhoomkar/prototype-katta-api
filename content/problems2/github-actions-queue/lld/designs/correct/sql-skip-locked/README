@@ -1,0 +1,1 @@
+Correct: one row for each job; a take locks the oldest free row and skips rows that others hold.

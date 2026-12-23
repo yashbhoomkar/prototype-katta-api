@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-wsc-01
+  title: Four requests for one phone
+  why: At most 3 codes for one phone in 10 minutes, also when the bots ask at the same moment.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: POST /codes }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-wsc-02
+  title: One code used twice at the same moment
+  why: A code works once.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /codes/{request_id}/check" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]

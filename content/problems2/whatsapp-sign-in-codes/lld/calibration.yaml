@@ -1,0 +1,94 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: phone
+      kind: client
+      caller: phone
+    - id: tester
+      kind: client
+      caller: tester
+    - id: lb
+      kind: load-balancer
+    - id: code_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - phone
+      - lb
+    - - tester
+      - lb
+    - - lb
+      - code_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: code_server
+        target_groups:
+          code_server: {}
+  optional:
+    - file: code_db.sql
+      part:
+        id: code_db
+        kind: sql-database
+      from:
+        - code_server
+        - code_worker
+    - file: code_table.yaml
+      part:
+        id: code_table
+        kind: key-value-store
+      from:
+        - code_server
+        - code_worker
+    - file: code_docs.yaml
+      part:
+        id: code_docs
+        kind: document-database
+      from:
+        - code_server
+        - code_worker
+    - file: code_rows.cql
+      part:
+        id: code_rows
+        kind: wide-column-database
+      from:
+        - code_server
+        - code_worker
+    - file: code_cache.yaml
+      part:
+        id: code_cache
+        kind: cache
+      from:
+        - code_server
+        - code_worker
+    - file: code_jobs.yaml
+      part:
+        id: code_jobs
+        kind: queue
+      from:
+        - code_server
+        - code_worker
+    - file: code_worker.py
+      part:
+        id: code_worker
+        kind: worker
+        settings:
+          source: code_jobs
+      from:
+        - code_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/any-code: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-01, L-S-wsc-04, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/count-then-write: { verdict: "Wrong Answer", fails: [L-S-wsc-08, L-G10] }
+  wrong/endless-tries: { verdict: "Wrong Answer", fails: [L-S-wsc-04, L-G04, L-G06] }
+  wrong/never-ends: { verdict: "Wrong Answer", fails: [L-S-wsc-03, L-G04, L-G06, L-G11] }
+  wrong/no-limit: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-05, L-S-wsc-08, L-G04, L-G08, L-G10] }
+  wrong/no-phone-check: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-06, L-G04, L-G08, L-G11] }
+  wrong/one-limit-for-all: { verdict: "Wrong Answer", fails: [L-S-wsc-05, L-G04, L-G08, L-G10, L-G14] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-wsc-07, L-G10] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-wsc-06, L-G04, L-G08, L-G11] }
+  wrong/works-again: { verdict: "Wrong Response", fails: [L-G02, L-S-wsc-02, L-S-wsc-07, L-G04, L-G06, L-G10] }
