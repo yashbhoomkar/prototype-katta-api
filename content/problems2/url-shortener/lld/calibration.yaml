@@ -32,6 +32,12 @@ drawing:
     - { file: link_jobs.yaml, part: { id: link_jobs, kind: queue }, from: [link_server] }
     - { file: link_writer.py, part: { id: link_writer, kind: worker, settings: { source: link_jobs } }, from: [link_jobs] }
     - { file: url_checker.yaml, part: { id: url_checker, kind: external-service }, from: [link_server] }
+    # Why: the parts of the Azure designs
+    - { file: links_table.yaml, part: { id: links_table, kind: key-value-store }, from: [link_server] }
+    - { file: links_cosmos.yaml, part: { id: links_cosmos, kind: document-database }, from: [link_server] }
+    - { file: link_clicks.yaml, part: { id: link_clicks, kind: queue }, from: [link_server] }
+    - { file: click_counter.py, part: { id: click_counter, kind: worker, settings: { source: link_clicks } }, from: [link_clicks] }
+    - { file: clicks_table.yaml, part: { id: clicks_table, kind: key-value-store }, from: [click_counter] }
 
 # Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake (L-G14
 # fails too where the mistake makes a sample request of the meter fail)

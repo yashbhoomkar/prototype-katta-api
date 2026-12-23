@@ -1,0 +1,7 @@
+# clicks_table.yaml -- the tables of the storage account that keeps the click log.
+# Why the code as PartitionKey: a report sums one link's clicks inside one partition. Why the message's id as RowKey: a
+# click delivered twice is then refused.
+tables:
+  clicks:
+    partition_key: {name: PartitionKey, type: S}
+    sort_key: {name: RowKey, type: S}

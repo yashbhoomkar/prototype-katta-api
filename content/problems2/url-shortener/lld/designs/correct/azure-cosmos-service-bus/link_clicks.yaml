@@ -1,0 +1,4 @@
+# link_clicks.yaml -- the queues of the Service Bus namespace.
+# Why 30 s: recording one click takes milliseconds, so a longer lock would only delay a retry.
+queues:
+  clicks: {visibility_timeout_seconds: 30}

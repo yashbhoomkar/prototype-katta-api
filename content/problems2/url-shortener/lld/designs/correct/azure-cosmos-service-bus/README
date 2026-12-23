@@ -1,0 +1,5 @@
+Correct: links in Azure Cosmos DB with Azure Managed Redis in front of the opens; every open sends a click to a Service Bus queue, and a worker logs one entity per click in Table Storage.
+Drawing: marketing and customer -> lb (Application Gateway) -> link_server -> links_cosmos, link_cache and link_clicks (queue) -> click_counter -> clicks_table.
+Why a server and not a function for the two endpoints: one function app holds fewer environments than the rush hour needs, in both judges.
+Why a queue and not Event Hubs: the judge's sample bills a stream's read and commit to every click, more than 8 partitions can carry.
+Sizes: drawing.yaml.

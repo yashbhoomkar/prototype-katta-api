@@ -223,7 +223,9 @@ test('every correct LLD drawing passes the HLD judge', async () => {
     const designs = loadDesigns(slug, { root: ROOT })
     for (const name of designs.listed('correct')) {
       const { canvas } = designs.design(`correct/${name}`)
-      const parts = canvas.parts.map(({ settings, ...p }) => ({ name: p.id, zone: null, ...p, ...(p.kind === 'server' || p.kind === 'function' ? { serves } : {}) }))
+      // Why the component as the kind: that is what the reader's drawing holds ("azure.table-storage"), and the HLD judge
+      // resolves it to its block itself
+      const parts = canvas.parts.map(({ settings, component, ...p }) => ({ name: p.id, zone: null, ...p, kind: component || p.kind, ...(p.kind === 'server' || p.kind === 'function' ? { serves } : {}) }))
       assert.strictEqual(judgeDesign(prepared, { parts, arrows: canvas.arrows }).verdict, 'design_accepted', `${slug} ${name}`)
     }
   }

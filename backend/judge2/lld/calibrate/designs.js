@@ -35,8 +35,10 @@ function loadDesigns(slug, { root }) {
     const sizes = sized(name) ? readYaml(path.join(folder, DRAWING)) : {}
     for (const [i, part] of parts.entries()) {
       if (!sizes[part.id]) continue
-      const { zone, ...given } = sizes[part.id]
-      parts[i] = { ...part, sizes: { ...part.sizes, ...given }, ...(zone ? { zone } : {}) }
+      // Why `component` apart too: it names the cloud service a part is ("azure.table-storage"), which the cloud libraries
+      // check; it is not a size
+      const { zone, component, ...given } = sizes[part.id]
+      parts[i] = { ...part, sizes: { ...part.sizes, ...given }, ...(zone ? { zone } : {}), ...(component ? { component } : {}) }
     }
     const ids = new Set(parts.map((p) => p.id))
     const arrows = [...drawing.arrows.map(([from, to]) => ({ from, to })),
