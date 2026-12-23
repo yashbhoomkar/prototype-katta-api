@@ -27,6 +27,7 @@ The file is `<name>.yaml`, read-only (24 section 20.5):
       timeout_hint_seconds: 5
 """
 
+import hashlib
 import json
 import math
 import re
@@ -121,6 +122,13 @@ _LOGGED_BODY = 500
 def _logged(body):
     """A request body as the call log holds it."""
     return body[:_LOGGED_BODY].decode("utf-8", "replace") if body else None
+
+
+# Why the whole body: the logged text is cut, so two long requests that differ only after the cut would look like one
+# request made twice (checks/outside_calls.js groups by this)
+def _digest(body):
+    """A hash of the whole request body, or None without one."""
+    return hashlib.sha256(body).hexdigest() if body else None
 
 
 def parse_outside(config, lines, default_rate):
@@ -239,7 +247,8 @@ class OutsidePart(HttpPart, Stateful, Scriptable):
         ctx.latency_us = self._typical_us + self.extra_latency_ms * 1000
         now = self._clock.now_ms
         # Why the body: a check counts the same request made again, with or without an Idempotency-Key
-        entry = {"at_ms": now, "method": req.method, "path": req.path, "body": _logged(req.body)}
+        entry = {"at_ms": now, "method": req.method, "path": req.path, "body": _logged(req.body),
+                 "body_hash": _digest(req.body)}
         resp = self._answer(req, ctx, entry, now)
         entry["status"] = resp.status_code
         self._log.append(entry)

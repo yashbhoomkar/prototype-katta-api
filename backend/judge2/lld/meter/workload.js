@@ -44,16 +44,13 @@ function dataSize(problem) {
   return sizes.reduce((a, b) => (b.records > a.records ? b : a), { records: 0, today: 0, bytes: 0 })
 }
 
-// The sample record's text that stands for more than the endpoint takes: { length, bytes } or null. A field written out
-// at its max_length while the record is bigger (a photo sent as 10,000 characters that stands for 200 KB) is that
-// case, and the meter counts it at the record's size. Why read from the two files: they already state both numbers.
-function standInOf(problem, record, bytes) {
-  const endpoint = problem.endpoints.find((e) => `${e.method} ${e.path}` === record.send)
-  const fields = (endpoint && endpoint.request && endpoint.request.body && endpoint.request.body.fields) || {}
-  const lengths = Object.entries(record.body || {})
-    .filter(([name, value]) => typeof value === 'string' && fields[name] && value.length === fields[name].max_length && value.length < bytes)
-    .map(([, value]) => value.length)
-  return lengths.length ? { length: Math.max(...lengths), bytes } : null
+// The sample record's text that stands for more than the endpoint takes: { length, bytes } or null. A photo sent as
+// 10,000 characters that stands for 200 KB is that case, and the meter counts it at the record's size. Why named in
+// lld.yaml (`record.stand_in`) and never guessed: a text written out at its longest is not always a stand-in. The
+// checker holds the name to a body field with no placeholder, no longer than the record (load/problemFiles.js).
+function standInOf(record, bytes) {
+  const length = record.stand_in ? record.body[record.stand_in].length : 0
+  return length && length < bytes ? { length, bytes } : null
 }
 
 // One value of a template made concrete. `kept` maps a kept field to its capture name; "{field}" as a whole string is
@@ -165,7 +162,7 @@ function buildWorkload(problem, lld) {
     peakRps: (problem.traffic && problem.traffic.peak_rps) || 0,
     records,
     recordsToday: today,
-    standIn: standInOf(problem, sample.record, bytes),
+    standIn: standInOf(sample.record, bytes),
     skew: { topFraction: keys.top_fraction, topShare: keys.top_share },
   }
 }

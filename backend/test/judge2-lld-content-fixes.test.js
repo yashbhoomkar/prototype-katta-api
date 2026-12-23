@@ -367,3 +367,90 @@ test('a search problem loads, builds and lists a restaurant before closing it', 
   const built = await buildDesign({ canvas, files, problem: suite.problem, runtime: await getPythonRuntime(), latency: loadLatencyTable(), seed: suite.seed, outsideFile: suite.outsideFile })
   assert.deepStrictEqual([built.errors, built.wiringFound], [[], []])
 })
+
+// Why: capacity.yaml says a replication factor adds no capacity beyond N nodes, and the HLD judge counts shards only;
+// the drawing's replicas multiplied both reads and writes, so too few nodes passed
+test('a wide-column store takes what its nodes take, however many replicas are drawn', () => {
+  const busy = (sizes, operation, rate) => pool(evaluate(engineDesign([spec('s', 'wide-column-database', sizes)]), costs([row('s', operation)]), goals(rate)), 's', operation === 'SELECT' ? 'read' : 'write').busy
+  for (const [operation, figure] of [['SELECT', 'reads_per_s'], ['INSERT', 'writes_per_s']]) {
+    const peak = 6 * num('wide-column-database', figure)
+    // Why: four nodes named three times over were counted as twelve
+    assert.strictEqual(busy({ shards: 4, replicas: 2 }, operation, peak), 1.5)
+    assert.strictEqual(busy({ shards: 8 }, operation, peak), 0.75)
+  }
+})
+
+// Why: a search costs one shard-search on every shard, and every copy indexes each document (capacity.yaml), so only
+// copies add searches and only shards add writes; counting every node for both passed a search engine 6 times too small
+test('a search engine searches by its copies and indexes by its shards', () => {
+  const one = (sizes) => engineDesign([spec('s', 'search-engine', sizes)])
+  const at = (sizes, operation, rate, more = {}) => evaluate(one(sizes), costs([row('s', operation)]), goals(rate), more)
+  const searches = num('search-engine', 'shard_searches_per_s')
+  const writes = num('search-engine', 'documents_indexed_per_s')
+  const read = (sizes, rate, more) => pool(at(sizes, 'search', rate, more), 's', 'read')
+  const write = (sizes, rate) => pool(at(sizes, 'index', rate), 's', 'write')
+  // Why near and not equal: a share such as 1/6 of a rate, times six nodes, is off in the last digit
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} and not ${expected}`)
+  // Why six shards and no replica is weak: each search asks all six, so they search no more than one node does
+  near(read({ shards: 6 }, 1.5 * searches).busy, 1.5)
+  near(read({ shards: 6, replicas: 1 }, 1.5 * searches).busy, 0.75)
+  // Why one shard with many replicas is weak for writes: every one of them indexes every document
+  near(write({ shards: 1, replicas: 5 }, 1.5 * writes).busy, 1.5)
+  near(write({ shards: 2, replicas: 1 }, 1.5 * writes).busy, 0.75)
+  // Why: all twelve nodes are still machines that can die, and one lost takes its twelfth of the searches with it
+  assert.strictEqual(one({ shards: 6, replicas: 1 }).parts.get('s').perGroup, 12)
+  const without = read({ shards: 6, replicas: 1 }, searches, { events: [{ type: 'lose', part: 's', lost: [1], at: 0 }], t: 3600, replace: false })
+  near(without.capacity, (2 * searches * 11) / 12)
+})
+
+// Why: with a store split by key, one document's writes land on one shard, which all its copies index at once; the
+// engine gave that shard a single node's share of a write, half of what one replicated shard takes
+test('one much-written document of a search engine takes what one shard takes', () => {
+  const sizes = { shards: 4, replicas: 1 }
+  const design = engineDesign([spec('a', 'search-engine', sizes), spec('b', 'search-engine', sizes)])
+  const measured = costs([row('a', 'index'), row('b', 'index')])
+  const found = evaluate(design, measured, goals(100, { reads: new Set(['GET /x']) }), { hotShare: 0.5 })
+  assert.strictEqual(pool(found, 'a', 'write').hot.capacity, num('search-engine', 'documents_indexed_per_s'))
+})
+
+// Why: the call log keeps 500 bytes of a body, so two long requests that differ after them were counted as one request
+// made twice
+test('outside_calls tells long requests apart past the text the log keeps', async () => {
+  const text = 'outside_service:\n  name: push\n  rate_limit: { requests_per_second: 1000 }\n  endpoints:\n    - route: "POST /send"\n      success: { status: 200, body: { ok: boolean } }\n'
+  const world = { parts: [{ name: 'push', kind: 'external-service' }] }
+  const code = 'from katta import http\nc = http("push")\ndef handle(last):\n    return c.post("/send", json={"text": "x" * 600 + last}).status_code\n'
+  const judged = async (ends) => {
+    const calls = [...ends.map((end) => ({ module: 'app', function: 'handle', args: [end] })), { actions: outsideCalls.actions(world.parts) }]
+    const { result } = await runWorld({ code, parts: [outsidePart('push', text)], calls })
+    return outsideCalls.check({ outside: result.action_results.at(-1).result.calls }, { per_key: { at_most: 1 } })
+  }
+  assert.ok((await judged(['a', 'b'])).pass)
+  assert.match((await judged(['a', 'a'])).reason, /2 calls with the request .*POST.*must be at most 1/)
+})
+
+// Why: any text written out at its longest was taken to stand for the whole record; the sample now says which one does,
+// and the checker refuses a name the meter could not count honestly
+test('a stand-in is the field lld.yaml names, and only one the meter can count', (t) => {
+  const real = path.join(__dirname, '../../content/problems2/image-serving')
+  const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lld-standin-'))
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+  const YAML = require('yaml')
+  const original = YAML.parse(fs.readFileSync(path.join(real, 'lld/lld.yaml'), 'utf8'))
+  let copies = 0
+  const load = (change) => {
+    // Why a new folder each time: a loaded suite is kept per folder (runner/suite.js)
+    const root = path.join(tmp, String(++copies))
+    fs.cpSync(real, path.join(root, 'image-serving'), { recursive: true })
+    const lld = structuredClone(original)
+    change(lld.sample_workload.record)
+    fs.writeFileSync(path.join(root, 'image-serving/lld/lld.yaml'), YAML.stringify(lld))
+    return loadSuite('image-serving', { root })
+  }
+  const standInOf = (suite) => suite.tests.find((x) => x.id === 'L-G14').runs[0].workload.standIn
+  // Why: the same 10,000 characters, unnamed, are a photo sent as it is
+  assert.strictEqual(standInOf(load((record) => delete record.stand_in)), null)
+  assert.deepStrictEqual(standInOf(load(() => {})), { length: 10000, bytes: 200000 })
+  assert.throws(() => load((record) => { record.stand_in = 'picture' }), /picture is not a text field of the record's body/)
+  assert.throws(() => load((record) => { record.body.photo = 'x{pad}' }), /photo holds a placeholder/)
+  assert.throws(() => load((record) => { record.body.photo = 'x'.repeat(200001) }), /longer than the record's 200000 bytes/)
+})

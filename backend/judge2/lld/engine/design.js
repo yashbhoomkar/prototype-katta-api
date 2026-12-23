@@ -2,7 +2,7 @@
 // that decide how it fails (23 section 6). Built from the same part specs the Python world is built from.
 'use strict'
 
-const { MODELS, size } = require('./models')
+const { MODELS } = require('./models')
 
 // Why these: the load balancer's own defaults for a target group with no health_check (runtime/katta/parts/lb.py)
 const CHECK_INTERVAL_S = 10
@@ -90,9 +90,9 @@ function engineDesign(specs) {
       model,
       zone: spec.zone || null,
       ...layout,
-      // Why by units for a store that spreads its data over them: every node adds room, and each extra copy of the data
-      // the drawing asks for takes it again. A sharded store holds a whole shard on each of its instances instead.
-      room: model.groupBytes ? model.groupBytes * (model.spreadsData ? layout.perGroup / (1 + size(sizes.replicas, 0)) : layout.groups) : null,
+      // Why by units for a store that spreads its data over them: every node adds room, and each extra copy of the data a
+      // search engine keeps (`copies`) takes it again. A sharded store holds a whole shard on each of its instances instead.
+      room: model.groupBytes ? model.groupBytes * (model.spreadsData ? layout.perGroup / (layout.copies || 1) : layout.groups) : null,
       // Why only an outside service: its limit is the problem's figure for that provider (build/build.js standInRates)
       rate: spec.rate_limit_per_s ?? null,
       // Why the account's default and never a canvas value: the HLD gate's hash covers no concurrency, so a number typed

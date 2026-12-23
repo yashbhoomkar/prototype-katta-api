@@ -26,7 +26,8 @@ function serving(part, state, pool) {
 
 // Why a unit count of one for a managed kind: its rate is the whole service's limit, not a unit's (models.js). Why the
 // part's own first: an outside service takes what its problem says, not the table's default (design.js)
-const rateOf = (part, pool) => part.rate ?? part.model.rate[pool] ?? part.model.rate.all
+// Why a share on top: one node of a search engine does only a part of each request (models.js searchNodes)
+const rateOf = (part, pool) => (part.rate ?? part.model.rate[pool] ?? part.model.rate.all) * (part.share?.[pool] ?? 1)
 // How much a slow part's rate shrinks: not at all for a published quota (models.js `quota`)
 const slowRate = (part, state) => (part.model.quota ? 1 : state.parts.get(part.name).slow)
 const capacityOf = (part, state, pool) => (serving(part, state.parts.get(part.name), pool).units * rateOf(part, pool)) / slowRate(part, state)
@@ -117,7 +118,8 @@ function addHotKey(design, state, pools, endpoints, share) {
     } else if (part.groups > 1 || all > own) {
       // Why the first group: one key lives in one shard, and which one changes nothing. Why the even load once: the
       // shard has its share of everything, and the rest of the hot key's calls on top
-      const units = kind === 'write' ? 1 : partState.groups[0].units
+      // Why a search engine's copies on a write: each copy of the one shard indexes the document, at its share of a node's rate
+      const units = kind === 'write' ? part.copies || 1 : partState.groups[0].units
       pool.hot = { demand: (pool.live + pool.later) / part.groups + all - own / part.groups, capacity: (units * rateOf(part, kind)) / slowRate(part, state) }
     }
   }

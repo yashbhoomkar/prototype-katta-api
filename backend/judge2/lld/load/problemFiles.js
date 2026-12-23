@@ -16,6 +16,7 @@ const path = require('path')
 const YAML = require('yaml')
 const Ajv2020 = require('ajv/dist/2020')
 const { GENERIC, genericProblems } = require('./genericTests')
+const { dataSize } = require('../meter/workload')
 
 // Why the repository's content folder by default: the CLI and CI check the real problems; tests pass their own root.
 const DEFAULT_ROOT = path.join(__dirname, '..', '..', '..', '..', 'content', 'problems2')
@@ -422,6 +423,7 @@ function checkSample(lld, problem, err) {
   const listed = problem && problem.data && problem.data.endpoints
   // Why: malformed endpoints are already reported by readEndpoints, and nothing can be said about requests for them
   if (!Array.isArray(listed)) return
+  if (record.stand_in !== undefined) checkStandIn(record, problem, err)
   const known = listed.map((e) => `${e && e.method} ${e && e.path}`)
   const at = ['sample_workload', 'endpoints']
   for (const name of known) if (!endpoints[name]) err(at, `no requests for ${name}`)
@@ -429,6 +431,18 @@ function checkSample(lld, problem, err) {
   for (const name of known) {
     for (const [, field] of name.matchAll(/\{(\w+)\}/g)) if (!record.keep.includes(field)) err(['sample_workload', 'record'], `keep must hold ${field}, which ${name} needs`)
   }
+}
+
+// Why checked: the meter grows every size of this length up to the record's (meter.js restate), so a wrong name, a text
+// that is filled in per request or one longer than the record would count bytes that no request carries
+function checkStandIn(record, problem, err) {
+  const keys = ['sample_workload', 'record', 'stand_in']
+  const value = (record.body || {})[record.stand_in]
+  if (typeof value !== 'string' || !value) return err(keys, `${record.stand_in} is not a text field of the record's body`)
+  // Why any {name}: {n}, {pad} and a kept field are all replaced before the request is sent, so their length is not this one
+  if (/\{\w+\}/.test(value)) return err(keys, `${record.stand_in} holds a placeholder; write the stand-in text out`)
+  const { bytes } = dataSize(problem.data)
+  if (value.length > bytes) err(keys, `${record.stand_in} is ${value.length} characters, longer than the record's ${bytes} bytes`)
 }
 
 // The design folders: names of correct/ and wrong/, each checked for a README and only the reader's kinds of file.

@@ -33,15 +33,18 @@ module.exports = {
     const wrong = params.calls && broken(calls.length, params.calls)
     if (wrong) return { pass: false, reason: `the outside service got ${calls.length} calls; it must be ${wrong}` }
     if (!params.per_key) return { pass: true }
-    // Why a call without a key is grouped by what it asks: it is the same request made again
+    // Why a call without a key is grouped by what it asks: it is the same request made again. Why the hash of the body
+    // and not its logged text: the text is cut short (parts/outside.py)
     const groups = new Map()
     for (const call of calls) {
-      const key = call.idempotency_key ? `the Idempotency-Key ${call.idempotency_key}` : `the request ${canonical([call.method, call.path, call.body ?? null])}`
-      groups.set(key, (groups.get(key) || 0) + 1)
+      const key = call.idempotency_key ? `the Idempotency-Key ${call.idempotency_key}` : canonical([call.method, call.path, call.body_hash ?? null])
+      // Why the words apart from the key: the reader is shown the request's text, which the hash says nothing of
+      const what = call.idempotency_key ? key : `the request ${canonical([call.method, call.path, call.body ?? null])}`
+      groups.set(key, { what, count: (groups.get(key)?.count || 0) + 1 })
     }
-    for (const [key, count] of groups) {
+    for (const { what, count } of groups.values()) {
       const bound = broken(count, params.per_key)
-      if (bound) return { pass: false, reason: `the outside service got ${count} calls with ${key}; it must be ${bound}` }
+      if (bound) return { pass: false, reason: `the outside service got ${count} calls with ${what}; it must be ${bound}` }
     }
     return { pass: true }
   },

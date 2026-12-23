@@ -13,9 +13,18 @@ const stateless = (field, min = 1) => (sizes) => ({ groups: 1, perGroup: Math.ma
 // Why groups and replicas: a key lives on one shard, and only that shard's units can serve it (row 79)
 const sharded = (...fields) => (sizes) => ({ groups: size(fields.map((f) => sizes[f]).find(Boolean)), perGroup: 1 + size(sizes.replicas, 0) })
 // Why the shards first: a wide-column or search part's "nodes" box on the canvas is sent as `shards`, which is what the HLD
-// judge counted when it accepted the drawing; `nodes` is read for a drawing written by hand. Why copies times that: a search
-// unit is one copy of one slice of the data, so every replica adds a whole set again (HLD units_from search_units)
-const partitioned = (sizes) => ({ groups: 1, perGroup: size(sizes.shards ?? sizes.nodes) * (1 + size(sizes.replicas, 0)) })
+// judge counted when it accepted the drawing; `nodes` is read for a drawing written by hand
+const slices = (sizes) => size(sizes.shards ?? sizes.nodes)
+// Why no replicas: capacity.yaml says a replication factor adds no capacity beyond N nodes, and the HLD judge counts shards
+const columnNodes = (sizes) => ({ groups: 1, perGroup: slices(sizes) })
+// Why nodes are every copy of every shard: each is a machine that holds data, can die and is paid for (HLD units_from
+// search_units). Why a share of a node's rate: a search costs one shard-search on every shard and a document is written
+// to every copy of its shard (capacity.yaml), so all nodes together search `copies` x and index `shards` x one node's rate
+const searchNodes = (sizes) => {
+  const shards = slices(sizes)
+  const copies = 1 + size(sizes.replicas, 0)
+  return { groups: 1, perGroup: shards * copies, copies, share: { read: 1 / shards, write: 1 / copies } }
+}
 // Why one: a managed service spread over the region has no unit the reader sizes or loses
 const regional = () => ({ groups: 1, perGroup: 1 })
 
@@ -116,7 +125,7 @@ const MODELS = Object.freeze({
     nouns: split('reads', 'writes'),
   },
   'wide-column-database': {
-    layout: partitioned, database: true, store: true,
+    layout: columnNodes, database: true, store: true,
     pool: readsAre(/^select/i),
     rate: split(num('wide-column-database', 'reads_per_s'), num('wide-column-database', 'writes_per_s')),
     typical: split(num('wide-column-database', 'point_read_typical_ms'), num('wide-column-database', 'write_typical_ms')),
@@ -133,7 +142,7 @@ const MODELS = Object.freeze({
     nouns: split('reads', 'writes'),
   },
   'search-engine': {
-    layout: partitioned, database: true, store: true,
+    layout: searchNodes, database: true, store: true,
     pool: readsAre(/^(search|get|count|msearch|mget|exists)/i),
     rate: split(num('search-engine', 'shard_searches_per_s'), num('search-engine', 'documents_indexed_per_s')),
     typical: split(num('search-engine', 'search_typical_ms'), num('search-engine', 'index_typical_ms')),
@@ -160,4 +169,4 @@ const MODELS = Object.freeze({
   'external-service': { ...managed('external-service', 'default_rate_limit_per_s', num('external-service', 'typical_ms'), num('external-service', 'p99_ms')), nouns: same('requests') },
 })
 
-module.exports = { MODELS, size }
+module.exports = { MODELS }

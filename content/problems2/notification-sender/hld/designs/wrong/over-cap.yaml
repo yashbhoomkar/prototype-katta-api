@@ -1,4 +1,4 @@
-# Wrong design: more workers in one part than the cap.
+# Wrong design: the load balancer has more nodes than the cap.
 # Zone convention used by every drawing here: a part with a zone sits in that zone only; a part with `zone: null` is a
 # managed regional service whose copies the provider spreads over all zones (a load balancer, a managed queue or stream,
 # a managed database).
@@ -7,7 +7,8 @@
 expect: wrong
 # Why: says in words what this drawing shows and its one flaw, so a reviewer need not read the arrows.
 why: >-
-  Same as correct design A except for the one flaw: each worker part has 1,100 copies, over the cap of 1,000.
+  Same as correct design A except for the one flaw: the load balancer has 100 nodes, above the cap of 16 for one part.
+  Must fail the caps check (a Design Error), whatever else is true.
 # Why: the other half of each test's `catches`; the calibrate command checks the two agree.
 must_fail: [H-G05]
 # Why: the parts, in judged content only (kind, zone, sizes, Serves); positions and labels are left out.
@@ -17,12 +18,12 @@ parts:
     kind: client
     name: "Match and offer systems"
     caller: sender_app
-  # The one entry; 3 nodes (10,000 requests a second each), so losing one still carries the spike of about 12,000.
+  # 100 nodes, above the cap of 16: the flaw. Why nodes: the canvas itself stops copies at their cap.
   - id: lb
     kind: load-balancer
     name: "Load balancer"
     zone: null
-    sizes: { nodes: 3 }
+    sizes: { nodes: 100 }
   # 22 servers in zone a; 66 in all do 13,200 requests a second.
   - id: api_a
     kind: server
@@ -51,24 +52,24 @@ parts:
     name: "Send stream"
     zone: null
     sizes: { shards: 16 }
-  # 1,100 workers in zone a: the flaw, over the cap of 1,000 copies in one part.
+  # Within the cap and more than enough, so that nothing else fails.
   - id: w_a
     kind: worker
     name: "Delivery workers (zone a)"
     zone: zone-a
-    sizes: { copies: 1100 }
-  # 1,100 workers in zone b: the flaw, over the cap of 1,000 copies in one part.
+    sizes: { copies: 100 }
+  # Within the cap and more than enough, so that nothing else fails.
   - id: w_b
     kind: worker
     name: "Delivery workers (zone b)"
     zone: zone-b
-    sizes: { copies: 1100 }
-  # 1,100 workers in zone c: the flaw, over the cap of 1,000 copies in one part.
+    sizes: { copies: 100 }
+  # Within the cap and more than enough, so that nothing else fails.
   - id: w_c
     kind: worker
     name: "Delivery workers (zone c)"
     zone: zone-c
-    sizes: { copies: 1100 }
+    sizes: { copies: 100 }
   # One record per idempotency key, written only if it is new; 8 partitions take 8,000 writes a second (500 bytes
   # is one write unit), more than the workers ask.
   - id: store
