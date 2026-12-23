@@ -463,6 +463,8 @@ class PubSubPart(Part, Failable, Stateful, Linked, WorkSource, PushSource):
         topic.published += 1
         self._stats["publishes"] += 1
         delivered, pushed, skipped = self.fan_out(topic, params, message_id, seq, attrs)
+        if self._gcp is not None:
+            self._gcp.record_plain(topic, attrs, message_id, params["Message"])
         ctx.detail = {"topic": topic.name, "message_id": message_id, "bytes": size, "queues": delivered,
                       "pushes": pushed, "filtered_out": skipped}
         out = {"MessageId": message_id}

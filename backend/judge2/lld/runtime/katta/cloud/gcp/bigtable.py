@@ -647,9 +647,15 @@ class Flusher:
     for the world: the timeline asks each flusher at every step."""
 
     # Why: what the timeline asks of anything that sends later
-    def __init__(self, now_ms, epoch_ms):
+    def __init__(self, now_ms, epoch_ms, causes, cause_of):
         self.now_ms, self.epoch_ms = now_ms, epoch_ms  # the timeline's clock, and the date for cell timestamps
+        # Why two closures, not the world's Cause: a batcher holds this object, and it must not change who is billed
+        self.causes, self.cause_of = causes, cause_of
         self.open = {}  # batcher -> due ms
+
+    # Why: a send is billed to the requests whose rows it carries, whoever or whatever sends it (as Pub/Sub's batches)
+    def billed(self, causes):
+        return self.cause_of(tuple(dict.fromkeys(i for ids in causes for i in ids)))
 
     # Why: what the timeline asks of anything that sends later
     def due_ms(self):
@@ -956,6 +962,7 @@ def build(find, call, refuse_management, flusher, namespace):
             self.table, self.flush_count, self.max_row_bytes = table, flush_count, max_row_bytes
             self._interval, self._callback = flush_interval, batch_completed_callback
             self._rows, self._size, self._errors, self._closed = [], 0, [], False
+            self._causes = []   # which request queued each row, for the meter's bill
 
         # Why: rows gather until a limit, then go as one request
         def mutate(self, row):
@@ -965,6 +972,7 @@ def build(find, call, refuse_management, flusher, namespace):
                 raise TypeError("Only DirectRow can be mutated in a batch")
             entry = (row.row_key, row._mutations())
             self._rows.append(entry)
+            self._causes.append(flusher.causes())
             self._size += row.get_mutations_size()
             if self._interval:
                 flusher.open.setdefault(self, flusher.now_ms() + int(self._interval * 1000))
@@ -980,10 +988,12 @@ def build(find, call, refuse_management, flusher, namespace):
         def flush(self):
             flusher.open.pop(self, None)
             entries, self._rows, self._size = self._rows, [], 0
+            causes, self._causes = self._causes, []
             if not entries:
                 return
             try:
-                failed = send(self.table, "bt.mutate", entries=entries)
+                with flusher.billed(causes):
+                    failed = send(self.table, "bt.mutate", entries=entries)
             except errors.GoogleAPICallError as err:
                 self._errors.append(err)
                 return
@@ -1191,12 +1201,14 @@ def build(find, call, refuse_management, flusher, namespace):
             self._table, self._interval = table, flush_interval
             self._limit_count, self._limit_bytes = limit_count, limit_bytes
             self._entries, self._errors, self._total, self._closed = [], [], 0, False
+            self._causes = []   # which request queued each entry, for the meter's bill
 
         # Why: entries gather until a limit, then go as one request
         def append(self, mutation_entry):
             if self._closed:
                 raise RuntimeError("Cannot append to closed MutationsBatcher")
             self._entries.append(mutation_entry)
+            self._causes.append(flusher.causes())
             if self._interval:
                 flusher.open.setdefault(self, flusher.now_ms() + int(self._interval * 1000))
             if (self._limit_count and sum(len(e.mutations) for e in self._entries) >= self._limit_count) \
@@ -1207,11 +1219,13 @@ def build(find, call, refuse_management, flusher, namespace):
         def flush(self):
             flusher.open.pop(self, None)
             entries, self._entries = self._entries, []
+            causes, self._causes = self._causes, []
             if not entries:
                 return
             self._total += len(entries)
             try:
-                self._table.bulk_mutate_rows(entries)
+                with flusher.billed(causes):
+                    self._table.bulk_mutate_rows(entries)
             except MutationsExceptionGroup as group:
                 self._errors.extend(group.exceptions)
             except errors.GoogleAPICallError as err:
@@ -1341,6 +1355,7 @@ def modules(world, road, namespace, refusal, now_ms):
     def refuse(method, part):
         return refusal(method, _WHERE, part, True)
 
-    flusher = Flusher(lambda: world.clock.now_ms, now_ms)
+    cause = world.cause
+    flusher = Flusher(lambda: world.clock.now_ms, now_ms, lambda: cause.ids, lambda ids: cause.of(ids))
     world.add_flusher(flusher)
     return build(find, call, refuse, flusher, namespace)

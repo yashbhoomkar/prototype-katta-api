@@ -330,20 +330,24 @@ class SqlNative:
 
     # ---- read-only reads ------------------------------------------------------------------------------------------
     def _read_at(self, query, params, options, session, ctx):
-        """A read of a multi-use snapshot (from a copy of the data as it was when the snapshot began) or a stale one."""
+        """A read of a multi-use snapshot (from a copy of the data as it was when the snapshot began) or a stale one.
+        `query` "BEGIN": no read yet, only fix that copy."""
         p = self.p
         if p.down:
             return p.statement(query, params, session, ctx)
-        age = options.get("stale")
-        if age is not None:
-            if p._changed_ms is not None and p._changed_ms > p._clock.epoch_ms - age:
-                ctx.operation, ctx.latency_us = "SELECT", p._read_us
-                raise StaleReadUnavailable(
-                    "a stale read at this time would not see the latest write, and the simulator keeps no old versions; "
-                    "read strong, or with max_staleness (which may return the newest data)")
-            return p.statement(query, params, session, ctx)
-        key = (session.key, options["snapshot"])
+        key = (session.key, options["snapshot"]) if "snapshot" in options else None
         copy = self.snapshots.get(key)
+        age = options.get("stale")
+        # Why only without a copy: once a snapshot's data is fixed, later writes do not make it any less right
+        if copy is None and age is not None and p._changed_ms is not None and p._changed_ms > p._clock.epoch_ms - age:
+            ctx.operation, ctx.latency_us = "SELECT", p._read_us
+            raise StaleReadUnavailable(
+                "a stale read at this time would not see the latest write, and the simulator keeps no old versions; "
+                "read strong, or with max_staleness (which may return the newest data)")
+        if key is None:
+            return p.statement(query, params, session, ctx)
+        if query == "BEGIN":
+            self._round_trip(ctx)
         if copy is None:
             copy = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
             p._db.backup(copy)
@@ -352,11 +356,22 @@ class SqlNative:
             if len(self.snapshots) >= _MAX_SNAPSHOTS:
                 self.snapshots.pop(next(iter(self.snapshots))).close()
             self.snapshots[key] = copy
+        if query == "BEGIN":
+            return {"rows": None, "columns": None, "rowcount": -1}
         live, p._db = p._db, copy
         try:
             return p.statement(query, params, session, ctx)
         finally:
             p._db = live
+
+    def _round_trip(self, ctx):
+        """The BeginTransaction of a read-only snapshot: one read's time, and no transaction for the meter to close."""
+        p = self.p
+        ctx.operation, ctx.detail = "BEGIN", {"kind": "snapshot"}
+        total_us = p._read_us + p.extra_latency_ms * 1000
+        ctx.latency_us = min(total_us, p._timeout_ms * 1000)
+        if total_us > p._timeout_ms * 1000:
+            raise QueryCanceled("canceling statement due to statement timeout")
 
     # ---- facts ----------------------------------------------------------------------------------------------------
     def schema(self):
