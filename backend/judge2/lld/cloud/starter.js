@@ -40,6 +40,21 @@ const AWS_ROWS = Object.freeze({
     ],
     down: ['ClientError'], slow: ['ReadTimeoutError'],
   }),
+  // Why the resource: boto3's DynamoDB examples open a Table from it and pass plain values; `kv("name")` stays in the "Also works" line
+  'aws.dynamodb': aws({
+    kind: 'DynamoDB table',
+    // Why: a table name is at least 3 characters
+    name: (stem) => (stem.length < 3 ? `${stem}_table` : stem),
+    uses: () => ['boto3'],
+    open: (v, name) => `${v} = boto3.resource("dynamodb").Table("${name}")`,
+    rows: (v) => [
+      [`${v}.put_item(Item={"id": "a1", "n": 1}, ConditionExpression="attribute_not_exists(id)")`, 'writes only a new item, else ClientError (ConditionalCheckFailedException)'],
+      [`item = ${v}.get_item(Key={"id": "a1"}).get("Item")`, 'a dict, or None; numbers are Decimal'],
+      [`${v}.update_item(Key={"id": "a1"}, UpdateExpression="ADD n :one", ExpressionAttributeValues={":one": 1})`, 'adds in one step'],
+      [`${v}.delete_item(Key={"id": "a1"})`, 'a missing item is not an error'],
+    ],
+    down: ['ClientError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

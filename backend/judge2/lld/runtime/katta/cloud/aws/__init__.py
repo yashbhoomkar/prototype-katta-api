@@ -3,21 +3,21 @@
 Why one build function: clients need the world's road to its parts; everything else is the same object everywhere. The
 names are also in sandbox/rules.py (CLOUD_MODULES), for the check before anything runs; a test compares.
 
-A service is added by writing `<name>.py` with `service(world) -> engine.Service`, naming it in SERVICES, its
+A service is added by writing `<name>.py` with `service(world) -> engine.Service`, naming that in SERVICES, its
 operations in scripts/cloud-ops/shapes_aws.py and itself in FINISHED.
 """
 
 from types import SimpleNamespace
 
 from ...parts.kv_conditions import Attr, Key
-from . import errors, s3, s3_transfer
+from . import dynamodb, errors, s3, s3_transfer
 from .config import Config
 from .types import TypeDeserializer, TypeSerializer
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/aws.json) to the clients
-FINISHED = ("aws.s3",)
-# Why: boto3's service name -> the module that answers it
-SERVICES = {"s3": s3}
+FINISHED = ("aws.s3", "aws.dynamodb")
+# Why: boto3's service name -> what makes its answer for one world
+SERVICES = {"dynamodb": dynamodb.service, "dynamodbstreams": dynamodb.streams, "s3": s3.service}
 
 
 def build(world):
@@ -31,11 +31,11 @@ def build(world):
     def service(name):
         found = services.get(name)
         if found is None:
-            module = SERVICES.get(name)
-            if module is None:
+            make = SERVICES.get(name)
+            if make is None:
                 raise errors.UnknownServiceError(f"Unknown service: {name!r}. This simulation has: "
                                                  f"{', '.join(sorted(SERVICES))}")
-            found = services[name] = module.service(world)
+            found = services[name] = make(world)
         return found
 
     class Session:

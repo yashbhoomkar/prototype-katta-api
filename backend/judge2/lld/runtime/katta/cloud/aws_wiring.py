@@ -12,14 +12,18 @@ positional calls in _METHODS, and who holds the name in OWNERS.
 import ast
 
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
-_KEYWORDS = {"Bucket": "blob"}
+_KEYWORDS = {"Bucket": "blob", "TableName": "kv"}
+# Why: these hold the name inside them (an ARN or a URL), which ends with it
+_CUT = {"TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text}
+# Why: batches and transactions name their tables inside these
+_NESTED = ("RequestItems", "TransactItems")
 # method -> (client, position of the name, its keyword, fewest positional arguments for that position to mean it). Why
 # the last: `client.upload_fileobj(f, "bucket", "key")` has the bucket second, `bucket.upload_fileobj(f, "key")` has not
 _METHODS = {"Bucket": ("blob", 0, "name", 1), "Object": ("blob", 0, "bucket_name", 2),
             "ObjectSummary": ("blob", 0, "bucket_name", 2), "upload_file": ("blob", 1, "Bucket", 3),
             "upload_fileobj": ("blob", 1, "Bucket", 3), "download_file": ("blob", 0, "Bucket", 3),
             "download_fileobj": ("blob", 0, "Bucket", 3), "copy": ("blob", 1, "Bucket", 3),
-            "generate_presigned_post": ("blob", 0, "Bucket", 2)}
+            "generate_presigned_post": ("blob", 0, "Bucket", 2), "Table": ("kv", 0, "name", 1)}
 
 
 def _text(node, consts):
@@ -27,6 +31,22 @@ def _text(node, consts):
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     return consts.get(node.id) if isinstance(node, ast.Name) else None
+
+
+def _named(keyword, node, consts):
+    """The resource a keyword's value names, cut out of its ARN or URL."""
+    text = _text(node, consts)
+    cut = _CUT.get(keyword)
+    return text if text is None or cut is None else cut(text)
+
+
+def _inside(node, consts, how):
+    """The calls of a batch or a transaction: the keys of RequestItems, and every TableName written inside."""
+    for part in ast.walk(node):
+        if isinstance(part, ast.Dict):
+            for key, value in zip(part.keys, part.values):
+                if isinstance(key, ast.Constant) and key.value == "TableName":
+                    yield "kv", _named("TableName", value, consts), how
 
 
 def calls(node, names, consts):
@@ -39,18 +59,24 @@ def calls(node, names, consts):
     out, keywords = [], {k.arg: k.value for k in node.keywords}
     for keyword, client in _KEYWORDS.items():
         if keyword in keywords:
-            out.append((client, _text(keywords[keyword], consts), how))
+            out.append((client, _named(keyword, keywords[keyword], consts), how))
     # Why: presigned URLs name theirs inside Params
     for where in (keywords.get("Params"), keywords.get("CopySource"),
                   node.args[0] if how == "copy" and len(node.args) >= 3 else None):
         if isinstance(where, ast.Dict):
             for key, value in zip(where.keys, where.values):
                 if isinstance(key, ast.Constant) and key.value in _KEYWORDS:
-                    out.append((_KEYWORDS[key.value], _text(value, consts), how))
+                    out.append((_KEYWORDS[key.value], _named(key.value, value, consts), how))
         elif where is not None and where is keywords.get("CopySource"):
             text = _text(where, consts)
             if text is not None:
                 out.append(("blob", text.lstrip("/").partition("/")[0], how))
+    for name in _NESTED:
+        where = keywords.get(name)
+        if name == "RequestItems" and isinstance(where, ast.Dict):
+            out += [("kv", _named("TableName", key, consts), how) for key in where.keys if key is not None]
+        elif where is not None:
+            out += _inside(where, consts, how)
     found = _METHODS.get(how)
     # Why never on the reader's own objects: `self.copy(...)` or `self.Object(...)` is theirs
     own = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls")
@@ -73,7 +99,7 @@ def _of(kind, attr):
     return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
 
 
-NOUNS = {"blob": "bucket"}
-OWNERS = {"blob": _of("object-storage", "buckets")}
+NOUNS = {"blob": "bucket", "kv": "table"}
+OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables")}
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {}

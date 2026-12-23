@@ -36,7 +36,7 @@ test('a design without katta.aws loads none of it', async () => {
 })
 
 test('every listed S3 operation exists, takes its parameters, or says where to set it', async () => {
-  assert.deepStrictEqual(runtime.evalTrusted('from katta.cloud import aws\nlist(aws.FINISHED)'), ['aws.s3'])
+  assert.ok(runtime.evalTrusted('from katta.cloud import aws\nlist(aws.FINISHED)').includes('aws.s3'))
   coverage(runtime, { cloud: 'aws', library: 'katta.aws', file: 'from katta.aws import boto3', parts: parts(), finished: ['aws.s3'], elsewhere: ANSWERED, prelude: `
 client = names["boto3"].client("s3")
 reverse = {wire: method for method, wire in client.meta.method_to_api_mapping.items()}
