@@ -96,6 +96,20 @@ test('a document store: find-and-change calls are writes, finds and counts are r
   for (const op of ['find', 'find_one', 'find links', 'count_documents', 'aggregate', 'distinct']) assert.strictEqual(model.pool(op), 'read', op)
 })
 
+// Why: a pull and an acknowledgement once counted against the publish quota, so a topic with a worker took three per message
+test('a topic: only publishes count against the publish quota', () => {
+  const design = engineDesign([
+    { name: 'api', kind: 'server', sizes: { copies: 64 }, settings: {}, arrows: ['opens'] },
+    { name: 'opens', kind: 'pubsub', sizes: {}, settings: {}, arrows: [] },
+  ])
+  const calls = [row('api', 'GET', 1), row('opens', 'Publish', 1), row('opens', 'ReceiveMessage', 1), row('opens', 'DeleteMessage', 1)]
+  const result = evaluate(design, { ...costsWith(0), endpoints: [{ endpoint: 'GET /x', share: 1, calls, after: [], cache: null }] }, { ...GOALS, peakRps: 12000 })
+  // Why: 12,000 publishes of 30,000; the pulls and acknowledgements are 24,000 of a quota of their own
+  assert.strictEqual(pool(result, 'opens', 'write').busy, 0.4)
+  assert.strictEqual(pool(result, 'opens', 'read').busy, 0.8)
+  assert.strictEqual(result.errorRate, 0)
+})
+
 // Why: with all the reads on the top keys the others are never read, and their 0 / 0 made the ratio not a number
 test('hit ratio: a class of keys that is never read leaves the memory limit in force', () => {
   const base = { keys: 1000000, topFraction: 0.01, topShare: 1, readsPerSecond: 1000, entryBytes: 100, policy: 'allkeys-lru', ttlSeconds: null }

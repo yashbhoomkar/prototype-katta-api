@@ -163,7 +163,14 @@ const MODELS = Object.freeze({
     nouns: split('searches', 'writes'),
   },
   queue: { ...managed('queue', 'standard_messages_per_s', num('queue', 'send_typical_ms'), num('queue', 'receive_p99_ms')), nouns: same('messages') },
-  pubsub: { ...managed('pubsub', 'standard_publishes_per_s_account', num('pubsub', 'publish_call_ms')), nouns: same('messages') },
+  pubsub: {
+    ...managed('pubsub', 'standard_publishes_per_s_account', num('pubsub', 'publish_call_ms')),
+    // Why two pools: the figure is a quota on publishes. A worker that pulls a subscription also makes a receive and an
+    // acknowledgement per message, and providers give subscribers a quota of their own; counted together, each message
+    // took three publishes. Why the same figure for reads: capacity.yaml has none, and this one is not too generous
+    pool: (operation) => (/^publish/i.test(operation) ? 'write' : 'read'),
+    nouns: split('pulls and acknowledgements', 'messages'),
+  },
   'event-stream': {
     layout: sharded('shards'), regional: true, quota: true,
     pool: readsAre(/^(poll|fetch|get|consume|commit)/i),
