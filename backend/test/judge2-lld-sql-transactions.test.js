@@ -503,8 +503,8 @@ test('a server copy killed in the middle: its transaction is rolled back and the
   assert.deepStrictEqual(ok.response.body, ['ok'])
 })
 
-// Why refused: one SQLite connection would show the second server the first one's uncommitted rows. The race step
-// replaces this with two real sessions.
+// Why refused: one SQLite connection would show the second server the first one's uncommitted rows. A race keeps the
+// two apart as real sessions (parts/sql_race.py).
 test('code called while its caller holds a transaction is refused on that database, not mixed into it', () => {
   const front = `from katta import APIRouter, BaseModel, http, sql
 router = APIRouter()

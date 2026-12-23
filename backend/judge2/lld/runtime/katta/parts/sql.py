@@ -16,6 +16,7 @@ from ..errors import (AmbiguousColumn, CheckViolation, DataError, DatatypeMismat
                       StringDataRightTruncation, UndefinedColumn, UndefinedFunction, UndefinedTable, UniqueViolation)
 from .base import Failable, Part, Stateful, Transactional, approx_bytes, ms_to_us
 from .registry import register
+from .sql_race import RaceTransactions, RaceWait
 from .sql_schema import SchemaError, translate_schema
 from .sql_statement import translate_statement
 from .sql_tx import ALONE, LOST_MESSAGE, Transactions
@@ -220,7 +221,10 @@ class SqlPart(Part, Failable, Stateful, Transactional):
                 prepared.plan = self._explain(prepared.translated.sqlite, binding)
             ctx.detail = {"sql": query, "kind": kind, "plan": prepared.plan}
             self._udf_error = None
-            reply = self._run(prepared, binding)
+            reply = self._txs.run(session, prepared, binding, self._run, self._stats)
+        except RaceWait:
+            ctx.latency_us, ctx.detail = 0, None  # Why: the statement has not happened yet; it is made again
+            raise
         except sqlite3.Error as err:
             self._stats["errors"] += 1
             self._txs.mark_failed(session.key)
@@ -341,7 +345,7 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         elif tx.failed:
             raise InFailedSqlTransaction(_ABORTED_MESSAGE)
         else:
-            self._txs.release(savepoint)
+            self._txs.release(tx, savepoint)
         return None
 
     def leftover(self, key):
@@ -355,6 +359,28 @@ class SqlPart(Part, Failable, Stateful, Transactional):
 
     def disconnect(self, name, copy=None):
         self._txs.lose_host(name, copy)
+
+    # ---- races ----------------------------------------------------------------------------------------------
+    # Why swapped, not switched on inside: a request alone keeps SQLite's own transaction and pays nothing for races
+    def begin_race(self, race):
+        self._txs = RaceTransactions(self._db, race)
+
+    # Why a fresh one: every racing session has ended, and what follows runs one request at a time again
+    def end_race(self):
+        self._txs = Transactions(self._db)
+
+    # Why by request: a request can hold one session per level of server calls
+    def open_sessions(self, request_id):
+        return [key for key in self._txs.open if key[0] == request_id]
+
+    # Why the raw call arguments: the runner pauses the call before the part ever handles it
+    def take_read(self, key, args):
+        query, params = args
+        try:
+            prepared = self._prepare(query, params is not None)
+            self._txs.take_read(key, prepared)
+        except Exception:  # noqa: BLE001 - a statement that cannot be read fails when it is made, with its own error
+            pass
 
     # ---- faults ---------------------------------------------------------------------------------------------
     # Why both lose everything: a stopped or restarted server keeps no uncommitted change
@@ -424,8 +450,9 @@ class SqlPart(Part, Failable, Stateful, Transactional):
         return [{"id": r[0], "parent": r[1], "detail": r[3]} for r in rows]
 
     # Why fetch everything first: RETURNING rows must be stepped to the end before rowcount and later statements are valid.
-    def _run(self, prepared, binding):
-        cur = self._db.execute(prepared.translated.sqlite, binding)
+    # Why `text`: a race may run the statement with a CTE in front of it (sql_race._over_start).
+    def _run(self, prepared, binding, text=None):
+        cur = self._db.execute(text or prepared.translated.sqlite, binding)
         desc = cur.description
         if desc is None:
             n = cur.rowcount

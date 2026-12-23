@@ -261,6 +261,21 @@ class Transactional:
         """The compute part `name`, or one `copy` of it, died with its connections."""
         raise NotImplementedError
 
+    def begin_race(self, race):
+        """Keep the sessions apart until `end_race` (23 section 14.2); `race` is what the parts and the runner share."""
+        raise NotImplementedError
+
+    def end_race(self):
+        raise NotImplementedError
+
+    def open_sessions(self, request_id):
+        """The keys of the sessions of `request_id` that hold something open."""
+        raise NotImplementedError
+
+    def take_read(self, key, args):
+        """Keep what session `key`'s next statement would read, without running it ("both read, then both write")."""
+        raise NotImplementedError
+
 
 class Purgeable:
     """A part with stored answers that can be dropped (an edge cache).

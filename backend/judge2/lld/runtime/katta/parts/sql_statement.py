@@ -31,20 +31,21 @@ _NOT_ALIAS = {"FROM", "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "HAVING", "U
 class Translated:
     """The analysed form of one statement text (immutable after creation, shared by every call with that text)."""
 
-    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks")
+    __slots__ = ("sqlite", "style", "count", "names", "kind", "origins", "locks", "reads")
 
     # Why: all fields are fixed here; the object is shared by every call with the same SQL text, so nothing may
     #   change it later
-    def __init__(self, sqlite, style, count, names, kind, origins, locks=()):
+    def __init__(self, sqlite, style, count, names, kind, origins, locks=(), reads=False):
         self.sqlite = sqlite    # the SQLite statement text, placeholders as `?`
         self.style = style      # "positional", "named" or None
         self.count = count      # how many placeholders
         self.names = names      # for "named": the key of each `?`, in order (a name used twice appears twice)
         self.kind = kind        # "select", "insert", "update", "delete" (the meter's split), "begin", "commit", "rollback"
         self.origins = origins  # {output column alias: the table column it copies}, for typed results
-        # Why kept though one request never waits: the race step needs to know which statement locks, and how it waits.
-        # One (names after OF, "wait" | "nowait" | "skip") per FOR UPDATE clause.
+        # Why kept though one request never waits: a race needs to know which rows a statement locks, and how it waits.
+        # One ("wait" | "nowait" | "skip", `_probe`'s pieces) per FOR UPDATE clause.
         self.locks = locks
+        self.reads = reads      # a write that also reads rows by SELECT: two can both read before either writes
 
 
 # Why one message per family: the reader learns what to do instead, not only that it is refused.
@@ -246,7 +247,8 @@ def _check_lockable(query):
 
 def _strip_locking(sig):
     """Take the `FOR UPDATE [OF t, ...] [NOWAIT | SKIP LOCKED]` clauses out of `sig` (SQLite has none) and say what
-    they were: (the remaining tokens, one (of names, wait) per clause)."""
+    they were: (the remaining tokens, one (first token of its query, its closing `)` or None, of names, wait) per
+    clause)."""
     locks, out, i, n = [], [], 0, len(sig)
 
     def word(j):
@@ -282,12 +284,49 @@ def _strip_locking(sig):
             j, wait = j + 2, "skip"
         if j < n and sig[j].text != ")" and word(j) not in ("LIMIT", "OFFSET", "FOR"):
             raise Refused(f"syntax error: {sig[j].text!r} after FOR UPDATE")
-        locks.append((tuple(of), wait))
+        end = _level(sig, i)[1]
+        locks.append((sig[start], sig[end] if end < n else None, tuple(of), wait))
         # Why blanked, not deleted: the output is rendered from every token, spacing and comments included
         for t in sig[i:j]:
             t.text = ""
         i = j
     return out, tuple(locks)
+
+
+# Why these cannot be a table's alias: they are what may follow a table name in FROM.
+_AFTER_TABLE = frozenset({"WHERE", "ORDER", "LIMIT", "OFFSET", "JOIN", "LEFT", "RIGHT", "INNER", "CROSS", "FULL",
+                          "NATURAL", "ON", "USING", "GROUP", "WINDOW"})
+
+
+def _probe(tokens, first, end, of):
+    """How a race asks which rows one FOR UPDATE locks: the query as (head, tail) around its FROM, to select rowids in
+    between; [(table, the name the query calls it)]; and where its placeholders are (how many before, how many in it).
+    Why from the final token texts: the probe must read exactly what the statement reads."""
+    a = tokens.index(first)
+    b = len(tokens) if end is None else tokens.index(end)
+    sig = [t for t in significant(tokens[a:b]) if t.text]
+    at = next((i for i, t in _depth_zero(sig) if t.up == "FROM"), None)
+    if at is None:
+        return "", "", (), 0, 0
+    cut = tokens.index(sig[at])
+    refs, wanted = [], True
+    rest = [(i, t) for i, t in _depth_zero(sig) if i > at]
+    for i, t in rest:
+        if t.up in ("WHERE", "ORDER", "LIMIT", "OFFSET", "GROUP", "WINDOW"):
+            break
+        if t.text == "," or t.up == "JOIN":
+            wanted = True
+        elif wanted and t.kind in ("word", "qident"):
+            wanted, alias = False, t
+            after = sig[i + 1:i + 3]
+            if after and after[0].up == "AS":
+                alias = after[1]
+            elif after and after[0].kind in ("word", "qident") and after[0].up not in _AFTER_TABLE:
+                alias = after[0]
+            if not of or _name_of(alias) in of or _name_of(t) in of:
+                refs.append((_name_of(t), alias.text))
+    holes = [sum(t.kind in ("ppos", "pname") for t in part) for part in (tokens[:a], tokens[a:b])]
+    return "".join(t.text for t in tokens[a:cut]), "".join(t.text for t in tokens[cut:b]), tuple(refs), holes[0], holes[1]
 
 
 def translate_statement(text, params_given, schema_file):
@@ -369,4 +408,6 @@ def translate_statement(text, params_given, schema_file):
         rewrite_operators(sig)
     except Refused as r:
         raise REFUSED_STATEMENT_ERROR(r.message) from None
-    return Translated(render(tokens), style, count, tuple(names), kind, origins, locks)
+    probes = tuple((wait, _probe(tokens, start, end, of)) for start, end, of, wait in locks)
+    reads = kind != "select" and any(t.up == "SELECT" for t in sig)
+    return Translated(render(tokens), style, count, tuple(names), kind, origins, probes, reads)

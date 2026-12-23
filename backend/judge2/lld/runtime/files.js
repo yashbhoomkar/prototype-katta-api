@@ -24,6 +24,8 @@ const RUNTIME_FILES = [
   'katta/parts/sql_rewrite.py',
   'katta/parts/sql_statement.py',
   'katta/parts/sql_tx.py',
+  // L17: what two racing requests see of each other (READ COMMITTED, row locks)
+  'katta/parts/sql_race.py',
   'katta/parts/sql.py',
   'katta/parts/cache_eviction.py',
   'katta/parts/cache.py',

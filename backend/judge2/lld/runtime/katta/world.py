@@ -21,6 +21,7 @@ from .clients.pubsub import make_topic_client
 from .clients.stream import make_stream_client, TopicPartition, OffsetAndMetadata
 from .clients.http import Timeout as _HttpTimeout, make_http_client
 from .http_errors import make_httpx_namespace
+from .parts.sql_race import Race
 from .parts.dns import DnsPart
 from .parts.front import HttpPart, Network, Scriptable
 from .parts.http_types import (ConnectionClosed, ConnectRefused, HTTPException, HttpRequest, JSONResponse, NameNotFound,
@@ -414,9 +415,39 @@ class World:
             finally:
                 self._sessions.pop()
 
+    # Why (14.2): only for a race's racing requests do databases keep sessions apart; setup and what follows a race
+    # run one request at a time
+    def begin_race(self):
+        race = Race()
+        for _, part in self._transactional:
+            part.begin_race(race)
+        return race
+
+    def end_race(self):
+        for _, part in self._transactional:
+            part.end_race()
+
+    # Why public: the race runner names the session that is at a switch point
+    @property
+    def session_key(self):
+        return self._sessions[-1].key if self._sessions else None
+
+    def take_read(self, name, op, args):
+        """The read half of a statement the running session is about to make (race.py, "both read, then both write")."""
+        part = self._parts[name]
+        if op == "execute" and isinstance(part, Transactional):
+            part.take_read(self.session_key, args)
+
+    def end_request(self, request_id):
+        """Roll back every session of one request. Why: a schedule the race runner gives up on never ends them itself,
+        and another request must not wait for it for ever."""
+        for name, part in self._transactional:
+            for key in part.open_sessions(request_id):
+                self.live_call(name, "abandon", (key,))
+
     def end_session(self, key):
         """Roll back what session `key` left open. Why a call of the part: the reader sees in the trace why the writes
-        are gone. Why public: the race runner ends the session of a schedule it gives up on."""
+        are gone."""
         for name, part in self._transactional:
             if part.leftover(key):
                 self.live_call(name, "abandon", (key,))

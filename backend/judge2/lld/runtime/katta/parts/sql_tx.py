@@ -1,8 +1,8 @@
 """The open transactions of one SQL database: whose each is, what state it is in, and the SQLite statements behind it.
 
 Why its own file: sql.py runs statements; this is the bookkeeping PostgreSQL keeps per session (one transaction per
-request and database, 23-LLD-JUDGE-PLAN.md section 14). It is also the seam for races (14.2): every transaction is
-already keyed by its request, and `admit` is the one place where a second session meets the first.
+request and database, 23-LLD-JUDGE-PLAN.md section 14). A request alone uses SQLite's own transaction; a race
+swaps in sql_race.RaceTransactions, which keeps several sessions' transactions apart (14.2).
 """
 
 from ..errors import OperationalError, SqlSyntaxError
@@ -33,7 +33,7 @@ class Transaction:
 
 class Transactions:
     """Why one holder at a time: the database is one SQLite connection, so only one session's writes can be uncommitted
-    in it; a single request alone never needs more."""
+    in it; a single request alone never needs more (a server it calls is refused a second one)."""
 
     __slots__ = ("_db", "open", "holder")
 
@@ -44,8 +44,7 @@ class Transactions:
 
     def admit(self, session):
         """Refuse a session that is not the holder's. Why refused: run on the same SQLite connection it would see the
-        other's uncommitted rows and vanish with its rollback; refusing is honest until the race step keeps the rows
-        apart."""
+        other's uncommitted rows and vanish with its rollback; only a race keeps the rows apart."""
         if self.holder is not None and self.holder != session.key:
             raise SqlSyntaxError("another session holds an open transaction on this database (the request that called "
                                  "this code); a second one beside it is not available: commit before calling")
@@ -82,7 +81,8 @@ class Transactions:
         self._db.execute(f"SAVEPOINT {name}")
         return name
 
-    def release(self, name):
+    # Why `tx` though unused here: a race's transactions keep their savepoints on the transaction (sql_race.py).
+    def release(self, tx, name):
         self._db.execute(f"RELEASE {name}")
 
     # Why it clears `failed`: rolling back to a savepoint made before the error is how PostgreSQL recovers from it.
@@ -90,6 +90,10 @@ class Transactions:
         self._db.execute(f"ROLLBACK TO {name}")
         self._db.execute(f"RELEASE {name}")
         tx.failed = False
+
+    # Why through here: in a race the same call keeps sessions apart (sql_race.py); alone there is nothing to keep.
+    def run(self, session, prepared, binding, execute, stats):
+        return execute(prepared, binding)
 
     def lose(self, key):
         """The session's connection died: its changes are rolled back now, and the mark stays until its code ends the
