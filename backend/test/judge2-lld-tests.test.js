@@ -93,15 +93,15 @@ test('verdicts: Wrong Response before Wrong Answer, and a handler exception is R
   assert.deepStrictEqual(d.path, ['main.py#1', 'lb#1', 'link_server#1', 'links_db#1'])
 })
 
-// Why: 21 section 7.4: a hidden test that fails shows its title only; its inputs, responses and traces never leave
-// the judge, because the reader's code could print them back
-test('a hidden test that fails shows only its title', async () => {
+// Why: 21 section 7.4: a hidden test that fails shows its title and the rule it checks; its inputs, responses and traces
+// never leave the judge, because the reader's code could print them back
+test('a hidden test that fails shows only its title and rule', async () => {
   const r = await judge('wrong/check-then-insert')
   const [race] = failing(r)
   assert.deepStrictEqual(race, {
     id: 'L-S-us-07', title: SUITE.tests.find((t) => t.id === 'L-S-us-07').title, layer: 'L-S', visibility: 'hidden',
     kind: 'race', stage: 'behaviour', endpoints: ['POST /links', 'GET /links/{code}'], status: 'fail',
-    verdict: 'Wrong Answer', summary: race.title,
+    verdict: 'Wrong Answer', summary: race.title, why: SUITE.tests.find((t) => t.id === 'L-S-us-07').why,
   })
   // Why Run leaves hidden tests out entirely (D1): only Submit runs them
   const run = await judge('wrong/check-then-insert', { include: 'visible' })

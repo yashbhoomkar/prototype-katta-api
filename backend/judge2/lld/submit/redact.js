@@ -1,7 +1,7 @@
 'use strict'
 // Why this file exists: what a Submit may show (21 sections 7.4 and 11), in one place, by naming every field that is kept:
 // a field added to the judge's result later stays out until someone adds it here on purpose.
-//   - a hidden test: its title and whether it passed, nothing else
+//   - a hidden test: its title and whether it passed; a failed one also says which rule it checks and which endpoints it is about
 //   - a visible test: what Run shows, cut to a bounded size, with the re-test's figures as bands
 // Used in the runner's worker (so hidden details never leave it) and again by the API (which does not trust its input).
 const { cap, capText } = require('./cap')
@@ -30,9 +30,19 @@ const trace = (t) => ({
   logs: list(t.logs, 20).map((l) => cap(l)),
 })
 
+// Why here: the YAML names the author's file, which a reader never sees; one place turns it into words they know
+const ruleWords = (why) => text(why, 500)?.replace(/^problem\.yaml /, 'The problem ') ?? null
+
+// Why `why` and `endpoints` only on a failure: they tell the reader which rule broke, and both are public in the description; no input or answer is kept
 function hiddenTest(t) {
   const title = text(t.title, 300)
-  return { ...pick(t, ['id', 'layer', 'visibility', 'status', 'verdict']), title, summary: title }
+  const rule = t.status === 'fail' ? ruleWords(t.why) : null
+  return {
+    ...pick(t, ['id', 'layer', 'visibility', 'status', 'verdict']),
+    title,
+    summary: title,
+    ...(rule ? { why: rule, ...pick(t, ['endpoints']) } : {}),
+  }
 }
 
 function visibleTest(t) {
