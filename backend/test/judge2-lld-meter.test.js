@@ -19,13 +19,13 @@ const SUITE = loadSuite('url-shortener')
 const [{ workload }] = SUITE.tests.find((t) => t.id === 'L-G14').runs
 
 // One design built and measured, as L-G14 does it
-async function measured({ canvas, files }) {
+async function measured({ canvas, files }, sent = workload) {
   const runtime = await getPythonRuntime()
   const built = await buildDesign({ canvas, files, problem: SUITE.problem, runtime, latency: LATENCY, seed: SUITE.seed })
   assert.deepStrictEqual(built.errors, [])
   const sources = Object.fromEntries(Object.entries(built.workspace.python).map(([p, m]) => [p, m.source]))
   const setup = { seed: SUITE.seed, files: sources, parts: built.parts, latency: LATENCY, frontdoor: built.frontdoor, limits: SUITE.limits }
-  const out = measure({ runtime, setup, workload })
+  const out = measure({ runtime, setup, workload: sent })
   assert.strictEqual(out.ok, true, out.reason)
   return out.costs
 }
@@ -236,4 +236,45 @@ test('a fill made of two writes has the time to live of the second', async () =>
   const [cache] = (await measured(d)).caches
   assert.strictEqual(cache.ttlSeconds, 86400)
   assert.ok(cache.entryBytes > 500, `${cache.entryBytes}`)
+})
+
+// Why (#210): a success that uses up its record (a garage exit) or needs a certain form of path value could not be measured, so every right design failed
+test('a sample request can bring its own set-up and path values; the set-up is sent, not measured', async () => {
+  const YAML = require('yaml')
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const { buildWorkload, burstSteps } = require('../judge2/lld/meter/workload')
+  const root = path.join(__dirname, '../../content/problems2/url-shortener')
+  const read = (file) => YAML.parse(fs.readFileSync(path.join(root, file), 'utf8'))
+  const lld = read('lld/lld.yaml')
+  const create = lld.sample_workload.endpoints['POST /links'][0]
+  lld.sample_workload.endpoints['GET /links/{code}'] = [{ before: [{ send: 'POST /links', body: create.body, keep: ['code'] }] }]
+  const own = buildWorkload(read('problem.yaml'), lld)
+  const opens = own.steps.map((s, i) => [s, i]).filter(([s]) => s.mark && s.mark.endpoint === 'GET /links/{code}')
+  const made = new Set(own.steps.flatMap((s) => (s.captures || []).map((c) => c.name)))
+  const codes = opens.map(([s]) => s.send.path)
+  // each open has a link of its own (sent twice, for a miss and a hit), made by an unmarked request before it
+  assert.strictEqual(new Set(codes).size, codes.length / 2)
+  for (const code of codes) assert.ok(made.has(code.replace('/links/$', '')), code)
+  assert.ok(own.steps.filter((s) => s.captures).every((s) => !s.mark))
+
+  const d = design('correct/sql-unique-catch')
+  const costs = await measured(d, own)
+  const plain = await measured(d)
+  const open = (c) => endpoint(c, 'GET /links/{code}')
+  assert.strictEqual(open(costs).failed, 0)
+  assert.strictEqual(open(costs).samples, open(plain).samples)
+  // the set-up's writes belong to nobody's cost
+  // why without the bytes: the later request numbers are a digit longer
+  const calls = (c) => open(c).calls.map(({ bytes, ...rest }) => rest)
+  assert.deepStrictEqual(calls(costs), calls(plain))
+
+  // in a batch run the set-up is made with the records, so the batch holds the requests alone
+  const burst = burstSteps(own, [{ name: 'GET /links/{code}', template: 0, count: 5 }], 2)
+  assert.strictEqual(burst.sends.length, 5)
+  assert.strictEqual(burst.setup.length, 2 + 5)
+
+  lld.sample_workload.endpoints['GET /links/{code}'] = [{ paths: { code: 'name{n}' } }]
+  const written = buildWorkload(read('problem.yaml'), lld).steps.filter((s) => s.mark && s.send.method === 'GET')
+  assert.ok(written.length && written.every((s) => /^\/links\/name\d+$/.test(s.send.path)))
 })

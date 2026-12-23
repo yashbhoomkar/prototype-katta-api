@@ -427,9 +427,15 @@ function checkSample(lld, problem, err) {
   const known = listed.map((e) => `${e && e.method} ${e && e.path}`)
   const at = ['sample_workload', 'endpoints']
   for (const name of known) if (!endpoints[name]) err(at, `no requests for ${name}`)
-  for (const name of [...Object.keys(endpoints), record.send]) if (!known.includes(name)) err(at, `${name} is not an endpoint of problem.yaml`)
+  // Why the set-up requests too: a typo there would show only as "could not be sent" deep in a result
+  const setUps = Object.values(endpoints).flat().flatMap((t) => (t.before || []).map((b) => b.send))
+  for (const name of new Set([...Object.keys(endpoints), record.send, ...setUps])) if (!known.includes(name)) err(at, `${name} is not an endpoint of problem.yaml`)
   for (const name of known) {
-    for (const [, field] of name.matchAll(/\{(\w+)\}/g)) if (!record.keep.includes(field)) err(['sample_workload', 'record'], `keep must hold ${field}, which ${name} needs`)
+    // Why every variant: each is sent, so each must know its path's values: written out, kept by its set-up, or the record's
+    const variants = endpoints[name] || []
+    const has = (field) => record.keep.includes(field) || (variants.length > 0 && variants.every((t) => (
+      Object.hasOwn(t.paths || {}, field) || (t.before || []).some((b) => (b.keep || []).includes(field)))))
+    for (const [, field] of name.matchAll(/\{(\w+)\}/g)) if (!has(field)) err(['sample_workload', 'record'], `keep must hold ${field}, which ${name} needs`)
   }
 }
 

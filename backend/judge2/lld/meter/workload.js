@@ -72,10 +72,29 @@ function fill(value, { n, padTo, kept }) {
 // still gets the rest of the sample measured.
 function sendStep(send, template, values) {
   const space = send.indexOf(' ')
-  const path = send.slice(space + 1).replace(/\{(\w+)\}/g, (all, name) => (values.kept[name] ? `$${values.kept[name]}` : all))
+  // Why `paths` first: a path value of a certain form (a name with no dash) is written out in the template
+  const own = template.paths || {}
+  const path = send.slice(space + 1).replace(/\{(\w+)\}/g, (all, name) => {
+    if (Object.hasOwn(own, name)) return fill(own[name], values)
+    return values.kept[name] ? `$${values.kept[name]}` : all
+  })
   const request = { method: send.slice(0, space), path }
   for (const key of ['body', 'query']) if (template[key] !== undefined) request[key] = fill(template[key], values)
   return { send: request, skip_unbound: true }
+}
+
+// One request of a template with the requests it needs first: { before, step }. `before` is for a success that uses up its
+// record or needs another request (a garage exit needs a ticket no exit has used): sent just before, never measured, and
+// what they keep is the request's own. Why the same {n} for all of them: one may name what the other made ("p-{n}").
+function requestSteps(name, template, values) {
+  let { kept } = values
+  const before = (template.before || []).map((b, i) => {
+    const step = sendStep(b.send, b, { ...values, kept })
+    const captures = (b.keep || []).map((field) => ({ name: `${field}_b${values.n}_${i}`, path: [field] }))
+    kept = { ...kept, ...Object.fromEntries((b.keep || []).map((field, j) => [field, captures[j].name])) }
+    return captures.length ? { ...step, captures } : step
+  })
+  return { before, step: sendStep(name, template, { ...values, kept }) }
 }
 
 // The endpoints of the sample in a mixed order: each in proportion to its count, without chance.
@@ -122,7 +141,10 @@ function burstSteps(workload, plans, distinct) {
   const sends = interleave(plans.map((p) => ({ ...p }))).map((plan, i) => {
     const template = sample.endpoints[plan.name][plan.template]
     // Why past the records' numbers: "{n}" must be new, or a create is refused as made before
-    return sendStep(inGroup(plan.name, i % distinct), template, { n: distinct + i, padTo: bytes, kept: keptOf(i % distinct) })
+    const { before, step } = requestSteps(inGroup(plan.name, i % distinct), template, { n: distinct + i, padTo: bytes, kept: keptOf(i % distinct) })
+    // Why with the records: a batch is made of the requests alone, sent close together
+    setup.push(...before)
+    return step
   })
   return { setup, sends }
 }
@@ -178,7 +200,9 @@ function buildWorkload(problem, lld) {
     // Why the variant too: a batch run sends again the requests that queued work (meter/batches.js)
     const mark = { endpoint: plan.name, template: variant }
     const k = groups.length ? inTurn(plan.name) : pick()
-    const step = sendStep(inGroup(plan.name, k), template, { n: n++, padTo: bytes, kept: keptOf(k) })
+    const { before, step } = requestSteps(inGroup(plan.name, k), template, { n: n++, padTo: bytes, kept: keptOf(k) })
+    // Why drained: a record made by a worker must be there before the request that opens it
+    if (before.length) steps.push(...before, { advance_ms: SETTLE_MS }, { drain_ms: DRAIN_MS })
     if (!plan.read) {
       steps.push({ ...step, mark }, { advance_ms: SETTLE_MS })
       continue
