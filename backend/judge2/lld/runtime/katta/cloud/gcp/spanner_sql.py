@@ -56,7 +56,7 @@ class Statement:
         self.sql, self.params, self.kind = sql, params, kind
         self.table = table      # the table a DML statement writes, else None
         self.pending = pending  # it writes PENDING_COMMIT_TIMESTAMP()
-        self.booleans = booleans  # positions in the result of items that are BOOL
+        self.booleans = booleans  # positions in the result of items that are BOOL, from the end when negative
 
 
 class _Tok:
@@ -160,7 +160,7 @@ class _Translator:
             if t.kind == "string":
                 out.append(("str", _string(t.text)))
             elif t.kind == "quoted":
-                out.append('"' + t.text[1:-1].replace('"', '""') + '"')
+                out.extend(_percents('"' + t.text[1:-1].replace('"', '""') + '"'))
             elif t.kind == "param":
                 name = t.text[1:]
                 value = self.value(name)
@@ -253,7 +253,7 @@ class _Translator:
         texts = [self.render(a) for a in args]
         pieces = []
         for k, part in enumerate(re.split(r"\{(\d)\}", pattern)):
-            pieces.append(texts[int(part)] if k % 2 else part)
+            pieces.extend((texts[int(part)],) if k % 2 else _percents(part))
         out.extend(pieces)
         return end + 1
 
@@ -279,6 +279,11 @@ class _Translator:
                 pieces.append(" NULLS LAST" if term and term[-1].up == "DESC" else " NULLS FIRST")
         out.extend(pieces)
         return j
+
+
+# Why: a % is doubled only when it is a piece of its own (see _Pieces.text), so text that may hold one is cut there
+def _percents(text):
+    return re.split("(%)", text)
 
 
 class _Pieces:
@@ -420,17 +425,35 @@ def translate(sql, params, tables, pending_value):
 
 def _booleans(sig, first):
     """Which result columns are BOOL. Why: SQLite answers 1 and 0 where Spanner answers True and False."""
-    if first != "SELECT":
+    start = _top(sig, 0, "SELECT") if first in ("SELECT", "WITH") else None
+    if start is None:
         return ()
-    at = _top(sig, 0, "FROM")
+    at = _top(sig, start, "FROM")
+    while at is not None and sig[at - 1].up == "DISTINCT":  # `a IS DISTINCT FROM b` is not the FROM clause
+        at = _top(sig, at + 1, "FROM")
+    items = _split(sig[start + 1:len(sig) if at is None else at])
+    if items[0] and items[0][0].up in ("DISTINCT", "ALL"):
+        items[0] = items[0][1:]
+    # `*` and `t.*` become as many columns as their tables have
+    stars = [k for k, item in enumerate(items)
+             if item and item[-1].text == "*" and (len(item) == 1 or item[-2].text == ".")]
     found = []
-    for k, item in enumerate(_split(sig[1:len(sig) if at is None else at])):
+    for k, item in enumerate(items):
         if not item or item[0].up == "CASE":
             continue
         depth, predicate = 0, item[0].up in _BOOL_STARTS
         for t in item:
             depth += 1 if t.text == "(" else -1 if t.text == ")" else 0
             predicate = predicate or depth == 0 and (t.up or t.text) in _PREDICATES
-        if predicate:
+        if not predicate:
+            continue
+        # Why counted from the end after a `*`: its width is not known here (joins, subqueries, WITH names), but the
+        # number of items after this one is
+        if not stars or k < stars[0]:
             found.append(k)
+        elif k > stars[-1]:
+            found.append(k - len(items))
+        else:
+            raise Unsupported("a comparison between two `*` in a SELECT list cannot be told apart from their columns; "
+                              "name the columns, or move the comparison before or after both `*`")
     return tuple(found)

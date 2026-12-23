@@ -13,6 +13,7 @@ import enum
 import types
 
 from ...errors import AutoReconnect, NetworkTimeout
+from ...parts.docs_gcp import kind
 from .. import wrong_provider
 from . import errors
 
@@ -525,8 +526,10 @@ def build(find, mine, call, others, now_ms, rand, sleep, datetime_cls, loading):
                 raw = value.values if what in ("union", "remove") else value.value
                 out["transforms"].append((path, what, encode(raw, client) if what in ("union", "remove") else raw))
             elif isinstance(value, dict) and value:
+                # Why left out when nothing plain remains: a map of only deletes or transforms is not written itself,
+                # or a merge would wipe its other fields (the SDK's DocumentExtractor does the same)
                 inner = extract(value, client, path, out)
-                if inner or not any(t[0][:len(path)] == path for t in out["transforms"]):
+                if inner:
                     found[name] = inner
             else:
                 found[name] = encode(value, client)
@@ -535,7 +538,8 @@ def build(find, mine, call, others, now_ms, rand, sleep, datetime_cls, loading):
     # Why: merge=True writes each leaf, so sibling fields survive
     def leaves(data, prefix=()):
         for name, value in data.items():
-            if type(value) is dict and value and not (len(value) == 1 and name.startswith("__")):
+            # Why `kind`: a stored GeoPoint, reference or vector is a dict but one value, so its path ends here
+            if type(value) is dict and value and not kind(value):
                 yield from leaves(value, (*prefix, name))
             else:
                 yield (*prefix, name)

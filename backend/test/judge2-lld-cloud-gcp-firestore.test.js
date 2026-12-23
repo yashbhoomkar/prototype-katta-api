@@ -182,6 +182,37 @@ test('values, transforms, merges and preconditions as the service has them', asy
   assert.match(out[5], /exceeds the maximum allowed size/)
 })
 
+// Why: merge=True names leaves, and a stored GeoPoint, reference or vector is a dict that is easy to take for a map
+test('a merge writes a GeoPoint, a reference and a vector whole', async () => {
+  const out = await respond(`${PRELUDE}    ref = towns.document("m")
+    ref.set({"n": {"kept": 1}})
+    ref.set({"geo": firestore.GeoPoint(1, 2), "to": client.document("towns/a"), "v": Vector([1, 2]), "n": {"geo": firestore.GeoPoint(3, 4)}}, merge=True)
+    snap = ref.get()
+    assert snap.get("geo") == firestore.GeoPoint(1, 2) and snap.get("to") == client.document("towns/a")
+    assert list(snap.get("v")) == [1, 2] and snap.get("n.geo") == firestore.GeoPoint(3, 4)
+    ref.set({"n": {"more": 2}}, merge=True)
+    return sorted(ref.get().get("n"))
+`)
+  assert.deepStrictEqual(out, ['geo', 'kept', 'more'])
+})
+
+// Why: a map that only deletes is left empty once its sentinels are taken out, and writing it would wipe its siblings
+test('DELETE_FIELD inside a nested map deletes only its own field', async () => {
+  const out = await respond(`${PRELUDE}    ref = towns.document("d")
+    ref.set({"a": {"b": 1, "c": 2, "d": {"e": 1, "f": 2}}})
+    ref.set({"a": {"b": firestore.DELETE_FIELD}}, merge=True)
+    ref.set({"a": {"d": {"e": firestore.DELETE_FIELD}}}, merge=True)
+    merged = ref.get().to_dict()["a"]
+    refused(ValueError, lambda: ref.update({"a": {"c": firestore.DELETE_FIELD}}))
+    refused(ValueError, lambda: towns.document("z").create({"a": {"c": firestore.DELETE_FIELD}}))
+    ref.update({"a.d.f": firestore.DELETE_FIELD})
+    updated = ref.get().to_dict()["a"]
+    ref.set({"a": {}}, merge=True)
+    return [merged, updated, ref.get().to_dict()["a"]]
+`)
+  assert.deepStrictEqual(out, [{ c: 2, d: { f: 2 } }, { c: 2, d: {} }, {}])
+})
+
 // Why: a query without its index fails in production, not in a test that reads every document
 test('a query needs the indexes the service needs, and names the one to add', async () => {
   const out = await respond(`${PRELUDE}    cities = client.collection("cities")

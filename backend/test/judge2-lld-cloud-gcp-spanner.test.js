@@ -42,7 +42,7 @@ def error(kind, fn):
 
 // one request of reader code; fails the test on a world or request error
 async function run(body, opts = {}) {
-  const code = `${HEAD}\ndef handle():\n${body.split('\n').map((l) => `    ${l}`).join('\n')}\n`
+  const code = `${opts.head || ''}${HEAD}\ndef handle():\n${body.split('\n').map((l) => `    ${l}`).join('\n')}\n`
   const { trace, result } = await K.runWorld({ code, parts: parts(), ...opts })
   assert.ok(result.ok, JSON.stringify(result.violations))
   assert.strictEqual(trace.error, null, JSON.stringify(trace.error))
@@ -263,6 +263,61 @@ found.append(error(exceptions.FailedPrecondition, lambda: stale(exact_staleness=
 found.append(stale(max_staleness=timedelta(seconds=10)))
 return found`)
   assert.deepStrictEqual(trace.response, ['ValueError', [1, 1, 2], 'FailedPrecondition', 2])
+})
+
+// Why: `*` becomes several columns, so a BOOL after it is not where the SELECT list says
+test('a comparison beside `*` comes back as a bool in its own column', async () => {
+  const out = await respond(`put(("a", "u"))
+return [query("SELECT *, clicks > 10 AS hot FROM links"), query("SELECT clicks = 0 AS cold, l.*, clicks FROM links AS l"),
+        query("SELECT clicks = 0, * FROM links"), query("SELECT DISTINCT CASE WHEN clicks > 1 THEN 'x' ELSE 'y' END FROM links"),
+        query("WITH t AS (SELECT code FROM links) SELECT *, code = 'a' FROM t"),
+        query("SELECT *, clicks IS DISTINCT FROM 1 AS other, code FROM links"),
+        error(exceptions.InvalidArgument, lambda: query("SELECT *, clicks > 1, * FROM links"))]`)
+  const row = ['a', 'u', 0, null]
+  assert.deepStrictEqual(out, [[[...row, false]], [[true, ...row, 0]], [[true, ...row]], [['y']], [['a', true]],
+    [[...row, true, 'a']], 'InvalidArgument'])
+})
+
+// Why: with a parameter the statement is read for placeholders, where a lone % is an error
+test('MOD and a % in a name work with and without parameters', async () => {
+  const out = await respond(`put(("a", "u"))
+return [query("SELECT MOD(@n, 3), code AS \`100%\` FROM links WHERE MOD(@n, 2) = 1", n=7),
+        query("SELECT MOD(7, 3), code AS \`100%\` FROM links WHERE url LIKE 'u%'")]`)
+  assert.deepStrictEqual(out, [[[1, 'a']], [[1, 'a']]])
+})
+
+// Why: begin() is how a program says "this moment"; the data must be fixed then, not at the first read
+test('a snapshot\'s data is fixed by begin(), at one round trip', async () => {
+  const trace = await run(`put(("a", "u"))
+found = []
+def count(snapshot):
+    return len(list(snapshot.execute_sql("SELECT * FROM links")))
+with database.snapshot(multi_use=True) as snapshot:
+    snapshot.begin()
+    put(("b", "u"))
+    found.append(count(snapshot))
+with database.snapshot(multi_use=True) as snapshot:
+    put(("c", "u"))
+    found.append(count(snapshot))
+time.sleep(20)
+for kw in (lambda: {"exact_staleness": timedelta(seconds=10)}, lambda: {"read_timestamp": datetime.now(timezone.utc)}):
+    with database.snapshot(multi_use=True, **kw()) as snapshot:
+        snapshot.begin()
+        put(("d%d" % len(found), "u"))
+        found.append(count(snapshot))
+    time.sleep(20)
+stamp = datetime.now(timezone.utc)
+time.sleep(20)
+put(("e", "u"))
+with database.snapshot(multi_use=True, read_timestamp=stamp) as snapshot:
+    found.append(error(exceptions.FailedPrecondition, snapshot.begin))
+batch = database.batch_snapshot()
+parts = list(batch.generate_query_batches("SELECT * FROM links"))
+put(("f", "u"))
+found.append(len(list(batch.process(parts[0]))))
+return found`, { head: 'import time\nfrom datetime import datetime, timezone\n' })
+  assert.deepStrictEqual(trace.response, [1, 3, 3, 4, 'FailedPrecondition', 6])
+  assert.strictEqual(trace.hops.filter((h) => h.operation === 'BEGIN').length, 4)
 })
 
 // ---- the race ---------------------------------------------------------------------------------------------------

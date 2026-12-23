@@ -64,7 +64,7 @@ class PubSubGcp:
                 # Why base64: a queue behind the topic holds text
                 body, binary = base64.b64encode(data).decode("ascii"), True
             props = {"attributes": attrs, "ordering_key": key, "publish_ms": self.p._clock.epoch_ms, "binary": binary}
-            matching = {k: {"DataType": "String", "StringValue": v} for k, v in attrs.items()}
+            matching = self._matching(attrs)
             out = {"Message": body, "MessageAttributes": matching, "Extra": props}
             if topic.fifo:
                 out.update(MessageGroupId=key or message_id, MessageDeduplicationId=message_id)
@@ -75,6 +75,18 @@ class PubSubGcp:
             self.p._stats["publishes"] += 1
         ctx.detail = {"topic": topic.name, "messages": len(ids)}
         return ids
+
+    # Why: subscription filters read attributes in the shape the part's own publish takes them
+    @staticmethod
+    def _matching(attrs):
+        return {k: {"DataType": "String", "StringValue": v} for k, v in attrs.items()}
+
+    def record_plain(self, topic, attrs, message_id, body):
+        """A message published without this library (the generic client, a scheduler's job) is kept for seek too."""
+        props = {"attributes": {k: v["StringValue"] for k, v in attrs.items() if v.get("DataType") == "String"},
+                 "ordering_key": "",
+                 "binary": False, "publish_ms": self.p._clock.epoch_ms}
+        self._record(topic, attrs, (message_id, body, props, self.p._clock.now_ms))
 
     # Why: the service refuses these before anything is published
     def _check(self, message, ctx):
@@ -129,7 +141,7 @@ class PubSubGcp:
         props = dict(msg.extra.props if msg.extra else {"attributes": {}, "ordering_key": "", "binary": False})
         props["attributes"] = {**props["attributes"], "CloudPubSubDeadLetterSourceSubscription": sub.to,
                                "CloudPubSubDeadLetterSourceDeliveryCount": str(msg.receive_count)}
-        matching = {k: {"DataType": "String", "StringValue": v} for k, v in props["attributes"].items()}
+        matching = self._matching(props["attributes"])
         target = sub.dead_topic
         out = {"Message": msg.body, "MessageAttributes": matching, "Extra": props}
         if target.fifo:
@@ -257,9 +269,11 @@ class PubSubGcp:
             held = self.snapshots.get(params["snapshot"])
             if held is None:
                 raise self.fail(ctx, "NotFound", f"Resource not found (resource={params['snapshot']}).", 404)
-            if held[1] != sub.to and held[0] != topic.name:
+            if held[0] != topic.name:
                 raise self.fail(ctx, "InvalidArgument", "The snapshot was taken from another topic.")
-            wanted = {f[0]: f for f in held[2]}
+            # Why filtered here: the snapshot may be another subscription's, and this one only ever holds what its own
+            # filter lets through (the later messages were filtered as they were recorded)
+            wanted = {f[0]: f for f in held[2] if sub.matches(self._matching(f[2]["attributes"]))}
             wanted.update((f[0], f) for f in self.logs.get((topic.name, sub.to), ()) if f[3] >= held[3])
             store.clear()
         else:
@@ -281,7 +295,11 @@ class PubSubGcp:
         name = params["snapshot"]
         if name in self.snapshots:
             raise self.fail(ctx, "Conflict", f"Resource already exists in the project (resource={name}).", 409)
-        self.logs.setdefault((topic.name, sub.to), [])
+        # Why every pulling subscription of the topic: any of them may seek to this snapshot and ask for what was
+        # published after it
+        for one in topic.subs:
+            if one.store is not None:
+                self.logs.setdefault((topic.name, one.to), [])
         unacked = [self._facts(m) for m in sorted(sub.store.messages.values(), key=lambda m: m.iid)]
         self.snapshots[name] = (topic.name, sub.to, unacked, self.p._clock.now_ms)
         ctx.detail = {"snapshot": name, "messages": len(unacked)}
