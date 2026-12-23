@@ -469,6 +469,7 @@ def _resolvers(world):
         "blob": lambda n: _one(_owners(world, "object-storage", "buckets", n), "bucket", n),
         "topic": lambda n: _one(_owners(world, "pubsub", "topics", n), "topic", n),
         "docs": docs, "search": search, "queue": queue, "stream": stream, "http": http,
+        "realtime": _by_part_name(world, "realtime-gateway", "realtime gateway"),
     }
 
 

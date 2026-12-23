@@ -13,7 +13,7 @@ const { checkWiring } = require('./wiring/wiring')
 const { shapeProblems } = require('./contract/payload')
 const { prepareSuite } = require('./runner/suite')
 const { loadLatencyTable } = require('./load/latencyTable')
-const { readCanvas, frontdoorFromCanvas, CODE_KINDS } = require('./build/canvas')
+const { readCanvas, frontdoorFromCanvas, entryArrows, CODE_KINDS } = require('./build/canvas')
 const { PythonRuntime, RUNTIME_ROOT, PYODIDE_ENV } = require('./env/pyodideNode')
 
 // Puts the Python runtime into the browser's Pyodide and returns the judge's runtime over it.
@@ -247,7 +247,7 @@ async function runBrowser({ data, canvas, files, runtime }) {
 // Why from the same canvas reading as the judge: the reader must see the file their requests really go through (21 D7)
 function mainPyText({ problem, canvas, runtime }) {
   const read = readCanvas(canvas)
-  const { frontdoor } = frontdoorFromCanvas(problem, read.clients, read.arrows)
+  const { frontdoor } = frontdoorFromCanvas(problem, read.clients, entryArrows(read.parts, read.arrows))
   return runtime.mainPy(frontdoor)
 }
 

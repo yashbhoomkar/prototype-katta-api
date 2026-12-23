@@ -12,6 +12,7 @@ const KIND = Object.freeze({
   'key-value-store': 'key-value table', 'document-database': 'document collection', 'object-storage': 'object storage bucket', 'search-engine': 'search index',
   cache: 'cache (Redis)', queue: 'queue', pubsub: 'pub/sub topic', 'event-stream': 'event stream', 'load-balancer': 'load balancer', 'api-gateway': 'API gateway',
   cdn: 'CDN', waf: 'firewall', dns: 'DNS names', 'external-service': 'outside service',
+  'realtime-gateway': 'realtime gateway (WebSocket)',
 })
 
 // The calls of each part code can open by name: `rows(v)` are [code, what comes back] with the variable v; every row runs as written (items, id and name are
@@ -92,6 +93,16 @@ const CLIENTS = Object.freeze({
       [`found = ${v}.search(index="${name}", body={"query": {"match": {"name": "asha"}}})`, 'found["hits"]["hits"][0]["_source"]'],
     ],
     down: ['OpenSearchConnectionError'], slow: ['OpenSearchConnectionTimeout'],
+  },
+  'realtime-gateway': {
+    call: 'realtime',
+    rows: (v) => [
+      [`${v}.send_to_connection("c1", {"text": "hi"})`, 'a connection that is gone gets nothing, and no error'],
+      [`${v}.send_to_group("room1", "hello")`, 'to every open connection of the group; also send_to_user and send_to_all'],
+      [`${v}.connection_exists("c1")`, 'True or False'],
+    ],
+    tip: (name) => `A client gives you its connection id; realtime("${name}").add_connection_to_group("room1", id) puts it in a room (GoneException if it left).`,
+    down: ['EndpointConnectionError', 'ClientError'], slow: ['ReadTimeoutError'],
   },
   queue: {
     call: 'queue',
@@ -437,6 +448,10 @@ const FILES = Object.freeze({
   'object-storage': (self) => ({
     does: 'the buckets.',
     lines: ['buckets:', `  ${self.name}:`, '    versioning: false   # default false', '    lifecycle:          # optional: delete old objects', '      - {prefix: tmp/, expire_after_days: 7}'],
+  }),
+  'realtime-gateway': () => ({
+    does: 'the gateway. Clients connect to it themselves; your code only sends.',
+    lines: ['auto_join: []   # groups every new connection is put in'],
   }),
   'search-engine': (self) => ({
     does: 'the indexes and their fields.',

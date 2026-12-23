@@ -185,6 +185,7 @@ const MODELS = Object.freeze({
   dns: { ...managed('dns', 'queries_per_s', num('dns', 'uncached_answer_ms')), nouns: same('queries') },
   scheduler: { ...managed('scheduler', 'fires_per_s', num('scheduler', 'fire_delay_ms')), nouns: same('fires') },
   'external-service': { ...managed('external-service', 'default_rate_limit_per_s', num('external-service', 'typical_ms'), num('external-service', 'p99_ms')), nouns: same('requests') },
+  'realtime-gateway': { ...managed('realtime-gateway', 'messages_per_s', num('realtime-gateway', 'send_ms')), nouns: same('messages') },
 })
 
 module.exports = { MODELS, timeOf }

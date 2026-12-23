@@ -47,6 +47,8 @@ const kvPart = (name, text) => yamlPart('key-value-store', name, text)
 const docsPart = (name, text) => yamlPart('document-database', name, text)
 const blobPart = (name, text) => yamlPart('object-storage', name, text)
 const searchPart = (name, text) => yamlPart('search-engine', name, text)
+// L16b: managed services
+const realtimePart = (name, text = '') => yamlPart('realtime-gateway', name, text)
 // L4c: messaging parts. A stream's partition count is a canvas setting, passed beside its file.
 const queuePart = (name, text) => yamlPart('queue', name, text)
 const topicPart = (name, text) => yamlPart('pubsub', name, text)
@@ -54,7 +56,7 @@ const streamPart = (name, text, partitions = 1) => ({ ...yamlPart('event-stream'
 // A wide-column part from the text of its `<name>.cql`, split like a .sql file (Decision 6: real CQL, CREATE TABLE only).
 const cqlPart = (name, text) => ({ name, kind: 'wide-column-database', file: `${name}.cql`, statements: splitStatements(text).statements })
 
-module.exports = { runOne, violationsOf, getPythonRuntime, runWorld, sqlPart, cachePart, kvPart, docsPart, cqlPart, blobPart, searchPart, queuePart, topicPart, streamPart, loadLatencyTable }
+module.exports = { runOne, violationsOf, getPythonRuntime, runWorld, sqlPart, cachePart, kvPart, docsPart, cqlPart, blobPart, searchPart, realtimePart, queuePart, topicPart, streamPart, loadLatencyTable }
 
 // ---- L4d: the front parts, driven directly with a fake network ---------------------------------------------------
 // Why a trusted harness (evalTrusted) and a fake network: L4d builds the simulators and the interface they forward

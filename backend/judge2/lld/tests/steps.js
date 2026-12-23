@@ -57,6 +57,14 @@ function sendStep(raw, endpoints, bound, mayCapture) {
   }
 }
 
+// Why these words: what a user's app or phone does (faults/client.js KIND)
+const CLIENT_STEPS = Object.keys(require('../faults/client').KIND)
+
+// Why `messages` apart from the arguments: it is what the judge expects, never what the part is told
+function clientStep(name, { messages, ...args }) {
+  return { type: 'client', do: name, args, ...(messages && { messages }) }
+}
+
 // A row -> the runner's test. `meta` = { visibility, layer, generic, endpoints (load/problemFiles.js readEndpoints
 // form), case }. Why the row's own fields are kept apart from the derived ones: a hidden test's result may show only
 // its title (21 section 7.4), and the result builder reads exactly the fields it may show.
@@ -66,6 +74,8 @@ function normalizeRow(row, meta) {
     if (s.send) return sendStep(s, meta.endpoints, bound, true)
     if (s.advance) return { type: 'advance', ms: advanceMs(s.advance) }
     if (s.stand_in) return { type: 'fault', fault: 'stand_in', params: s.stand_in }
+    const client = CLIENT_STEPS.find((name) => s[name])
+    if (client) return clientStep(client, s[client])
     return { type: 'at_once', sends: s.at_once.map((x) => sendStep(x, meta.endpoints, bound, false)) }
   })
   const atOnceIndex = steps.findIndex((s) => s.type === 'at_once')
@@ -103,6 +113,8 @@ function pythonSteps(steps) {
     if (s.type === 'advance') return { advance_ms: s.ms }
     // Why still a name here: which parts a fault hits depends on the design, known only when the test runs
     if (s.type === 'fault') return { fault: s.fault, ...(s.params ? { params: s.params } : {}) }
+    // Why `keep`: the judge reads the part's answer (whether it connected, what arrived)
+    if (s.type === 'client') return { fault: 'client', params: { do: s.do, args: s.args }, keep: true }
     if (s.type === 'at_once') return { at_once: s.sends.map((x) => ({ send: send(x) })) }
     return { send: send(s), captures: s.captures, ...(s.skipUnbound ? { skip_unbound: true } : {}) }
   })
@@ -185,6 +197,11 @@ function firstFailure(test, results, bindings, stopped, schedule) {
     const result = results[i]
     const at = step.at ?? step.origin ?? i
     if (step.type === 'advance' || step.type === 'fault') continue
+    if (step.type === 'client') {
+      const reason = results[i] ? clientProblem(step, results[i].results || [], bindings) : 'was not run'
+      if (reason) return { step: at, reason }
+      continue
+    }
     if (step.type === 'send') {
       // Why passed over: a generated request whose value was never made is not sent (testrun.py, skip_unbound)
       if (result && result.skipped) continue
@@ -208,6 +225,18 @@ function firstFailure(test, results, bindings, stopped, schedule) {
     }
   }
   return null
+}
+
+// Why a count and not only the listed ones: "one message each" and "nothing after leaving" are the promises tested
+function clientProblem(step, answers, bindings) {
+  const kind = require('../faults/client').KIND[step.do]
+  if (!answers.length) return `your design has no ${kind.replace('-', ' ')} to ${step.do}`
+  if (step.do === 'connect' && !answers.every((a) => a.connected)) return `the gateway refused the connection ${step.args.id}: it is down or full`
+  if (!step.messages) return null
+  const got = answers.flat()
+  const who = step.args.id ?? step.args.to
+  if (got.length !== step.messages.length) return `${who} got ${got.length} messages ${JSON.stringify(got).slice(0, 300)}, expected ${step.messages.length}`
+  return bodyProblem(step.messages, got, bindings, new Set(), 'messages')
 }
 
 // Why "none matched" lists the closest reasons: the reader needs to know what each allowed answer wanted.

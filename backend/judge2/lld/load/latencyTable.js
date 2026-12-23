@@ -226,6 +226,12 @@ function schedulerLatency(data) {
   }
 }
 
+// Why a table: each managed kind of L16b adds its own row, and the loader stays as it is
+const MANAGED = {}
+
+// L16b: realtime-gateway
+MANAGED['realtime-gateway'] = (data) => ({ send_ms: leaf(data, 'realtime-gateway', 'latency', 'send_ms'), connections_per_unit: data.kinds['realtime-gateway'].unit.size.connections.value, messages_per_s: leaf(data, 'realtime-gateway', 'throughput', 'messages_per_s'), message_max_bytes: leaf(data, 'realtime-gateway', 'limits', 'message_max_kb') * 1024 })
+
 // Loads capacity.yaml once per process and returns the table; pass the result to `runInWorld({ latency })`.
 let cached = null
 function loadLatencyTable() {
@@ -237,6 +243,7 @@ function loadLatencyTable() {
     // Why a line of its own: parallel phases each add their kinds on a separate line, so merges stay clean.
     Object.assign(cached, functionLatency(data))
     Object.assign(cached, schedulerLatency(data))
+    for (const [kind, of] of Object.entries(MANAGED)) cached[kind] = of(data)
   }
   return cached
 }

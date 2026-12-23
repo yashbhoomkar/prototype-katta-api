@@ -122,6 +122,13 @@ function partSpecs(parts, arrows, workspace) {
   })
 }
 
+// The arrows a caller can enter the design by. Why not to a realtime gateway: that arrow is the app's open socket, which
+// receives pushes; its requests go by its other arrow.
+function entryArrows(parts, arrows) {
+  const sockets = new Set(parts.filter((p) => (p.kind || p.block) === 'realtime-gateway').map((p) => p.id))
+  return sockets.size ? arrows.filter((a) => !sockets.has(a.to)) : arrows
+}
+
 // main.py's input (frontdoor/mainpy.py): the description's endpoints and, for each caller, the one part its app's
 // arrow enters. Returns { frontdoor, errors }; the errors are wiring findings (stage 2) on main.py.
 // Why a caller with no arrow is left out: main.py reports it with its own words and line ("caller 'x' has no arrow").
@@ -141,4 +148,4 @@ function frontdoorFromCanvas(problem, clients, arrows) {
   return { frontdoor: { endpoints: problem.endpoints, callers, caller_names: problem.callers || {} }, errors }
 }
 
-module.exports = { SIZE_KEYS, CANVAS_SETTINGS, readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, CLIENT_KIND, CODE_KINDS }
+module.exports = { entryArrows, SIZE_KEYS, CANVAS_SETTINGS, readCanvas, partSpecs, frontdoorFromCanvas, partFile, safeName, fileExtension, CLIENT_KIND, CODE_KINDS }

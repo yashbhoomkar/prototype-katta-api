@@ -1969,3 +1969,41 @@ kinds:
         why: "Largest request body; an email provider's cap (SES v2 40 MB, v1 10 MB)."
         others:
           aws_ses_v1: "SES v1 API: 10 MB per message"
+
+  realtime-gateway:
+    chosen_cloud: "aws"
+    unit:
+      definition: "One gateway unit serving up to 1,000 concurrent WebSocket connections. A canvas node count of N means N units."
+      size:
+          connections:
+            value: 1000
+            unit: "concurrent connections"
+            source: https://learn.microsoft.com/en-us/azure/azure-web-pubsub/concept-billing-model
+            read: "2026-12-23"
+            estimate: false
+            why: "The HLD judge figure for one unit (judge2/hld/capacity.yaml)."
+    throughput:
+      messages_per_s:
+        value: 10000
+        unit: "messages/s per account per region (default)"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Account throttle quota across WebSocket callbacks; a message to N connections counts N."
+    latency:
+      send_ms:
+        value: 5
+        unit: "ms"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+        read: "2026-12-23"
+        estimate: true
+        why: "Time of one send call: the canvas figure for this block (content/components.json)."
+        reasoning: "No published figure."
+    limits:
+      message_max_kb:
+        value: 128
+        unit: "KB per message"
+        source: https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-execution-service-websocket-limits-table.html
+        read: "2026-12-23"
+        estimate: false
+        why: "Largest message payload."

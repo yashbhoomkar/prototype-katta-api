@@ -279,6 +279,33 @@ class Transactional:
         raise NotImplementedError
 
 
+class ClientFacing:
+    """A part that the callers' apps stay connected to (a realtime gateway). Why a test's ability and not the reader's:
+    only a client opens or closes its own connection and reads what reached it."""
+
+    def connect(self, id, user=None):
+        raise NotImplementedError
+
+    def disconnect(self, id):
+        raise NotImplementedError
+
+    def received(self, id):
+        """What reached connection `id` since the last read."""
+        raise NotImplementedError
+
+
+class Delivering:
+    """A part that delivers messages to people outside the design (push, email, SMS)."""
+
+    def delivered(self, to):
+        """What reached the address `to` since the last read."""
+        raise NotImplementedError
+
+    def unreachable(self, to):
+        """Make sends to `to` fail, as to an address that bounces."""
+        raise NotImplementedError
+
+
 class Purgeable:
     """A part with stored answers that can be dropped (an edge cache).
 

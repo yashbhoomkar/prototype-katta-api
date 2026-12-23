@@ -2,12 +2,13 @@
 // Why this file exists: the canvas the LLD judge reads on Submit is built here from the drawing that passed Submit for HLD, never taken from the reader, so
 // nobody can pass the HLD with one drawing and be judged on another. The reader sends only what each part's file is called. The page's Run builds the same
 // canvas in the browser (the web's judge2/lld/model.js judgeInput, held to this module by a test there).
-const { fileExtension, SIZE_KEYS, CLIENT_KIND } = require('../build/canvas')
+const { fileExtension, SIZE_KEYS, CLIENT_KIND, entryArrows } = require('../build/canvas')
 
 // Why closed: the blocks that have a simulator. Any other part of a drawing has no file and is left out of the judging, with its arrows
 const SIMULATED = Object.freeze([
   'server', 'function', 'worker', 'scheduler', 'sql-database', 'wide-column-database', 'key-value-store', 'document-database', 'object-storage',
   'search-engine', 'cache', 'queue', 'pubsub', 'event-stream', 'load-balancer', 'api-gateway', 'cdn', 'waf', 'dns', 'external-service',
+  'realtime-gateway',
 ])
 // Why this shape: a part's name is its file's name, a Python module name and a variable in other parts' code (the page's paths.js shape)
 const NAME = /^[a-z][a-z0-9_]{0,40}$/
@@ -26,6 +27,8 @@ const byEnds = (a, b) => byText(a.from, b.from) || byText(a.to, b.to)
 // Why refused and not the first one taken: main.py lets a caller enter at one part, so with two the judge would silently pick one of them.
 // The web shows the same words before Submit (model.js callerProblem)
 const callerProblem = ({ parts, arrows }) => {
+  // Why left out: a caller's socket to a realtime gateway sends no request into the design (build/canvas.js entryArrows)
+  arrows = entryArrows(parts, arrows)
   const enters = new Map()
   for (const c of parts) {
     if (c.kind !== CLIENT_KIND || !c.caller) continue
