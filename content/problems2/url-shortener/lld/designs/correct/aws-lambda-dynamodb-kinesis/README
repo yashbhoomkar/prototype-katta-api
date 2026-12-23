@@ -1,0 +1,5 @@
+Correct: links in DynamoDB through boto3, with ElastiCache for Redis in front of the opens; every open puts a click on a Kinesis stream, and a Lambda function writes each batch of clicks as one DynamoDB item.
+Drawing: marketing and customer -> lb (Application Load Balancer) -> link_server -> links_table (DynamoDB), link_cache and click_stream (Kinesis) -> click_archiver (Lambda) -> clicks_table (DynamoDB).
+Why one conditional put for both creates: DynamoDB checks and writes one item in one step, so a picked code is never reused and two creates never both win an alias.
+Why one item a batch: a batch that runs again starts at the same record, so it writes over its own item and no click counts twice; one write and one run a click would need more runs at rush hour than an account has.
+Sizes: drawing.yaml.

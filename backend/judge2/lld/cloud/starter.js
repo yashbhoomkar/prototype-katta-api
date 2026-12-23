@@ -78,7 +78,7 @@ const AWS_ROWS = Object.freeze({
     uses: () => ['boto3'],
     open: (v, name) => `${v} = boto3.resource("sns").Topic("arn:aws:sns:us-east-1:000000000000:${name}")`,
     rows: (v) => [
-      [`${v}.publish(Message="hello")`, 'a dict with "MessageId"; every subscription gets a copy'],
+      [`${v}.publish(Message="hello")`, 'a dict with "MessageId"; every subscription gets a copy (a queue gets the message body itself, raw delivery, no SNS envelope)'],
       [`${v}.publish_batch(PublishBatchRequestEntries=[{"Id": "1", "Message": "hello"}])`, 'at most 10, with "Successful" and "Failed" lists'],
     ],
     // Why another class for down: a topic that is down refuses the connection, as topic() does

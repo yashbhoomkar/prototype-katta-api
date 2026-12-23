@@ -37,12 +37,15 @@ drawing:
     - { file: links_cosmos.yaml, part: { id: links_cosmos, kind: document-database }, from: [link_server] }
     - { file: link_clicks.yaml, part: { id: link_clicks, kind: queue }, from: [link_server] }
     - { file: click_counter.py, part: { id: click_counter, kind: worker, settings: { source: link_clicks } }, from: [link_clicks] }
-    - { file: clicks_table.yaml, part: { id: clicks_table, kind: key-value-store }, from: [click_counter] }
+    - { file: clicks_table.yaml, part: { id: clicks_table, kind: key-value-store }, from: [click_counter, click_archiver] }
     # Why: the parts of the Google Cloud design
     - { file: link_opens.yaml, part: { id: link_opens, kind: pubsub }, from: [link_server] }
     - { file: click_logger.py, part: { id: click_logger, kind: worker, settings: { source: link_opens } }, from: [link_opens] }
     - { file: clicks_log.cql, part: { id: clicks_log, kind: wide-column-database }, from: [click_logger] }
     - { file: click_recorder.py, part: { id: click_recorder, kind: function, settings: { source: link_clicks } }, from: [link_clicks] }
+    # Why: the parts of the AWS design
+    - { file: click_stream.yaml, part: { id: click_stream, kind: event-stream }, from: [link_server] }
+    - { file: click_archiver.py, part: { id: click_archiver, kind: function, settings: { source: click_stream } }, from: [click_stream] }
 
 # Why each: the design's README says which mistake it is; the other failures are consequences of the same mistake (L-G14
 # fails too where the mistake makes a sample request of the meter fail)

@@ -506,7 +506,16 @@ class Timeline:
                 with world.cause.of([c for m in messages for c in source.cause_of(m["MessageId"])]):
                     res = world.live_call(fname, "QUEUE_BATCH", (client.queue_name, messages), {})
                     trace.response = {"outcome": res["outcome"], "messages": len(messages), "error": res.get("error")}
-                    for handle in res["delete"]:
+                    handles = res["delete"]
+                    # Why one call for a Lambda of katta.aws: its mapping deletes a batch with DeleteMessageBatch
+                    if fn.partial_batches and handles:
+                        try:
+                            world.live_call(source.name, "sqs.DeleteBatch", (), {"Entries": handles,
+                                                                                 "QueueName": client.queue_name})
+                        except Exception:  # noqa: BLE001  (a late delete: the messages simply come back)
+                            pass
+                        handles = ()
+                    for handle in handles:
                         try:
                             client.delete_message(ReceiptHandle=handle)
                         except Exception:  # noqa: BLE001  (a late delete: the message simply comes back)
