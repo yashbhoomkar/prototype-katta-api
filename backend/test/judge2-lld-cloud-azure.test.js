@@ -570,6 +570,81 @@ test('cloud client calls follow the arrows like blob() and kv(), and need their 
   assert.match(hidden.wiringFound[0].message, /get_container_client\(\.\.\.\) must name its container with text/)
 })
 
+// Why a canvas with two storage parts and no arrows drawn: each way of choosing a part then shows the arrow it needs
+const WIDE = {
+  media: ['object-storage', 'buckets:\n  images: {}\n'],
+  cold: ['object-storage', 'buckets:\n  archive: {}\n'],
+  store: ['key-value-store', TABLES],
+  bus: ['queue', 'queues:\n  jobs: {}\n'],
+  find: ['search-engine', 'indexes:\n  hotels:\n    fields:\n      id: {type: keyword}\n'],
+  db: ['document-database', 'collections:\n  orders:\n    partition_key: [/id]\n'],
+}
+const wide = (files, arrows = []) => buildDesign({
+  canvas: {
+    parts: [{ id: 'api', kind: 'server' }, ...Object.entries(WIDE).map(([id, [kind]]) => ({ id, kind }))],
+    arrows: arrows.map((to) => ({ from: 'api', to })),
+  },
+  files: { ...Object.fromEntries(Object.entries(WIDE).map(([id, [, yaml]]) => [`${id}.yaml`, yaml])), ...files },
+  runtime,
+  latency: K.loadLatencyTable(),
+})
+const route = (imports, body) => `from katta import APIRouter\n${imports}\nrouter = APIRouter()\n\n@router.get("/x/{code}")\ndef get_x(code: str):\n${body.split('\n').map((l) => `    ${l}`).join('\n')}\n    return {}\n`
+const URL = 'https://a.blob.core.windows.net'
+// the lines of one route, and the parts its calls need arrows to
+const CHOICES = [
+  ['from_blob_url', 'BlobClient', `BlobClient.from_blob_url("${URL}/images/a.txt")`, ['media']],
+  ['from_container_url', 'ContainerClient', `ContainerClient.from_container_url(container_url="${URL}/archive")`, ['cold']],
+  ['a URL in a local name', 'BlobClient', `base = "${URL}/archive"\nBlobClient.from_blob_url(f"{base}/{code}")`, ['cold']],
+  ['from_table_url', 'TableClient', 'TableClient.from_table_url("https://a.table.core.windows.net/people")', ['store']],
+  ['from_queue_url', 'QueueClient', 'QueueClient.from_queue_url(queue_url="https://a.queue.core.windows.net/jobs?sv=1")', ['bus']],
+  ['a star import', '*', 'BlobClient("u", "images", code)\nTableClient("u", "people")\nContainerClient.from_connection_string("x", "archive")', ['media', 'store', 'cold']],
+  ['copy from another container', 'BlobClient', `b = BlobClient("u", "images", "x")\nb.start_copy_from_url("${URL}/archive/x")`, ['media', 'cold']],
+  ['the other copies', 'BlobClient', `b = BlobClient("u", "images", "x")\nb.upload_blob_from_url(source_url="${URL}/archive/x")\nb.stage_block_from_url("1", f"${URL}/archive/{code}")\nb.append_block_from_url("${URL}/archive/x")\nb.upload_pages_from_url("${URL}/archive/x", 0, 512, 0)`, ['media', 'cold']],
+  ['the url of a client made here', 'BlobClient, BlobServiceClient', 'svc = BlobServiceClient("u")\nsrc = svc.get_blob_client("archive", code)\nlink = f"{src.url}?{code}"\nBlobClient("u", "images", "x").start_copy_from_url(link)\nBlobClient.from_blob_url(src.url)', ['cold', 'media']],
+  ['a container proxy made directly', 'ContainerProxy', 'ContainerProxy("orders")', ['db']],
+  ['analyze_text', 'SearchIndexClient', 'SearchIndexClient("u", None).analyze_text("hotels", {})', ['find']],
+  ['an account-wide search', 'BlobServiceClient, TableServiceClient', 'BlobServiceClient("u").find_blobs_by_tags("x")\nTableServiceClient("u").query_tables("")', ['media', 'cold', 'store']],
+  ['an account fact', 'QueueServiceClient', 'QueueServiceClient("u").get_service_properties()', ['bus']],
+  ['every Cosmos DB database', 'CosmosClient', 'CosmosClient("u", "k").query_databases()', ['db']],
+]
+
+// Why: each of these reaches a part at run time, so each must ask for the arrow that call follows
+test('every way a cloud library chooses a part needs that part\'s arrow', async () => {
+  for (const [name, imports, body, wanted] of CHOICES) {
+    const built = await wide({ 'api.py': route(`from katta.azure import ${imports}`, body) })
+    assert.deepStrictEqual(built.errors, [], name)
+    assert.deepStrictEqual([...new Set(built.wiringFound.map((w) => w.arrow && w.arrow.to))].sort(), [...wanted].sort(), `${name}: ${JSON.stringify(built.wiringFound)}`)
+    const drawn = await wide({ 'api.py': route(`from katta.azure import ${imports}`, body) }, wanted)
+    assert.deepStrictEqual(drawn.wiringFound, [], name)
+  }
+})
+
+// Why: a shared module that makes the client leaves the caller with no cloud import of its own
+test('a client taken from a helper module is checked where it is used', async () => {
+  const built = await wide({
+    'shared.py': 'from katta.azure import BlobServiceClient\nservice = BlobServiceClient("u")\n',
+    'api.py': route('from shared import service', 'service.get_container_client("images").exists()'),
+  })
+  assert.deepStrictEqual(built.wiringFound.map((w) => w.arrow), [{ from: 'api', to: 'media' }])
+})
+
+// Why: a URL made while running could name any container or table, so no arrow could be checked
+test('a URL that is not constant text is a finding', async () => {
+  for (const [imports, body] of [
+    ['BlobClient', 'BlobClient.from_blob_url(code)'],
+    ['BlobClient', `BlobClient.from_blob_url(f"${URL}/{code}/a")`],
+    ['BlobClient', `BlobClient.from_blob_url("${URL}/images" + code)`],
+    ['ContainerClient', 'ContainerClient.from_container_url(code)'],
+    ['TableClient', 'TableClient.from_table_url(f"https://a.table.core.windows.net/{code}")'],
+    ['BlobClient', 'BlobClient("u", "images", "x").start_copy_from_url(code)'],
+    ['BlobClient, BlobServiceClient', 'BlobClient("u", "images", "x").start_copy_from_url(BlobServiceClient("u").url + code)'],
+  ]) {
+    const built = await wide({ 'api.py': route(`from katta.azure import ${imports}`, body) }, Object.keys(WIDE))
+    assert.strictEqual(built.wiringFound.length, 1, `${body}: ${JSON.stringify(built.wiringFound)}`)
+    assert.match(built.wiringFound[0].message, /needs a URL with its (container|table) written out/, body)
+  }
+})
+
 // Why: copied code starts with the real imports, so that refusal is what most readers see first
 test('the real SDK imports and unknown names are refused before anything runs, with what to write', () => {
   const found = runtime.parseFiles({ 'app.py': 'from azure.storage.blob import BlobClient\nimport katta.azure\nfrom katta.azure import Nope\n' })['app.py'].violations
@@ -582,4 +657,65 @@ test('Submit tells the judge each part\'s component, which is where the cloud co
   const drawing = { parts: [{ id: '1', kind: 'azure.blob-storage' }], arrows: [] }
   const { canvas } = canvasFromDrawing({ drawing, names: { 1: 'media' }, blockOf: () => 'object-storage' })
   assert.strictEqual(canvas.parts[0].component, 'azure.blob-storage')
+})
+
+// Why: a quoted delimiter is part of the value, and the service reads it so
+test('query_blob reads quoted and escaped CSV, and writes what it can read back', async () => {
+  const r = await respond(`from katta.azure import BlobClient, DelimitedTextDialect
+def handle():
+    b = BlobClient("u", "images", "c.csv")
+    b.upload_blob('name,note\\n"Doe, J","said ""hi""\\nthen left"\\nRoe,ok\\n', overwrite=True)
+    out = [b.query_blob("SELECT * FROM BlobStorage", blob_format=DelimitedTextDialect(has_header=True)).readall().decode()]
+    b.upload_blob("'a;b';c\\\\;d\\n", overwrite=True)
+    semi = DelimitedTextDialect(delimiter=";", quotechar="'", escapechar="\\\\")
+    out.append(b.query_blob("SELECT _2, _1 FROM BlobStorage", blob_format=semi).readall().decode())
+    out.append(b.query_blob("SELECT _1 FROM BlobStorage", blob_format=semi, output_format=DelimitedTextDialect()).readall().decode())
+    try:
+        b.query_blob("SELECT * FROM BlobStorage", blob_format=DelimitedTextDialect(lineterminator="|"))
+    except Exception as e:
+        out.append("record separator" in str(e))
+    return out
+`)
+  assert.deepStrictEqual(r, ['"Doe, J","said ""hi""\nthen left"\nRoe,ok\n', "'c;d';'a;b'\n", 'a;b\n', true])
+})
+
+// Why: a batch over leased blobs works only if each blob's own lease goes with its operation
+test('a batch passes each blob its lease_id', async () => {
+  const r = await respond(`from katta.azure import ContainerClient
+def handle():
+    c = ContainerClient("u", "images")
+    c.upload_blob("a", b"1")
+    c.upload_blob("b", b"2")
+    one, two = (c.get_blob_client(n).acquire_lease() for n in ("a", "b"))
+    tiered = c.set_standard_blob_tier_blobs("Cool", {"name": "a", "lease_id": one}, {"name": "b", "lease_id": two.id})
+    out = [[x.status_code for x in tiered]]
+    refused = c.delete_blobs("a", raise_on_any_failure=False)
+    out.append([x.status_code for x in refused])
+    out.append([x.status_code for x in c.delete_blobs({"name": "a", "lease_id": one.id}, {"name": "b", "lease_id": two})])
+    return out
+`)
+  assert.deepStrictEqual(r, [[202, 202], [412], [202, 202]])
+})
+
+// Why: a copy asked not to take the source's properties must not carry them, in one part or across two
+test('upload_blob_from_url without the source properties copies the bytes only', async () => {
+  const two = [...parts(), K.blobPart('cold', 'buckets:\n  archive: {}\n')]
+  const r = await respond(`from katta.azure import BlobClient, ContentSettings
+def handle():
+    src = BlobClient("u", "images", "src")
+    src.upload_blob("x", metadata={"k": "v"}, content_settings=ContentSettings("text/csv", cache_control="no-store"))
+    def facts(b):
+        p = b.get_blob_properties()
+        return [p.metadata, p.content_settings.content_type, p.content_settings.cache_control, b.download_blob().readall().decode()]
+    out = []
+    for container in ("images", "archive"):
+        kept, bare, named = (BlobClient("u", container, n) for n in ("kept", "bare", "named"))
+        kept.upload_blob_from_url(src.url)
+        bare.upload_blob_from_url(src.url, include_source_blob_properties=False)
+        named.upload_blob_from_url(src.url, include_source_blob_properties=False, metadata={"own": "1"})
+        out.append([facts(kept), facts(bare), facts(named)])
+    return out
+`, { parts: two })
+  const each = [[{ k: 'v' }, 'text/csv', 'no-store', 'x'], [{}, 'application/octet-stream', null, 'x'], [{ own: '1' }, 'application/octet-stream', null, 'x']]
+  assert.deepStrictEqual(r, [each, each])
 })

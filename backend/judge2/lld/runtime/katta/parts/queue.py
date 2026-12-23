@@ -222,11 +222,13 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
         return self._next_iid
 
     def store_message(self, state, body, now, delay_ms, group=None, dedup_id=None, md5=None, extra=None,
-                      expire_ms=None):
+                      expire_ms=None, enqueued_ms=None):
         """Store one sent message (and its forced twin) in `state` and return (MessageId, SequenceNumber or None).
 
         Why public: the pub/sub part delivers into a queue through it (a queue subscription is a send, 24 9.2), so a
         message from a topic gets the same ids, deduplication and duplicate switch as one sent by the reader.
+        `enqueued_ms`: when it counts as enqueued, so when retention and time to live start (Service Bus: a scheduled
+        message's scheduled time). None: now, as for every other sender.
         """
         md5 = md5 or hashlib.md5(body.encode("utf-8")).hexdigest()
         s = state.s
@@ -253,12 +255,12 @@ class QueuePart(Part, Failable, Stateful, Linked, WorkSource, Duplicating):
             state.dedup_times.append((now + window, dedup_id))
         copies = 2 if self.duplicate_delivery else 1
         for _ in range(copies):
-            msg = Msg(self._iid(), message_id, body, md5, now, group, seq)
+            msg = Msg(self._iid(), message_id, body, md5, now if enqueued_ms is None else enqueued_ms, group, seq)
             if extra is not None:
                 msg.extra = Extra(dict(extra))
-            state.store(msg, now, delay_ms)
+            state.store(msg, now, delay_ms, keep_sent_ms=enqueued_ms is not None)
             if expire_ms is not None:
-                state.expiry.set(msg.iid, now + expire_ms)
+                state.expiry.set(msg.iid, msg.sent_ms + expire_ms)
         if copies == 2:
             self._stats["duplicated"] += 1
         return message_id, (None if seq is None else "%020d" % (SEQ_BASE + seq))
