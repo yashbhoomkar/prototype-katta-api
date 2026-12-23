@@ -1,0 +1,4 @@
+Correct: the SQL design of sql-cache-aside; every open sends a click to a queue, and a function writes each batch of clicks as one row.
+Drawing: marketing and customer -> lb -> link_server -> links_db, link_cache and link_clicks -> click_recorder -> links_db.
+Why one row for a batch and not one for each link in it: a batch of clicks opens about as many links as it has clicks (1 million are hot).
+Sizes: drawing.yaml.

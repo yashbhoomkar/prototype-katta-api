@@ -1,0 +1,4 @@
+# link_clicks.yaml -- the queue of clicks.
+# Why 30 s: recording a batch takes milliseconds, so a longer timeout would only delay a retry.
+queues:
+  link_clicks: {visibility_timeout_seconds: 30}
