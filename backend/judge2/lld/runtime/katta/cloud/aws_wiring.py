@@ -21,8 +21,10 @@ _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[
         "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1]}
+# Why apart from _KEYWORDS: `Name` means a schedule only on these calls
+_SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
 # Why every part of the kind: a listing is a call to the account
-_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic"}
+_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler"}
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
 _GIVEN = ("QueueUrl", "url")
@@ -78,6 +80,10 @@ def calls(node, names, consts):
             name = _named(keyword, keywords[keyword], consts)
             if name is not None or keyword not in _GIVEN:
                 out.append((client, name, how))
+    if how in _SCHEDULES and "Name" in keywords:
+        name = _named("Name", keywords["Name"], consts)
+        if name is not None:
+            out.append(("scheduler", name, how))
     # Why every queue: the URLs of a listing can be any of them
     if how in _LISTS and "boto3" in names.values():
         from ..wiring import _EVERY
@@ -123,10 +129,13 @@ def _of(kind, attr):
     return lambda world, name: [n for n, p in world.parts_of_kind(kind) if name in getattr(p, attr)]
 
 
-NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function"}
+NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function",
+         "scheduler": "schedule"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"),
           # Why by part name: a function's name is its part's
-          "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name]}
+          "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name],
+          "scheduler": lambda world, name: [n for n, p in world.parts_of_kind("scheduler")
+                                            if any(s == name for s, _, _ in p.targets())]}
 # Why empty: the generic client of each has the client's own key (`blob`)
-GENERIC = {"function": None}
+GENERIC = {"function": None, "scheduler": None}

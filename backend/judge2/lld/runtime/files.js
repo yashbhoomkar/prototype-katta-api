@@ -71,6 +71,7 @@ const RUNTIME_FILES = [
   'katta/cloud/aws/lambda_api.py',
   'katta/cloud/aws/lambda_host.py',
   'katta/cloud/aws/events.py',
+  'katta/cloud/aws/scheduler.py',
   'katta/cloud/aws/engine.py',
   'katta/cloud/aws/errors.py',
   'katta/cloud/aws/config.py',

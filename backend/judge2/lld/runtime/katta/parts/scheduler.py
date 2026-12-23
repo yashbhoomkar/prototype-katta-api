@@ -138,8 +138,8 @@ class SchedulerPart(Part, FireSource):
 
     # ---- the Part contract --------------------------------------------------------------------------------------
     def handle(self, request, ctx):
-        # Why apart: only Google's Cloud Scheduler library calls a scheduler from code (parts/scheduler_jobs.py)
-        if request.op.startswith("gcp."):
+        # Why apart: only Google's and Amazon's scheduler libraries call a scheduler from code (parts/scheduler_jobs.py)
+        if request.op.startswith(("gcp.", "aws.")):
             from .scheduler_jobs import handle
             return handle(self, request, ctx)
         # Why refused: 13.3, a scheduler has no reader-code calls; reaching here is a bug in the world or a test.

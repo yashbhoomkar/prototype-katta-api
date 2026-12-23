@@ -96,6 +96,20 @@ const AWS_ROWS = Object.freeze({
     ],
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  // Why only reads and State: the file says when a schedule fires and whom it calls
+  'aws.eventbridge-scheduler': aws({
+    kind: 'EventBridge Scheduler',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("scheduler")`,
+    rows: (v) => [
+      [`s = ${v}.get_schedule(Name="nightly")`, 'a dict with "State", "ScheduleExpression" and "Target"'],
+      [`names = [s["Name"] for s in ${v}.list_schedules()["Schedules"]]`, 'the schedules of the file'],
+      [`${v}.delete_schedule(Name="nightly")`, 'it runs no more; new ones are declared in the file, not in code'],
+    ],
+    // Why no `down` and `slow`: the judge's faults do not reach a scheduler's calls, so no error is promised
+    // Why: the schedule the calls name must be declared in the file
+    needs: [['nightly']],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------
