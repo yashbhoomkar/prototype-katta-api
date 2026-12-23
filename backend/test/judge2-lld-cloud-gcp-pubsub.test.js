@@ -37,6 +37,7 @@ async function respond(code, opts = {}) {
 
 const ELSEWHERE = ['PublisherClient.resume_publish', 'PublisherClient.stop', 'SubscriberClient.create_snapshot', 'SubscriberClient.delete_snapshot']
 
+// Why: the official list is what a finished service must offer
 test('every listed Pub/Sub operation exists, takes its parameters, or says where to set it', async () => {
   coverage(runtime, { cloud: 'gcp', library: 'katta.gcp', file: 'from katta.gcp import pubsub_v1', parts: parts(), finished: ['gcp.pubsub'], elsewhere: ELSEWHERE, prelude: `
 pubsub = names["pubsub_v1"]
@@ -89,12 +90,14 @@ const CALLS = {
   'PublisherClient.list_topic_snapshots': 'assert list(publisher.list_topic_snapshots(topic=topic)) == [snap]',
 }
 
+// Why: the signature check cannot see a method that crashes
 test('every run-time Pub/Sub operation runs', async () => {
   const wanted = officialList('gcp')['gcp.pubsub'].operations.filter((o) => o.use === 'run-time').map((o) => o.name)
   assert.deepStrictEqual(Object.keys(CALLS).sort(), wanted.sort())
   await respond(`${PRELUDE}${Object.values(CALLS).map((line) => `    ${line}\n`).join('')}    return "ok"\n`)
 })
 
+// Why: a part call per real request is what the meter prices
 test('publish batches: one request per batch, at the size limit, after the latency, or when the request left', async () => {
   const code = `from katta.gcp import pubsub_v1, futures
 def handle():
@@ -114,6 +117,7 @@ def handle():
   assert.ok(traces.length >= 1)
 })
 
+// Why: these are the delivery rules a design is judged on
 test('messages: bytes and attributes checked, ordering keys kept in order, dead letters, leases', async () => {
   await respond(`${PRELUDE}    refused(TypeError, lambda: publisher.publish(topic, "text"))
     refused(TypeError, lambda: publisher.publish(topic, b"x", n=1))
@@ -147,6 +151,7 @@ test('messages: bytes and attributes checked, ordering keys kept in order, dead 
 `)
 })
 
+// Why: replay is how a design recovers from a bad consumer
 test('seek: a snapshot brings acknowledged messages back; a time acknowledges what came before', async () => {
   await respond(`${PRELUDE}    publisher.publish(topic, b"old").result()
     path = subscriber.subscription_path(PROJECT, "billing")
@@ -169,6 +174,7 @@ test('seek: a snapshot brings acknowledged messages back; a time acknowledges wh
 `)
 })
 
+// Why: the SDK nacks for the callback, and a generic reader behind the topic must see the same text
 test('a callback that raises nacks its message; the queue behind the topic gets the text', async () => {
   await respond(`${PRELUDE}    publisher.publish(topic, b"hi", who="x").result()
     calls = []
@@ -221,6 +227,7 @@ const design = (source, component = 'gcp.pubsub', arrows = [['api', 'events'], [
   arrows,
 })
 
+// Why: only ack removes a message, unlike the other queue readers of the judge
 test('a worker reads a subscription: ack removes, a raise redelivers at once, no ack keeps it leased', async () => {
   const d = design({ part: 'events', subscription: 'billing' })
   const result = runtime.runInWorld({
@@ -240,6 +247,7 @@ test('a worker reads a subscription: ack removes, a raise redelivers at once, no
   assert.ok(later.action_results[0].result.tables.seen[0].n >= 3, JSON.stringify(later.action_results[0].result))
 })
 
+// Why: a worker fed by a subscription is new to the wiring check
 test('the design builds with arrows from publisher to topic and from topic to worker, and names them', async () => {
   const build = (arrows) => buildDesign({
     canvas: {
@@ -256,6 +264,7 @@ test('the design builds with arrows from publisher to topic and from topic to wo
   assert.deepStrictEqual(missing.wiringFound.map((w) => w.arrow).sort((a, b) => a.from.localeCompare(b.from)), [{ from: 'api', to: 'events' }, { from: 'events', to: 'work' }, { from: 'work', to: 'store' }])
 })
 
+// Why: names written as resource paths must be checked like client calls
 test('publishing and pulling on an unknown cloud part, and topic paths in text, are checked', async () => {
   const build = (component, code) => buildDesign({
     canvas: { parts: [{ id: 'api', kind: 'server' }, { id: 'events', kind: 'pubsub', component }, { id: 'mail', kind: 'queue' }], arrows: [{ from: 'events', to: 'mail' }, ...(component === 'gcp.pubsub' ? [] : [{ from: 'api', to: 'events' }])] },

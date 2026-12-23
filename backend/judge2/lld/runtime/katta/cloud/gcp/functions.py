@@ -32,6 +32,7 @@ def cloud_event(func):
 def typed(*args):
     """A typed function: the JSON body is turned into the input type with its from_dict, the return value back with
     to_dict. Used as `@typed` (the input type from the annotation) or `@typed(InputType)`."""
+    # Why: `@typed` and `@typed(InputType)` end in the same mark
     def mark(func, kind=None):
         annotations = getattr(func, "__annotations__", {})
         given = kind or next((v for k, v in annotations.items() if k != "return"), None)
@@ -52,6 +53,7 @@ def typed(*args):
 class MultiDict(dict):
     """request.args and request.form: a dict whose values can also be read with a type."""
 
+    # Why: `request.args.get("n", 0, type=int)` is common Flask code
     def get(self, key, default=None, type=None):
         if key not in self:
             return default
@@ -63,9 +65,11 @@ class MultiDict(dict):
                 return default
         return value
 
+    # Why: forms are read this way; here a name holds one value
     def getlist(self, key, type=None):
         return [self.get(key, type=type)] if key in self else []
 
+    # Why: copied code turns args into a plain dict
     def to_dict(self, flat=True):
         return dict(self) if flat else {k: [v] for k, v in self.items()}
 
@@ -73,6 +77,7 @@ class MultiDict(dict):
 class Request:
     """flask.Request, as far as an HTTP function reads it."""
 
+    # Why: built once per run from what arrived
     def __init__(self, method, path, args, headers, body, remote_addr, host):
         self.method, self.path, self.data = method, path, body
         self.args = MultiDict(args)
@@ -83,35 +88,43 @@ class Request:
         self.cookies = {}
         self.files = MultiDict()
 
+    # Why: code logs it and signs it
     @property
     def url(self):
         query = self.query_string.decode()
         return f"https://{self.host}{self.path}" + (f"?{query}" if query else "")
 
+    # Why: code builds links from it
     @property
     def base_url(self):
         return f"https://{self.host}{self.path}"
 
+    # Why: Flask's name for path and query
     @property
     def full_path(self):
         return f"{self.path}?{self.query_string.decode()}"
 
+    # Why: how a function tells JSON from a form
     @property
     def content_type(self):
         return self.headers.get("content-type")
 
+    # Why: the content type without its parameters
     @property
     def mimetype(self):
         return (self.content_type or "").split(";", 1)[0].strip().lower()
 
+    # Why: size checks read it
     @property
     def content_length(self):
         return len(self.data)
 
+    # Why: the guard before reading `json`
     @property
     def is_json(self):
         return self.mimetype == "application/json" or self.mimetype.endswith("+json")
 
+    # Why: raw bytes for signature checks of webhooks
     def get_data(self, cache=True, as_text=False, parse_form_data=False):
         return self.data.decode("utf-8") if as_text else self.data
 
@@ -129,16 +142,19 @@ class Request:
                 return None
             raise Abort(400, "Failed to decode JSON object") from None
 
+    # Why: the shortest form in the samples
     @property
     def json(self):
         return self.get_json()
 
+    # Why: posted forms arrive urlencoded here
     @property
     def form(self):
         if self.mimetype != "application/x-www-form-urlencoded":
             return MultiDict()
         return MultiDict(parse_qsl(self.data.decode("utf-8"), keep_blank_values=True))
 
+    # Why: Flask's merge of query and form
     @property
     def values(self):
         return MultiDict({**self.args, **self.form})
@@ -148,10 +164,12 @@ class Request:
 class Abort(Exception):
     """flask.abort: ends the function with an error status."""
 
+    # Why: `abort(code, text)` carries both to the response
     def __init__(self, code, description=None):
         super().__init__(code, description)
         self.code, self.description = code, description
 
+    # Why: the message the error page would show
     def __str__(self):
         return f"{self.code} {self.description or ''}".strip()
 
@@ -159,6 +177,7 @@ class Abort(Exception):
 class Response:
     """flask.Response."""
 
+    # Why: Flask's argument order, since views call it positionally
     def __init__(self, response=None, status=None, headers=None, mimetype=None, content_type=None):
         self.status_code = 200 if status is None else int(str(status).split()[0])
         self.headers = Headers(headers)
@@ -168,19 +187,24 @@ class Response:
             self.headers["content-type"] = "text/html; charset=utf-8"
         self.data = response.encode("utf-8") if isinstance(response, str) else response or b""
 
+    # Why: tests and callers of make_response read the body back
     def get_data(self, as_text=False):
         return self.data.decode("utf-8") if as_text else self.data
 
+    # Why: a response may be changed after jsonify
     def set_data(self, value):
         self.data = value.encode("utf-8") if isinstance(value, str) else value
 
+    # Why: reading back what jsonify wrote
     def get_json(self, force=False, silent=False):
         return json.loads(self.data)
 
+    # Why: session-like functions set one
     def set_cookie(self, key, value="", **kwargs):
         self.headers["set-cookie"] = f"{key}={value}"
 
 
+# Why: the usual way a function returns JSON with headers of its own
 def jsonify(*args, **kwargs):
     if args and kwargs:
         raise TypeError("app.json.response() takes either args or kwargs, not both")
@@ -190,12 +214,14 @@ def jsonify(*args, **kwargs):
     return Response(text, mimetype="application/json")
 
 
+# Why: to change the status or headers before returning
 def make_response(*args):
     if not args:
         return Response()
     return to_response(args[0] if len(args) == 1 else args)
 
 
+# Why: the usual early exit of a view
 def abort(status, description=None):
     raise Abort(status, description)
 
@@ -234,6 +260,7 @@ def wire(response):
 class CloudEvent:
     """cloudevents.http.CloudEvent: attributes read like a dict, and `data`."""
 
+    # Why: cloudevents' argument order: attributes, then data
     def __init__(self, attributes, data=None):
         self._attributes = {"specversion": "1.0", **attributes}
         if "id" not in self._attributes:
@@ -243,21 +270,27 @@ class CloudEvent:
                 raise ValueError(f"Missing required attribute: {name!r}")
         self.data = data
 
+    # Why: `cloud_event["type"]` is how the samples read it
     def __getitem__(self, key):
         return self._attributes[key]
 
+    # Why: optional attributes such as subject
     def get(self, key, default=None):
         return self._attributes.get(key, default)
 
+    # Why: to ask whether an optional attribute is there
     def __contains__(self, key):
         return key in self._attributes
 
+    # Why: iterating it lists the attribute names, like a dict
     def __iter__(self):
         return iter(self._attributes)
 
+    # Why: the SDK's way to get all of them
     def get_attributes(self):
         return dict(self._attributes)
 
+    # Why: functions print the event they got
     def __repr__(self):
         return f"{{'attributes': {self._attributes}, 'data': {self.data!r}}}"
 

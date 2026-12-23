@@ -20,6 +20,7 @@ _WHERE = ("declare queues under `queues:` in {part}.yaml; dispatch rate and retr
           "(max_dispatches_per_second, max_attempts, min_backoff_seconds, max_backoff_seconds, max_doublings)")
 
 
+# Why: the enum every task sample sets
 class HttpMethod(common.Enum):
     HTTP_METHOD_UNSPECIFIED = 0
     POST = 1
@@ -31,40 +32,48 @@ class HttpMethod(common.Enum):
     OPTIONS = 7
 
 
+# Why: BASIC hides the payload, as the service does
 class View(common.Enum):
     VIEW_UNSPECIFIED = 0
     BASIC = 1
     FULL = 2
 
 
+# Why: authenticated task samples build one; it becomes a bearer header
 class OidcToken(common.Message):
     _fields = {"service_account_email": "", "audience": ""}
 
 
+# Why: the same, for calls to Google APIs
 class OAuthToken(common.Message):
     _fields = {"service_account_email": "", "scope": ""}
 
 
+# Why: the usual target of a task
 class HttpRequest(common.Message):
     _fields = {"url": "", "http_method": HttpMethod.POST, "headers": dict, "body": b"", "oauth_token": None,
                "oidc_token": None}
     _types = {"oauth_token": OAuthToken, "oidc_token": OidcToken}
 
 
+# Why: names which service an App Engine task goes to
 class AppEngineRouting(common.Message):
     _fields = {"service": "", "version": "", "instance": "", "host": ""}
 
 
+# Why: the other target a task may have
 class AppEngineHttpRequest(common.Message):
     _fields = {"http_method": HttpMethod.POST, "app_engine_routing": None, "relative_uri": "", "headers": dict,
                "body": b""}
     _types = {"app_engine_routing": AppEngineRouting}
 
 
+# Why: how a task's deliveries are reported
 class Attempt(common.Message):
     _fields = {"schedule_time": None, "dispatch_time": None, "response_time": None, "response_status": None}
 
 
+# Why: the message create_task takes and every task call returns
 class Task(common.Message):
     View = View
     _fields = {"name": "", "app_engine_http_request": None, "http_request": None, "schedule_time": None,
@@ -73,11 +82,13 @@ class Task(common.Message):
     _types = {"app_engine_http_request": AppEngineHttpRequest, "http_request": HttpRequest}
 
 
+# Why: the batch call takes a list of these
 class CreateTaskRequest(common.Message):
     _fields = {"parent": "", "task": None, "response_view": None}
     _types = {"task": Task}
 
 
+# Why: the result of the batch operation
 class BatchCreateTasksResponse(common.Message):
     _fields = {"tasks": list}
 
@@ -85,16 +96,20 @@ class BatchCreateTasksResponse(common.Message):
 class Operation:
     """A long-running operation that had finished when it was returned."""
 
+    # Why: a finished result kept for result()
     def __init__(self, value):
         self._value = value
 
+    # Why: batch calls return an operation that code waits on
     def result(self, timeout=None, retry=None, polling=None):
         return self._value
 
+    # Why: code may poll before asking for the result
     def done(self, retry=None):
         return True
 
 
+# Why: a method may be given by name, number or enum
 def _method(value):
     return HttpMethod[value] if isinstance(value, str) else HttpMethod(value or HttpMethod.POST)
 
@@ -104,18 +119,23 @@ class CloudTasksClient:
 
     _io = None
 
+    # Why: any credentials or transport are accepted
     def __init__(self, credentials=None, transport=None, client_options=None, client_info=None):
         pass
 
+    # Why: copied code closes its clients
     def close(self):
         return None
 
+    # Why: the samples open clients in `with`
     def __enter__(self):
         return self
 
+    # Why: nothing to release, and no error is swallowed
     def __exit__(self, *exc):
         return None
 
+    # Why: finds the queue's part, so the message points at its file
     def _refuse(self, method, where, args, kwargs):
         given = args[0] if args else kwargs.get("request", kwargs)
         if isinstance(given, dict):
@@ -131,10 +151,12 @@ class CloudTasksClient:
     def queue_path(project, location, queue):
         return f"projects/{project}/locations/{location}/queues/{queue}"
 
+    # Why: the way to name a task for deduplication
     @staticmethod
     def task_path(project, location, queue, task):
         return f"projects/{project}/locations/{location}/queues/{queue}/tasks/{task}"
 
+    # Why: copied setup code builds it
     @staticmethod
     def common_location_path(project, location):
         return f"projects/{project}/locations/{location}"
@@ -149,12 +171,14 @@ class CloudTasksClient:
             raise errors.NotFound(f"Queue does not exist: {pieces[5]}")
         return part, pieces[5]
 
+    # Why: a task's name holds its queue
     def _task_queue(self, name):
         parent, _, task = str(name).rpartition("/tasks/")
         if not parent or not task:
             raise errors.InvalidArgument(f"Invalid task name: {name}")
         return self._queue(parent)
 
+    # Why: every call is one request to the queue's part
     def _send(self, part, queue, op, params):
         return self._io[2](part, f"gcp.task.{op}", (), {"QueueName": queue, **params})
 
@@ -199,6 +223,7 @@ class CloudTasksClient:
         if full:
             shared["body"] = request["body"]
 
+        # Why: delivery facts as the SDK's message
         def attempt(one):
             if one is None:
                 return None
@@ -238,17 +263,20 @@ class CloudTasksClient:
         made = self._send(part, queue, "create", {"parent": asked["parent"], "tasks": items}) if items else []
         return Operation(BatchCreateTasksResponse(tasks=[self._task(f) for f in made]))
 
+    # Why: reads one task, with its payload only in the FULL view
     def get_task(self, request=None, *, name=None, response_view=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "name response_view", name=name, response_view=response_view)
         part, queue = self._task_queue(asked.get("name"))
         return self._task(self._send(part, queue, "get", {"name": asked["name"]}), asked.get("response_view"))
 
+    # Why: what is waiting in the queue
     def list_tasks(self, request=None, *, parent=None, response_view=None, page_size=None, page_token=None,
                    retry=None, timeout=None, metadata=()):
         asked = common.request(request, "parent response_view page_size page_token", parent=parent,
                                response_view=response_view, page_size=page_size, page_token=page_token)
         part, queue = self._queue(asked.get("parent"))
 
+        # Why: one page of tasks, as the part lists them
         def fetch(token):
             reply = self._send(part, queue, "list", {"page_size": asked.get("page_size"), "token": token})
             return common.Page(tasks=[self._task(f, asked.get("response_view")) for f in reply["tasks"]],
@@ -256,11 +284,13 @@ class CloudTasksClient:
 
         return common.Pager(fetch, "tasks", asked.get("page_token"))
 
+    # Why: cancels a task that has not run
     def delete_task(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "name", name=name)
         part, queue = self._task_queue(asked.get("name"))
         self._send(part, queue, "delete", {"names": [asked["name"]]})
 
+    # Why: the same for many at once
     def batch_delete_tasks(self, request=None, *, parent=None, names=None, request_id=None, retry=None, timeout=None,
                            metadata=()):
         asked = common.request(request, "parent names request_id", parent=parent, names=names, request_id=request_id)
@@ -269,6 +299,7 @@ class CloudTasksClient:
             self._send(part, queue, "delete", {"names": list(asked["names"])})
         return Operation(None)
 
+    # Why: forces a task now, for testing
     def run_task(self, request=None, *, name=None, response_view=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "name response_view", name=name)
         part, queue = self._task_queue(asked.get("name"))
@@ -285,6 +316,7 @@ common.management(CloudTasksClient, "create_queue delete_queue get_cmek_config g
 class Targets:
     """Which part an HTTP task goes to. Why apart: the client checks it when the task is made, the dispatcher uses it."""
 
+    # Why: the parts, zones and arrows are read once per world
     def __init__(self, parts, zones, app_engine, arrows):
         self._parts, self._zones, self._app_engine, self._arrows = parts, zones, app_engine, arrows
 
@@ -319,13 +351,16 @@ class Targets:
 class Dispatcher:
     """Sends the due tasks of the Cloud Tasks queues, one HTTP request each, as time passes."""
 
+    # Why: what sending needs, closures only
     def __init__(self, queues, call, targets, http, cause, now_ms):
         self._queues, self._call, self._targets = queues, call, targets
         self._http, self._cause, self._now = http, cause, now_ms   # `http`: for a DNS name of the canvas
 
+    # Why: how the timeline knows when to send next; a down queue sends nothing
     def due_ms(self):
         return min((part.tasks_due_ms() for _, part in self._queues if not part.down), default=float("inf"))
 
+    # Why: takes what is due from each queue and sends it
     def run_due(self):
         for name, part in self._queues:
             if part.down or part.tasks_due_ms() > self._now():
@@ -373,6 +408,7 @@ class Dispatcher:
 
 def build(find, parts, call, targets, when):
     """The `tasks_v2` module of one world."""
+    # Why: checks the target while the reader's line is still in the traceback
     def resolve(request, queue_part):
         targets.check(request, queue_part)
 

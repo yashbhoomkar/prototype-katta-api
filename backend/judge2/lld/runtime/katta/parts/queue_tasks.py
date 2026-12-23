@@ -28,6 +28,7 @@ class Task:
     __slots__ = ("name", "queue", "request", "kind", "schedule_ms", "created_ms", "deadline_ms", "dispatches",
                  "responses", "first", "last", "causes", "forced", "flying")
 
+    # Why: everything a reply or a delivery needs is fixed when the task is added
     def __init__(self, name, queue, kind, request, schedule_ms, created_ms, deadline_ms, causes):
         self.name, self.queue, self.kind, self.request = name, queue, kind, request
         self.schedule_ms, self.created_ms, self.deadline_ms = schedule_ms, created_ms, deadline_ms
@@ -40,6 +41,7 @@ class Task:
 class QueueTasks:
     """The handlers and the tasks Google's library adds to one queue part."""
 
+    # Why: tasks live in the part, so faults, races and snapshots of time see them
     def __init__(self, part):
         self.p = part
         self.tasks = {}    # full name -> Task
@@ -48,6 +50,7 @@ class QueueTasks:
         self.buckets = {}  # queue name -> (tokens, ms they were counted at), for a rate limit
         self._order = 0
 
+    # Why: the queue part looks an operation up here
     def table(self):
         ops = {"create": (self.create, True), "get": (self.get, False), "list": (self.list, False),
                "delete": (self.delete, False), "run": (self.run, False), "take": (self.take, False),
@@ -60,24 +63,29 @@ class QueueTasks:
         self.gone.clear()
         self.due.clear()
 
+    # Why: the service's code and status, in the shape every part raises
     def fail(self, ctx, code, message, status=400):
         return ClientError({"Error": {"Code": code, "Message": message},
                             "ResponseMetadata": {"HTTPStatusCode": status}}, ctx.operation or "CloudTasks")
 
+    # Why: a heap by schedule time, so finding due tasks never walks them all
     def _push(self, task):
         self._order += 1
         heapq.heappush(self.due, (task.schedule_ms, self._order, task.name))
 
+    # Why: the queue's retry and rate settings from its file
     def _settings(self, queue):
         state = self.p.queues.get(queue)
         return (state.s.tasks if state is not None else None) or {}
 
+    # Why: one NotFound for every call on a task that is gone
     def _named(self, ctx, name):
         task = self.tasks.get(name)
         if task is None:
             raise self.fail(ctx, "NotFound", "Requested entity was not found.", 404)
         return task
 
+    # Why: a copy for the client: nothing of the part is handed out
     def facts(self, task):
         return {"name": task.name, "kind": task.kind, "request": dict(task.request), "queue": task.queue,
                 "schedule_ms": task.schedule_ms, "created_ms": task.created_ms, "deadline_ms": task.deadline_ms,
@@ -113,10 +121,12 @@ class QueueTasks:
         ctx.detail = {"queue": state.s.name, "tasks": len(made)}
         return [self.facts(task) for task in made]
 
+    # Why: one task by its full name
     def get(self, state, params, ctx, op, now):
         ctx.operation = "GetTask"
         return self.facts(self._named(ctx, params["name"]))
 
+    # Why: a page of one queue's tasks
     def list(self, state, params, ctx, op, now):
         ctx.operation = "ListTasks"
         size = min(params.get("page_size") or _PAGE_MAX, _PAGE_MAX)
@@ -126,6 +136,7 @@ class QueueTasks:
         return {"tasks": [self.facts(t) for t in found[start:start + size]],
                 "next": str(start + size) if start + size < len(found) else ""}
 
+    # Why: all named tasks must exist, so a wrong name changes nothing
     def delete(self, state, params, ctx, op, now):
         ctx.operation = "DeleteMessage"
         for name in params["names"]:
@@ -134,6 +145,7 @@ class QueueTasks:
             self._remove(name)
         ctx.detail = {"deleted": len(params["names"])}
 
+    # Why: the name stays taken after the task leaves
     def _remove(self, name):
         del self.tasks[name]
         self.gone[name] = self.p._clock.epoch_ms

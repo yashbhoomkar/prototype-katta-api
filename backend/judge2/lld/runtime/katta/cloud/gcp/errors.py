@@ -32,6 +32,7 @@ class GoogleAPICallError(GoogleAPIError):
     def errors(self):
         return list(self._errors)
 
+    # Why: api_core exposes it as a read-only copy, and error handlers log it
     @property
     def details(self):
         return list(self._details)

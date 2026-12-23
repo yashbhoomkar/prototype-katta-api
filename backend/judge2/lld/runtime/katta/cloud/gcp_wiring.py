@@ -45,6 +45,7 @@ def _text(node, consts):
     return None
 
 
+# Why: a name with an unknown piece cannot be checked, so it counts as not given
 def _known(text):
     return None if text is None or _UNKNOWN in text else text
 
@@ -69,6 +70,11 @@ def call(node, names, consts):
     if found is None:
         return None
     client, at, keyword, needed = found
+    # Why: `bucket` is also an ordinary word (a rate limiter's token bucket), so it is read as Cloud Storage's only in
+    # a file that imports `storage`, and never as a method of the reader's own class (`self.bucket(key)`)
+    own = isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in ("self", "cls")
+    if client == "blob" and (own or "storage" not in names.values()):
+        return None
     arg = node.args[at] if len(node.args) > at else next((k.value for k in node.keywords if k.arg == keyword), None)
     if arg is None:
         return None

@@ -7,6 +7,7 @@ jobs are the schedules of the part's file; code cannot add or change one while r
 from ..errors import ClientError
 
 
+# Why: plain values only: the client builds its message from them
 def _facts(part, st):
     return {"name": st.s.name, "expression": st.s.expression, "timezone": st.s.timezone, "target": st.s.target,
             "payload": st.s.payload, "paused": st.paused, "next_ms": st.next_ms, "last_ms": st.last_ms,

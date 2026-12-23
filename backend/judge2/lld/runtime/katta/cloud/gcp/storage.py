@@ -42,6 +42,7 @@ def _params(**values):
     return {k: v for k, v in values.items() if v is not None and v != {} and v is not False}
 
 
+# Why: both upload forms take text or bytes, and nothing else
 def _data(data):
     if isinstance(data, str):
         return data.encode("utf-8")
@@ -58,6 +59,7 @@ def _from_uri(uri):
     return parts.netloc, str(uri)[5:].partition("/")[2]
 
 
+# Why: download_as_text decodes by the object's own content type
 def _charset(content_type):
     for piece in (content_type or "").split(";")[1:]:
         key, _, value = piece.strip().partition("=")
@@ -69,11 +71,13 @@ def _charset(content_type):
 def _property(name, writable):
     """One blob property: what the service last said, or what the code set and has not sent yet."""
 
+    # Why: a blob's fields read as plain attributes
     def get(self):
         value = self._changes[name] if name in self._changes else self._properties.get(name)
         # Why a copy: the SDK's metadata property hands out a copy too, and the stored one must not change by it
         return dict(value) if isinstance(value, dict) else value
 
+    # Why: a setter only notes the change; patch() or an upload sends it
     def put(self, value):
         self._changes[name] = dict(value) if isinstance(value, dict) else value
 
@@ -93,6 +97,7 @@ class Blob:
         self._properties = {"generation": None if generation is None else int(generation)}
         self._changes = {}
 
+    # Why: copied code holds objects as gs:// URIs
     @classmethod
     def from_string(cls, uri, client=None):
         bucket, name = _from_uri(uri)
@@ -100,26 +105,32 @@ class Blob:
 
     from_uri = from_string
 
+    # Why: a blob talks through its bucket's client
     @property
     def client(self):
         return self.bucket.client
 
+    # Why: code logs it; only a stored object has one
     @property
     def id(self):
         return None if self.generation is None else f"{self.bucket.name}/{self.name}/{self.generation}"
 
+    # Why: the SDK's resource path, printed and compared by some code
     @property
     def path(self):
         return f"/b/{self.bucket.name}/o/{quote(self.name, safe='')}"
 
+    # Why: the usual way to hand out a link to a public object
     @property
     def public_url(self):
         return f"{_URL}/{self.bucket.name}/{quote(self.name, safe='/~')}"
 
+    # Why: part of the SDK's metadata
     @property
     def self_link(self):
         return f"{_URL}/storage/v1{self.path}"
 
+    # Why: part of the SDK's metadata
     @property
     def media_link(self):
         return f"{_URL}/download/storage/v1{self.path}?generation={self.generation}&alt=media"
@@ -132,18 +143,22 @@ class Blob:
         return base64.b64encode(_crc32c(self.client._send(self.bucket.name, "get", self._request())["Body"])
                                 .to_bytes(4, "big")).decode("ascii")
 
+    # Why: older name for when a soft-deleted object went
     @property
     def time_deleted(self):
         return self.soft_delete_time
 
     owner = acl = None
 
+    # Why: printed blobs name their bucket and generation
     def __repr__(self):
         return f"<Blob: {self.bucket.name}, {self.name}, {self.generation}>"
 
+    # Why: the message names the bucket's part
     def _refuse(self, method, where, args, kwargs):
         return self.bucket._refuse(method, where, args, kwargs)
 
+    # Why: every reply replaces what was known and drops unsent changes
     def _load(self, props):
         self._properties = dict(props)
         self._changes = {}
@@ -175,6 +190,7 @@ class Blob:
             return False
         return True
 
+    # Why: fills the properties, the call made before reading size or metadata
     def reload(self, client=None, projection="noAcl", if_etag_match=None, if_etag_not_match=None,
                if_generation_match=None, if_generation_not_match=None, if_metageneration_match=None,
                if_metageneration_not_match=None, timeout=60, retry=None, soft_deleted=None):
@@ -201,6 +217,7 @@ class Blob:
         changes = {n: getattr(self, n) for n in _WRITABLE if n in self._changes or n in self._properties}
         self._later("patch", {**self._request(cond), "Changes": changes, "Replace": True}, self._load)
 
+    # Why: a missing object is an error here, unlike S3
     def delete(self, client=None, if_generation_match=None, if_generation_not_match=None, if_metageneration_match=None,
                if_metageneration_not_match=None, timeout=60, retry=None):
         cond = _cond(if_generation_match=if_generation_match, if_generation_not_match=if_generation_not_match,
@@ -210,13 +227,15 @@ class Blob:
 
     # ---- upload --------------------------------------------------------------------------------------------------------
     def _upload(self, data, content_type, cond):
+        # Why only what the code set: that is what the SDK sends with an upload, not what an earlier read loaded
         settings = {k: v for k, v in self._changes.items() if k not in ("content_type", "metadata")}
-        metadata = self.metadata
+        metadata = self._changes.get("metadata")
         reply = self.client._send(self.bucket.name, "put",
                                   {"Key": self.name, "Body": data, "ContentType": content_type,
                                    **_params(Metadata=metadata, Settings=settings, Cond=cond)})
         self._load(reply)
 
+    # Why: the upload of the quickstart
     def upload_from_string(self, data, content_type="text/plain", client=None, predefined_acl=None,
                            if_generation_match=None, if_generation_not_match=None, if_metageneration_match=None,
                            if_metageneration_not_match=None, timeout=60, checksum="auto", retry=None,
@@ -226,6 +245,7 @@ class Blob:
                            if_metageneration_match=if_metageneration_match,
                            if_metageneration_not_match=if_metageneration_not_match))
 
+    # Why: the sandbox has no files, but any object with read() works
     def upload_from_file(self, file_obj, rewind=False, size=None, content_type=None, client=None, predefined_acl=None,
                          if_generation_match=None, if_generation_not_match=None, if_metageneration_match=None,
                          if_metageneration_not_match=None, timeout=60, checksum="auto", retry=None,
@@ -238,6 +258,7 @@ class Blob:
                            if_metageneration_match=if_metageneration_match,
                            if_metageneration_not_match=if_metageneration_not_match))
 
+    # Why: there is no disk, so it says what to use
     def upload_from_filename(self, filename, content_type=None, client=None, predefined_acl=None,
                              if_generation_match=None, if_generation_not_match=None, if_metageneration_match=None,
                              if_metageneration_not_match=None, timeout=60, checksum="auto", retry=None,
@@ -263,6 +284,7 @@ class Blob:
             self._properties[name] = reply[name]
         return body
 
+    # Why: the download of the quickstart
     def download_as_bytes(self, client=None, start=None, end=None, raw_download=False, if_etag_match=None,
                           if_etag_not_match=None, if_generation_match=None, if_generation_not_match=None,
                           if_metageneration_match=None, if_metageneration_not_match=None, timeout=60,
@@ -272,6 +294,7 @@ class Blob:
             if_generation_not_match=if_generation_not_match, if_metageneration_match=if_metageneration_match,
             if_metageneration_not_match=if_metageneration_not_match))
 
+    # Why: the deprecated name, still in much code
     def download_as_string(self, client=None, start=None, end=None, raw_download=False, if_etag_match=None,
                            if_etag_not_match=None, if_generation_match=None, if_generation_not_match=None,
                            if_metageneration_match=None, if_metageneration_not_match=None, timeout=60, retry=None,
@@ -280,6 +303,7 @@ class Blob:
                                       if_generation_match, if_generation_not_match, if_metageneration_match,
                                       if_metageneration_not_match)
 
+    # Why: text without a decode step of the reader's
     def download_as_text(self, client=None, start=None, end=None, raw_download=False, encoding=None,
                          if_etag_match=None, if_etag_not_match=None, if_generation_match=None,
                          if_generation_not_match=None, if_metageneration_match=None, if_metageneration_not_match=None,
@@ -289,6 +313,7 @@ class Blob:
                                       if_metageneration_not_match)
         return data.decode(encoding or _charset(self.content_type))
 
+    # Why: into a stream object of the reader's
     def download_to_file(self, file_obj, client=None, start=None, end=None, raw_download=False, if_etag_match=None,
                          if_etag_not_match=None, if_generation_match=None, if_generation_not_match=None,
                          if_metageneration_match=None, if_metageneration_not_match=None, timeout=60, checksum="auto",
@@ -297,6 +322,7 @@ class Blob:
                                               if_generation_match, if_generation_not_match, if_metageneration_match,
                                               if_metageneration_not_match))
 
+    # Why: there is no disk, so it says what to use
     def download_to_filename(self, filename, client=None, start=None, end=None, raw_download=False,
                              if_etag_match=None, if_etag_not_match=None, if_generation_match=None,
                              if_generation_not_match=None, if_metageneration_match=None,
@@ -304,6 +330,7 @@ class Blob:
                              single_shot_download=False):
         raise ValueError(f"download_to_filename({filename!r}): {_NO_FILES}")
 
+    # Why: streaming reads and writes, as the docs' streaming samples do
     def open(self, mode="r", chunk_size=None, ignore_flush=None, encoding=None, errors=None, newline=None, **kwargs):
         if mode in ("rb", "r", "rt"):
             if ignore_flush:
@@ -382,7 +409,7 @@ def _copy(source, target, cond, source_cond, source_generation, metadata=None):
                                                             Cond={k.replace("source_", ""): v for k, v in
                                                                   source_cond.items()}))
     return client._send(target.bucket.name, "put", {
-        "Key": target.name, "Body": read["Body"], "ContentType": read["content_type"],
+        "Key": target.name, "Body": read["Body"], "ContentType": target._changes.get("content_type") or read["content_type"],
         **_params(Metadata=read["metadata"] if metadata is None else metadata, Cond=cond)})
 
 
@@ -391,35 +418,43 @@ class Bucket:
 
     location, storage_class, versioning_enabled, metageneration = "US", "STANDARD", False, 1
 
+    # Why: the SDK's argument order: client first
     def __init__(self, client, name=None, user_project=None, generation=None):
         self.client, self.name, self.user_project = client, name, user_project
         self.time_created = None
         self.labels = {}
 
+    # Why: copied code holds buckets as gs:// URIs
     @classmethod
     def from_string(cls, uri, client=None):
         return cls(client, _from_uri(uri)[0])
 
     from_uri = from_string
 
+    # Why: the SDK's alias of the name
     @property
     def id(self):
         return self.name
 
+    # Why: the SDK's resource path
     @property
     def path(self):
         return f"/b/{self.name}"
 
+    # Why: part of the SDK's metadata
     @property
     def self_link(self):
         return f"{_URL}/storage/v1{self.path}"
 
+    # Why: printed buckets show their name
     def __repr__(self):
         return f"<Bucket: {self.name}>"
 
+    # Why: the message names this bucket's part
     def _refuse(self, method, where, args, kwargs):
         return self.client._refused(method, where, self.name)
 
+    # Why: names an object without a request, as the SDK does
     def blob(self, blob_name, chunk_size=None, encryption_key=None, kms_key_name=None, generation=None):
         return Blob(blob_name, self, chunk_size, encryption_key, kms_key_name, generation)
 
@@ -439,6 +474,7 @@ class Bucket:
             return None
         return blob
 
+    # Why: a real request; False for a bucket no part declares
     def exists(self, client=None, timeout=60, if_etag_match=None, if_etag_not_match=None,
                if_metageneration_match=None, if_metageneration_not_match=None, retry=None):
         if self.client._io[0](self.name) is None:
@@ -446,10 +482,12 @@ class Bucket:
         self.client._send(self.name, "bucket", {})
         return True
 
+    # Why: a bucket's facts: only its creation time is not fixed
     def reload(self, client=None, projection="noAcl", timeout=60, if_etag_match=None, if_etag_not_match=None,
                if_metageneration_match=None, if_metageneration_not_match=None, retry=None, soft_deleted=None):
         self.time_created = self.client._send(self.name, "bucket", {})["time_created"]
 
+    # Why: the SDK sends this through the client too
     def list_blobs(self, max_results=None, page_token=None, prefix=None, delimiter=None, start_offset=None,
                    end_offset=None, include_trailing_delimiter=None, versions=None, projection="noAcl", fields=None,
                    client=None, timeout=60, retry=None, match_glob=None, include_folders_as_prefixes=None,
@@ -458,6 +496,7 @@ class Bucket:
                                       include_trailing_delimiter, versions, projection, fields, page_size,
                                       match_glob=match_glob, soft_deleted=soft_deleted, filter_=filter_)
 
+    # Why: the one-call delete by name
     def delete_blob(self, blob_name, client=None, generation=None, if_generation_match=None,
                     if_generation_not_match=None, if_metageneration_match=None, if_metageneration_not_match=None,
                     timeout=60, retry=None):
@@ -482,6 +521,7 @@ class Bucket:
                     raise
                 on_error(blob)
 
+    # Why: the server-side copy, also across buckets
     def copy_blob(self, blob, destination_bucket, new_name=None, client=None, preserve_acl=True,
                   source_generation=None, if_generation_match=None, if_generation_not_match=None,
                   if_metageneration_match=None, if_metageneration_not_match=None, if_source_generation_match=None,
@@ -529,6 +569,7 @@ class Bucket:
                              if_source_metageneration_not_match=if_source_metageneration_not_match))}))
         return target
 
+    # Why: brings a soft-deleted object back
     def restore_blob(self, blob_name, client=None, generation=None, copy_source_acl=None, projection=None,
                      if_generation_match=None, if_generation_not_match=None, if_metageneration_match=None,
                      if_metageneration_not_match=None, timeout=60, retry=None):
@@ -540,6 +581,7 @@ class Bucket:
                        if_metageneration_not_match=if_metageneration_not_match))}))
         return blob
 
+    # Why: a bucket URL, for listing or uploads
     def generate_signed_url(self, expiration=None, api_access_endpoint=None, method="GET", headers=None,
                             query_parameters=None, client=None, credentials=None, version=None,
                             virtual_hosted_style=False, bucket_bound_hostname=None, scheme="http"):
@@ -563,14 +605,17 @@ class Bucket:
 class Page:
     """One page of a listing: its blobs and the prefixes ("folders") beside them."""
 
+    # Why: a page knows its items and its prefixes
     def __init__(self, items, prefixes=()):
         self.prefixes = tuple(prefixes)
         self.num_items = self.remaining = len(items)
         self._items = iter(items)
 
+    # Why: a page is walked once
     def __iter__(self):
         return self
 
+    # Why: counts down `remaining` as the SDK does
     def __next__(self):
         item = next(self._items)
         self.remaining -= 1
@@ -580,6 +625,7 @@ class Page:
 class HTTPIterator:
     """api_core's HTTPIterator: blobs one by one, or `.pages`; walked once. Why lazy: a page is one request."""
 
+    # Why: `fetch` asks for one page, so pages cost one request each
     def __init__(self, fetch, max_results, page_token):
         self._fetch = fetch
         self.max_results, self.next_page_token = max_results, page_token
@@ -588,16 +634,19 @@ class HTTPIterator:
         self._started = False
         self._items = None
 
+    # Why: the SDK refuses to walk an iterator twice
     def _start(self):
         if self._started:
             raise ValueError("Iterator has already started", self)
         self._started = True
 
+    # Why: the loop form that sees prefixes and tokens page by page
     @property
     def pages(self):
         self._start()
         return self._walk()
 
+    # Why: stops at max_results without asking for an extra page
     def _walk(self):
         while True:
             left = None if self.max_results is None else self.max_results - self.num_results
@@ -612,10 +661,12 @@ class HTTPIterator:
             if not token:
                 return
 
+    # Why: the usual loop over blobs
     def __iter__(self):
         for page in self.pages:
             yield from page
 
+    # Why: `next(iterator)` takes the first result in much code
     def __next__(self):
         if self._items is None:
             self._items = iter(self)
@@ -625,11 +676,13 @@ class HTTPIterator:
 class Batch:
     """`with client.batch():` the metadata requests inside are sent together when the block ends."""
 
+    # Why: deferred requests of one `with` block
     def __init__(self, client, raise_exception=True):
         self._client, self._raise = client, raise_exception
         self._requests = []
         self._responses = []
 
+    # Why: the service takes at most a fixed number of requests in one batch
     def _add(self, bucket, op, params, done):
         if len(self._requests) >= _BATCH_MAX:
             raise ValueError(f"Too many deferred requests (max {_BATCH_MAX})")
@@ -658,6 +711,7 @@ class Batch:
             raise failed[0]
         return list(self._responses)
 
+    # Why: the blob calls inside the block are kept, not sent
     def __enter__(self):
         self._client._batches.append(self)
         return self
@@ -675,45 +729,56 @@ class Client:
 
     _io = None
 
+    # Why: any credentials and project are accepted
     def __init__(self, project=None, credentials=None, _http=None, client_info=None, client_options=None,
                  use_auth_w_custom_endpoint=True, extra_headers=None, *, api_key=None):
         self.project = project or common.PROJECT
         self._credentials = credentials or common.Credentials()
         self._batches = []
 
+    # Why: public-data samples make one
     @classmethod
     def create_anonymous_client(cls):
         return cls()
 
+    # Why: copied code closes its clients
     def close(self):
         return None
 
+    # Why: the client can be used in `with`
     def __enter__(self):
         return self
 
+    # Why: nothing to release, and no error is swallowed
     def __exit__(self, *exc):
         return None
 
+    # Why: blob calls ask the client whether to defer
     @property
     def current_batch(self):
         return self._batches[-1] if self._batches else None
 
+    # Why: the SDK's way to send many metadata calls together
     def batch(self, raise_exception=True):
         return Batch(self, raise_exception)
 
+    # Why: the one place a bucket name becomes a part
     def _part(self, bucket):
         part = self._io[0](bucket)
         if part is None:
             raise errors.NotFound("The specified bucket does not exist.")
         return part
 
+    # Why: every request names its bucket, so the part is filled in
     def _send(self, bucket, op, params):
         return self._io[2](self._part(bucket), f"gcs.{op}", (), {"Bucket": bucket, **params})
 
+    # Why: one wording for the refusals of client and bucket
     def _refused(self, method, where, name):
         part = self._io[0](name) if isinstance(name, str) else None
         return common.refusal(method, where, part, part is not None)
 
+    # Why: which bucket the refused call was about
     def _refuse(self, method, where, args, kwargs):
         name = args[0] if args else kwargs.get("bucket_or_name", kwargs.get("bucket_name"))
         return self._refused(method, where, getattr(name, "name", name))
@@ -722,6 +787,7 @@ class Client:
     def bucket(self, bucket_name, user_project=None, generation=None):
         return Bucket(self, bucket_name, user_project, generation)
 
+    # Why: only reads, and copied code opens with it
     def get_bucket(self, bucket_or_name, timeout=60, if_metageneration_match=None, if_metageneration_not_match=None,
                    retry=None, *, generation=None, soft_deleted=None):
         bucket = bucket_or_name if isinstance(bucket_or_name, Bucket) else Bucket(self, bucket_or_name)
@@ -729,6 +795,7 @@ class Client:
         bucket.reload()
         return bucket
 
+    # Why: get_bucket that answers None for a missing one
     def lookup_bucket(self, bucket_name, timeout=60, if_metageneration_match=None, if_metageneration_not_match=None,
                       retry=None):
         try:
@@ -740,6 +807,7 @@ class Client:
                      project=None, page_size=None, timeout=60, retry=None, *, soft_deleted=None,
                      return_partial_success=None):
         """The buckets the Cloud Storage parts declare."""
+        # Why: one page of bucket names
         def fetch(token, left):
             names = [n for part in self._io[1]() for n in self._io[2](part, "gcs.account", (), {})["buckets"]
                      if n.startswith(prefix or "")]
@@ -759,6 +827,7 @@ class Client:
                              "match_glob")
         bucket = bucket_or_name if isinstance(bucket_or_name, Bucket) else Bucket(self, bucket_or_name)
 
+        # Why: one page of blobs; its page token is the next name
         def fetch(token, left):
             limit = page_size if left is None else min(left, page_size or left)
             reply = self._send(bucket.name, "list", _params(
@@ -774,6 +843,7 @@ class Client:
 
         return HTTPIterator(fetch, max_results, page_token)
 
+    # Why: takes a blob or a gs:// URI
     def download_blob_to_file(self, blob_or_uri, file_obj, start=None, end=None, raw_download=False,
                               if_etag_match=None, if_etag_not_match=None, if_generation_match=None,
                               if_generation_not_match=None, if_metageneration_match=None,
@@ -788,6 +858,7 @@ class Client:
     def _account(self):
         return self._io[2](self._io[1]()[0], "gcs.account", (), {})
 
+    # Why: signing and notification samples ask for it
     def get_service_account_email(self, project=None, timeout=60, retry=None):
         self._account()
         return f"service-000000000000@gs-project-accounts.iam.gserviceaccount.com"
@@ -798,10 +869,12 @@ class Client:
         self._account()
         return HTTPIterator(lambda token, left: ([], (), None), max_results, None)
 
+    # Why: there are no HMAC keys, so every id is unknown
     def get_hmac_key_metadata(self, access_id, project_id=None, user_project=None, timeout=60):
         self._account()
         raise errors.NotFound(f"Access ID not found in project: {access_id}")
 
+    # Why: signatures expire by the simulated clock
     def _now(self):
         return self._io[3]()
 
@@ -856,6 +929,7 @@ class Client:
         signature = hashlib.sha256(f"{method}\n{path}\n{line}".encode()).hexdigest()
         return f"{host}{path}?{line}&{key}={signature}"
 
+    # Why: the form a browser uploads with
     def generate_signed_post_policy_v4(self, bucket_name, blob_name, expiration, conditions=None, fields=None,
                                        credentials=None, virtual_hosted_style=False, bucket_bound_hostname=None,
                                        scheme="http", service_account_email=None, access_token=None):
@@ -874,6 +948,7 @@ class Client:
 class BlobReader:
     """`blob.open("rb")`: reads the object in ranges, a request when more bytes are needed."""
 
+    # Why: position and buffer of one streaming read
     def __init__(self, blob, chunk_size=None, retry=None, **download):
         self._blob, self._chunk, self._download = blob, chunk_size or blob.chunk_size or _CHUNK, download
         self._buffer, self._start, self._pos = b"", 0, 0
@@ -897,6 +972,7 @@ class BlobReader:
         self._done = want is None or len(data) < want
         self._buffer, self._start = self._buffer[self._pos - self._start:] + data, self._pos
 
+    # Why: ranged requests only as far as the reader has asked
     def read(self, size=-1):
         size = -1 if size is None else size
         self._fill(size)
@@ -907,6 +983,7 @@ class BlobReader:
 
     read1 = read
 
+    # Why: CSV and log code reads by line
     def readline(self, size=-1):
         while True:
             self._fill(0)
@@ -921,18 +998,22 @@ class BlobReader:
         self._pos += len(line)
         return line
 
+    # Why: the file-object method
     def readlines(self, hint=-1):
         return list(self)
 
+    # Why: `for line in f`
     def __iter__(self):
         return self
 
+    # Why: ends where the object ends
     def __next__(self):
         line = self.readline()
         if not line:
             raise StopIteration
         return line
 
+    # Why: resumable readers jump to an offset; the size is needed for the end
     def seek(self, pos, whence=0):
         if self._blob.size is None:
             self._blob.reload()
@@ -944,23 +1025,29 @@ class BlobReader:
         self._buffer, self._start, self._done = b"", self._pos, False
         return self._pos
 
+    # Why: pairs with seek
     def tell(self):
         return self._pos
 
+    # Why: libraries check it before reading
     def readable(self):
         return not self.closed
 
+    # Why: libraries check it before writing
     def writable(self):
         return False
 
     seekable = readable
 
+    # Why: reading after close must fail
     def close(self):
         self.closed = True
 
+    # Why: `with blob.open("rb") as f`
     def __enter__(self):
         return self
 
+    # Why: closes, and hides no error
     def __exit__(self, *exc):
         self.close()
 
@@ -968,6 +1055,7 @@ class BlobReader:
 class BlobWriter:
     """`blob.open("wb")`: the object appears when the writer is closed; an error inside `with` leaves none."""
 
+    # Why: keeps the pieces until close sends them as one upload
     def __init__(self, blob, chunk_size=None, ignore_flush=False, retry=None, content_type=None, **upload):
         self._blob, self._ignore_flush = blob, ignore_flush
         self._content_type, self._upload = content_type, upload
@@ -975,6 +1063,7 @@ class BlobWriter:
         self._size = 0
         self.closed = False
 
+    # Why: accepts bytes in pieces
     def write(self, b):
         if self.closed:
             raise ValueError("I/O operation on closed file.")
@@ -983,22 +1072,27 @@ class BlobWriter:
         self._size += len(data)
         return len(data)
 
+    # Why: how much has been written
     def tell(self):
         return self._size
 
+    # Why: the SDK cannot flush a resumable upload part way
     def flush(self):
         if not self._ignore_flush:
             raise ValueError("Cannot flush without finalizing upload. Use close() instead, or set ignore_flush=True "
                              "when constructing this class (see docstring).")
 
+    # Why: libraries check it
     def readable(self):
         return False
 
+    # Why: libraries check it
     def writable(self):
         return not self.closed
 
     seekable = readable
 
+    # Why: the object is created here, once
     def close(self):
         if not self.closed:
             self.closed = True
@@ -1006,13 +1100,16 @@ class BlobWriter:
                                           self._content_type or self._blob.content_type or "application/octet-stream",
                                           **self._upload)
 
+    # Why: drops the upload, so nothing is created
     def terminate(self):
         self.closed = True
         self._parts = []
 
+    # Why: `with blob.open("wb") as f`
     def __enter__(self):
         return self
 
+    # Why: an error inside the block must not leave half an object
     def __exit__(self, kind, value, trace):
         if kind is None:
             self.close()
@@ -1023,11 +1120,13 @@ class BlobWriter:
 class _TextReader:
     """io.TextIOWrapper over a BlobReader: lines and text, with universal newlines."""
 
+    # Why: decodes what the byte reader gives
     def __init__(self, reader, encoding, errors_mode, newline):
         self._reader, self._encoding, self._errors = reader, encoding, errors_mode or "strict"
         self._newline = newline
         self._rest = None
 
+    # Why: universal newlines, as Python's text files do
     def _text(self, data):
         text = data.decode(self._encoding, self._errors)
         return text.replace("\r\n", "\n").replace("\r", "\n") if self._newline is None else text
@@ -1040,6 +1139,7 @@ class _TextReader:
         self._rest = self._rest[len(out):]
         return out
 
+    # Why: line by line without reading the whole object
     def readline(self, size=-1):
         if self._rest is None:
             return self._text(self._reader.readline())
@@ -1047,24 +1147,30 @@ class _TextReader:
         out, self._rest = self._rest[:cut], self._rest[cut:]
         return out
 
+    # Why: the file-object method
     def readlines(self, hint=-1):
         return list(self)
 
+    # Why: `for line in f`
     def __iter__(self):
         return self
 
+    # Why: ends where the object ends
     def __next__(self):
         line = self.readline()
         if not line:
             raise StopIteration
         return line
 
+    # Why: closes the byte reader
     def close(self):
         self._reader.close()
 
+    # Why: `with blob.open("r") as f`
     def __enter__(self):
         return self
 
+    # Why: closes, and hides no error
     def __exit__(self, *exc):
         self.close()
 
@@ -1072,29 +1178,36 @@ class _TextReader:
 class _TextWriter:
     """io.TextIOWrapper over a BlobWriter."""
 
+    # Why: encodes into the byte writer
     def __init__(self, writer, encoding, errors_mode, newline):
         self._writer, self._encoding, self._errors = writer, encoding, errors_mode or "strict"
         self._newline = newline
 
+    # Why: text mode of blob.open("w")
     def write(self, text):
         if self._newline not in (None, "", "\n"):
             text = text.replace("\n", self._newline)
         self._writer.write(text.encode(self._encoding, self._errors))
         return len(text)
 
+    # Why: csv and report code writes lists
     def writelines(self, lines):
         for line in lines:
             self.write(line)
 
+    # Why: same rule as the byte writer
     def flush(self):
         self._writer.flush()
 
+    # Why: the upload happens when the byte writer closes
     def close(self):
         self._writer.close()
 
+    # Why: `with blob.open("w") as f`
     def __enter__(self):
         return self
 
+    # Why: the byte writer decides: an error means no object
     def __exit__(self, kind, value, trace):
         self._writer.__exit__(kind, value, trace)
 
@@ -1110,6 +1223,7 @@ def _stamp(seconds, date_sep, time_sep):
 _CRC_TABLE = []
 
 
+# Why: Cloud Storage reports CRC32C, which the standard library lacks
 def _crc32c(data):
     if not _CRC_TABLE:
         for n in range(256):

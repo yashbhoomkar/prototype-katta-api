@@ -16,6 +16,7 @@ _WHERE = ("draw a Pub/Sub or Eventarc part and declare the channel as a topic un
           "trigger is a subscription of that topic (`to:` a function, `filter:` on ce-type)")
 
 
+# Why: the proto's typed wrapper of an extension attribute, which copied code fills
 class CloudEventAttributeValue(common.Message):
     _fields = {"ce_boolean": False, "ce_integer": 0, "ce_string": "", "ce_bytes": b"", "ce_uri": "",
                "ce_uri_ref": "", "ce_timestamp": None}
@@ -28,14 +29,17 @@ class CloudEvent(common.Message):
                "text_data": "", "proto_data": None}
 
 
+# Why: the reply is empty, and code may still hold it
 class PublishResponse(common.Message):
     _fields = {}
 
 
+# Why: the reply type of its method, for code that names it
 class PublishEventsResponse(common.Message):
     _fields = {}
 
 
+# Why: the reply type of its method, for code that names it
 class PublishChannelConnectionEventsResponse(common.Message):
     _fields = {}
 
@@ -68,6 +72,7 @@ def _from_json(text):
     return data.encode("utf-8"), attributes
 
 
+# Why: both publish forms end as the same data and attributes
 def _from_proto(event):
     event = event if isinstance(event, CloudEvent) else CloudEvent(event)
     if not (event.id and event.source and event.type):
@@ -83,26 +88,33 @@ class PublisherClient:
 
     _io = None
 
+    # Why: any credentials or transport are accepted
     def __init__(self, credentials=None, transport=None, client_options=None, client_info=None):
         pass
 
+    # Why: copied code closes its clients
     def close(self):
         return None
 
+    # Why: the samples open clients in `with`
     def __enter__(self):
         return self
 
+    # Why: nothing to release, and no error is swallowed
     def __exit__(self, *exc):
         return None
 
+    # Why: the samples build names with it, and the arrow check reads it
     @staticmethod
     def channel_path(project, location, channel):
         return f"projects/{project}/locations/{location}/channels/{channel}"
 
+    # Why: the same, for third-party channels
     @staticmethod
     def channel_connection_path(project, location, channel_connection):
         return f"projects/{project}/locations/{location}/channelConnections/{channel_connection}"
 
+    # Why: the same, for Eventarc Advanced
     @staticmethod
     def message_bus_path(project, location, message_bus):
         return f"projects/{project}/locations/{location}/messageBuses/{message_bus}"
@@ -120,6 +132,7 @@ class PublisherClient:
         self._io[2](part, "gcp.publish", (), {"TopicName": pieces[5], "messages": [
             {"data": data, "attributes": attributes, "ordering_key": ""} for data, attributes in events]})
 
+    # Why: Eventarc Advanced's call: one event to a bus
     def publish(self, request=None, *, message_bus=None, proto_message=None, json_message=None, avro_message=None,
                 retry=None, timeout=None, metadata=()):
         asked = common.request(request, "message_bus proto_message json_message avro_message",
@@ -133,6 +146,7 @@ class PublisherClient:
         self._publish(asked.get("message_bus"), "messageBuses", [event])
         return PublishResponse()
 
+    # Why: the channel call of the samples
     def publish_events(self, request=None, *, channel=None, events=None, text_events=None, retry=None, timeout=None,
                        metadata=()):
         asked = common.request(request, "channel events text_events", channel=channel, events=events,
@@ -140,6 +154,7 @@ class PublisherClient:
         self._publish(asked.get("channel"), "channels", _events(asked))
         return PublishEventsResponse()
 
+    # Why: what a third-party provider publishes with
     def publish_channel_connection_events(self, request=None, *, channel_connection=None, events=None,
                                           text_events=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "channel_connection events text_events",
@@ -148,6 +163,7 @@ class PublisherClient:
         return PublishChannelConnectionEventsResponse()
 
 
+# Why: the two list methods take the same fields
 def _events(asked):
     if asked.get("events"):
         raise errors.MethodNotImplemented("packed protobuf events (`events`) are not simulated: send the CloudEvents "
@@ -158,9 +174,11 @@ def _events(asked):
 class EventarcClient:
     """eventarc_v1.EventarcClient: every operation manages something drawn or declared."""
 
+    # Why: a client can be made; only its calls refuse
     def __init__(self, *args, **kwargs):
         pass
 
+    # Why: all of these say where the thing is drawn or declared
     def _refuse(self, method, where, args, kwargs):
         return common.refusal(method, where, None, False)
 
@@ -183,9 +201,11 @@ common.management(EventarcClient, "cancel_operation create_channel create_channe
 class FunctionServiceClient:
     """functions_v2.FunctionServiceClient: deploying a function is drawing it."""
 
+    # Why: a client can be made; only its calls refuse
     def __init__(self, *args, **kwargs):
         pass
 
+    # Why: a function is not deployed from code here
     def _refuse(self, method, where, args, kwargs):
         return common.refusal(method, where, None, False)
 

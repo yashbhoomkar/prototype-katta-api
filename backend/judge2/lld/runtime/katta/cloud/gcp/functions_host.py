@@ -22,6 +22,7 @@ _PUBLISHED = "google.cloud.pubsub.topic.v1.messagePublished"
 class Host:
     """One world's host: asked once for every function part, after any other cloud's host."""
 
+    # Why: one per world: the events and times every app of it uses, and the host asked before this one
     def __init__(self, world, event_class, when, previous):
         self.world, self.event_class, self.when, self.previous = world, event_class, when, previous
 
@@ -51,6 +52,7 @@ class App:
     # Why: a function has no canvas `source`: subscriptions, schedules and task URLs are what call it
     reads_source = False
 
+    # Why: what each run of the part needs, read once at load
     def __init__(self, host, part, loader, name, entry):
         self.host, self.part, self.loader, self.name = host, part, loader, name
         self.kind = entry[0]
@@ -59,15 +61,19 @@ class App:
     def connect(self, timeline):
         """Nothing to listen to: everything a function gets is pushed to it."""
 
+    # Why: the timeline asks every app; nothing here is pulled
     def polls(self):
         return False
 
+    # Why: called each step by the timeline; there is nothing to take
     def step(self, timeline):
         return None
 
+    # Why: infinity lets the timeline jump over idle time
     def next_work_ms(self, now):
         return float("inf")
 
+    # Why: so that draining does not wait for an app that only reacts
     def pending(self):
         return False
 
@@ -128,6 +134,7 @@ class App:
         held = Headers(headers)
         return api.Request(method, path, query, held, body, remote, held.get("host") or f"{self.part.name}")
 
+    # Why: every CloudEvent built here carries the same common attributes
     def _event(self, kind, source, data, **attributes):
         attributes = {"type": kind, "source": source, "time": self.host.when(self.host.world.clock.epoch_ms)
                       .isoformat().replace("+00:00", "Z"), "datacontenttype": "application/json", **attributes}

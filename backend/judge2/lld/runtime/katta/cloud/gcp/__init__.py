@@ -64,6 +64,7 @@ def _tasks(world, when):
 
 def _scheduler(world, when):
     """`scheduler_v1`."""
+    # Why: a job is found by its schedule name, whichever scheduler part declares it
     def jobs(parts, name):
         return [(n, name) for n, part in parts if any(s == name for s, _, _ in part.targets())]
 
@@ -80,7 +81,8 @@ def _scheduler(world, when):
 
 def _pubsub(world, sleep, when):
     """`pubsub_v1` and the futures its publish samples wait with."""
-    outbox = pubsub.Outbox(lambda: world.clock.now_ms, world.cause)
+    cause = world.cause
+    outbox = pubsub.Outbox(lambda: world.clock.now_ms, lambda: cause.ids, lambda ids: cause.of(ids))
     # Why: the batches a request left behind go out when their latency has passed
     world.add_flusher(outbox)
 
@@ -92,4 +94,4 @@ def _pubsub(world, sleep, when):
     topics = common.road(world, "pubsub", "topic", "topic", shared.holding("topics"))
     subs = common.road(world, "pubsub", "subscription", "topic", subscriptions)
     return {"pubsub_v1": pubsub.build(topics, subs, outbox, sleep, when, lambda: world.sandbox.loading),
-            "futures": pubsub.FUTURES}
+            "futures": pubsub.futures_module()}

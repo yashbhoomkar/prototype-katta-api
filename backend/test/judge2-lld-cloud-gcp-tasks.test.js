@@ -73,6 +73,7 @@ const CALLS = {
   'CloudTasksClient.run_task': 'later = client.create_task(request={"parent": parent, "task": task("d", schedule_time=datetime(2026, 1, 2, tzinfo=timezone.utc))}); assert client.run_task(name=later.name).schedule_time.day == 1',
 }
 
+// Why: the official lists are what finished services must offer
 test('every listed Cloud Tasks and Scheduler operation exists, takes its parameters, or says where to set it', async () => {
   coverage(runtime, { cloud: 'gcp', library: 'katta.gcp', file: 'from katta.gcp import tasks_v2', parts: parts(), finished: ['gcp.cloud-tasks', 'gcp.cloud-scheduler'], prelude: `
 modules = {"gcp.cloud-tasks": names["tasks_v2"], "gcp.cloud-scheduler": names["scheduler_v1"]}
@@ -84,6 +85,7 @@ ERROR = names["exceptions"].GoogleAPICallError
 ` })
 })
 
+// Why: the signature check cannot see a method that crashes
 test('every run-time Cloud Tasks operation runs, and the tasks left are sent', async () => {
   const wanted = officialList('gcp')['gcp.cloud-tasks'].operations.filter((o) => o.use === 'run-time').map((o) => o.name)
   assert.deepStrictEqual(Object.keys(CALLS).sort(), wanted.sort())
@@ -92,6 +94,7 @@ test('every run-time Cloud Tasks operation runs, and the tasks left are sent', a
   assert.strictEqual(seen.c.queue, 'emails')
 })
 
+// Why: the reasons a design picks Cloud Tasks over a topic
 test('schedule_time, a dispatch rate, retries with backoff, duplicate names', async () => {
   const code = `${PRELUDE}    soon = timestamp_pb2.Timestamp()
     soon.FromDatetime(datetime.now(timezone.utc) + timedelta(seconds=60))
@@ -117,6 +120,7 @@ test('schedule_time, a dispatch rate, retries with backoff, duplicate names', as
   assert.strictEqual(seen.fail.retry, '2')
 })
 
+// Why: a task is the one call made by a queue, so its arrow starts there
 test('a task needs an arrow from its queue to its target, checked in the files and when it is made', async () => {
   const APP = `from katta.gcp import tasks_v2
 from katta import APIRouter
@@ -145,6 +149,7 @@ def x():
   assert.match(trace.error.message, /needs an arrow from jobs to sink/)
 })
 
+// Why: the job calls are answered from the scheduler part's file
 test('Cloud Scheduler jobs are read, paused, resumed, run now and deleted; adding one says where', async () => {
   const code = `from katta.gcp import scheduler_v1, exceptions
 

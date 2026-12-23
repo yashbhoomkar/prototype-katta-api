@@ -14,6 +14,7 @@ _DECLARED = ("jobs are declared under `schedules:` in a scheduler part's file: t
              "schedule while running")
 
 
+# Why: the enum job targets are written with
 class HttpMethod(common.Enum):
     HTTP_METHOD_UNSPECIFIED = 0
     POST = 1
@@ -25,6 +26,7 @@ class HttpMethod(common.Enum):
     OPTIONS = 7
 
 
+# Why: code compares a job's state with it
 class State(common.Enum):
     STATE_UNSPECIFIED = 0
     ENABLED = 1
@@ -33,25 +35,30 @@ class State(common.Enum):
     UPDATE_FAILED = 4
 
 
+# Why: a job that calls a part
 class HttpTarget(common.Message):
     _fields = {"uri": "", "http_method": HttpMethod.POST, "headers": dict, "body": b"", "oauth_token": None,
                "oidc_token": None}
 
 
+# Why: a job that publishes to a topic
 class PubsubTarget(common.Message):
     _fields = {"topic_name": "", "data": b"", "attributes": dict}
 
 
+# Why: code that builds a job of this kind must still construct it before being refused
 class AppEngineHttpTarget(common.Message):
     _fields = {"http_method": HttpMethod.POST, "app_engine_routing": None, "relative_uri": "", "headers": dict,
                "body": b""}
 
 
+# Why: a job reports its retry settings in it
 class RetryConfig(common.Message):
     _fields = {"retry_count": 0, "max_retry_duration": None, "min_backoff_duration": None,
                "max_backoff_duration": None, "max_doublings": 0}
 
 
+# Why: what every job call answers with
 class Job(common.Message):
     State = State
     _fields = {"name": "", "description": "", "pubsub_target": None, "app_engine_http_target": None,
@@ -67,25 +74,32 @@ class CloudSchedulerClient:
 
     _io = None
 
+    # Why: any credentials or transport are accepted
     def __init__(self, credentials=None, transport=None, client_options=None, client_info=None):
         pass
 
+    # Why: copied code closes its clients
     def close(self):
         return None
 
+    # Why: the samples open clients in `with`
     def __enter__(self):
         return self
 
+    # Why: nothing to release, and no error is swallowed
     def __exit__(self, *exc):
         return None
 
+    # Why: location calls manage nothing of the design
     def _refuse(self, method, where, args, kwargs):
         return common.refusal(method, where, None, False)
 
+    # Why: the samples build names with it, and the arrow check reads it
     @staticmethod
     def job_path(project, location, job):
         return f"projects/{project}/locations/{location}/jobs/{job}"
 
+    # Why: list_jobs takes it
     @staticmethod
     def common_location_path(project, location):
         return f"projects/{project}/locations/{location}"
@@ -119,21 +133,27 @@ class CloudSchedulerClient:
             raise errors.NotFound("Requested entity was not found.")
         return self._job(self._io[2](part, f"gcp.job.{op}", (), {"job": job}), parent)
 
+    # Why: the read a status page does
     def get_job(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
         return self._named(common.request(request, "name", name=name).get("name"), "get")
 
+    # Why: stops the schedule from firing
     def pause_job(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
         return self._named(common.request(request, "name", name=name).get("name"), "pause")
 
+    # Why: starts it again
     def resume_job(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
         return self._named(common.request(request, "name", name=name).get("name"), "resume")
 
+    # Why: fires it now, the usual way to test a job
     def run_job(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
         return self._named(common.request(request, "name", name=name).get("name"), "run")
 
+    # Why: a deleted job fires no more
     def delete_job(self, request=None, *, name=None, retry=None, timeout=None, metadata=()):
         self._named(common.request(request, "name", name=name).get("name"), "delete")
 
+    # Why: one call per scheduler part, then paged
     def list_jobs(self, request=None, *, parent=None, page_size=None, page_token=None, retry=None, timeout=None,
                   metadata=()):
         asked = common.request(request, "parent page_size page_token", parent=parent, page_size=page_size,
@@ -141,14 +161,17 @@ class CloudSchedulerClient:
         parent = str(asked.get("parent"))
         found = [f for part in self._io[1]() for f in self._io[2](part, "gcp.job.list", (), {})]
 
+        # Why: one page of the jobs already listed
         def fetch(token):
             return common.paged(found, token, asked.get("page_size"), "jobs", lambda f: self._job(f, parent))
 
         return common.Pager(fetch, "jobs", asked.get("page_token"))
 
+    # Why: refused with where to declare it instead
     def create_job(self, request=None, *, parent=None, job=None, retry=None, timeout=None, metadata=()):
         raise errors.MethodNotImplemented(_DECLARED)
 
+    # Why: refused for the same reason as create_job
     def update_job(self, request=None, *, job=None, update_mask=None, retry=None, timeout=None, metadata=()):
         raise errors.MethodNotImplemented(_DECLARED)
 

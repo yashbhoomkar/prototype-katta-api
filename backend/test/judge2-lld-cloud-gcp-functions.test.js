@@ -80,6 +80,7 @@ async function run(code, calls = [], opts = {}) {
   return { response: trace.response, seen, traces }
 }
 
+// Why: the official lists are what finished services must offer
 test('every listed Eventarc and Cloud Run functions operation exists, takes its parameters, or says where', async () => {
   coverage(runtime, { cloud: 'gcp', library: 'katta.gcp', file: 'from katta.gcp import eventarc_v1', parts: parts().slice(1, 3), finished: ['gcp.eventarc', 'gcp.cloud-run-functions'], prelude: `
 modules = {"EventarcClient": names["eventarc_v1"], "PublisherClient": names["eventarc_publishing_v1"], "FunctionServiceClient": names["functions_v2"]}
@@ -91,6 +92,7 @@ ERROR = names["exceptions"].GoogleAPICallError
 ` })
 })
 
+// Why: view code copied from the docs depends on these rules
 test('an HTTP function gets a Flask request and answers as Flask does', async () => {
   const code = `from katta import http
 
@@ -110,6 +112,7 @@ def handle():
   assert.match(trace.error.message, /did not return a valid response/)
 })
 
+// Why: each sender has its own event shape, which the function reads by name
 test('Pub/Sub and Eventarc reach event functions as CloudEvents, HTTP functions as push requests', async () => {
   const code = `from katta.gcp import pubsub_v1, eventarc_publishing_v1, exceptions
 import json
@@ -142,6 +145,7 @@ def handle():
   assert.ok(Object.keys(seen).some((k) => k.startsWith('push-')), 'the HTTP function got the push body')
 })
 
+// Why: the three ways a GCP design starts a function without a front part
 test('a typed function, a function reached by a task, and one started by a job', async () => {
   const typed = `from katta.gcp import functions_framework
 
@@ -197,6 +201,7 @@ const build = (component, code, extra = {}) => buildDesign({
   files: { 'web.py': code, 'store.yaml': TABLES, 'media.yaml': 'buckets:\n  images: {}\n' }, runtime, latency: K.loadLatencyTable(),
 })
 
+// Why: mistakes of the file or the drawing must be told before a run
 test('a function file builds; a missing entry point, two entry points and a bucket trigger are told', async () => {
   const good = await build('gcp.cloud-run-functions', WEB)
   assert.deepStrictEqual([good.ok, good.errors], [true, []])
@@ -215,6 +220,7 @@ test('a function file builds; a missing entry point, two entry points and a buck
   assert.match(fed.wiringFound[0].message, /Cloud Storage event triggers are not simulated/)
 })
 
+// Why: copied code starts with the real imports
 test('functions code is taken with its imports changed only', () => {
   const found = runtime.parseFiles({ 'app.py': 'import functions_framework\nimport flask\nfrom cloudevents.http import CloudEvent\n' })['app.py'].violations
   assert.deepStrictEqual(found.map((v) => v.line), [1, 2, 3])

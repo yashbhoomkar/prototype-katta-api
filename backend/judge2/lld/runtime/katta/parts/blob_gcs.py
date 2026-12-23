@@ -59,6 +59,7 @@ class BlobGcs:
                           created=obj.modified_ms)
         return native
 
+    # Why: counts lost preconditions and missing objects for the meter, as the generic calls do
     def fail(self, op, code, message, status):
         if status == 412:
             self.p._stats["precondition_failed"] += 1
@@ -70,6 +71,7 @@ class BlobGcs:
     def missing(self, op, bucket, key):
         return self.fail(op, "NotFound", f"No such object: {bucket.name}/{key}", 404)
 
+    # Why: changes with content or metadata, which the two numbers cover
     def etag(self, obj):
         native = self.info(obj)
         return base64.b64encode(b"%d/%d" % (native["gen"], native["metagen"])).decode("ascii")
@@ -120,6 +122,7 @@ class BlobGcs:
             del held[generation]
         return held
 
+    # Why: what a delete or overwrite keeps for the soft delete window
     def bury(self, bucket, key, obj):
         self.deleted.setdefault((bucket.name, key), {})[self.info(obj)["gen"]] = (obj, self.p._clock.epoch_ms)
 
@@ -176,6 +179,7 @@ class BlobGcs:
         deleted = self.kept(bucket, key)[self.info(obj)["gen"]][1] if params.get("SoftDeleted") else None
         return self.props(bucket, key, obj, deleted)
 
+    # Why: a download: preconditions first, then the range
     def get(self, bucket, params, ctx, op):
         key = params["Key"]
         ctx.detail = {"bucket": bucket.name, "key": key, "found": key in bucket.objects}
@@ -191,6 +195,7 @@ class BlobGcs:
         self.p._stats["bytes_read"] += len(body)
         return {**self.props(bucket, key, obj), "Body": body}
 
+    # Why: an upload replaces the object in one step, after its preconditions
     def put(self, bucket, params, ctx, op):
         key, body = params["Key"], params["Body"]
         ctx.detail = {"bucket": bucket.name, "key": key, "size": len(body), "conditional": "Cond" in params}
@@ -348,11 +353,13 @@ class BlobGcs:
         self.check(bucket.objects.get(key), params.get("Cond"), op, write=True)
         return self._copied(bucket, key, entry[0], {}, op)
 
+    # Why: code asks whether a bucket exists or when it was made
     def bucket(self, bucket, params, ctx, op):
         ctx.detail = {"bucket": bucket.name}
         clock = self.p._clock
         return {"name": bucket.name, "time_created": self.p._modified(clock.epoch_ms - clock.now_ms)}
 
+    # Why: the bucket names, for list_buckets and account-wide facts
     def account(self, bucket, params, ctx, op):
         ctx.detail = {"account": self.p.name}
         return {"buckets": list(self.p.buckets)}

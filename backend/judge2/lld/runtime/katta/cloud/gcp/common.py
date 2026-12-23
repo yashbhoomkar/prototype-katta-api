@@ -44,10 +44,12 @@ class Credentials:
     def from_service_account_file(cls, filename, **kwargs):
         return cls()
 
+    # Why: the other loader in the samples, for a key held in a variable
     @classmethod
     def from_service_account_info(cls, info, **kwargs):
         return cls()
 
+    # Why: the loader code that ran on a developer's machine uses
     @classmethod
     def from_authorized_user_file(cls, filename, **kwargs):
         return cls()
@@ -56,9 +58,11 @@ class Credentials:
     def with_scopes(self, scopes, **kwargs):
         return self
 
+    # Why: domain-wide delegation samples call it before making a client
     def with_subject(self, subject):
         return self
 
+    # Why: the signing samples refresh before they read the token
     def refresh(self, request):
         return None
 
@@ -66,6 +70,7 @@ class Credentials:
 class _Transport:
     """google.auth.transport.requests.Request: only ever passed to refresh()."""
 
+    # Why: transports take sessions and settings that nothing here uses
     def __init__(self, *args, **kwargs):
         pass
 
@@ -99,6 +104,7 @@ def retry_module(sleep, now_ms):
     second attempt happens. As `retry=` of a client call it is accepted and changes nothing: errors surface at once,
     as with the generic clients."""
 
+    # Why: the SDK's name, and code builds its own policies from it
     class Retry:
         # Why api_core's defaults: initial 1s, doubling to 60s, within 2 minutes
         def __init__(self, predicate=if_transient_error, initial=1.0, maximum=60.0, multiplier=2.0, timeout=120.0,
@@ -114,18 +120,22 @@ def retry_module(sleep, now_ms):
             kwargs.update(changes)
             return Retry(**kwargs)
 
+        # Why: the older and newer spelling of the same change
         def with_timeout(self, timeout):
             return self._with(timeout=timeout)
 
         with_deadline = with_timeout
 
+        # Why: to retry other errors than the transient ones
         def with_predicate(self, predicate):
             return self._with(predicate=predicate)
 
+        # Why: to change the backoff only
         def with_delay(self, initial=None, maximum=None, multiplier=None):
             return self._with(initial=initial or self._initial, maximum=maximum or self._maximum,
                               multiplier=multiplier or self._multiplier)
 
+        # Why: api_core's Retry is used as a decorator
         def __call__(self, func, on_error=None):
             report = on_error or self._on_error
 
@@ -158,52 +168,68 @@ def time_modules(new_datetime, now_ms):
     """
     zero = new_datetime(1970, 1, 1, tzinfo=_dt.timezone.utc)
 
+    # Why: every message field that is a time goes through this one conversion
     def to_datetime(ms):
         return None if ms is None else zero + _dt.timedelta(milliseconds=ms)
 
+    # Why: the form `schedule_time` and `seek` take in the docs
     class Timestamp:
+        # Why: fields as the protobuf message has them
         def __init__(self, seconds=0, nanos=0):
             self.seconds, self.nanos = seconds, nanos
 
+        # Why: the call the Tasks samples make
         def FromDatetime(self, moment):
             self._set(epoch(moment))
 
+        # Why: for a time given as seconds since 1970
         def FromSeconds(self, seconds):
             self.seconds, self.nanos = int(seconds), 0
 
+        # Why: for a time given in milliseconds
         def FromMilliseconds(self, millis):
             self._set(millis / 1000)
 
+        # Why: now is the simulated clock, not the host's
         def GetCurrentTime(self):
             self._set(now_ms() / 1000)
 
+        # Why: to compare with the reader's datetimes
         def ToDatetime(self, tzinfo=None):
             moment = to_datetime(self.seconds * 1000 + self.nanos // 1_000_000)
             # Why naive by default: protobuf's ToDatetime() returns UTC without a zone
             return moment.replace(tzinfo=None) if tzinfo is None else moment.astimezone(tzinfo)
 
+        # Why: code logs or stores a time as a number
         def ToSeconds(self):
             return self.seconds
 
+        # Why: one place that splits seconds from nanoseconds
         def _set(self, value):
             self.seconds = int(value // 1)
             self.nanos = int(round((value - self.seconds) * 1e9))
 
+    # Why: the form `dispatch_deadline` takes in the docs
     class Duration:
+        # Why: fields as the protobuf message has them
         def __init__(self, seconds=0, nanos=0):
             self.seconds, self.nanos = seconds, nanos
 
+        # Why: the common way to build a deadline
         def FromSeconds(self, seconds):
             self.seconds, self.nanos = int(seconds), 0
 
+        # Why: how the samples set a dispatch deadline
         def FromTimedelta(self, delta):
             total = delta.total_seconds()
             self.seconds = int(total // 1)
             self.nanos = int(round((total - self.seconds) * 1e9))
 
+        # Why: to add it to a datetime
         def ToTimedelta(self):
             return _dt.timedelta(seconds=self.seconds, microseconds=self.nanos // 1000)
 
+        # Why: code logs or compares a length as a number
         def ToSeconds(self):
             return self.seconds
 
@@ -251,6 +277,12 @@ class Message:
 
     _fields = {}
     _types = {}
+
+    # Why read-only: these tables are shared by every world of the process, and reader code can reach them
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls._fields = types.MappingProxyType(dict(cls._fields))
+        cls._types = types.MappingProxyType(dict(cls._types))
 
     # Why a dict or keywords: both forms are all over the docs
     def __init__(self, mapping=None, **kwargs):
@@ -324,6 +356,7 @@ class Pager:
         self._fetch, self._field = fetch, field
         self._page = fetch(token)
 
+    # Why: the loop form that sees one reply at a time, with its token
     @property
     def pages(self):
         yield self._page
@@ -331,6 +364,7 @@ class Pager:
             self._page = self._fetch(self._page.next_page_token)
             yield self._page
 
+    # Why: most code only wants the items
     def __iter__(self):
         for page in self.pages:
             yield from getattr(page, self._field)

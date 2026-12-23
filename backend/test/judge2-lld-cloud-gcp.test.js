@@ -30,6 +30,7 @@ test('a design without a cloud library loads none of the Google modules', async 
 // Why these are answered although the list calls them management: they only read, and copied code opens with them
 const ELSEWHERE = ['Client.get_bucket', 'Client.lookup_bucket', 'Client.list_buckets', 'Bucket.exists', 'Bucket.reload']
 
+// Why: the official list is what a finished service must offer
 test('every listed Cloud Storage operation exists, takes its parameters, or says where to set it', async () => {
   coverage(runtime, { cloud: 'gcp', library: 'katta.gcp', file: 'from katta.gcp import storage', parts: parts(), finished: ['gcp.cloud-storage'], elsewhere: ELSEWHERE, prelude: `
 storage = names["storage"]
@@ -112,6 +113,55 @@ test('every run-time Cloud Storage operation runs', async () => {
   await respond(`${PRELUDE}${Object.values(CALLS).map((line) => `    ${line}\n`).join('')}    return "ok"\n`)
 })
 
+// Why: a service added to the library must be added to a coverage test, or its list is never held
+test('the finished services are the ones the coverage tests cover', () => {
+  assert.deepStrictEqual(runtime.evalTrusted('from katta.cloud import gcp\nsorted(gcp.FINISHED)'),
+    ['gcp.cloud-run-functions', 'gcp.cloud-scheduler', 'gcp.cloud-storage', 'gcp.cloud-tasks', 'gcp.eventarc', 'gcp.pubsub'])
+})
+
+// Why: listing options, a copy across parts, a batch with a failure and the retry decorator have their own paths
+test('globs, soft deleted names, copies across parts, batches that fail and the retry decorator', async () => {
+  const two = [K.blobPart('media', BUCKETS), K.blobPart('faraway', 'buckets:\n  far: {}\n')]
+  const out = await respond(`from katta.gcp import storage, exceptions, retry
+def handle():
+    client = storage.Client()
+    bucket = client.bucket("images")
+    for name in ("a/1.csv", "a/x/2.csv", "a/3.txt", "b.csv"):
+        bucket.blob(name).upload_from_string("v")
+    out = [[x.name for x in bucket.list_blobs(match_glob="a/**.csv")], [x.name for x in bucket.list_blobs(match_glob="*.{csv,txt}")]]
+    other = client.bucket("far")
+    bucket.copy_blob(bucket.blob("b.csv"), other, "moved.csv")
+    out.append(other.blob("moved.csv").download_as_text())
+    bucket.blob("b.csv").delete()
+    out.append([x.name for x in bucket.list_blobs(soft_deleted=True)])
+    try:
+        with client.batch():
+            bucket.blob("nope").delete()
+            bucket.blob("a/3.txt").delete()
+    except exceptions.NotFound:
+        out.append("batch 404")
+    out.append(bucket.blob("a/3.txt").exists())
+    calls = []
+
+    @retry.Retry(predicate=retry.if_exception_type(exceptions.NotFound), initial=1, timeout=3)
+    def miss():
+        calls.append(1)
+        bucket.blob("zz").download_as_bytes()
+    try:
+        miss()
+    except exceptions.RetryError:
+        out.append(len(calls))
+    return out
+`, { parts: two })
+  assert.deepStrictEqual(out, [['a/1.csv', 'a/x/2.csv'], ['b.csv'], 'v', ['b.csv'], 'batch 404', false, 2])
+})
+
+// Why: reader code must not be able to change what every later world of this process builds its messages from
+test('the message field tables are read-only', async () => {
+  const { trace } = await K.runWorld({ code: 'from katta.gcp import tasks_v2\ndef handle():\n    tasks_v2.Task._fields["x"] = 1\n', parts: parts() })
+  assert.match(trace.error.message, /does not support item assignment/)
+})
+
 // what a world did: each part's data and each call's part, operation name and simulated time
 async function footprint(code, names) {
   const { result, trace } = await K.runWorld({ code, parts: parts(), calls: [{ module: 'app', function: 'handle' }, { actions: names.map((part) => ({ part, action: 'snapshot' })) }] })
@@ -159,6 +209,7 @@ def handle():
   assert.strictEqual(gcp.answer, generic.answer)
 })
 
+// Why: code from the docs catches these classes and reads their status
 test('preconditions, holds and missing things raise the SDK classes with their statuses', async () => {
   await respond(`${PRELUDE}    b = bucket.blob("k")
     b.upload_from_string("1")
@@ -249,6 +300,7 @@ const build = (component, code = APP, arrows = ['media']) => buildDesign({
   latency: K.loadLatencyTable(),
 })
 
+// Why: the wrong cloud must be told at Submit and Run, and an untold part must not be refused
 test('a Google library on another cloud is a build error naming the right one; a Google or untold part builds', async () => {
   for (const component of [undefined, 'gcp.cloud-storage']) {
     const built = await build(component)
@@ -265,6 +317,7 @@ test('a Google library on another cloud is a build error naming the right one; a
   assert.match(trace.error.message, /an AWS part.*from katta import blob/s)
 })
 
+// Why: otherwise a cloud library would be a way around the drawing's arrows
 test('bucket names follow the arrows, in calls and in gs:// URLs, and need to be text', async () => {
   const noArrow = await build('gcp.cloud-storage', APP, [])
   assert.deepStrictEqual(noArrow.wiringFound.map((w) => w.arrow), [{ from: 'api', to: 'media' }, { from: 'api', to: 'media' }])
@@ -272,8 +325,12 @@ test('bucket names follow the arrows, in calls and in gs:// URLs, and need to be
   assert.match(hidden.wiringFound[0].message, /bucket\(\.\.\.\) must name its bucket with text/)
   const url = await build('gcp.cloud-storage', APP.replace('client.bucket(IMAGES).blob(code).exists()', 'storage.Blob.from_string(f"gs://{IMAGES}/{code}", client).exists()'), [])
   assert.strictEqual(url.wiringFound.length, 2)
+  // a method of the reader's own that happens to be called `bucket` is not Cloud Storage's
+  const own = await build('gcp.cloud-storage', `${APP}\n\nclass Limiter:\n    def bucket(self, key):\n        return key\n\n    def take(self, key):\n        return self.bucket(key)\n`)
+  assert.deepStrictEqual([own.errors, own.wiringFound], [[], []])
 })
 
+// Why: copied code starts with the real imports, so that refusal is what most readers see first
 test('the real SDK imports and unknown names are refused before anything runs, with what to write', () => {
   const found = runtime.parseFiles({ 'app.py': 'from google.cloud import storage\nimport katta.gcp\nfrom katta.gcp import nope\nfrom katta.gcp.exceptions import NotFound\n' })['app.py'].violations
   assert.deepStrictEqual(found.map((v) => v.line), [1, 2, 3])

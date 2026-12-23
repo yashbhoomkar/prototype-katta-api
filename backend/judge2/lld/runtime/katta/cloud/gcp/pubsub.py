@@ -32,12 +32,14 @@ PublishFlowControl = namedtuple("PublishFlowControl", "message_limit byte_limit 
                                 defaults=(1000, 10_000_000, "ignore"))
 
 
+# Why: code sets it in the publisher's flow control
 class LimitExceededBehavior(str, enum.Enum):
     IGNORE = "ignore"
     BLOCK = "block"
     ERROR = "error"
 
 
+# Why: exactly-once samples compare the result of ack_with_response with it
 class AcknowledgeStatus(enum.Enum):
     SUCCESS = 1
     PERMISSION_DENIED = 2
@@ -49,6 +51,7 @@ class AcknowledgeStatus(enum.Enum):
 class PublishToPausedOrderingKeyException(RuntimeError):
     """A publish on an ordering key that failed earlier and was not resumed."""
 
+    # Why: fields as the SDK's exception has them
     def __init__(self, ordering_key):
         super().__init__(f"Publishing to ordering key {ordering_key!r} is paused; call resume_publish()")
         self.ordering_key = ordering_key
@@ -59,18 +62,22 @@ class PubsubMessage(common.Message):
     _fields = {"data": b"", "attributes": dict, "message_id": "", "publish_time": None, "ordering_key": ""}
 
 
+# Why: the shape of one entry of a pull reply
 class ReceivedMessage(common.Message):
     _fields = {"ack_id": "", "message": None, "delivery_attempt": 0}
 
 
+# Why: the reply code reads `received_messages` from
 class PullResponse(common.Message):
     _fields = {"received_messages": list}
 
 
+# Why: what the snapshot calls answer with
 class Snapshot(common.Message):
     _fields = {"name": "", "topic": "", "expire_time": None, "labels": dict}
 
 
+# Why: a payload that was not text is held as base64 behind the topic
 def _data(item):
     return base64.b64decode(item["body"]) if item["binary"] else item["body"].encode("utf-8")
 
@@ -79,6 +86,7 @@ class Message:
     """pubsub_v1.subscriber.message.Message: what a callback, or a worker's on_message, gets. `settle(ack_id, seconds)`
     acknowledges (seconds None) or changes the ack deadline."""
 
+    # Why: copies what a callback may read, so nothing of the part is reachable
     def __init__(self, item, when, settle):
         self._data = _data(item)
         self._attributes = dict(item["attributes"])
@@ -97,34 +105,43 @@ class Message:
     ack_id = property(lambda self: self._ack_id)
     opentelemetry_data = None
 
+    # Why: flow-control code reads it
     @property
     def size(self):
         return len(self._data) + sum(len(k) + len(v) for k, v in self._attributes.items())
 
+    # Why: the only way a message leaves the subscription
     def ack(self):
         self._settle(self._ack_id, None)
 
+    # Why: give it back at once
     def nack(self):
         self._settle(self._ack_id, 0)
 
+    # Why: long work keeps its message longer
     def modify_ack_deadline(self, seconds):
         self._settle(self._ack_id, seconds)
 
+    # Why: the SDK's call to stop managing a message; nothing is leased by us to stop
     def drop(self):
         return None
 
+    # Why: exactly-once code waits for the answer
     def ack_with_response(self):
         self.ack()
         return _Done(AcknowledgeStatus.SUCCESS)
 
+    # Why: as above, for a nack
     def nack_with_response(self):
         self.nack()
         return _Done(AcknowledgeStatus.SUCCESS)
 
+    # Why: as above, for a deadline
     def modify_ack_deadline_with_response(self, seconds):
         self.modify_ack_deadline(seconds)
         return _Done(AcknowledgeStatus.SUCCESS)
 
+    # Why: callbacks print the message, as the quickstart does
     def __repr__(self):
         shown = self._data if len(self._data) <= 50 else self._data[:47] + b"..."
         return f"Message {{\n  data: {shown!r}\n  ordering_key: {self._ordering_key!r}\n  attributes: " \
@@ -136,24 +153,30 @@ class Future:
     """What publish returns: `result()` is the message id. Waiting advances the simulated clock to the moment the
     client would have sent the batch."""
 
+    # Why: `wait` is how this future's batch gets sent when someone waits
     def __init__(self, wait=None):
         self._wait = wait
         self._done = False
         self._value = self._error = None
         self._callbacks = []
 
+    # Why: code polls it before reading the result
     def done(self):
         return self._done
 
+    # Why: the other half of done()
     def running(self):
         return not self._done
 
+    # Why: the SDK refuses to cancel a publish
     def cancel(self):
         return False
 
+    # Why: follows from cancel(): never
     def cancelled(self):
         return False
 
+    # Why: the call that turns a publish into its message id or its error
     def result(self, timeout=None):
         if not self._done:
             self._wait(timeout)
@@ -161,24 +184,29 @@ class Future:
             raise self._error
         return self._value
 
+    # Why: to check for failure without raising
     def exception(self, timeout=None):
         if not self._done:
             self._wait(timeout)
         return self._error
 
+    # Why: how the async publish sample reports failures
     def add_done_callback(self, fn):
         if self._done:
             _quietly(fn, self)
         else:
             self._callbacks.append(fn)
 
+    # Why: one place that completes the future and runs the callbacks
     def set_result(self, value, error=None):
         self._value, self._error, self._done = value, error, True
         for fn in self._callbacks:
             _quietly(fn, self)
 
 
+# Why: acknowledgements have their answer at once
 class _Done(Future):
+    # Why: a future that is complete when made
     def __init__(self, value):
         super().__init__()
         self.set_result(value)
@@ -207,16 +235,19 @@ def wait(fs, timeout=None, return_when="ALL_COMPLETED"):
     return namedtuple("DoneAndNotDoneFutures", "done not_done")(done, waiting)
 
 
+# Why: the other way the publish samples wait for many futures
 def as_completed(fs, timeout=None):
     for future in list(fs):
         future.exception(timeout)
         yield future
 
 
-# Why a module of these: `from concurrent import futures` is how the publish samples wait for many
-FUTURES = common.namespace("futures", {"wait": wait, "as_completed": as_completed, "TimeoutError": TimeoutError,
-                                       "ALL_COMPLETED": "ALL_COMPLETED", "FIRST_COMPLETED": "FIRST_COMPLETED",
-                                       "FIRST_EXCEPTION": "FIRST_EXCEPTION", "Future": Future})
+# Why a module of these: `from concurrent import futures` is how the publish samples wait for many. Why one per world:
+# reader code can set names on a module
+def futures_module():
+    return common.namespace("futures", {"wait": wait, "as_completed": as_completed, "TimeoutError": TimeoutError,
+                                        "ALL_COMPLETED": "ALL_COMPLETED", "FIRST_COMPLETED": "FIRST_COMPLETED",
+                                        "FIRST_EXCEPTION": "FIRST_EXCEPTION", "Future": Future})
 
 
 # ---- resource names -----------------------------------------------------------------------------------------------------
@@ -227,6 +258,7 @@ def _short(path, collection):
     return found.group(1)
 
 
+# Why: one wording for a resource no part has, as the service answers
 def _missing(path):
     return errors.NotFound(f"Resource not found (resource={str(path).rsplit('/', 1)[-1]}).")
 
@@ -234,35 +266,44 @@ def _missing(path):
 class _Names:
     """The path helpers both clients have."""
 
+    # Why: the samples build names with it, and the arrow check reads it
     @staticmethod
     def topic_path(project, topic):
         return f"projects/{project}/topics/{topic}"
 
+    # Why: the same, for subscriptions
     @staticmethod
     def subscription_path(project, subscription):
         return f"projects/{project}/subscriptions/{subscription}"
 
+    # Why: seek and snapshot samples use it
     @staticmethod
     def snapshot_path(project, snapshot):
         return f"projects/{project}/snapshots/{snapshot}"
 
+    # Why: copied setup code builds it even when no schema is used
     @staticmethod
     def schema_path(project, schema):
         return f"projects/{project}/schemas/{schema}"
 
+    # Why: list calls take a project name
     @staticmethod
     def common_project_path(project):
         return f"projects/{project}"
 
+    # Why: copied code closes its clients
     def close(self):
         return None
 
+    # Why: `with subscriber:` is in the quickstart
     def __enter__(self):
         return self
 
+    # Why: leaving the block closes, and hides no error
     def __exit__(self, *exc):
         self.close()
 
+    # Why: finds the part that declares the name, so the message points at its file
     def _refuse(self, method, where, args, kwargs):
         given = args[0] if args else kwargs.get("request", kwargs)
         if isinstance(given, dict):
@@ -276,6 +317,7 @@ class _Names:
 class _Batch:
     __slots__ = ("client", "topic", "key", "messages", "futures", "causes", "bytes", "due")
 
+    # Why: a batch is what one publish request will hold
     def __init__(self, client, topic, key, due):
         self.client, self.topic, self.key, self.due = client, topic, key, due
         self.messages, self.futures, self.causes = [], [], []
@@ -286,13 +328,17 @@ class Outbox:
     """The batches of every publisher of one world, sent when their latency passes. Why one for the world: the
     timeline asks each flusher at every step, and clients are made per request."""
 
-    def __init__(self, now_ms, cause):
-        self.now_ms, self.cause = now_ms, cause
+    # Why: the clock for the latency and the cause each request is billed to
+    def __init__(self, now_ms, causes, cause_of):
+        # Why two closures, not the world's Cause: a publisher holds this object, and it must not change who is billed
+        self.now_ms, self.causes, self.cause_of = now_ms, causes, cause_of
         self.open = {}
 
+    # Why: how the timeline knows when the next batch must go
     def due_ms(self):
         return min((batch.due for batch in self.open.values()), default=float("inf"))
 
+    # Why: sends what has waited its latency
     def run_due(self):
         now = self.now_ms()
         for batch in [b for b in self.open.values() if b.due <= now]:
@@ -309,7 +355,7 @@ class Outbox:
         if not messages:
             return
         client = batch.client
-        with self.cause.of(tuple(dict.fromkeys(i for ids in batch.causes for i in ids))):
+        with self.cause_of(tuple(dict.fromkeys(i for ids in batch.causes for i in ids))):
             try:
                 part = client._io[0](_short(batch.topic, "topics"))
                 if part is None:
@@ -332,15 +378,18 @@ class PublisherClient(_Names):
 
     _io = None
 
+    # Why: the SDK's two settings tuples; ordering and batch limits are read from them
     def __init__(self, batch_settings=(), publisher_options=(), **kwargs):
         self.batch_settings = BatchSettings(*batch_settings)
         self.publisher_options = PublisherOptions(*publisher_options)
         self._paused = set()
         self._stopped = False
 
+    # Why: which part declares a topic, for refusals
     def _owner(self, name):
         return self._io[0](name)
 
+    # Why: the SDK's signature: attributes are keyword arguments
     def publish(self, topic, data, ordering_key="", retry=None, timeout=None, **attrs):
         if not isinstance(data, bytes):
             raise TypeError(_NOT_BYTES)
@@ -366,7 +415,7 @@ class PublisherClient(_Names):
             batch = outbox.open[key] = _Batch(self, topic, ordering_key,
                                               outbox.now_ms() + int(settings.max_latency * 1000))
         batch.messages.append({"data": data, "attributes": attrs, "ordering_key": ordering_key})
-        batch.causes.append(outbox.cause.ids)
+        batch.causes.append(outbox.causes())
         batch.bytes += len(data) + sum(len(k) + len(v) for k, v in attrs.items())
         future = Future(self._waiter(batch))
         batch.futures.append(future)
@@ -376,6 +425,7 @@ class PublisherClient(_Names):
 
     def _waiter(self, batch):
         """What `result()` of a message in `batch` does: wait out the latency on the simulated clock, then send."""
+        # Why: waiting longer than the timeout raises, as the SDK's future does
         def waiting(timeout):
             outbox, sleep = self._io[3], self._io[4]
             left = (batch.due - outbox.now_ms()) / 1000
@@ -387,6 +437,7 @@ class PublisherClient(_Names):
             outbox.send(batch)
         return waiting
 
+    # Why: the SDK pauses an ordering key after a failure until this is called
     def resume_publish(self, topic, ordering_key):
         if not self.publisher_options.enable_message_ordering:
             raise ValueError("Cannot resume publish on a topic/ordering key when ordering is disabled.")
@@ -399,9 +450,11 @@ class PublisherClient(_Names):
             outbox.send(batch)
         self._stopped = True
 
+    # Why: listed by the SDK; the timeline is the timer here
     def ensure_cleanup_and_commit_timer_runs(self):
         return None
 
+    # Why: snapshots are listed by topic too
     def list_topic_snapshots(self, request=None, *, topic=None, page_size=None, page_token=None, retry=None,
                              timeout=None, metadata=()):
         return _topic_snapshots(self, common.request(request, "topic page_size page_token", topic=topic,
@@ -417,6 +470,7 @@ def _topic_snapshots(client, asked):
     project = asked["topic"].split("/")[1]
     found = client._io[2](part, "gcp.snapshots", (), {"TopicName": name})
 
+    # Why: one page of names per step of the pager
     def fetch(token):
         return common.paged(found, token, asked.get("page_size"), "snapshots",
                             lambda s: f"projects/{project}/snapshots/{s['name']}")
@@ -429,11 +483,13 @@ class StreamingPullFuture:
     """What subscribe returns. Callbacks run inside `result()`, on the messages the subscription has, until the timeout:
     there are no background threads in the judge."""
 
+    # Why: `drain` runs the callbacks when someone waits on the future
     def __init__(self, drain):
         self._drain = drain
         self._cancelled = self._finished = False
         self._callbacks = []
 
+    # Why: where the callbacks run: the reader's wait is the only time they can
     def result(self, timeout=None):
         if not self._finished:
             if not self._cancelled:
@@ -441,28 +497,35 @@ class StreamingPullFuture:
             self._finish()
         return None
 
+    # Why: stops pulling, also from inside a callback
     def cancel(self):
         self._cancelled = True
         return True
 
+    # Why: code checks it after shutting down
     def cancelled(self):
         return self._cancelled
 
+    # Why: true once result() has run
     def done(self):
         return self._finished
 
+    # Why: the SDK's name for "still pulling"
     def running(self):
         return not self._finished and not self._cancelled
 
+    # Why: a failure is raised by result(), so there is none to return here
     def exception(self, timeout=None):
         return None
 
+    # Why: shutdown code registers one
     def add_done_callback(self, fn):
         if self._finished:
             _quietly(fn, self)
         else:
             self._callbacks.append(fn)
 
+    # Why: callbacks run once, when the pull ends
     def _finish(self):
         self._finished = True
         for fn in self._callbacks:
@@ -474,9 +537,11 @@ class SubscriberClient(_Names):
 
     _io = None
 
+    # Why: the SDK's options tuple
     def __init__(self, subscriber_options=(), **kwargs):
         self.subscriber_options = SubscriberOptions(*subscriber_options)
 
+    # Why: which part declares a subscription, for refusals
     def _owner(self, name):
         return self._io[0](name)
 
@@ -501,6 +566,7 @@ class SubscriberClient(_Names):
                                   message_id=item["message_id"], ordering_key=item["ordering_key"],
                                   publish_time=when(item["publish_ms"]))) for item in items])
 
+    # Why: the unary ack of the pull sample
     def acknowledge(self, request=None, *, subscription=None, ack_ids=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "subscription ack_ids", subscription=subscription, ack_ids=ack_ids)
         ids = list(asked.get("ack_ids") or ())
@@ -508,6 +574,7 @@ class SubscriberClient(_Names):
             raise errors.InvalidArgument("No ack ids specified.")
         self._send(asked.get("subscription"), "gcp.ack", {"ack_ids": ids})
 
+    # Why: extends a lease, or with 0 gives the message back
     def modify_ack_deadline(self, request=None, *, subscription=None, ack_ids=None, ack_deadline_seconds=None,
                             retry=None, timeout=None, metadata=()):
         asked = common.request(request, "subscription ack_ids ack_deadline_seconds", subscription=subscription,
@@ -524,6 +591,7 @@ class SubscriberClient(_Names):
         flow = FlowControl(*flow_control)
         return StreamingPullFuture(lambda future, timeout: self._drain(subscription, callback, flow, future, timeout))
 
+    # Why: the pull loop the SDK runs in a thread, here run while the reader waits
     def _drain(self, path, callback, flow, future, timeout):
         now, sleep, when = self._io[3], self._io[4], self._io[5]
         deadline = None if timeout is None else now() + int(timeout * 1000)
@@ -547,6 +615,7 @@ class SubscriberClient(_Names):
         """Run the callback on each message; what they acknowledge goes out together, as the SDK batches it."""
         acks, deadlines, open_ = [], {}, [True]
 
+        # Why: inside a delivery the acks are collected; later ones go out alone
         def settle(ack_id, seconds):
             if not open_[0]:
                 self._settle(path, ack_id, seconds)
@@ -567,12 +636,14 @@ class SubscriberClient(_Names):
         for seconds, ids in deadlines.items():
             self._send(path, "gcp.modack", {"ack_ids": ids, "seconds": seconds})
 
+    # Why: an ack made after the loop returned still reaches the part
     def _settle(self, path, ack_id, seconds):
         if seconds is None:
             self._send(path, "gcp.ack", {"ack_ids": [ack_id]})
         else:
             self._send(path, "gcp.modack", {"ack_ids": [ack_id], "seconds": seconds})
 
+    # Why: the list has it; the raw stream cannot be modelled, so it says what to use
     def streaming_pull(self, requests=None, *, retry=None, timeout=None, metadata=()):
         raise errors.MethodNotImplemented("streaming_pull is the raw two-way stream, which is not simulated: use "
                                           "subscribe(subscription, callback) instead")
@@ -588,6 +659,7 @@ class SubscriberClient(_Names):
             {"time_ms": common.millis(asked["time"], "time")}
         self._send(asked.get("subscription"), "gcp.seek", to)
 
+    # Why: run-time in practice: seek needs a snapshot and no file can declare one
     def create_snapshot(self, request=None, *, name=None, subscription=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "name subscription labels tags", name=name, subscription=subscription)
         short = _short(asked.get("name"), "snapshots")
@@ -603,16 +675,19 @@ class SubscriberClient(_Names):
                 return self._io[2](part, op, (), {"snapshot": name})
         raise _missing(path)
 
+    # Why: which topic a snapshot belongs to
     def get_snapshot(self, request=None, *, snapshot=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "snapshot", snapshot=snapshot)
         found = self._find_snapshot(asked.get("snapshot"), "gcp.get_snapshot")
         return Snapshot(name=asked["snapshot"], topic=f"projects/{asked['snapshot'].split('/')[1]}/topics/"
                                                        f"{found['topic']}")
 
+    # Why: the other half of create_snapshot
     def delete_snapshot(self, request=None, *, snapshot=None, retry=None, timeout=None, metadata=()):
         asked = common.request(request, "snapshot", snapshot=snapshot)
         self._find_snapshot(asked.get("snapshot"), "gcp.delete_snapshot")
 
+    # Why: code finds the snapshot to seek to
     def list_snapshots(self, request=None, *, project=None, page_size=None, page_token=None, retry=None, timeout=None,
                        metadata=()):
         asked = common.request(request, "project page_size page_token", project=project, page_size=page_size,
@@ -620,6 +695,7 @@ class SubscriberClient(_Names):
         prefix = str(asked.get("project"))
         found = [s for part in self._io[1]() for s in self._io[2](part, "gcp.snapshots", (), {})]
 
+        # Why: one page of the snapshots already listed
         def fetch(token):
             return common.paged(found, token, asked.get("page_size"), "snapshots", lambda s: Snapshot(
                 name=f"{prefix}/snapshots/{s['name']}", topic=f"{prefix}/topics/{s['topic']}"))

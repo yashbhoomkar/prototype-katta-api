@@ -28,6 +28,7 @@ class PubSubGcp:
         self.snapshots = {}   # name -> (topic, subscription, [message facts unacked then], taken at ms)
         self.logs = {}        # (topic, subscription) -> [message facts published since it may be asked for again]
 
+    # Why: the pub/sub part looks an operation up here
     def table(self):
         return {"gcp.publish": self.publish, "gcp.pull": self.pull, "gcp.ack": self.ack, "gcp.modack": self.modack,
                 "gcp.seek": self.seek, "gcp.snapshot": self.snapshot, "gcp.snapshots": self.list_snapshots,
@@ -38,6 +39,7 @@ class PubSubGcp:
         self.snapshots.clear()
         self.logs.clear()
 
+    # Why: the service's code and status, in the shape every part raises
     def fail(self, ctx, code, message, status=400):
         return ClientError({"Error": {"Code": code, "Message": message},
                             "ResponseMetadata": {"HTTPStatusCode": status}}, ctx.operation or "PubSub")
@@ -74,6 +76,7 @@ class PubSubGcp:
         ctx.detail = {"topic": topic.name, "messages": len(ids)}
         return ids
 
+    # Why: the service refuses these before anything is published
     def _check(self, message, ctx):
         data, attrs = message["data"], message["attributes"]
         if not data and not attrs:
@@ -104,10 +107,12 @@ class PubSubGcp:
         raise self.fail(ctx, "NotFound", f"Resource not found (resource={name}). Declare it as `- pull: {name}` under "
                                          f"its topic in {self.p.name}.yaml.", 404)
 
+    # Why: the deadline is Google's default unless the file sets one
     @staticmethod
     def ack_ms(sub):
         return (sub.lock_s or _ACK_S) * 1000
 
+    # Why: delivery attempts are counted only with a dead-letter target
     @staticmethod
     def dead_letters(sub):
         return sub.dlq is not None or sub.dead_topic is not None
@@ -269,6 +274,7 @@ class PubSubGcp:
             self._restore(sub, facts)
         ctx.detail = {"subscription": sub.to, "restored": len(wanted)}
 
+    # Why: keeps what is unacknowledged now, so seek can bring it back
     def snapshot(self, topic, params, ctx):
         ctx.operation = "CreateSnapshot"
         topic, sub = self.find(params["subscription"], ctx)
@@ -281,6 +287,7 @@ class PubSubGcp:
         ctx.detail = {"snapshot": name, "messages": len(unacked)}
         return {"name": name, "topic": topic.name}
 
+    # Why: which topic it was taken from
     def get_snapshot(self, topic, params, ctx):
         ctx.operation = "GetSnapshot"
         held = self.snapshots.get(params["snapshot"])
@@ -288,11 +295,13 @@ class PubSubGcp:
             raise self.fail(ctx, "NotFound", f"Resource not found (resource={params['snapshot']}).", 404)
         return {"name": params["snapshot"], "topic": held[0]}
 
+    # Why: all of them, or one topic's
     def list_snapshots(self, topic, params, ctx):
         ctx.operation = "ListSnapshots"
         return [{"name": n, "topic": s[0]} for n, s in self.snapshots.items()
                 if topic is None or s[0] == topic.name]
 
+    # Why: frees the name
     def delete_snapshot(self, topic, params, ctx):
         ctx.operation = "DeleteSnapshot"
         if self.snapshots.pop(params["snapshot"], None) is None:
