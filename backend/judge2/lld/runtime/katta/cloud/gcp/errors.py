@@ -38,7 +38,7 @@ class GoogleAPICallError(GoogleAPIError):
 
     # Why: api_core prints "404 message", and readers log str(e)
     def __str__(self):
-        return f"{self.code} {self.message}"
+        return self.message if self.code is None else f"{self.code} {self.message}"
 
 
 class RetryError(GoogleAPIError):

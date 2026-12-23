@@ -383,7 +383,7 @@ def _check_task_targets(world, path, source, calls, found):
     if len(queues) != 1:
         return
     queue = next(iter(queues))
-    reachable = frozenset(n for kind in HTTP_KINDS for n, _ in world.parts_of_kind(kind))
+    reachable = frozenset(n for kind in (*HTTP_KINDS, "function") for n, _ in world.parts_of_kind(kind))
     tree = ast.parse(source)
     for url, node in _gcp().task_urls(tree, _module_constants(tree)):
         target = _gcp().url_target(url, reachable.__contains__)
@@ -444,6 +444,10 @@ def _check_consumers(world, specs, found):
             continue
         part = world.part(name)
         app = getattr(part, "app", None)
+        if app is not None and spec.get("source") is not None and not getattr(app, "reads_source", True):
+            found.add(spec.get("file") or name, 1, f"{name} has a `source` on the canvas, but a Cloud Run function "
+                                                   "reads no queue: give the queue a Cloud Tasks task with the "
+                                                   "function's URL, or subscribe the function to a topic (`to:`)")
         if app is not None:
             # Why its own check: its decorators, not the canvas `source`, say what starts it; and the queue timeout
             # rule is Lambda's (the Functions host renews the lock of a long run)

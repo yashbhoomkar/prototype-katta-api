@@ -8,11 +8,12 @@ The names are the modules the docs import (`storage`, `pubsub_v1`, ...), so `sto
 from ...clients.http import HTTP_KINDS, make_http_client
 from ...parts.queue import find_queues
 from .. import common as shared
-from . import common, errors, pubsub, scheduler, storage, tasks
+from . import common, errors, eventarc, functions, functions_host, pubsub, scheduler, storage, tasks
 
 # Why named here: the coverage test holds every operation of these services' lists (cloud/ops/gcp.json) to the
 # modules below; a service is added when its library is done
-FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-scheduler")
+FINISHED = ("gcp.cloud-storage", "gcp.pubsub", "gcp.cloud-tasks", "gcp.cloud-scheduler", "gcp.eventarc",
+            "gcp.cloud-run-functions")
 
 
 def build(world):
@@ -34,6 +35,12 @@ def build(world):
     names.update(_pubsub(world, sleep, to_datetime))
     names["tasks_v2"] = _tasks(world, to_datetime)
     names["scheduler_v1"] = _scheduler(world, to_datetime)
+    names.update(eventarc.build(*common.road(world, "pubsub", "topic", "topic", shared.holding("topics"))))
+    names.update(functions.build(world.rand.uuid4))
+    # Why here: a function part whose file marks a function is run by this host; Azure's, built before, stays in line
+    world.function_host = functions_host.Host(world, names["CloudEvent"], to_datetime, world.function_host)
+    # Why: the docs' functions write their messages with `logging`
+    world.sandbox.bind_logging()
     return names
 
 
@@ -44,7 +51,8 @@ def _tasks(world, when):
         return [(part.name, state.s.name) for part, state in find_queues(parts, name)]
 
     road = common.road(world, "queue", "queue", "queue", queues)
-    reachable = frozenset(n for kind in HTTP_KINDS for n, _ in world.parts_of_kind(kind))
+    # Why the functions too: a task, like any sender outside the design, reaches a function at its URL
+    reachable = frozenset(n for kind in (*HTTP_KINDS, "function") for n, _ in world.parts_of_kind(kind))
     zones = [(part.zone, n) for n, part in world.parts_of_kind("dns")]
     engines = [n for n in reachable if world.component_of(n) == "gcp.app-engine"]
     mine = [(n, part) for n, part in world.parts_of_kind("queue") if world.provider_of(n) in (None, "gcp")]

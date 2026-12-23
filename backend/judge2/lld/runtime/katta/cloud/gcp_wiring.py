@@ -18,16 +18,17 @@ _METHODS = {"bucket": ("blob", 0, "bucket_name", True), "lookup_bucket": ("blob"
             "topic_path": ("topic", 1, "topic", True), "subscription_path": ("subscription", 1, "subscription", True),
             "queue_path": ("queue", 2, "queue", True), "task_path": ("queue", 2, "queue", True),
             "job_path": ("job", 2, "job", True), "channel_path": ("topic", 2, "channel", True),
-            "message_bus_path": ("topic", 2, "message_bus", True)}
+            "message_bus_path": ("topic", 2, "message_bus", True),
+            "channel_connection_path": ("topic", 2, "channel_connection", True)}
 # Why: `storage.Bucket(client, "name")` names a bucket too
 _CLASSES = {"Bucket": ("blob", 1, "name", True)}
 # Why: these take a "gs://bucket/object" URL; an object in its place was checked where it was made
 _URL_CALLS = frozenset(("from_string", "from_uri", "download_blob_to_file"))
 # Why: a full resource name in text is how copied code often names a topic or queue without the helper
-_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?/(topics|subscriptions|queues|jobs|channels|messageBuses)"
-                       r"/([^/]+)")
+_RESOURCE = re.compile(r"^projects/[^/]+(?:/locations/[^/]+)?/(topics|subscriptions|queues|jobs|channels|messageBuses|"
+                       r"channelConnections)/([^/]+)")
 _COLLECTIONS = {"topics": "topic", "subscriptions": "subscription", "queues": "queue", "jobs": "job",
-                "channels": "topic", "messageBuses": "topic"}
+                "channels": "topic", "messageBuses": "topic", "channelConnections": "topic"}
 # Why a character no name holds: it marks the part of an f-string that is only known while running
 _UNKNOWN = "\x00"
 

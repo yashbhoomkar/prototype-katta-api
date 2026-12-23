@@ -9,8 +9,10 @@ that part. Each request of the client is one call to the queue part (parts/queue
 """
 
 import datetime as _dt
+from urllib.parse import parse_qsl
 
 from ...errors import ClientError, EndpointConnectionError, ReadTimeoutError
+from ...parts.http_types import HttpRequest as WireRequest, TransportSignal
 from .. import gcp_wiring
 from . import common, errors
 
@@ -319,7 +321,7 @@ class Dispatcher:
 
     def __init__(self, queues, call, targets, http, cause, now_ms):
         self._queues, self._call, self._targets = queues, call, targets
-        self._http, self._cause, self._now = http, cause, now_ms
+        self._http, self._cause, self._now = http, cause, now_ms   # `http`: for a DNS name of the canvas
 
     def due_ms(self):
         return min((part.tasks_due_ms() for _, part in self._queues if not part.down), default=float("inf"))
@@ -357,10 +359,15 @@ class Dispatcher:
         if "auth" in request:
             headers["Authorization"] = f"Bearer katta-oidc-token-for-{request['auth']}"
         try:
+            if host == self._targets.of(request)[2]:
+                # Why straight to the part: a queue reaches a service or a function at its own URL
+                route, _, query = path.partition("?")
+                sent = WireRequest(request["method"], route, dict(parse_qsl(query)), headers, request["body"])
+                return self._call(host, "HTTP", (sent,), {"timeout_ms": task["deadline_ms"]}).status_code
             client = self._http(host, timeout=task["deadline_ms"] / 1000)
             return client.request(request["method"], path, content=request["body"] or None,
                                   headers=headers).status_code
-        except Exception:  # noqa: BLE001  (refused, timed out, broken: all are attempts without an answer)
+        except (Exception, TransportSignal):  # noqa: B014  (refused, timed out, broken: all are attempts unanswered)
             return None
 
 
