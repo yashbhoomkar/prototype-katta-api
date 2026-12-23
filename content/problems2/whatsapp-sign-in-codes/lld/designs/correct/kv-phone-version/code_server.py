@@ -64,7 +64,8 @@ def add_text(phone, request_id, code):
             if version == 0:
                 phones.put_item(Item=item, ConditionExpression="attribute_not_exists(phone)")
             else:
-                phones.put_item(Item=item, ConditionExpression="version = :v", ExpressionAttributeValues={":v": version})
+                phones.put_item(Item=item, ConditionExpression="#v = :v", ExpressionAttributeNames={"#v": "version"},
+                                ExpressionAttributeValues={":v": version})
             return True
         except ClientError as e:
             refused(e)
@@ -93,9 +94,13 @@ def send_code(body: Ask):
 
 def change(request_id, typed, update, same, values):
     """True if the code was live and matched `same`. Why one update: check and change are one step."""
+    # Why only the names in use: an alias that no expression uses is refused.
+    names = {"#c": "code", "#u": "used"}
     try:
         codes.update_item(Key={"request_id": request_id}, UpdateExpression=update,
-                          ConditionExpression=f"used = :zero AND tries < :max AND until_ms > :now AND code {same} :code",
+                          ConditionExpression=f"#u = :zero AND tries < :max AND until_ms > :now AND #c {same} :code",
+                          # Why aliases: these words may be reserved by the database.
+                          ExpressionAttributeNames=names,
                           ExpressionAttributeValues={":zero": 0, ":max": MAX_TRIES, ":now": int(time.time() * 1000),
                                                      ":code": typed, **values})
         return True
@@ -108,7 +113,7 @@ def change(request_id, typed, update, same, values):
 def check_code(request_id: str, body: Typed):
     """Why the right code first: it is the usual case and costs one write."""
     try:
-        if change(request_id, body.code, "SET used = :one", "=", {":one": 1}):
+        if change(request_id, body.code, "SET #u = :one", "=", {":one": 1}):
             return {"signed_in": True}
         wrong = change(request_id, body.code, "SET tries = tries + :one", "<>", {":one": 1})
         known = wrong or "Item" in codes.get_item(Key={"request_id": request_id}, ConsistentRead=True)

@@ -78,6 +78,8 @@ class Model:
         return 201, {"job_id": job_id}
 
     def take_job(self, got, body, pool_id):
+        if not 5 <= body.get("hold_seconds") <= 600:
+            return error(400, "invalid_hold")
         for job in self.pools.get(pool_id, []):
             # Why from the sending of the old take: its hold starts somewhere between then and its answer.
             if job["done"] or (job["take"] is not None and self.sent - job["at"] < job["hold"]):

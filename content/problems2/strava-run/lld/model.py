@@ -72,6 +72,8 @@ class Model:
         return 201, {"run_id": run_id}
 
     def add_part(self, got, body, run_id):
+        if not 0 <= body["metres"] <= 2000 or body["part_no"] < 1:
+            return error(400, "invalid_part")
         run = self.runs.get(run_id)
         if run is None:
             return error(404, "not_found")

@@ -43,11 +43,10 @@ endpoints:
             description: The store
           product_ids:
             type: list
-            description: What is ordered, at least 1 and at most 10
+            description: What is ordered, at least 1
             items:
               type: string
               description: A product
-            max_items: 10
           request_key:
             type: string
             description: Made by the app for one press of the button, the same when it is sent again
@@ -120,7 +119,6 @@ endpoints:
             items:
               type: string
               description: A product
-            max_items: 10
     errors:
       - status: 404
         code: not_found

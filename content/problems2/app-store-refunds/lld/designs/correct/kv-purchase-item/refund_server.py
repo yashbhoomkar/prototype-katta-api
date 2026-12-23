@@ -60,8 +60,8 @@ def decide(refund_id: str, body: Decision):
     """Why one conditional update: an item that is missing or already decided does not pass it."""
     status = "approved" if body.approve else "refused"
     try:
-        table.update_item(Key={"refund_id": refund_id}, UpdateExpression="SET #s = :new, agent = :a",
-                          ConditionExpression="#s = :waiting", ExpressionAttributeNames={"#s": "status"},
+        table.update_item(Key={"refund_id": refund_id}, UpdateExpression="SET #s = :new, #a = :a",
+                          ConditionExpression="#s = :waiting", ExpressionAttributeNames={"#s": "status", "#a": "agent"},
                           ExpressionAttributeValues={":new": status, ":a": body.agent, ":waiting": "waiting"})
         return {"status": status}
     except ClientError as e:

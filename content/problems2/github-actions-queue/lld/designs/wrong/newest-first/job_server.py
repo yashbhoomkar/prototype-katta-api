@@ -10,6 +10,8 @@ router = APIRouter()
 db = sql("job_db")
 # Why 16 bytes: an id that nobody hits by chance.
 ID_BYTES = 16
+# Why: the limits of a hold that the problem sets.
+MIN_HOLD, MAX_HOLD = 5, 600
 
 
 # Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
@@ -57,6 +59,8 @@ def claim(pool_id, take_id, hold):
 @router.post("/pools/{pool_id}/take")
 def take_job(pool_id: str, body: Runner):
     """Why one transaction: the job is held and the take is written together, or neither."""
+    if not MIN_HOLD <= body.hold_seconds <= MAX_HOLD:
+        fail(400, "invalid_hold")
     take_id = secrets.token_urlsafe(ID_BYTES)
     try:
         job_id = claim(pool_id, take_id, body.hold_seconds)

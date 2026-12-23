@@ -91,9 +91,7 @@ endpoints:
             description: The runner that asks
           hold_seconds:
             type: integer
-            min: 5
-            max: 600
-            description: How long the job is the runner's
+            description: How long the job is the runner's, 5 to 600
     response:
       status: 200
       body:
@@ -106,6 +104,9 @@ endpoints:
             type: string
             description: Names this hand out when the runner is done
     errors:
+      - status: 400
+        code: invalid_hold
+        when: hold_seconds is below 5 or above 600; nothing is handed out
       - status: 404
         code: nothing_waiting
         when: the pool has no job that is neither done nor held

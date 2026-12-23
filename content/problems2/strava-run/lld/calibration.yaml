@@ -87,6 +87,6 @@ expected:
   wrong/last-part-only: { verdict: "Wrong Answer", fails: [L-S-str-01, L-S-str-03, L-S-str-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
   wrong/late-part-counts: { verdict: "Wrong Response", fails: [L-G02, L-S-str-04, L-S-str-07, L-G04, L-G06, L-G08, L-G12] }
   wrong/one-run: { verdict: "Wrong Answer", fails: [L-S-str-08, L-G04, L-G06, L-G08, L-G12, L-G14] }
-  wrong/part-twice: { verdict: "Wrong Answer", fails: [L-S-str-02, L-G04, L-G06, L-G10, L-G12] }
+  wrong/part-twice: { verdict: "Wrong Answer", fails: [L-S-str-02, L-G04, L-G06, L-G10, L-G11, L-G12] }
   wrong/sum-read-then-write: { verdict: "Wrong Answer", fails: [L-S-str-06] }
   wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-str-05, L-G04, L-G06, L-G08, L-G11, L-G12] }

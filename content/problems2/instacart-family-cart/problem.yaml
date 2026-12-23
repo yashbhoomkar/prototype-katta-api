@@ -202,7 +202,6 @@ endpoints:
                 product_id:
                   type: string
                   description: The product
-            max_items: 500
     errors:
       - status: 404
         code: not_found

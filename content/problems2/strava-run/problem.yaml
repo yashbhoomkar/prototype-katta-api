@@ -82,9 +82,7 @@ endpoints:
             description: The number of the part in the run, from 1
           metres:
             type: integer
-            min: 0
-            max: 2000
-            description: The metres of this part
+            description: The metres of this part, 0 to 2000
     response:
       status: 201
       body:
@@ -94,6 +92,9 @@ endpoints:
             type: integer
             description: The number of the saved part
     errors:
+      - status: 400
+        code: invalid_part
+        when: metres is below 0 or above 2000, or part_no is below 1; nothing is saved
       - status: 404
         code: not_found
         when: there is no run with this id

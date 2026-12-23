@@ -45,7 +45,7 @@ drawing:
       from:
         - groupcart_server
         - groupcart_worker
-    - file: groupcart_rows.yaml
+    - file: groupcart_rows.cql
       part:
         id: groupcart_rows
         kind: wide-column-database

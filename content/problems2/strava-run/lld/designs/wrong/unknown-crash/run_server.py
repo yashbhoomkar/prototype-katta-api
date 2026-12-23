@@ -11,6 +11,10 @@ runs = docs("runs")
 MAX_TRIES = 8
 
 
+# Why: the limit of one part that the problem sets.
+MAX_METRES = 2000
+
+
 # Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
 class Run(BaseModel):
     runner_id: str
@@ -55,7 +59,10 @@ def start_run(body: Run):
 
 @router.post("/runs/{run_id}/parts", status_code=201)
 def add_part(run_id: str, body: Part):
-    """Why: saves a part once; 201, 404 or 409."""
+    """Why: saves a part once; 201, 400, 404 or 409."""
+    # Why before the store: a refused part saves nothing.
+    if not 0 <= body.metres <= MAX_METRES or body.part_no < 1:
+        fail(400, "invalid_part")
     try:
         # Why one update: the run is still open at the moment the part is set, and a repeat sets the same value.
         if not runs.update_one({"_id": run_id, "finished": False},

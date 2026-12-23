@@ -11,6 +11,8 @@ jobs = docs("jobs")
 pools = docs("pools")
 # Why 16 bytes: an id that nobody hits by chance.
 ID_BYTES = 16
+# Why: the limits of a hold that the problem sets.
+MIN_HOLD, MAX_HOLD = 5, 600
 
 
 # Why models: the bodies are declared as in FastAPI; main.py has already checked their types.
@@ -59,6 +61,8 @@ def add_job(pool_id: str, body: Job):
 @router.post("/pools/{pool_id}/take")
 def take_job(pool_id: str, body: Runner):
     """Why one find_one_and_update: finding the free job and holding it are one step."""
+    if not MIN_HOLD <= body.hold_seconds <= MAX_HOLD:
+        fail(400, "invalid_hold")
     now = time.time()
     try:
         job = next(iter(jobs.find({"pool_id": pool_id, "done": False, "held_until": {"$lte": now}}).sort([("seq", 1)]).limit(1)), None)
@@ -77,7 +81,8 @@ def take_job(pool_id: str, body: Runner):
 def finish(take_id: str):
     """Why the number in the condition: a later take has a larger one."""
     job_id, _, number = take_id.rpartition(".")
-    if not number.isdigit():
+    # Why from 1: takes start at 1, and 0 would match a job that was never taken.
+    if not number.isdigit() or int(number) < 1:
         fail(404, "not_found")
     try:
         if jobs.update_one({"_id": job_id, "takes": int(number)}, {"$set": {"done": True}}).matched_count:
@@ -85,6 +90,6 @@ def finish(take_id: str):
         job = jobs.find_one({"_id": job_id})
     except ConnectionFailure:
         fail(503, "unavailable")
-    if job is None or not 1 <= int(number) <= job["takes"]:
+    if job is None or int(number) > job["takes"]:
         fail(404, "not_found")
     fail(409, "taken_over")

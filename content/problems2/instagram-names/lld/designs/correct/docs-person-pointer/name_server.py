@@ -87,6 +87,9 @@ def take_name(name: str, body: Person):
             if not put(names, name, claim, item):
                 continue
             me = get(people, body.person_id)
+            # Why again: a request of this person may have given the name up since state() read it.
+            if me and me["left"].get(name.encode().hex(), 0) > time.time():
+                continue
             old = me.get("mine") if me else None
             if switch(body.person_id, me, name, old if old != name else None):
                 return {"name": name}
