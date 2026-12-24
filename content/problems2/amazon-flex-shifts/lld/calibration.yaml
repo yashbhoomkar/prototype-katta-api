@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: planner
+      kind: client
+      caller: planner
+    - id: driver
+      kind: client
+      caller: driver
+    - id: lb
+      kind: load-balancer
+    - id: shift_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - planner
+      - lb
+    - - driver
+      - lb
+    - - lb
+      - shift_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: shift_server
+        target_groups:
+          shift_server: {}
+  optional:
+    - file: shift_db.sql
+      part:
+        id: shift_db
+        kind: sql-database
+      from:
+        - shift_server
+        - shift_worker
+    - file: shift_table.yaml
+      part:
+        id: shift_table
+        kind: key-value-store
+      from:
+        - shift_server
+        - shift_worker
+    - file: shift_docs.yaml
+      part:
+        id: shift_docs
+        kind: document-database
+      from:
+        - shift_server
+        - shift_worker
+    - file: shift_rows.cql
+      part:
+        id: shift_rows
+        kind: wide-column-database
+      from:
+        - shift_server
+        - shift_worker
+    - file: shift_cache.yaml
+      part:
+        id: shift_cache
+        kind: cache
+      from:
+        - shift_server
+        - shift_worker
+    - file: shift_jobs.yaml
+      part:
+        id: shift_jobs
+        kind: queue
+      from:
+        - shift_server
+        - shift_worker
+    - file: shift_worker.py
+      part:
+        id: shift_worker
+        kind: worker
+        settings:
+          source: shift_jobs
+      from:
+        - shift_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/check-then-write: { verdict: "Wrong Answer", fails: [L-S-afs-08, L-G10] }
+  wrong/driver-still-blocked: { verdict: "Wrong Answer", fails: [L-S-afs-04, L-G04, L-G06, L-G12] }
+  wrong/neighbours-refused: { verdict: "Wrong Answer", fails: [L-S-afs-03, L-S-afs-09, L-G04, L-G06, L-G12] }
+  wrong/no-time-check: { verdict: "Wrong Response", fails: [L-G02, L-S-afs-05, L-G04, L-G08, L-G11, L-G12] }
+  wrong/not-counted: { verdict: "Wrong Response", fails: [L-G02, L-S-afs-01, L-S-afs-02, L-S-afs-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/over-full: { verdict: "Wrong Response", fails: [L-G02, L-S-afs-02, L-S-afs-07, L-G04, L-G06, L-G08, L-G10, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-afs-06, L-G04, L-G06, L-G08, L-G11, L-G12] }

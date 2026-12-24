@@ -1,0 +1,1 @@
+Correct: one transaction writes the like and moves the photo's number; one query reads the number and the heart.

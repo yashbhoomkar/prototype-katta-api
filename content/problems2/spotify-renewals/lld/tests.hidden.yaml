@@ -1,0 +1,21 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-spr-06
+  title: Two runs of one day at the same moment
+  why: One renewal for each member and month.
+  kind: race
+  catches: [ wrong/read-then-write, wrong/renews-twice, wrong/thirty-days ]
+  steps:
+    - { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 }, expect: { status: 201, body: { member_id: $m } } }
+    - { at_once: [ { send: POST /renewals/run, body: { day: 2027-01-10 } }, { send: POST /renewals/run, body: { day: 2027-01-10 } } ] }
+    - { advance: 61s }
+    - { send: GET /members/$m, expect: { status: 200, body: { paid_until: $p } } }
+  check: { name: equals, params: { values: [ $p, 2027-02-10 ] } }
+
+- id: L-S-spr-07
+  title: One customer joins on two devices
+  why: Exactly one membership.
+  kind: race
+  catches: [ wrong/joins-twice ]
+  steps:
+    - { at_once: [ { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 } }, { send: POST /members, body: { customer_id: c-1, starts_on: 2026-12-10 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

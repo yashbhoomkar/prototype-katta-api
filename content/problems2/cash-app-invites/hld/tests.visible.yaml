@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-cai-01
+  title: Both rewards at once
+  why: They are given together, once.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /people/{person_id}/first-payment" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-cai-02
+  title: One friend and two codes
+  why: A friend joins with one code only.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /codes/{code}/joins" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-cai-03
+  title: A reward survives the loss of a zone
+  why: It is money.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /people/{person_id}/first-payment" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

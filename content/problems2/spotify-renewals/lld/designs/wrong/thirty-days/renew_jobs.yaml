@@ -1,0 +1,5 @@
+# renew_jobs.yaml -- the queue of days to renew.
+queues:
+  renew_jobs:
+    # Why 60 s: a job of a big day takes some seconds; a shorter time would give it to a second worker.
+    visibility_timeout_seconds: 60

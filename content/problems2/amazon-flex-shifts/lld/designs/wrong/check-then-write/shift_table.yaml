@@ -1,0 +1,8 @@
+# shift_table.yaml -- key-value tables. Sizes (partitions) are set on the canvas.
+tables:
+  shifts:
+    partition_key: {name: shift_id, type: S}
+  drivers:
+    # Why a sort key: one small head item and one item for each claim of the driver.
+    partition_key: {name: driver_id, type: S}
+    sort_key: {name: sk, type: S}

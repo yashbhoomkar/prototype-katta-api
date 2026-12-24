@@ -1,0 +1,68 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-ign-01
+  title: A name is taken
+  why: Everybody sees it at once.
+  kind: example
+  catches: [ wrong/check-says-free ]
+  steps:
+    - { send: GET /names/maria, expect: { status: 200, body: { available: true } } }
+    - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201, body: { name: maria } } }
+    - { send: GET /names/maria, expect: { status: 200, body: { available: false } } }
+    - { send: PUT /names/maria, body: { person_id: p-2 }, expect: { status: 409, body: { error: taken } } }
+
+- id: L-S-ign-02
+  title: Capitals make no difference
+  why: '"Maria.Lopez" and "maria.lopez" are the same name.'
+  kind: example
+  catches: [ wrong/capitals-differ ]
+  steps:
+    - { send: PUT /names/Maria.Lopez, body: { person_id: p-1 }, expect: { status: 201, body: { name: maria.lopez } } }
+    - { send: GET /names/maria.lopez, expect: { status: 200, body: { available: false } } }
+    - { send: PUT /names/MARIA.lopez, body: { person_id: p-2 }, expect: { status: 409, body: { error: taken } } }
+
+- id: L-S-ign-03
+  title: One person has one name
+  why: A new name closes the old one.
+  kind: example
+  catches: [ wrong/free-at-once, wrong/many-names ]
+  steps:
+    - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201 } }
+    - { send: PUT /names/lopez, body: { person_id: p-1 }, expect: { status: 201 } }
+    - { send: DELETE /names/maria, body: { person_id: p-1 }, expect: { status: 404, body: { error: not_found } } }
+    - { send: PUT /names/maria, body: { person_id: p-2 }, expect: { status: 409, body: { error: taken } } }
+
+- id: L-S-ign-04
+  title: A name that is given up stays closed for 30 days
+  why: Closed after 29 days, free after 30.
+  kind: example
+  catches: [ wrong/free-at-once ]
+  steps:
+    - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201 } }
+    - { send: DELETE /names/maria, body: { person_id: p-1 }, expect: { status: 200 } }
+    - { send: PUT /names/maria, body: { person_id: p-2 }, expect: { status: 409, body: { error: taken } } }
+    - { advance: 29d }
+    - { send: GET /names/maria, expect: { status: 200, body: { available: false } } }
+    - { advance: 25h }
+    - { send: GET /names/maria, expect: { status: 200, body: { available: true } } }
+    - { send: PUT /names/maria, body: { person_id: p-2 }, expect: { status: 201 } }
+
+- id: L-S-ign-05
+  title: Listed errors
+  why: Spaces cannot be in a path, so a name with a dash stands for a wrong name.
+  kind: example
+  catches: [ wrong/anyone-gives-up, wrong/no-name-check ]
+  steps:
+    - { send: PUT /names/a-b, body: { person_id: p-1 }, expect: { status: 400, body: { error: invalid_name } } }
+    - { send: GET /names/a-b, expect: { status: 400, body: { error: invalid_name } } }
+    - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201 } }
+    - { send: DELETE /names/maria, body: { person_id: p-2 }, expect: { status: 403, body: { error: not_yours } } }
+    - { send: DELETE /names/nobody, body: { person_id: p-1 }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-ign-06
+  title: Asking for the own name again is fine
+  why: The app sends again.
+  kind: example
+  catches: [ wrong/own-name-taken ]
+  steps:
+    - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201, body: { name: maria } } }
+    - { send: PUT /names/maria, body: { person_id: p-1 }, expect: { status: 201, body: { name: maria } } }

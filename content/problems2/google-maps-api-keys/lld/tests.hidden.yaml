@@ -1,0 +1,22 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gmk-05
+  title: Three uses and one left
+  why: Exactly one is allowed.
+  kind: race
+  catches: [ wrong/no-limit, wrong/read-then-write ]
+  steps:
+    - { send: POST /keys, body: { partner: a, daily_limit: 1 }, expect: { status: 201, body: { key: $k } } }
+    - { at_once: [ { send: POST /keys/$k/use, body: { day: 2026-12-01 } }, { send: POST /keys/$k/use, body: { day: 2026-12-01 } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
+
+- id: L-S-gmk-06
+  title: Two uses at the same moment
+  why: Both are on the bill.
+  kind: race
+  catches: [ wrong/not-counted, wrong/read-then-write ]
+  steps:
+    - { send: POST /keys, body: { partner: a, daily_limit: 9 }, expect: { status: 201, body: { key: $k } } }
+    - { at_once: [ { send: POST /keys/$k/use, body: { day: 2026-12-01 } }, { send: POST /keys/$k/use, body: { day: 2026-12-01 } } ] }
+    - { advance: 11s }
+    - { send: GET /keys/$k/days, query: { day: 2026-12-01 }, expect: { status: 200, body: { used: $n } } }
+  check: { name: equals, params: { values: [ $n, 2 ] } }

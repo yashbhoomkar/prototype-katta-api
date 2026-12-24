@@ -1,0 +1,69 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Document database with 12 partitions and 1 read copies, no cache, 8 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: planner
+    kind: client
+    name: Planner's browser
+    caller: planner
+  - id: driver
+    kind: client
+    name: Driver's app
+    caller: driver
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 8
+    serves:
+      - POST /shifts
+      - POST /shifts/{shift_id}/drivers
+      - DELETE /shifts/{shift_id}/drivers/{driver_id}
+      - GET /shifts/{shift_id}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 8
+    serves:
+      - POST /shifts
+      - POST /shifts/{shift_id}/drivers
+      - DELETE /shifts/{shift_id}/drivers/{driver_id}
+      - GET /shifts/{shift_id}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 8
+    serves:
+      - POST /shifts
+      - POST /shifts/{shift_id}/drivers
+      - DELETE /shifts/{shift_id}/drivers/{driver_id}
+      - GET /shifts/{shift_id}
+  - id: store
+    kind: document-database
+    name: Document database
+    zone: null
+    sizes:
+      shards: 12
+      replicas: 1
+arrows:
+  - { from: planner, to: lb }
+  - { from: driver, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }
+  - { from: api_c, to: store }

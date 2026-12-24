@@ -1,0 +1,90 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: person
+      kind: client
+      caller: person
+    - id: viewer
+      kind: client
+      caller: viewer
+    - id: lb
+      kind: load-balancer
+    - id: like_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - person
+      - lb
+    - - viewer
+      - lb
+    - - lb
+      - like_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: like_server
+        target_groups:
+          like_server: {}
+  optional:
+    - file: like_db.sql
+      part:
+        id: like_db
+        kind: sql-database
+      from:
+        - like_server
+        - like_worker
+    - file: like_table.yaml
+      part:
+        id: like_table
+        kind: key-value-store
+      from:
+        - like_server
+        - like_worker
+    - file: like_docs.yaml
+      part:
+        id: like_docs
+        kind: document-database
+      from:
+        - like_server
+        - like_worker
+    - file: like_rows.cql
+      part:
+        id: like_rows
+        kind: wide-column-database
+      from:
+        - like_server
+        - like_worker
+    - file: like_cache.yaml
+      part:
+        id: like_cache
+        kind: cache
+      from:
+        - like_server
+        - like_worker
+    - file: like_jobs.yaml
+      part:
+        id: like_jobs
+        kind: queue
+      from:
+        - like_server
+        - like_worker
+    - file: like_worker.py
+      part:
+        id: like_worker
+        kind: worker
+        settings:
+          source: like_jobs
+      from:
+        - like_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/count-read-then-write: { verdict: "Wrong Answer", fails: [L-S-igl-05] }
+  wrong/like-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-06, L-G04, L-G06, L-G08, L-G10, L-G11] }
+  wrong/one-number: { verdict: "Wrong Answer", fails: [L-S-igl-07, L-G04, L-G05, L-G06, L-G08, L-G09] }
+  wrong/slow-own-heart: { verdict: "Wrong Answer", fails: [L-S-igl-01, L-G04, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/unlike-not-counted: { verdict: "Wrong Answer", fails: [L-S-igl-02, L-S-igl-03, L-S-igl-07, L-G04, L-G06, L-G08, L-G11, L-G12] }
+  wrong/unlike-twice: { verdict: "Wrong Answer", fails: [L-S-igl-03, L-S-igl-04, L-G04, L-G06, L-G08, L-G11] }

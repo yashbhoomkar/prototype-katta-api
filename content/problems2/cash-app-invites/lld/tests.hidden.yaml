@@ -1,0 +1,24 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-cai-07
+  title: One friend and two codes at the same moment
+  why: Exactly one join counts.
+  kind: race
+  catches: [ wrong/check-then-write, wrong/joins-twice ]
+  steps:
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $a } } }
+    - { send: POST /people/eva/code, expect: { status: 201, body: { code: $e } } }
+    - { at_once: [ { send: POST /codes/$a/joins, body: { friend_id: ben } }, { send: POST /codes/$e/joins, body: { friend_id: ben } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-cai-08
+  title: The first payment is sent twice at the same moment
+  why: One reward each.
+  kind: race
+  catches: [ wrong/check-then-write, wrong/reward-twice ]
+  steps:
+    - { send: POST /people/ana/code, expect: { status: 201, body: { code: $c } } }
+    - { send: POST /codes/$c/joins, body: { friend_id: ben }, expect: { status: 201 } }
+    - { at_once: [ { send: POST /people/ben/first-payment, body: { payment_id: b-1 } }, { send: POST /people/ben/first-payment, body: { payment_id: b-1 } } ] }
+    - { send: GET /people/ana/rewards, expect: { status: 200, body: { cents: $a } } }
+    - { send: GET /people/ben/rewards, expect: { status: 200, body: { cents: $b } } }
+  check: { name: equals, params: { values: [ $a, $b, 500 ] } }

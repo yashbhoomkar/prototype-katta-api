@@ -1,0 +1,7 @@
+# renew_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  members:
+    indexes:
+      # Why: the worker asks for the due members of one day and start day.
+      - keys: {paid_until: 1, anchor: 1, cancelled: 1}
+  runs: {}

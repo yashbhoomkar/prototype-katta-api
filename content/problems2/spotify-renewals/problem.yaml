@@ -1,0 +1,244 @@
+# Problem 48, spotify-renewals, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 48 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: spotify-renewals
+title: Design Spotify Premium renewals
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Spotify** Premium renews each month. On the 1st, a third of all members are due at once.
+
+  Design the service behind it. People join and cancel, and once a day something tells it to renew who is due.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: customer
+    name: Customer's app
+    description: Joins, cancels and looks at the membership.
+  - id: timer
+    name: Billing timer
+    description: Starts the renewals of a day.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Join Premium
+    method: POST
+    path: /members
+    called_by:
+      - customer
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          customer_id:
+            type: string
+            description: The customer
+          starts_on:
+            type: string
+            description: The first paid day, as YYYY-MM-DD
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          member_id:
+            type: string
+            description: The membership
+          paid_until:
+            type: string
+            description: One month after starts_on
+    errors:
+      - status: 400
+        code: invalid_day
+        when: starts_on is not a real date written as YYYY-MM-DD, or is after 2100-12-31
+      - status: 409
+        code: already_member
+        when: the customer has joined before, also if cancelled or with the same day
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            customer_id: c-1
+            starts_on: 2026-12-10
+        response:
+          status: 201
+          body:
+            member_id: m-7f3a
+            paid_until: 2027-01-10
+    safe_to_retry: false
+    work_per_request:
+      - Check the date.
+      - Save the membership so that it survives the loss of any one machine or zone.
+  - title: Renew who is due
+    method: POST
+    path: /renewals/run
+    called_by:
+      - timer
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          day:
+            type: string
+            description: The day to renew, as YYYY-MM-DD
+    response:
+      status: 202
+      body:
+        type: object
+        fields:
+          day:
+            type: string
+            description: The day that will be renewed
+    errors:
+      - status: 400
+        code: invalid_day
+        when: day is not a real date written as YYYY-MM-DD, or is after 2100-12-31
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            day: 2027-01-10
+        response:
+          status: 202
+          body:
+            day: 2027-01-10
+    safe_to_retry: true
+    work_per_request:
+      - Check the date.
+      - Save that the day is to be renewed so that it survives the loss of any one machine or zone.
+  - title: Cancel
+    method: DELETE
+    path: /members/{member_id}
+    called_by:
+      - customer
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        member_id:
+          type: string
+          description: The membership
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          ends_on:
+            type: string
+            description: The paid_until the member keeps
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no membership with this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            member_id: m-7f3a
+        response:
+          status: 200
+          body:
+            ends_on: 2027-01-10
+    safe_to_retry: true
+    rules:
+      - Cancelling again gives the same answer.
+    work_per_request:
+      - Save that the member is not renewed any more.
+  - title: Show the membership
+    method: GET
+    path: /members/{member_id}
+    called_by:
+      - customer
+    traffic_share: 0.92
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        member_id:
+          type: string
+          description: The membership
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          active:
+            type: boolean
+            description: False once the membership has ended
+          paid_until:
+            type: string
+            description: Paid up to this day
+    errors:
+      - status: 404
+        code: not_found
+        when: there is no membership with this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            member_id: m-7f3a
+        response:
+          status: 200
+          body:
+            active: true
+            paid_until: 2027-01-10
+    safe_to_retry: true
+    work_per_request:
+      - Look up the membership.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 3000
+  note: Most requests look at a membership. On the 1st a third of all members are renewed.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: member
+      record_bytes: 200
+      initial_records: 5000000
+      growth_per_day: 5000
+      note: One membership.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.1
+  top_share: 0.3
+  note: Members who listen now are looked up more often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 24
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - One renewal for each member and month, even if the run starts twice.
+  - A cancelled member keeps the paid days and is not renewed.
+  - A run finishes within 60 seconds in the test. active is false once a run has passed the last paid day of a cancelled member.
+  - A second join of the same customer is refused, also with the same day.
+  - The latest day taken is 2100-12-31; a later one is `invalid_day`.
+  - The latest day that starts_on or a run takes is 2100-12-31. A later one is invalid_day.
+  - A run renews the members whose paid_until is exactly its day and who have not cancelled. Each gets one more month. The run is answered at once and the work is done within 60 seconds.
+  - One month later is the same day of the next month as starts_on, or the last day of that month if it is shorter. From 31 January that is 28 February, and then 31 March.
+  - active is true for every member who has not cancelled. For a cancelled one it is false from 60 seconds after a run for paid_until or a later day.

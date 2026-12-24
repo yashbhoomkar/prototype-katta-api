@@ -1,0 +1,5 @@
+# payout_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the host with the day, and the day, are each the _id of their document.
+  host_days: {}
+  closed_days: {}

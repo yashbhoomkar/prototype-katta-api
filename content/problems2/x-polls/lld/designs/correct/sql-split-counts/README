@@ -1,0 +1,1 @@
+Correct: one transaction writes the vote and adds one to one of 64 rows of its option; the sum is cached for 3 seconds.

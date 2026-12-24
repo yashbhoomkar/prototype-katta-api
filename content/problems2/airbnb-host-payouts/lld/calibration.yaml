@@ -1,0 +1,96 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: booking
+      kind: client
+      caller: booking
+    - id: job
+      kind: client
+      caller: job
+    - id: host
+      kind: client
+      caller: host
+    - id: lb
+      kind: load-balancer
+    - id: payout_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - booking
+      - lb
+    - - job
+      - lb
+    - - host
+      - lb
+    - - lb
+      - payout_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: payout_server
+        target_groups:
+          payout_server: {}
+  optional:
+    - file: payout_db.sql
+      part:
+        id: payout_db
+        kind: sql-database
+      from:
+        - payout_server
+        - payout_worker
+    - file: payout_table.yaml
+      part:
+        id: payout_table
+        kind: key-value-store
+      from:
+        - payout_server
+        - payout_worker
+    - file: payout_docs.yaml
+      part:
+        id: payout_docs
+        kind: document-database
+      from:
+        - payout_server
+        - payout_worker
+    - file: payout_rows.cql
+      part:
+        id: payout_rows
+        kind: wide-column-database
+      from:
+        - payout_server
+        - payout_worker
+    - file: payout_cache.yaml
+      part:
+        id: payout_cache
+        kind: cache
+      from:
+        - payout_server
+        - payout_worker
+    - file: payout_jobs.yaml
+      part:
+        id: payout_jobs
+        kind: queue
+      from:
+        - payout_server
+        - payout_worker
+    - file: payout_worker.py
+      part:
+        id: payout_worker
+        kind: worker
+        settings:
+          source: payout_jobs
+      from:
+        - payout_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/close-ignored: { verdict: "Wrong Response", fails: [L-G02, L-S-ahp-03, L-S-ahp-06, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/drops-negative: { verdict: "Wrong Answer", fails: [L-S-ahp-01, L-G04, L-G06, L-G07, L-G12] }
+  wrong/entry-twice: { verdict: "Wrong Answer", fails: [L-S-ahp-02, L-G04, L-G06, L-G10, L-G12, L-G14] }
+  wrong/no-day-check: { verdict: "Wrong Response", fails: [L-G02, L-S-ahp-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }
+  wrong/one-payout: { verdict: "Wrong Answer", fails: [L-S-ahp-08, L-G04, L-G06, L-G08, L-G12, L-G14] }
+  wrong/pays-per-close: { verdict: "Wrong Answer", fails: [L-S-ahp-04, L-S-ahp-07, L-G04, L-G06, L-G07, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-ahp-05, L-G04, L-G06, L-G07, L-G08, L-G11, L-G12] }

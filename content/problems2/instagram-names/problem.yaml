@@ -1,0 +1,208 @@
+# Problem 69, instagram-names, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 69 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: instagram-names
+title: Design Instagram user names
+difficulty: easy
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  People pick an **Instagram** name such as "maria.lopez". Good names go fast.
+
+  Design the service behind names. It tells whether a name is free, gives it to one person and takes it back.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: person
+    name: Instagram app
+    description: Checks names while somebody types, takes one and gives it up.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Take a name
+    method: PUT
+    path: /names/{name}
+    called_by:
+      - person
+    traffic_share: 0.05
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        name:
+          type: string
+          description: The name wanted, in any capitals
+      body:
+        type: object
+        fields:
+          person_id:
+            type: string
+            description: The person who takes it
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          name:
+            type: string
+            description: The name the person has now, in small letters
+    errors:
+      - status: 400
+        code: invalid_name
+        when: after turning capitals into small letters, name is not 1 to 30 of the letters a to z, numbers, dots and low lines
+      - status: 409
+        code: taken
+        when: another person has the name, or it was given up less than 30 days ago, by anyone
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: maria.lopez
+          body:
+            person_id: p-1
+        response:
+          status: 201
+          body:
+            name: maria.lopez
+    safe_to_retry: true
+    rules:
+      - A person who already has the name gets 201 again and nothing changes.
+      - A person who takes a new name gives up the old one in the same step. A refused request changes nothing.
+    work_per_request:
+      - Check the name.
+      - Give it to the person only if it is free, and close the person's old name.
+  - title: Give a name up
+    method: DELETE
+    path: /names/{name}
+    called_by:
+      - person
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        name:
+          type: string
+          description: The name, in any capitals
+      body:
+        type: object
+        fields:
+          person_id:
+            type: string
+            description: The person who has it
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          free_from:
+            type: integer
+            description: When the name is free again, in Unix seconds, 30 days after it was given up
+    errors:
+      - status: 403
+        code: not_yours
+        when: another person has the name
+      - status: 404
+        code: not_found
+        when: nobody has the name now, also when it is closed or no name at all
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: maria.lopez
+          body:
+            person_id: p-1
+        response:
+          status: 200
+          body:
+            free_from: 1800000000
+    safe_to_retry: false
+    rules:
+      - Only the person who has the name can give it up.
+    work_per_request:
+      - Check who has the name.
+      - Close it for 30 days.
+  - title: Is the name free
+    method: GET
+    path: /names/{name}
+    called_by:
+      - person
+    traffic_share: 0.94
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        name:
+          type: string
+          description: The name, in any capitals
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          available:
+            type: boolean
+            description: True if nobody has the name and it is not closed
+    errors:
+      - status: 400
+        code: invalid_name
+        when: the name breaks the same rule as when it is taken
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            name: maria.lopez
+        response:
+          status: 200
+          body:
+            available: false
+    safe_to_retry: true
+    rules:
+      - The answer is right as soon as a name was taken or given up.
+    work_per_request:
+      - One lookup of the name.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 8000
+  note: 8,000 requests a second, most while people type.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: name
+      record_bytes: 100
+      initial_records: 100000000
+      growth_per_day: 100000
+      note: One name with who has it or when it is free again.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.2
+  note: Many people try the same good names.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 60
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - '"Maria.Lopez" and "maria.lopez" are the same name.'
+  - One person has one name.
+  - A name that is given up stays closed for 30 days.
+  - A name has the letters a to z, numbers, dots and low lines, and is answered in small letters.
+  - A name that a person leaves for a new one counts as given up.

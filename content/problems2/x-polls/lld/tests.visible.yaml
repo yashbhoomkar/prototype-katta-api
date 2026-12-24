@@ -1,0 +1,61 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-xpl-01
+  title: Votes are counted for each option
+  why: At most 5 seconds old while the poll is open.
+  kind: example
+  catches: [ wrong/total-only ]
+  steps:
+    - { send: POST /polls, body: { question: tea, options: [ yes, no ], open_minutes: 10 }, expect: { status: 201, body: { poll_id: $p } } }
+    - { send: POST /polls/$p/votes, body: { person_id: ana, option: yes }, expect: { status: 201, body: { option: yes } } }
+    - { send: POST /polls/$p/votes, body: { person_id: ben, option: no }, expect: { status: 201 } }
+    - { send: POST /polls/$p/votes, body: { person_id: eva, option: yes }, expect: { status: 201 } }
+    - { advance: 6s }
+    - { send: GET /polls/$p/result, expect: { status: 200, body: { votes: [ { option: yes, count: 2 }, { option: no, count: 1 } ], total: 3 } } }
+
+- id: L-S-xpl-02
+  title: The first vote stays
+  why: The endpoint lists 409 already_voted.
+  kind: example
+  catches: [ wrong/last-vote-wins, wrong/vote-twice ]
+  steps:
+    - { send: POST /polls, body: { question: tea, options: [ yes, no ], open_minutes: 10 }, expect: { status: 201, body: { poll_id: $p } } }
+    - { send: POST /polls/$p/votes, body: { person_id: ana, option: yes }, expect: { status: 201 } }
+    - { send: POST /polls/$p/votes, body: { person_id: ana, option: no }, expect: { status: 409, body: { error: already_voted } } }
+    - { advance: 6s }
+    - { send: GET /polls/$p/result, expect: { status: 200, body: { votes: [ { option: yes, count: 1 }, { option: no, count: 0 } ], total: 1 } } }
+
+- id: L-S-xpl-03
+  title: After the close nobody votes
+  why: The endpoint lists 410 closed; the result stays.
+  kind: example
+  catches: [ wrong/never-closes ]
+  steps:
+    - { send: POST /polls, body: { question: tea, options: [ yes, no ], open_minutes: 1 }, expect: { status: 201, body: { poll_id: $p } } }
+    - { send: POST /polls/$p/votes, body: { person_id: ana, option: yes }, expect: { status: 201 } }
+    - { advance: 61s }
+    - { send: POST /polls/$p/votes, body: { person_id: ben, option: no }, expect: { status: 410, body: { error: closed } } }
+    - { advance: 30s }
+    - { send: GET /polls/$p/result, expect: { status: 200, body: { total: 1 } } }
+
+- id: L-S-xpl-04
+  title: Listed errors
+  why: One option is no choice; unknown polls give 404.
+  kind: example
+  catches: [ wrong/no-options-check ]
+  steps:
+    - { send: POST /polls, body: { question: tea, options: [ yes ], open_minutes: 10 }, expect: { status: 400, body: { error: invalid_options } } }
+    - { send: POST /polls/no-poll/votes, body: { person_id: ana, option: yes }, expect: { status: 404, body: { error: not_found } } }
+    - { send: GET /polls/no-poll/result, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-xpl-08
+  title: Two polls do not mix
+  why: One person votes in both.
+  kind: example
+  catches: [ wrong/one-result, wrong/one-vote-ever, wrong/total-only ]
+  steps:
+    - { send: POST /polls, body: { question: tea, options: [ yes, no ], open_minutes: 10 }, expect: { status: 201, body: { poll_id: $p } } }
+    - { send: POST /polls, body: { question: rain, options: [ yes, no ], open_minutes: 10 }, expect: { status: 201, body: { poll_id: $q } } }
+    - { send: POST /polls/$p/votes, body: { person_id: ana, option: yes }, expect: { status: 201 } }
+    - { send: POST /polls/$q/votes, body: { person_id: ana, option: no }, expect: { status: 201 } }
+    - { advance: 6s }
+    - { send: GET /polls/$q/result, expect: { status: 200, body: { votes: [ { option: yes, count: 0 }, { option: no, count: 1 } ], total: 1 } } }

@@ -1,0 +1,243 @@
+# Problem 71, google-maps-api-keys, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 71 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: google-maps-api-keys
+title: Design Google Maps API keys
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Apps call the **Google Maps** API with a key. Here each key may make a fixed number of requests a day, and the
+  uses of each day are the base of the bill.
+
+  Design the service that hands out keys, checks every use and shows the usage.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: partner
+    name: Partner's console
+    description: Makes and revokes keys and looks at their usage.
+  - id: app
+    name: Partner's app
+    description: Uses a key for each request it makes.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Make a key
+    method: POST
+    path: /keys
+    called_by:
+      - partner
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          partner:
+            type: string
+            description: Who the key belongs to
+          daily_limit:
+            type: integer
+            description: The requests allowed a day
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          key:
+            type: string
+            description: The new key
+    errors:
+      - status: 400
+        code: invalid_limit
+        when: daily_limit is below 1
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            partner: p-1
+            daily_limit: 1000
+        response:
+          status: 201
+          body:
+            key: k-7Qx
+    safe_to_retry: false
+    work_per_request:
+      - Check the limit.
+      - Make a key that cannot be guessed and save it so that it survives the loss of any one machine or zone.
+  - title: Use a key once
+    method: POST
+    path: /keys/{key}/use
+    called_by:
+      - app
+    traffic_share: 0.95
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        key:
+          type: string
+          description: The key
+      body:
+        type: object
+        fields:
+          day:
+            type: string
+            description: The day of the request, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          left:
+            type: integer
+            description: The requests still allowed that day
+    errors:
+      - status: 401
+        code: unknown_key
+        when: no key with this value was made, or it was revoked
+      - status: 429
+        code: limit_reached
+        when: the key has already made daily_limit requests that day
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            key: k-7Qx
+          body:
+            day: 2026-12-01
+        response:
+          status: 200
+          body:
+            left: 999
+    safe_to_retry: false
+    work_per_request:
+      - Check the key and its limit.
+      - Count the use so that it survives the loss of any one machine or zone.
+  - title: Revoke a key
+    method: DELETE
+    path: /keys/{key}
+    called_by:
+      - partner
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        key:
+          type: string
+          description: The key
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          revoked:
+            type: boolean
+            description: Always true
+    errors:
+      - status: 404
+        code: not_found
+        when: no key with this value was made
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            key: k-7Qx
+        response:
+          status: 200
+          body:
+            revoked: true
+    safe_to_retry: true
+    work_per_request:
+      - Mark the key as revoked.
+  - title: Show the uses of a day
+    method: GET
+    path: /keys/{key}/days
+    called_by:
+      - partner
+    traffic_share: 0.03
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        key:
+          type: string
+          description: The key
+      query:
+        day:
+          type: string
+          description: The day, as YYYY-MM-DD
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          used:
+            type: integer
+            description: The requests allowed on that day
+    errors:
+      - status: 404
+        code: not_found
+        when: no key with this value was made
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            key: k-7Qx
+          query:
+            day: 2026-12-01
+        response:
+          status: 200
+          body:
+            used: 1
+    safe_to_retry: true
+    work_per_request:
+      - Read the count of one key and day.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 40000
+  note: One partner makes a fifth of the requests.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: usage
+      record_bytes: 100
+      initial_records: 90000000
+      growth_per_day: 1000000
+      note: The count of one key and day; kept 90 days.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.0001
+  top_share: 0.2
+  note: One partner makes a fifth of the requests.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1708
+  replicas: 5
+  nodes: 34
+  shards: 600
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - No more than daily_limit uses of a key are ever allowed for one day. Each value of day is counted by itself, and two uses at the same moment both count.
+  - A refused use is not counted.
+  - A revoked key stops within 10 seconds. Revoking it again gives the same answer.
+  - The usage of a key can still be read after it was revoked, and is kept for 90 days for the bill. A day without uses has used 0.
+  - Every use that was allowed is kept; the bill is made from it.

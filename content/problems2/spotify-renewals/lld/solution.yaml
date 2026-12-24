@@ -1,0 +1,27 @@
+design: sql-worker-batches
+title: One row for each member, renewed in batches by a worker
+summary: >-
+  A run is only saved and put on a queue. A worker changes the rows that are due on that day, 1000 at a time, and
+  only rows that still carry that day, so a second run finds nothing to do.
+how:
+  - >-
+    Joining inserts one row whose key is made from the customer. A second join finds the key taken.
+  - >-
+    `POST /renewals/run` saves the day, sends one message and answers.
+  - >-
+    The worker in `renew_worker.py` moves the due rows to their next month, for each start day that can be due, until
+    a batch changes nothing.
+  - >-
+    A look is one row. Only for a cancelled member it also reads the latest day that was run.
+why:
+  - >-
+    Almost every request is a look at one membership, which is one lookup by key.
+  - >-
+    The change and its check are one statement, so a run that starts twice renews once, and a cancelled member is
+    skipped.
+tradeoffs:
+  - >-
+    One message holds the whole day. If the worker stops, the message is given out again and the work goes on from
+    the rows that are left.
+  - >-
+    The alternative keeps a list of due members for each day and splits it, so that many workers can share it.

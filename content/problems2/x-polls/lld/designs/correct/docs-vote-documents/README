@@ -1,0 +1,1 @@
+Correct: only the votes are stored, one document each; they are counted at most every 3 seconds and cached.

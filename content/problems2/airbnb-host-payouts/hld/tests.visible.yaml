@@ -1,0 +1,27 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-ahp-01
+  title: An entry and the close at the same moment
+  why: After the close no entry joins the day, so one of the two comes first.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: "POST /hosts/{host_id}/entries" }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-ahp-02
+  title: An entry survives the loss of a zone
+  why: It is part of the host's money.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /hosts/{host_id}/entries" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-ahp-03
+  title: A closed day survives the loss of a zone
+  why: The host was told that the day is closed; the payouts must still follow.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "POST /days/{day}/close" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

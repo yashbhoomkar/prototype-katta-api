@@ -1,0 +1,7 @@
+# poll_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  polls: {}
+  votes:
+    indexes:
+      # Why: the votes of one option of one poll are counted from this index.
+      - keys: {poll_id: 1, number: 1}

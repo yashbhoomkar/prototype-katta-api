@@ -1,0 +1,32 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-afs-07
+  title: Two drivers and one place
+  why: Exactly one may get it.
+  kind: race
+  catches: [ wrong/not-counted, wrong/over-full ]
+  steps:
+    - { send: POST /shifts, body: { starts_at: 1000, ends_at: 2000, places: 1 }, expect: { status: 201, body: { shift_id: $s } } }
+    - { at_once: [ { send: POST /shifts/$s/drivers, body: { driver_id: d-1 } }, { send: POST /shifts/$s/drivers, body: { driver_id: d-2 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-afs-08
+  title: One driver taps two overlapping shifts at once
+  why: At most one may count; a check before the write misses it.
+  kind: race
+  catches: [ wrong/check-then-write ]
+  steps:
+    - { send: POST /shifts, body: { starts_at: 1000, ends_at: 2000, places: 5 }, expect: { status: 201, body: { shift_id: $a } } }
+    - { send: POST /shifts, body: { starts_at: 1500, ends_at: 2500, places: 5 }, expect: { status: 201, body: { shift_id: $b } } }
+    - { at_once: [ { send: POST /shifts/$a/drivers, body: { driver_id: d-1 } }, { send: POST /shifts/$b/drivers, body: { driver_id: d-1 } } ] }
+  check: { name: at_most_one_success, params: { status: 201 } }
+
+- id: L-S-afs-09
+  title: Two shifts that touch
+  why: One ends when the other starts, taken in the other order.
+  kind: example
+  catches: [ wrong/neighbours-refused ]
+  steps:
+    - { send: POST /shifts, body: { starts_at: 2000, ends_at: 3000, places: 1 }, expect: { status: 201, body: { shift_id: $b } } }
+    - { send: POST /shifts, body: { starts_at: 1000, ends_at: 2000, places: 1 }, expect: { status: 201, body: { shift_id: $a } } }
+    - { send: POST /shifts/$b/drivers, body: { driver_id: d-1 }, expect: { status: 201 } }
+    - { send: POST /shifts/$a/drivers, body: { driver_id: d-1 }, expect: { status: 201 } }

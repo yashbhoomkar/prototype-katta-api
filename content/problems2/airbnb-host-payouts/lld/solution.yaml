@@ -1,0 +1,27 @@
+design: sql-worker-payouts
+title: Entries in SQL, added up by a worker after the close
+summary: >-
+  Each entry is a row. A close is saved and put on a queue, and a worker adds up the day's rows into one payout row
+  for each host.
+how:
+  - >-
+    An entry first makes a row for its host and day, then locks it, checks that the day is not closed and inserts
+    the entry, whose key is the host, the day and the entry_key.
+  - >-
+    A close writes the day as closed and sends one message.
+  - >-
+    The worker in `payout_worker.py` updates the host rows of the day, which waits for entries still being saved,
+    and inserts the sums. A payout that exists is left as it is.
+  - >-
+    A look reads one row of the payouts.
+why:
+  - >-
+    Most requests are entries, and each touches only the rows of its own host.
+  - >-
+    No entry is lost between the close and the sum, and closing a day twice pays once.
+tradeoffs:
+  - >-
+    One statement adds up the whole day. With a great many hosts it should be split into ranges of hosts, one
+    message each, so that a stopped worker does not start all over.
+  - >-
+    The alternative adds up when the host looks: no worker, but the sum is made again on each look.

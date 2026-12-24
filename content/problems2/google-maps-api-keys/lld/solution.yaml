@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-counter-row
+title: A counter row for each key and day, raised only below the limit
+summary: >-
+  Keep the keys in one table and one count for each key and day in another. A use raises the count with a single
+  statement that does nothing at the limit.
+how:
+  - >-
+    Making a key picks a long random value and inserts one row with its limit.
+  - >-
+    For a use, `apikey_server.py` reads the row of the key. An unknown or revoked key is answered with 401.
+  - >-
+    One `INSERT ... ON CONFLICT DO UPDATE` then raises the count of the day, only while it is below the limit. No
+    row back means 429.
+  - >-
+    Revoking marks the key. Its counts stay for the bill.
+why:
+  - >-
+    The check and the count are one step, so two uses at the same moment cannot both take the last one.
+  - >-
+    Every use reads the key, so a revoked key stops at once, well within 10 seconds.
+tradeoffs:
+  - >-
+    Every use writes to the database. A count kept in memory would be faster, but uses would be lost when a
+    machine stops, and the bill needs them.
+  - >-
+    All uses of one key on one day write one row, so one very busy key is limited by what one row can take.
