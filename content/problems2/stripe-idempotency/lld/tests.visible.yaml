@@ -1,0 +1,52 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-sid-01
+  title: A repeat gets the first answer, word for word
+  why: And the card is charged once.
+  kind: invariant
+  catches: [ wrong/charges-twice, wrong/other-answer ]
+  steps:
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201, body: { charge_id: $a, cents: 5000 } } }
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201, body: { charge_id: $a, cents: 5000 } } }
+    - { send: GET /cards/c-1/charges, expect: { status: 200, body: { charges: [ { charge_id: $a, cents: 5000 } ] } } }
+  check: { name: same_response, params: { steps: [ 0, 1 ] } }
+
+- id: L-S-sid-02
+  title: The same key with another amount or card is refused
+  why: The endpoint lists 409 key_reused; nothing is charged.
+  kind: example
+  catches: [ wrong/charges-twice, wrong/equal-is-repeat, wrong/request-not-compared ]
+  steps:
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201 } }
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 6000 }, expect: { status: 409, body: { error: key_reused } } }
+    - { send: POST /charges, body: { key: k-1, card: c-2, cents: 5000 }, expect: { status: 409, body: { error: key_reused } } }
+    - { send: GET /cards/c-1/charges, expect: { status: 200, body: { charges: [ { cents: 5000 } ] } } }
+    - { send: GET /cards/c-2/charges, expect: { status: 200, body: { charges: [] } } }
+
+- id: L-S-sid-03
+  title: Two keys are two charges
+  why: The same amount twice on purpose.
+  kind: invariant
+  catches: [ wrong/equal-is-repeat ]
+  steps:
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201, body: { charge_id: $a } } }
+    - { send: POST /charges, body: { key: k-2, card: c-1, cents: 5000 }, expect: { status: 201, body: { charge_id: $b } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }
+
+- id: L-S-sid-04
+  title: A key is remembered for 24 hours
+  why: Still known after 23.
+  kind: example
+  catches: [ wrong/charges-twice, wrong/forgets-early, wrong/other-answer ]
+  steps:
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201, body: { charge_id: $a } } }
+    - { advance: 23h }
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201, body: { charge_id: $a } } }
+
+- id: L-S-sid-05
+  title: A refused amount uses up no key
+  why: The endpoint lists 400 invalid_amount; the corrected request works.
+  kind: example
+  catches: [ wrong/refused-key-kept ]
+  steps:
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 0 }, expect: { status: 400, body: { error: invalid_amount } } }
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201 } }

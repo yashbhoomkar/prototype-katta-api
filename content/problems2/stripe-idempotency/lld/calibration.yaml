@@ -1,0 +1,86 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: shop
+      kind: client
+      caller: shop
+    - id: lb
+      kind: load-balancer
+    - id: charge_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - shop
+      - lb
+    - - lb
+      - charge_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: charge_server
+        target_groups:
+          charge_server: {}
+  optional:
+    - file: charge_db.sql
+      part:
+        id: charge_db
+        kind: sql-database
+      from:
+        - charge_server
+        - charge_worker
+    - file: charge_table.yaml
+      part:
+        id: charge_table
+        kind: key-value-store
+      from:
+        - charge_server
+        - charge_worker
+    - file: charge_docs.yaml
+      part:
+        id: charge_docs
+        kind: document-database
+      from:
+        - charge_server
+        - charge_worker
+    - file: charge_rows.cql
+      part:
+        id: charge_rows
+        kind: wide-column-database
+      from:
+        - charge_server
+        - charge_worker
+    - file: charge_cache.yaml
+      part:
+        id: charge_cache
+        kind: cache
+      from:
+        - charge_server
+        - charge_worker
+    - file: charge_jobs.yaml
+      part:
+        id: charge_jobs
+        kind: queue
+      from:
+        - charge_server
+        - charge_worker
+    - file: charge_worker.py
+      part:
+        id: charge_worker
+        kind: worker
+        settings:
+          source: charge_jobs
+      from:
+        - charge_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/charges-twice: { verdict: "Wrong Response", fails: [L-G02, L-S-sid-01, L-S-sid-02, L-S-sid-04, L-S-sid-06, L-S-sid-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/equal-is-repeat: { verdict: "Wrong Response", fails: [L-G02, L-S-sid-02, L-S-sid-03, L-S-sid-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/forgets-early: { verdict: "Wrong Answer", fails: [L-S-sid-04, L-G04, L-G06, L-G12] }
+  wrong/other-answer: { verdict: "Wrong Answer", fails: [L-S-sid-01, L-S-sid-04, L-S-sid-06, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-sid-06, L-S-sid-07, L-G10] }
+  wrong/refused-key-kept: { verdict: "Wrong Answer", fails: [L-S-sid-05, L-G04, L-G06, L-G08, L-G12] }
+  wrong/request-not-compared: { verdict: "Wrong Response", fails: [L-G02, L-S-sid-02, L-S-sid-07, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }

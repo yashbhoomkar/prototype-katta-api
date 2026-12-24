@@ -1,0 +1,15 @@
+# unread_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  channels: {}
+  members:
+    indexes:
+      # Why: all channels of one person are read together, in order.
+      - keys: {person: 1, channel: 1}
+  messages:
+    indexes:
+      # Why unique: two writers cannot take one number; it also finds the newest number of a channel.
+      - keys: {channel: 1, number: 1}
+        unique: true
+      # Why unique: a message that is sent twice is one message.
+      - keys: {channel: 1, message_key: 1}
+        unique: true

@@ -1,0 +1,2 @@
+Wrong: Writes an old yes into the cache after the change.
+Otherwise as correct/sql-join-cache.

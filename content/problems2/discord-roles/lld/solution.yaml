@@ -1,0 +1,27 @@
+design: sql-join-cache
+title: Roles in tables, and each answer kept for 4 seconds
+summary: >-
+  Keep roles, members and channel rules in three tables. Work out an answer from them when it is asked, and keep it for
+  4 seconds, so a change counts soon without anyone having to find and remove old answers.
+how:
+  - >-
+    A change of a role or a channel rule writes one row. A change of a member's roles replaces their rows in one
+    transaction, in `role_server.py`.
+  - >-
+    A question looks in Redis first.
+  - >-
+    If there is no answer there, one join reads the member's roles, what they allow and what the channel denies them.
+  - >-
+    The answer is yes if one role allows the action and no rule denies it. It is kept for 4 seconds.
+why:
+  - >-
+    A short life is simple and safe: an answer that was read just before a change and saved just after it is gone
+    within 4 seconds.
+  - >-
+    The same people ask about the same channels again and again, so most questions never reach the database.
+tradeoffs:
+  - >-
+    A change can take 4 seconds to count, and every kept answer is read again after that time.
+  - >-
+    Removing kept answers on each change needs a way to find them all, and a slow reader can still put an old answer
+    back.

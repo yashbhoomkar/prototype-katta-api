@@ -1,0 +1,6 @@
+# role_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+# Why no more indexes: every document is read by its id.
+collections:
+  roles: {}
+  members: {}
+  denies: {}

@@ -1,0 +1,1 @@
+Correct: A lightweight transaction claims the key for a day, then the charge is written; a repeat finishes a half-done one.

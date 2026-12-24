@@ -1,0 +1,97 @@
+# The LLD judge's own settings for discord-roles. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: dcr
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: PUT /servers/{server_id}/roles/{role}
+    paths:
+      server_id: s{n}
+      role: mod
+    body:
+      allow:
+        - read
+    keep:
+      - allow
+  endpoints:
+    PUT /servers/{server_id}/roles/{role}:
+      - paths:
+          server_id: new-{n}
+          role: mod
+        body:
+          allow:
+            - read
+    PUT /servers/{server_id}/members/{person_id}/roles:
+      - paths:
+          server_id: s{n}
+          person_id: p{n}
+        body:
+          roles:
+            - mod
+        before:
+          - send: PUT /servers/{server_id}/roles/{role}
+            paths:
+              server_id: s{n}
+              role: mod
+            body:
+              allow:
+                - read
+    PUT /servers/{server_id}/channels/{channel}/deny:
+      - paths:
+          server_id: s{n}
+          channel: secret
+        body:
+          role: mod
+          deny:
+            - write
+        before:
+          - send: PUT /servers/{server_id}/roles/{role}
+            paths:
+              server_id: s{n}
+              role: mod
+            body:
+              allow:
+                - read
+    GET /servers/{server_id}/channels/{channel}/may/{person_id}/{action}:
+      - paths:
+          server_id: s{n}
+          channel: general
+          person_id: p{n}
+          action: read
+        before:
+          - send: PUT /servers/{server_id}/roles/{role}
+            paths:
+              server_id: s{n}
+              role: mod
+            body:
+              allow:
+                - read
+          - send: PUT /servers/{server_id}/members/{person_id}/roles
+            paths:
+              server_id: s{n}
+              person_id: p{n}
+            body:
+              roles:
+                - mod
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: Nothing here ends by itself, so a day is enough to find data that goes away with a cache.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips: []

@@ -1,0 +1,28 @@
+design: sql-key-row
+title: A row for each key, written in the same transaction as the charge
+summary: >-
+  Give every key a row with the card, the amount and the charge it made. Claim that row and write the charge in one
+  transaction, so both are saved or neither is.
+how:
+  - >-
+    `charge_server.py` checks the amount first, so a refused request never uses up its key.
+  - >-
+    In one transaction it inserts the key row. A row that is older than 24 hours is taken over.
+  - >-
+    If that gave it the row, it writes the charge and answers with its id.
+  - >-
+    Otherwise it reads the row of the key. The same card and amount get the first answer again, anything else gets 409.
+  - >-
+    The list of a card reads its charges by the primary key, oldest first.
+why:
+  - >-
+    The primary key on the key makes a second request with that key wait for the first and then see its row, so a card
+    is never charged twice.
+  - >-
+    A machine that stops in the middle rolls both writes back, and the repeat makes the charge.
+tradeoffs:
+  - >-
+    Old key rows stay until the key is used again, so a cleanup job is needed to keep the table small.
+  - >-
+    A key-value table with a condition on the key does the same and spreads over machines more easily, but needs a
+    transaction over two tables.

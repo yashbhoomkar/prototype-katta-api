@@ -1,0 +1,18 @@
+# The HLD tests that stay on the server. Why hidden: a design should survive these loads, not be tuned to them.
+- id: H-S-slu-03
+  title: Monday morning
+  why: Messages come at 5 times the peak for five minutes.
+  kind: burst
+  load: { endpoint: "POST /channels/{channel_id}/messages", multiplier: 5, duration_s: 300 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/too-few-partitions, wrong/small-store-behind-cache ]
+
+- id: H-S-slu-04
+  title: Monday at nine
+  why: "Everybody opens the app: 6 times the peak."
+  kind: burst
+  load: { endpoint: "GET /people/{person_id}/unread", multiplier: 6, duration_s: 300 }
+  expect: { max_error_rate: 0.01 }
+  on_fail: doesnt_scale
+  catches: [ wrong/half-the-servers, wrong/one-cache-node-small-store ]

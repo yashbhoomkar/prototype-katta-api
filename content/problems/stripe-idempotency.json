@@ -1,0 +1,78 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/stripe-idempotency/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "stripe-idempotency",
+  "number": 105,
+  "title": "Design Stripe idempotency keys",
+  "difficulty": "hard",
+  "topics": [
+    "transactions",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "A shop's server asks Stripe to charge a card, and the line breaks before the answer arrives. The shop cannot know whether the card was charged, so it sends the same request again. It also looks up what a card was charged."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "One key makes one charge. A repeat with the same card and amount answers 201 with the first answer: the same charge_id and cents.",
+            "The same key with another card or another amount answers 409 key_reused and charges nothing.",
+            "A key is remembered for 24 hours from the first charge it made. After 24 hours it counts as new and makes a new charge.",
+            "A request refused with invalid_amount charges nothing and its key is not remembered.",
+            "Two requests with different keys are two charges, also with the same card and amount.",
+            "While the first request with a key is still being worked on, another one with that key may be answered 409 in_progress, or it may wait and get the first answer.",
+            "The list of a card holds all its charges, oldest first. A card never has more than 100. A card without charges has an empty list."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "15,000 requests a second",
+              "note": "A big sales day brings many charges at once, and shops send again when answers are slow."
+            },
+            {
+              "label": "Charge a card",
+              "value": "70 % of the requests",
+              "note": "`POST /charges`"
+            },
+            {
+              "label": "List the charges of a card",
+              "value": "30 % of the requests",
+              "note": "`GET /cards/{card}/charges`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

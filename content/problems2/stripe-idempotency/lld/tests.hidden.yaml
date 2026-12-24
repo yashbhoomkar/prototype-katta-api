@@ -1,0 +1,20 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-sid-06
+  title: The same request three times at the same moment
+  why: One charge, whatever the others hear.
+  kind: race
+  catches: [ wrong/charges-twice, wrong/other-answer, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 } }, { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 } } ] }
+    - { send: GET /cards/c-1/charges, expect: { status: 200, body: { charges: [ { charge_id: $a, cents: 5000 } ] } } }
+    - { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 }, expect: { status: 201, body: { charge_id: $b } } }
+  check: { name: equals, params: { values: [ $a, $b ] } }
+
+- id: L-S-sid-07
+  title: One key and two amounts at the same moment
+  why: Exactly one is charged.
+  kind: race
+  catches: [ wrong/charges-twice, wrong/equal-is-repeat, wrong/read-then-write, wrong/request-not-compared ]
+  steps:
+    - { at_once: [ { send: POST /charges, body: { key: k-1, card: c-1, cents: 5000 } }, { send: POST /charges, body: { key: k-1, card: c-1, cents: 7000 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }

@@ -1,0 +1,9 @@
+# charge_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  charges:
+    indexes:
+      # Why unique: two requests with one key cannot both insert a charge.
+      - keys: {idem_key: 1}
+        unique: true
+      # Why: the charges of one card are listed oldest first.
+      - keys: {card: 1, _id: 1}

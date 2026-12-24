@@ -1,0 +1,1 @@
+Correct: SQL tables; a member's roles and a channel's rules are kept apart in Redis for 4 seconds.

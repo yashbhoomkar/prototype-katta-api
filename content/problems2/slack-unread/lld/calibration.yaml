@@ -1,0 +1,86 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: person
+      kind: client
+      caller: person
+    - id: lb
+      kind: load-balancer
+    - id: unread_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - person
+      - lb
+    - - lb
+      - unread_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: unread_server
+        target_groups:
+          unread_server: {}
+  optional:
+    - file: unread_db.sql
+      part:
+        id: unread_db
+        kind: sql-database
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_table.yaml
+      part:
+        id: unread_table
+        kind: key-value-store
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_docs.yaml
+      part:
+        id: unread_docs
+        kind: document-database
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_rows.cql
+      part:
+        id: unread_rows
+        kind: wide-column-database
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_cache.yaml
+      part:
+        id: unread_cache
+        kind: cache
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_jobs.yaml
+      part:
+        id: unread_jobs
+        kind: queue
+      from:
+        - unread_server
+        - unread_worker
+    - file: unread_worker.py
+      part:
+        id: unread_worker
+        kind: worker
+        settings:
+          source: unread_jobs
+      from:
+        - unread_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/mark-goes-back: { verdict: "Wrong Answer", fails: [L-S-slu-03, L-S-slu-07, L-G04, L-G06, L-G08] }
+  wrong/message-twice: { verdict: "Wrong Answer", fails: [L-S-slu-04, L-G04, L-G06, L-G08] }
+  wrong/number-read-then-write: { verdict: "Wrong Answer", fails: [L-S-slu-06] }
+  wrong/old-ones-unread: { verdict: "Wrong Answer", fails: [L-S-slu-04, L-G04, L-G06, L-G08] }
+  wrong/own-unread: { verdict: "Wrong Answer", fails: [L-S-slu-01, L-G04, L-G06, L-G08] }
+  wrong/reads-all: { verdict: "Wrong Answer", fails: [L-S-slu-02, L-G04, L-G06, L-G08] }
+  wrong/strangers-write: { verdict: "Wrong Response", fails: [L-G02, L-S-slu-05, L-G04, L-G06, L-G08, L-G10, L-G11, L-G12] }

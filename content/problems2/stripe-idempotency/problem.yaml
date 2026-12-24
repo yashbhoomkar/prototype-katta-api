@@ -1,0 +1,177 @@
+# Problem 105, stripe-idempotency, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 105 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: stripe-idempotency
+title: Design Stripe idempotency keys
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  A shop's server asks Stripe to charge a card, and the line breaks before the answer arrives.
+  The shop cannot know whether the card was charged, so it sends the same request again.
+  It also looks up what a card was charged.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: shop
+    name: Shop's server
+    description: Charges cards and lists the charges of a card.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Charge a card
+    method: POST
+    path: /charges
+    called_by:
+      - shop
+    traffic_share: 0.7
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the shop for one charge it wants to make. The same value is sent again if no answer came.
+          card:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The card.
+          cents:
+            type: integer
+            description: The amount in cents.
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          charge_id:
+            type: string
+            description: The charge.
+          cents:
+            type: integer
+            description: The amount charged.
+    errors:
+      - status: 400
+        code: invalid_amount
+        when: cents is below 1 or above 1000000.
+      - status: 409
+        code: key_reused
+        when: The key was used in the last 24 hours with another card or another amount.
+      - status: 409
+        code: in_progress
+        when: The first request with this key is still being worked on; send it again.
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            key: k-1
+            card: c-1
+            cents: 5000
+        response:
+          status: 201
+          body:
+            charge_id: ch_1
+            cents: 5000
+    safe_to_retry: true
+    work_per_request:
+      - Check the amount.
+      - Look for an earlier charge of this key.
+      - Save the charge and its key so that they survive the loss of any one machine or zone.
+  - title: List the charges of a card
+    method: GET
+    path: /cards/{card}/charges
+    called_by:
+      - shop
+    traffic_share: 0.3
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        card:
+          type: string
+          description: The card.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          charges:
+            type: list
+            description: Oldest first.
+            items:
+              type: object
+              fields:
+                charge_id:
+                  type: string
+                  description: The charge.
+                cents:
+                  type: integer
+                  description: Its amount.
+            max_items: 100
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            card: c-1
+        response:
+          status: 200
+          body:
+            charges:
+              - charge_id: ch_1
+                cents: 5000
+    safe_to_retry: true
+    work_per_request:
+      - Read the charges of one card.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 15000
+  note: A big sales day brings many charges at once, and shops send again when answers are slow.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: charge
+      record_bytes: 500
+      initial_records: 10000000000
+      growth_per_day: 300000000
+      note: Charges are kept; keys are needed for one day.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.05
+  note: Cards of large companies are charged and looked up more often than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 360
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - "One key makes one charge. A repeat with the same card and amount answers 201 with the first answer: the same charge_id and cents."
+  - The same key with another card or another amount answers 409 key_reused and charges nothing.
+  - A key is remembered for 24 hours from the first charge it made. After 24 hours it counts as new and makes a new charge.
+  - A request refused with invalid_amount charges nothing and its key is not remembered.
+  - Two requests with different keys are two charges, also with the same card and amount.
+  - While the first request with a key is still being worked on, another one with that key may be answered 409 in_progress, or it may wait and get the first answer.
+  - The list of a card holds all its charges, oldest first. A card never has more than 100. A card without charges has an empty list.

@@ -1,0 +1,14 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-dcr-06
+  title: A check while the role is taken away
+  why: After the change is answered, no later answer may be the old one.
+  kind: race
+  catches: [ wrong/all-roles-needed, wrong/late-cache-fill, wrong/long-cache ]
+  steps:
+    - { send: PUT /servers/s-1/roles/mod, body: { allow: [ read ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-1/members/ana/roles, body: { roles: [ mod ] }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { at_once: [ { send: GET /servers/s-1/channels/general/may/ana/read }, { send: PUT /servers/s-1/members/ana/roles, body: { roles: [] } } ] }
+    - { advance: 6s }
+    - { send: GET /servers/s-1/channels/general/may/ana/read, expect: { status: 200, body: { allowed: $x } } }
+  check: { name: equals, params: { values: [ $x, false ] } }

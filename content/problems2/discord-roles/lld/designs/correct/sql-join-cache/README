@@ -1,0 +1,1 @@
+Correct: SQL tables; each answer is kept in Redis for 4 seconds.

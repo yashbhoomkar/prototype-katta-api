@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-dcr-01
+  title: A role that was taken away stays away after the loss of a zone
+  why: A person who was thrown out may not write again.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /servers/{server_id}/members/{person_id}/roles" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]
+
+- id: H-S-dcr-02
+  title: A closed channel stays closed after the loss of a zone
+  why: One channel is secret.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: "PUT /servers/{server_id}/channels/{channel}/deny" }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

@@ -1,0 +1,73 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-slu-01
+  title: Only channels with something new
+  why: And your own messages are read at once.
+  kind: example
+  catches: [ wrong/own-unread ]
+  steps:
+    - { send: PUT /channels/c-1/members/ana, expect: { status: 200, body: { member: true } } }
+    - { send: PUT /channels/c-1/members/ben, expect: { status: 200 } }
+    - { send: PUT /channels/c-2/members/ana, expect: { status: 200 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-1, from: ben }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-2, from: ben }, expect: { status: 201, body: { number: 2 } } }
+    - { advance: 3s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { channels: [ { channel_id: c-1, unread: 2 } ] } } }
+    - { send: GET /people/ben/unread, expect: { status: 200, body: { channels: [] } } }
+
+- id: L-S-slu-02
+  title: Reading up to a number
+  why: 3 messages, read up to the 2nd.
+  kind: example
+  catches: [ wrong/reads-all ]
+  steps:
+    - { send: PUT /channels/c-1/members/ana, expect: { status: 200 } }
+    - { send: PUT /channels/c-1/members/ben, expect: { status: 200 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-1, from: ben }, expect: { status: 201 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-2, from: ben }, expect: { status: 201 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-3, from: ben }, expect: { status: 201 } }
+    - { send: PUT /channels/c-1/read/ana, body: { number: 2 }, expect: { status: 200, body: { number: 2 } } }
+    - { advance: 3s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { channels: [ { channel_id: c-1, unread: 1 } ] } } }
+
+- id: L-S-slu-03
+  title: The read mark never goes back
+  why: The laptop sends an old mark.
+  kind: example
+  catches: [ wrong/mark-goes-back ]
+  steps:
+    - { send: PUT /channels/c-1/members/ana, expect: { status: 200 } }
+    - { send: PUT /channels/c-1/members/ben, expect: { status: 200 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-1, from: ben }, expect: { status: 201 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-2, from: ben }, expect: { status: 201 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-3, from: ben }, expect: { status: 201 } }
+    - { send: PUT /channels/c-1/read/ana, body: { number: 3 }, expect: { status: 200, body: { number: 3 } } }
+    - { send: PUT /channels/c-1/read/ana, body: { number: 1 }, expect: { status: 200, body: { number: 3 } } }
+    - { advance: 3s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { channels: [] } } }
+
+- id: L-S-slu-04
+  title: One key is one message, and new members start at the end
+  why: Zoe sees only what comes after her.
+  kind: example
+  catches: [ wrong/message-twice, wrong/old-ones-unread ]
+  steps:
+    - { send: PUT /channels/c-1/members/ben, expect: { status: 200 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-1, from: ben }, expect: { status: 201, body: { number: 1 } } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-1, from: ben }, expect: { status: 201, body: { number: 1 } } }
+    - { send: PUT /channels/c-1/members/zoe, expect: { status: 200 } }
+    - { advance: 3s }
+    - { send: GET /people/zoe/unread, expect: { status: 200, body: { channels: [] } } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-2, from: ben }, expect: { status: 201, body: { number: 2 } } }
+    - { advance: 3s }
+    - { send: GET /people/zoe/unread, expect: { status: 200, body: { channels: [ { channel_id: c-1, unread: 1 } ] } } }
+
+- id: L-S-slu-05
+  title: Listed errors
+  why: Strangers, and a number that no message has yet.
+  kind: example
+  catches: [ wrong/strangers-write ]
+  steps:
+    - { send: PUT /channels/c-1/members/ana, expect: { status: 200 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-1, from: zoe }, expect: { status: 403, body: { error: not_member } } }
+    - { send: PUT /channels/c-1/read/zoe, body: { number: 0 }, expect: { status: 403, body: { error: not_member } } }
+    - { send: PUT /channels/c-1/read/ana, body: { number: 5 }, expect: { status: 400, body: { error: too_high } } }

@@ -1,0 +1,18 @@
+# The HLD tests of this problem that the reader sees. Why visible: each is a promise of the rules in problem.yaml.
+- id: H-S-sid-01
+  title: The same request three times at the same moment
+  why: One key makes one charge.
+  kind: atomic_write
+  rule: { name: atomic_write, endpoint: POST /charges }
+  expect: { rule_holds: true }
+  on_fail: design_error
+  catches: [ wrong/only-in-cache ]
+
+- id: H-S-sid-02
+  title: A charge and its key survive the loss of a zone
+  why: A key that is lost charges the card again.
+  kind: durable_write
+  rule: { name: durable_write, endpoint: POST /charges }
+  expect: { rule_holds: true }
+  on_fail: not_fault_tolerant
+  catches: [ wrong/only-in-cache, wrong/one-zone-database ]

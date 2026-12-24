@@ -1,0 +1,27 @@
+design: sql-count-own
+title: One read number for each member, and nothing written for readers
+summary: >-
+  Keep for every member only the number they have read up to, and for every channel its newest number. What is unread
+  follows from the two, without the person's own messages.
+how:
+  - >-
+    A join locks the channel row and starts the member at the newest number.
+  - >-
+    To write, `unread_server.py` checks the membership, locks the channel row, looks for the key and saves the message
+    with the next number.
+  - >-
+    A read number is only moved forward, by an update with that condition.
+  - >-
+    The list is one query over the person's channels. It takes the newest number minus the read number, minus the
+    person's own messages above it.
+why:
+  - >-
+    A new message changes one channel row and adds one message, however many members the channel has.
+  - >-
+    The lock on the channel row gives every message its own number without gaps.
+tradeoffs:
+  - >-
+    Writers of one channel take turns, so one very busy channel is limited by one row lock.
+  - >-
+    Counting own messages costs a little on every list. A count kept on the member row avoids it, at the price of one
+    more write for each message.

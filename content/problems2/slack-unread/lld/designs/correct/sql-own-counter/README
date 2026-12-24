@@ -1,0 +1,1 @@
+Correct: Each member keeps a count of own messages above the read number, changed when they write or read.

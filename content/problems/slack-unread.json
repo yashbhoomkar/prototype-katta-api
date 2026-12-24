@@ -1,0 +1,91 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/slack-unread/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "slack-unread",
+  "number": 118,
+  "title": "Design Slack unread channels",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "transactions"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In Slack you are in many channels, and the names of those with something new are bold. People join channels, write messages and read them, on a laptop and on a phone. When they open Slack they see which channels have something they have not read, and how much."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A channel exists from its first member. Its messages are numbered 1, 2, 3 and so on, without gaps and none twice.",
+            "Joining again changes nothing. A new member counts as having read every message written before joining.",
+            "A message_key that the channel has already used answers 201 with the number of that message, and nothing is added.",
+            "A person's own messages are never counted as unread for that person. Writing does not mark the messages of others as read, also older ones.",
+            "How far a person has read only moves forward. A lower number answers 200 with the higher number already reached.",
+            "In the list, unread is the number of messages by other people above the number the person has read up to. Only channels where it is 1 or more are listed, sorted by channel_id.",
+            "Someone who is not a member gets 403 not_member; this is checked before the number.",
+            "A person without channels, or unknown, has an empty list.",
+            "A person is in at most 200 channels. A channel can have 100,000 members.",
+            "A new message shows in the list within 2 seconds."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "80,000 requests a second",
+              "note": "Monday morning, when everybody opens the app at once."
+            },
+            {
+              "label": "Join a channel",
+              "value": "2 % of the requests",
+              "note": "`PUT /channels/{channel_id}/members/{person_id}`"
+            },
+            {
+              "label": "Write a message",
+              "value": "18 % of the requests",
+              "note": "`POST /channels/{channel_id}/messages`"
+            },
+            {
+              "label": "Say how far you have read",
+              "value": "30 % of the requests",
+              "note": "`PUT /channels/{channel_id}/read/{person_id}`"
+            },
+            {
+              "label": "See what is new",
+              "value": "50 % of the requests",
+              "note": "`GET /people/{person_id}/unread`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

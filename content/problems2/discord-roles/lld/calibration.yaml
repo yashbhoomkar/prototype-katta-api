@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: admin
+      kind: client
+      caller: admin
+    - id: app
+      kind: client
+      caller: app
+    - id: lb
+      kind: load-balancer
+    - id: role_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - admin
+      - lb
+    - - app
+      - lb
+    - - lb
+      - role_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: role_server
+        target_groups:
+          role_server: {}
+  optional:
+    - file: role_db.sql
+      part:
+        id: role_db
+        kind: sql-database
+      from:
+        - role_server
+        - role_worker
+    - file: role_table.yaml
+      part:
+        id: role_table
+        kind: key-value-store
+      from:
+        - role_server
+        - role_worker
+    - file: role_docs.yaml
+      part:
+        id: role_docs
+        kind: document-database
+      from:
+        - role_server
+        - role_worker
+    - file: role_rows.cql
+      part:
+        id: role_rows
+        kind: wide-column-database
+      from:
+        - role_server
+        - role_worker
+    - file: role_cache.yaml
+      part:
+        id: role_cache
+        kind: cache
+      from:
+        - role_server
+        - role_worker
+    - file: role_jobs.yaml
+      part:
+        id: role_jobs
+        kind: queue
+      from:
+        - role_server
+        - role_worker
+    - file: role_worker.py
+      part:
+        id: role_worker
+        kind: worker
+        settings:
+          source: role_jobs
+      from:
+        - role_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/all-roles-needed: { verdict: "Wrong Answer", fails: [L-S-dcr-01, L-S-dcr-03, L-S-dcr-04, L-S-dcr-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11] }
+  wrong/allow-wins: { verdict: "Wrong Answer", fails: [L-S-dcr-02, L-G04, L-G05, L-G06, L-G08, L-G09] }
+  wrong/denied-everywhere: { verdict: "Wrong Answer", fails: [L-S-dcr-02, L-G04, L-G05, L-G06, L-G08, L-G09] }
+  wrong/late-cache-fill: { verdict: "Wrong Answer", fails: [L-S-dcr-03, L-S-dcr-06, L-G04, L-G06, L-G08, L-G09] }
+  wrong/long-cache: { verdict: "Wrong Answer", fails: [L-S-dcr-03, L-S-dcr-06, L-G04, L-G06, L-G08] }
+  wrong/no-checks: { verdict: "Wrong Response", fails: [L-G02, L-S-dcr-05, L-G04, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12] }
+  wrong/roles-everywhere: { verdict: "Wrong Answer", fails: [L-S-dcr-04, L-G04, L-G05, L-G06, L-G09, L-G14] }

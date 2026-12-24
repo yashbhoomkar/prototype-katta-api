@@ -1,0 +1,69 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-dcr-01
+  title: Any role that allows is enough
+  why: Someone without roles may do nothing.
+  kind: example
+  catches: [ wrong/all-roles-needed ]
+  steps:
+    - { send: PUT /servers/s-1/roles/mod, body: { allow: [ read, delete ] }, expect: { status: 200, body: { allow: [ read, delete ] } } }
+    - { send: PUT /servers/s-1/roles/guest, body: { allow: [ read ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-1/members/ana/roles, body: { roles: [ mod, guest ] }, expect: { status: 200, body: { roles: [ mod, guest ] } } }
+    - { send: PUT /servers/s-1/members/ben/roles, body: { roles: [ guest ] }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /servers/s-1/channels/general/may/ana/delete, expect: { status: 200, body: { allowed: true } } }
+    - { send: GET /servers/s-1/channels/general/may/ben/delete, expect: { status: 200, body: { allowed: false } } }
+    - { send: GET /servers/s-1/channels/general/may/ben/read, expect: { status: 200, body: { allowed: true } } }
+    - { send: GET /servers/s-1/channels/general/may/zoe/read, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-dcr-02
+  title: Deny wins
+  why: One role allows it and the channel denies it to the other.
+  kind: example
+  catches: [ wrong/allow-wins, wrong/denied-everywhere ]
+  steps:
+    - { send: PUT /servers/s-1/roles/mod, body: { allow: [ read ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-1/roles/guest, body: { allow: [ read ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-1/members/ana/roles, body: { roles: [ mod, guest ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-1/channels/secret/deny, body: { role: guest, deny: [ read ] }, expect: { status: 200, body: { deny: [ read ] } } }
+    - { advance: 6s }
+    - { send: GET /servers/s-1/channels/secret/may/ana/read, expect: { status: 200, body: { allowed: false } } }
+    - { send: GET /servers/s-1/channels/general/may/ana/read, expect: { status: 200, body: { allowed: true } } }
+
+- id: L-S-dcr-03
+  title: A change works within 5 seconds
+  why: Also after a yes just before.
+  kind: example
+  catches: [ wrong/all-roles-needed, wrong/late-cache-fill, wrong/long-cache ]
+  steps:
+    - { send: PUT /servers/s-1/roles/mod, body: { allow: [ read, delete ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-1/members/ana/roles, body: { roles: [ mod ] }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /servers/s-1/channels/general/may/ana/delete, expect: { status: 200, body: { allowed: true } } }
+    - { send: PUT /servers/s-1/roles/mod, body: { allow: [ read ] }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /servers/s-1/channels/general/may/ana/delete, expect: { status: 200, body: { allowed: false } } }
+    - { send: PUT /servers/s-1/members/ana/roles, body: { roles: [] }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /servers/s-1/channels/general/may/ana/read, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-dcr-04
+  title: Roles belong to one server
+  why: '"mod" here is nothing there.'
+  kind: example
+  catches: [ wrong/all-roles-needed, wrong/roles-everywhere ]
+  steps:
+    - { send: PUT /servers/s-1/roles/mod, body: { allow: [ read ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-2/roles/mod, body: { allow: [ read ] }, expect: { status: 200 } }
+    - { send: PUT /servers/s-1/members/ana/roles, body: { roles: [ mod ] }, expect: { status: 200 } }
+    - { advance: 6s }
+    - { send: GET /servers/s-2/channels/general/may/ana/read, expect: { status: 200, body: { allowed: false } } }
+
+- id: L-S-dcr-05
+  title: Listed errors
+  why: A permission and roles that do not exist.
+  kind: example
+  catches: [ wrong/no-checks ]
+  steps:
+    - { send: PUT /servers/s-1/roles/mod, body: { allow: [ fly ] }, expect: { status: 400, body: { error: unknown_permission } } }
+    - { send: PUT /servers/s-1/members/ana/roles, body: { roles: [ king ] }, expect: { status: 404, body: { error: role_not_found } } }
+    - { send: PUT /servers/s-1/channels/general/deny, body: { role: king, deny: [ read ] }, expect: { status: 404, body: { error: role_not_found } } }

@@ -1,0 +1,90 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/discord-roles/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "discord-roles",
+  "number": 120,
+  "title": "Design Discord role permissions",
+  "difficulty": "medium",
+  "topics": [
+    "caching",
+    "databases"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "In a Discord server moderators may delete messages, guests may only read, and one channel is secret. Admins say what each role allows, give people roles and close channels to roles. Before a person reads, writes or deletes in a channel, Discord asks whether they may."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A person may do an action in a channel if at least one of their roles allows it and the channel denies it to none of their roles. Deny wins.",
+            "A person without roles, or unknown, may do nothing. A channel needs no setting up: without a deny rule it denies nothing. An action other than read, write and delete is never allowed.",
+            "Roles belong to one server. Roles of the same name on two servers have nothing to do with each other.",
+            "Setting a role creates it or replaces what it allows. Setting a person's roles replaces all of them; an empty list takes them all away. Setting a deny rule replaces what the channel denied to that role; an empty list removes the rule.",
+            "allow and deny are answered in the order read, write, delete, each once. roles is answered in the order sent, each once.",
+            "If one named role does not exist on the server, the answer is 404 role_not_found and nothing changes.",
+            "The sender's page sends only read, write and delete in deny.",
+            "Every change counts for every answer asked 5 seconds or more after the change was answered. Before that an answer may still be the old one.",
+            "A server has at most 100,000 members and 250 roles; a person has at most 20 roles."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "180,000 requests a second",
+              "note": "Evenings, when busy communities chat and every message is checked."
+            },
+            {
+              "label": "Say what a role allows",
+              "value": "1 % of the requests",
+              "note": "`PUT /servers/{server_id}/roles/{role}`"
+            },
+            {
+              "label": "Give a person their roles",
+              "value": "2 % of the requests",
+              "note": "`PUT /servers/{server_id}/members/{person_id}/roles`"
+            },
+            {
+              "label": "Deny something in one channel",
+              "value": "1 % of the requests",
+              "note": "`PUT /servers/{server_id}/channels/{channel}/deny`"
+            },
+            {
+              "label": "Ask whether a person may do something",
+              "value": "96 % of the requests",
+              "note": "`GET /servers/{server_id}/channels/{channel}/may/{person_id}/{action}`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,303 @@
+# Problem 120, discord-roles, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 120 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: discord-roles
+title: Design Discord role permissions
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  In a Discord server moderators may delete messages, guests may only read, and one channel is secret.
+  Admins say what each role allows, give people roles and close channels to roles.
+  Before a person reads, writes or deletes in a channel, Discord asks whether they may.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: admin
+    name: Server admin
+    description: Sets up roles and channels.
+  - id: app
+    name: Discord app
+    description: Asks before every action of a person.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Say what a role allows
+    method: PUT
+    path: /servers/{server_id}/roles/{role}
+    called_by:
+      - admin
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        server_id:
+          type: string
+          description: The server.
+        role:
+          type: string
+          description: The role.
+      body:
+        type: object
+        fields:
+          allow:
+            type: list
+            description: "What the role allows: read, write, delete."
+            items:
+              type: string
+              description: delete
+            max_items: 3
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          allow:
+            type: list
+            description: What the role allows now.
+            items:
+              type: string
+              description: delete
+            max_items: 3
+    errors:
+      - status: 400
+        code: unknown_permission
+        when: allow holds something other than read, write and delete.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            server_id: s-1
+            role: mod
+          body:
+            allow:
+              - read
+        response:
+          status: 200
+          body:
+            allow:
+              - read
+    safe_to_retry: true
+    work_per_request:
+      - Check the permissions.
+      - Save the role so that it survives the loss of any one machine or zone.
+  - title: Give a person their roles
+    method: PUT
+    path: /servers/{server_id}/members/{person_id}/roles
+    called_by:
+      - admin
+    traffic_share: 0.02
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        server_id:
+          type: string
+          description: The server.
+        person_id:
+          type: string
+          description: The person.
+      body:
+        type: object
+        fields:
+          roles:
+            type: list
+            description: All roles the person has from now on.
+            items:
+              type: string
+              description: guest
+            max_items: 20
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          roles:
+            type: list
+            description: The person's roles now.
+            items:
+              type: string
+              description: guest
+            max_items: 20
+    errors:
+      - status: 404
+        code: role_not_found
+        when: A named role does not exist on this server.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            server_id: s-1
+            person_id: ana
+          body:
+            roles:
+              - mod
+        response:
+          status: 200
+          body:
+            roles:
+              - mod
+    safe_to_retry: true
+    work_per_request:
+      - Check that the roles exist.
+      - Save the person's roles so that they survive the loss of any one machine or zone.
+  - title: Deny something in one channel
+    method: PUT
+    path: /servers/{server_id}/channels/{channel}/deny
+    called_by:
+      - admin
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        server_id:
+          type: string
+          description: The server.
+        channel:
+          type: string
+          description: The channel.
+      body:
+        type: object
+        fields:
+          role:
+            type: string
+            description: The role it is denied to.
+          deny:
+            type: list
+            description: "What the channel denies to this role: read, write, delete."
+            items:
+              type: string
+              description: write
+            max_items: 3
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          deny:
+            type: list
+            description: What the channel denies to this role now.
+            items:
+              type: string
+              description: write
+            max_items: 3
+    errors:
+      - status: 404
+        code: role_not_found
+        when: The role does not exist on this server.
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            server_id: s-1
+            channel: secret
+          body:
+            role: guest
+            deny:
+              - read
+        response:
+          status: 200
+          body:
+            deny:
+              - read
+    safe_to_retry: true
+    work_per_request:
+      - Check that the role exists.
+      - Save the rule so that it survives the loss of any one machine or zone.
+  - title: Ask whether a person may do something
+    method: GET
+    path: /servers/{server_id}/channels/{channel}/may/{person_id}/{action}
+    called_by:
+      - app
+    traffic_share: 0.96
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        server_id:
+          type: string
+          description: The server.
+        channel:
+          type: string
+          description: The channel.
+        person_id:
+          type: string
+          description: The person.
+        action:
+          type: string
+          description: read, write or delete.
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          allowed:
+            type: boolean
+            description: Whether the person may.
+    errors: []
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            server_id: s-1
+            channel: general
+            person_id: ana
+            action: read
+        response:
+          status: 200
+          body:
+            allowed: true
+    safe_to_retry: true
+    work_per_request:
+      - Look up the person's roles, what they allow and what the channel denies them.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 180000
+  note: Evenings, when busy communities chat and every message is checked.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: member
+      record_bytes: 300
+      initial_records: 1000000000
+      growth_per_day: 1000000
+      note: One for each person in each server.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: Members of the largest communities are checked far more often than the rest.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 5956
+  replicas: 5
+  nodes: 110
+  shards: 300
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - A person may do an action in a channel if at least one of their roles allows it and the channel denies it to none of their roles. Deny wins.
+  - "A person without roles, or unknown, may do nothing. A channel needs no setting up: without a deny rule it denies nothing. An action other than read, write and delete is never allowed."
+  - Roles belong to one server. Roles of the same name on two servers have nothing to do with each other.
+  - Setting a role creates it or replaces what it allows. Setting a person's roles replaces all of them; an empty list takes them all away. Setting a deny rule replaces what the channel denied to that role; an empty list removes the rule.
+  - allow and deny are answered in the order read, write, delete, each once. roles is answered in the order sent, each once.
+  - If one named role does not exist on the server, the answer is 404 role_not_found and nothing changes.
+  - The sender's page sends only read, write and delete in deny.
+  - Every change counts for every answer asked 5 seconds or more after the change was answered. Before that an answer may still be the old one.
+  - A server has at most 100,000 members and 250 roles; a person has at most 20 roles.

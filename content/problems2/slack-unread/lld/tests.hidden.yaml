@@ -1,0 +1,31 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-slu-06
+  title: Two messages at the same moment
+  why: The next one is number 3, and Ana has 3 unread.
+  kind: race
+  catches: [ wrong/number-read-then-write ]
+  steps:
+    - { send: PUT /channels/c-1/members/ana, expect: { status: 200 } }
+    - { send: PUT /channels/c-1/members/ben, expect: { status: 200 } }
+    - { send: PUT /channels/c-1/members/eva, expect: { status: 200 } }
+    - { at_once: [ { send: POST /channels/c-1/messages, body: { message_key: k-1, from: ben } }, { send: POST /channels/c-1/messages, body: { message_key: k-2, from: eva } } ] }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-3, from: ben }, expect: { status: 201, body: { number: $n } } }
+    - { advance: 3s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { channels: [ { channel_id: c-1, unread: $u } ] } } }
+  check: { name: equals, params: { values: [ $n, $u, 3 ] } }
+
+- id: L-S-slu-07
+  title: Two devices send two read marks at once
+  why: The higher one stays.
+  kind: race
+  catches: [ wrong/mark-goes-back ]
+  steps:
+    - { send: PUT /channels/c-1/members/ana, expect: { status: 200 } }
+    - { send: PUT /channels/c-1/members/ben, expect: { status: 200 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-1, from: ben }, expect: { status: 201 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-2, from: ben }, expect: { status: 201 } }
+    - { send: POST /channels/c-1/messages, body: { message_key: k-3, from: ben }, expect: { status: 201 } }
+    - { at_once: [ { send: PUT /channels/c-1/read/ana, body: { number: 1 } }, { send: PUT /channels/c-1/read/ana, body: { number: 3 } } ] }
+    - { advance: 3s }
+    - { send: GET /people/ana/unread, expect: { status: 200, body: { channels: $l } } }
+  check: { name: equals, params: { values: [ $l, [] ] } }
