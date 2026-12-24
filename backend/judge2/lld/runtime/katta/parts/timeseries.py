@@ -113,8 +113,15 @@ class TimeSeriesPart(ManagedPart):
         self._stats["written"] += len(points)
         return None
 
-    def _query(self, ctx, series, cutoff, measurement, start, stop, tags, field, every, fn):
-        """Rows [series tags and names, time ms, value], by series and then time."""
+    def _query(self, ctx, series, cutoff, measurement, start, stop, tags, field, every, fn, schema=False):
+        """Rows [series tags and names, time ms, value], by series and then time. `schema`: a query language names a
+        table, so one that was never written is an error and the reply is (rows, column names)."""
+        columns = None
+        if schema:
+            keys = [key for key in series if key[0] == measurement]
+            if not keys:
+                raise ApiException(404, f"Failed to resolve table expression named '{measurement}'")
+            columns = list(dict.fromkeys(name for _, tags_, f in sorted(keys) for name in (*(k for k, _ in tags_), f)))
         now = self._clock.epoch_ms
         start = start if cutoff is None else max(start, cutoff)
         stop = now + 1 if stop is None else stop
@@ -152,7 +159,7 @@ class TimeSeriesPart(ManagedPart):
             out += [[head, end, _AGGREGATES[fn](values)] for end, values in groups.items()]
         ctx.detail = {"scanned": scanned, "rows": len(out)}
         self._stats["queries"] += 1
-        return out
+        return (out, columns) if schema else out
 
     def flush(self):
         for series in self._data.values():

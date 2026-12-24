@@ -191,7 +191,7 @@ def build(world):
                 table, stages = kql.split(query)
                 part = managed.pick(find, "time-series database", self._address)
                 # Why every point of the measurement: the filters run here, and the call costs the same as any query
-                got = call(part, "query", (database, table, 0, None, None, None, None, None))
+                got, columns = call(part, "query", (database, table, 0, None, None, None, None, None, True))
                 merged = {}
                 for head, at, value in got:
                     tags = tuple((k, v) for k, v in head.items() if k not in ("_measurement", "_field"))
@@ -199,12 +199,17 @@ def build(world):
                     row[head["_field"]] = value
                 rows = [merged[key] for key in sorted(merged)]
                 names = ["Timestamp"]
-                for row in rows:
+                # Why the schema last: a table whose points have all expired still has its columns
+                for row in [*rows, columns]:
                     names += [n for n in row if n not in names]
                 names, rows = kql.run(stages, names, rows, date(clock.epoch_ms))
             except KustoServiceError:
                 raise
             except HttpResponseError as err:
+                # Why this shape: Kusto answers an unknown table with a semantic error of a bad request, not a 404
+                if err.status_code == 404 and "table expression" in err.message:
+                    err = managed.error(400, "General_BadRequest", "Request is invalid and cannot be executed. "
+                                        f"Semantic error: SEM0100: {err.message}")
                 raise _refused(err) from None
             return KustoResponseDataSet(KustoResultTable(names, rows))
 
