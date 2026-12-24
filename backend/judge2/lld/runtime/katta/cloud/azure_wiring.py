@@ -103,7 +103,8 @@ def call(node, names, consts):
         if cls not in CLASSES:
             return None
         client, at, keyword = CLASSES[cls]
-        if how == "from_connection_string":
+        # Why not for a share: its connection string names the account, and the share is the next argument
+        if how == "from_connection_string" and client != "files":
             at = 0
         arg = node.args[at] if at is not None and len(node.args) > at else keywords.get(keyword)
         if arg is None and keyword == "base_url":
@@ -167,3 +168,8 @@ _add("timeseries", "time-series-database", "time-series database",
 
 
 _add("warehouse", "data-warehouse", "warehouse", classes=[("pyodbc.connect", 0, "connection_string")])
+
+
+_add("files", "file-storage", "file share",
+     classes=[("ShareClient ShareDirectoryClient ShareFileClient", 1, "share_name")],
+     named=[("get_share_client", "ShareServiceClient", 0, "share")])

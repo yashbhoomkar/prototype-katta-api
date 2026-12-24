@@ -214,6 +214,8 @@ CLOUD_MODULES = {"katta.azure": frozenset((
     "KustoConnectionStringBuilder KustoClient KustoStreamingIngestClient QueuedIngestClient KustoServiceError "
     "KustoResultColumn KustoResultRow KustoResultTable KustoResponseDataSet "
     "pyodbc "
+    "ShareServiceClient ShareClient ShareDirectoryClient ShareFileClient ShareLeaseClient ShareProperties "
+    "FileProperties DirectoryProperties StorageStreamDownloader "
 ).split())}
 # Why the module names: Google's docs import modules (`from google.cloud import storage`), not classes
 CLOUD_MODULES["katta.gcp"] = frozenset((

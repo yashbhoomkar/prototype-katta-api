@@ -21,10 +21,12 @@ LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8   # fcntl's numbers
 
 
 class _File:
-    __slots__ = ("data", "mtime", "locks")
+    # Why lease and meta: only Azure's file client sets them (files_native.py)
+    __slots__ = ("data", "mtime", "locks", "lease", "meta")
 
     def __init__(self, now):
         self.data, self.mtime, self.locks = bytearray(), now, {}   # locks: handle -> LOCK_SH or LOCK_EX
+        self.lease, self.meta = None, {}
 
 
 def _error(cls, code, message, path):
@@ -43,6 +45,8 @@ class FileStoragePart(ManagedPart):
         self._root = {}             # a folder is {name: folder or _File}
         self._open_files = {}       # handle -> _File
         self._handles = 0
+        self._given = {}            # what the running request came with: a lease id, whether rename may replace
+        self._folder_meta = {}      # id of a folder -> metadata (files_native.py)
         self._stats = {"requests": 0, "reads": 0, "writes": 0}
 
     def _down_error(self, url):
@@ -53,7 +57,8 @@ class FileStoragePart(ManagedPart):
 
     def handle(self, request, ctx):
         op, args = request.op, request.args
-        writes = op in ("create", "write", "mkdir", "rmdir", "remove", "rename")
+        writes = op in ("create", "write", "mkdir", "rmdir", "remove", "rename") or op.startswith("put_")
+        self._given = request.kwargs or {}
         ctx.operation = op
         self._open(ctx)
         if writes:
@@ -100,6 +105,11 @@ class FileStoragePart(ManagedPart):
             raise _error(builtins.FileNotFoundError, errno.ENOENT, "No such file or directory", path)
         return folder, name, found
 
+    def _unleased(self, file):
+        """A leased file is written, removed or moved only by the holder of its lease (Azure Files)."""
+        if file.lease is not None and self._given.get("lease") != file.lease:
+            raise PermissionError(errno.EACCES, "there is a lease on the file and no matching lease id was given")
+
     # ---- the calls ------------------------------------------------------------------------------------------------
     def _do_open(self, path, kind):
         """kind: the mode's letter, r, w, a or x. Returns a handle."""
@@ -113,6 +123,7 @@ class FileStoragePart(ManagedPart):
                 raise _error(builtins.FileNotFoundError, errno.ENOENT, "No such file or directory", path)
             found = folder[name] = _File(self._clock.epoch_ms)
         elif kind == "w":
+            self._unleased(found)
             found.data.clear()
             found.mtime = self._clock.epoch_ms
         self._handles += 1
@@ -132,6 +143,7 @@ class FileStoragePart(ManagedPart):
     def _do_write(self, handle, at, chunk):
         """at None appends: the end is taken when the write happens, so two appenders lose nothing."""
         file = self._file(handle)
+        self._unleased(file)
         at = len(file.data) if at is None else at
         if at > len(file.data):
             file.data.extend(bytes(at - len(file.data)))
@@ -196,6 +208,7 @@ class FileStoragePart(ManagedPart):
         folder, name, found = self._existing(path)
         if isinstance(found, dict):
             raise _error(builtins.IsADirectoryError, errno.EISDIR, "Is a directory", path)
+        self._unleased(found)
         del folder[name]
 
     def _do_rename(self, source, target):
@@ -205,6 +218,11 @@ class FileStoragePart(ManagedPart):
             raise _error(OSError, errno.EBUSY, "the mount itself cannot be renamed", source)
         if moved is there:
             return
+        if there is not None and self._given.get("replace") is False:
+            raise _error(builtins.FileExistsError, errno.EEXIST, "File exists", target)
+        for file in (moved, there):
+            if isinstance(file, _File):
+                self._unleased(file)
         if isinstance(moved, dict):
             if (self._names(target))[:len(self._names(source))] == self._names(source):
                 raise _error(OSError, errno.EINVAL, "a folder cannot be moved into itself", target)

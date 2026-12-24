@@ -15,12 +15,12 @@ const drawn = (part, component) => ({ ...part, component })
 function listed(ids, parts, extra = '') {
   coverage(runtime, { cloud: 'azure', library: 'katta.azure', file: 'from katta.azure import SecretClient', parts, finished: ids, prelude: `
 EXTRA = {}
-${extra}
 def find(service, cls):
     return EXTRA.get(cls) or names.get(cls)
 def make(service, cls):
     found = find(service, cls)
     return found("https://account.example.net", names["DefaultAzureCredential"]()) if isinstance(found, type) else found
+${extra}
 ERROR = names["AzureError"]
 ` })
 }
@@ -181,4 +181,24 @@ test('pyodbc loads and reads as warehouse() does, at the same cost; uncommitted 
   assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
   const out = await run(`from katta.azure import pyodbc\ndef handle():\n    try:\n        ${open}.execute("SELECT * FROM nope")\n    except pyodbc.ProgrammingError as e:\n        return e.args[0]`, [pool()])
   assert.strictEqual(out.response, '42000')
+})
+
+const share = () => drawn(K.filesPart('media'), 'azure.files')
+
+test('every listed Azure Files operation exists or says where to set it', () => {
+  listed(['azure.files'], [share()], `
+def make(service, cls):
+    extra = {"ShareDirectoryClient": ("s", "d"), "ShareFileClient": ("s", "f"), "ShareClient": ("s",), "ShareLeaseClient": ()}.get(cls)
+    if cls == "ShareLeaseClient":
+        return names[cls](None)
+    return names[cls]("https://a.example.net", *(extra or ()))`)
+})
+
+test('the file share client writes, reads and renames as files() does, and a missing file is a 404', async () => {
+  const theirs = await run(`from katta.azure import ShareClient\ndef handle():\n    s = ShareClient("https://a.file.core.windows.net", "media")\n    s.get_file_client("a").upload_file("hi")\n    s.get_file_client("a").rename_file("b")\n    return s.get_file_client("b").download_file().readall().decode()`, [share()])
+  const ours = await run(`from katta import files\ndef handle():\n    f = files("media")\n    with f.open("a", "wb") as out:\n        out.write(b"hi")\n    f.rename("a", "b")\n    return f.open("b", "rb").read().decode()`, [share()])
+  assert.deepStrictEqual(theirs.response, ours.response)
+  assert.deepStrictEqual(cost(theirs.trace), cost(ours.trace))
+  const out = await run(`from katta.azure import ShareClient, ResourceNotFoundError, HttpResponseError\ndef handle():\n    s = ShareClient("https://a.file.core.windows.net", "media")\n    f = s.get_file_client("x")\n    f.upload_file(b"1")\n    lease = f.acquire_lease()\n    try:\n        f.upload_file(b"2")\n    except HttpResponseError as e:\n        held = e.status_code\n    f.upload_file(b"3", lease=lease)\n    s.create_directory("d").upload_file("y", b"abc", metadata={"k": "v"})\n    listing = [(i["name"], i["size"]) for i in s.list_directories_and_files("d")]\n    try:\n        s.get_file_client("nope").delete_file()\n    except ResourceNotFoundError as e:\n        return [held, f.download_file().readall().decode(), listing, e.status_code]`, [share()])
+  assert.deepStrictEqual(out.response, [412, '3', [['y', 3]], 404])
 })

@@ -567,6 +567,19 @@ const AZURE_ROWS = Object.freeze({
     down: ['pyodbc.OperationalError'], slow: ['pyodbc.OperationalError'],
     settings: () => settings('the tables, as for a SQL database; a warehouse enforces no keys.', ['CREATE TABLE events (name text);']),
   }),
+  // The share is the part; its folders and files are made by the code
+  'azure.files': azure({
+    kind: 'Azure Files share',
+    uses: () => ['ShareClient', 'DefaultAzureCredential'],
+    open: (v, name) => `${v} = ShareClient("https://account.file.core.windows.net", "${id(name)}", credential=${CREDENTIAL}, token_intent="backup")`,
+    rows: (v) => [
+      [`${v}.get_file_client("a1.txt").upload_file(b"hello")`, 'writes it, over an older one; its folder must exist'],
+      [`data = ${v}.get_file_client("a1.txt").download_file().readall()`, 'bytes; a missing file raises ResourceNotFoundError'],
+      [`names = [f["name"] for f in ${v}.list_directories_and_files()]`, 'files and folders of the root'],
+      [`${v}.get_file_client("a1.txt").delete_file()`, 'a missing file raises ResourceNotFoundError'],
+    ],
+    down: ['ServiceRequestError'], slow: ['ServiceResponseTimeoutError'],
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',
@@ -849,6 +862,7 @@ const NO_CLIENT = Object.freeze({
   'azure.notification-hubs': 'No Notification Hubs client here: Azure has no Python one for sending (handlers use its REST API), so code uses notify("name") of katta.',
   'azure.application-insights': 'No Application Insights client here: it is fed through OpenTelemetry, so code uses monitoring("name") of katta.',
   'azure.managed-grafana': 'No Azure calls here: Grafana reads metrics for dashboards; code uses monitoring("name") of katta.',
+  'azure.netapp-files': 'No Azure calls here: a NetApp volume is mounted as a folder, so code uses files("name") of katta.',
   'aws.neptune': 'No boto3 calls here: Neptune is queried with the Neo4j driver or Gremlin, so code uses graph("name") of katta.',
   'aws.efs': 'No boto3 calls here: EFS is mounted as a folder, so code uses files("name") of katta.',
   'aws.fsx': 'No boto3 calls here: FSx is mounted as a folder, so code uses files("name") of katta.',
