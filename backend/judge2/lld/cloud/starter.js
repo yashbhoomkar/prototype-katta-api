@@ -499,6 +499,17 @@ const AZURE_ROWS = Object.freeze({
       lines: ['secrets:', '  db-password: sample-password     # never a real secret', '  app-key: sample-key-material     # a key for CryptographyClient (not real cryptography)', 'rate_limit_per_s: 2000             # optional: only lower than the provider allows'],
     }),
   }),
+  // Why the openai client: Microsoft's Foundry quickstart calls responses.create through it
+  'azure.foundry': azure({
+    kind: 'Foundry model deployment',
+    uses: () => ['OpenAI'],
+    open: (v, name) => `${v} = OpenAI(api_key="sample-key", base_url="https://${id(name)}.openai.azure.com/openai/v1/")`,
+    rows: (v) => [
+      [`text = ${v}.responses.create(model="chat", input="hello").output_text`, 'the answer the file gives'],
+      [`reply = ${v}.chat.completions.create(model="chat", messages=[{"role": "user", "content": "hello"}])`, 'reply.choices[0].message.content'],
+    ],
+    down: ['APIConnectionError'], slow: ['APITimeoutError'],
+  }),
   // A function part: its starting file declares one function per route and feed (the Python v2 programming model)
   'azure.functions': azure({
     kind: 'Azure Functions app',
@@ -775,6 +786,8 @@ const OPS = Object.freeze({ [AWS]: 'aws', [AZURE]: 'azure', [GCP]: 'gcp' })
 
 // Services of these kinds that a handler's code has no client for: the part is used with katta's own client, and its file's note says why in one line
 const NO_CLIENT = Object.freeze({
+  // Azure ML's scoring is an HTTPS call with the endpoint's key; azure-ai-ml sets endpoints up and reads requests from files
+  'azure.machine-learning': 'No Azure ML client here: a handler posts to the scoring URL, so code uses ml_model("name") of katta.',
   'aws.neptune': 'No boto3 calls here: Neptune is queried with the Neo4j driver or Gremlin, so code uses graph("name") of katta.',
   'aws.efs': 'No boto3 calls here: EFS is mounted as a folder, so code uses files("name") of katta.',
   'aws.fsx': 'No boto3 calls here: FSx is mounted as a folder, so code uses files("name") of katta.',

@@ -76,3 +76,29 @@ def handle():
     return [c.decrypt(EncryptionAlgorithm.rsa_oaep_256, sealed).plaintext.decode(), bad, c.verify(SignatureAlgorithm.rs256, digest, signed).is_valid]`, [vault()])
   assert.deepStrictEqual(out.response, ['hello', 400, true])
 })
+
+const model = () => drawn(K.mlPart('brain', 'answers:\n  - {contains: refund, text: Five days.}\ndefault_answer: I do not know.\n'), 'azure.foundry')
+
+test('every listed Foundry operation exists or says where to set it', () => {
+  listed(['azure.foundry'], [model()], `
+_p = names["AIProjectClient"]("https://brain.services.ai.azure.com/api/projects/p", None)
+for _g in ("agents", "agent_insight_monitors", "connections", "datasets", "deployments", "evaluation_rules", "evaluators", "indexes", "skills", "telemetry", "toolboxes"):
+    EXTRA[_g] = getattr(_p, _g)`)
+})
+
+test('the openai and inference clients ask as ml_model() does, at the same cost, and too many tokens are a 429', async () => {
+  await same(model,
+    `from katta.azure import OpenAI\ndef handle():\n    c = OpenAI(api_key="k", base_url="https://brain.openai.azure.com/openai/v1/")\n    r = c.responses.create(model="chat", input="a refund please")\n    return [r.output_text, r.usage.total_tokens]`,
+    `from katta import ml_model\ndef handle():\n    r = ml_model("brain").generate("a refund please")\n    return [r["text"], r["usage"]["totalTokens"]]`)
+  const out = await run(`from katta.azure import AzureOpenAI, ChatCompletionsClient, UserMessage, SystemMessage, RateLimitError
+def handle():
+    c = ChatCompletionsClient("https://brain.services.ai.azure.com/models", None)
+    said = c.complete(messages=[SystemMessage("Be short."), UserMessage("refund?")]).choices[0].message.content
+    o = AzureOpenAI(azure_endpoint="https://brain.openai.azure.com", api_key="k", api_version="2025-01-01")
+    try:
+        for i in range(5):
+            o.chat.completions.create(model="d", messages=[{"role": "user", "content": "hello there my friend"}])
+    except RateLimitError as e:
+        return [said, e.status_code]`, [drawn(K.mlPart('brain', 'answers:\n  - {contains: refund, text: Five days.}\nrequests_per_minute: 3\n'), 'azure.foundry')])
+  assert.deepStrictEqual(out.response, ['Five days.', 429])
+})

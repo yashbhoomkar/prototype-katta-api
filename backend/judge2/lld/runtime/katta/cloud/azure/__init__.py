@@ -4,7 +4,7 @@ Why one build function: a client needs the world's road to its parts, everything
 The list of names is also in sandbox/rules.py (CLOUD_MODULES), for the check before anything runs; a test compares.
 """
 
-from . import keyvault
+from . import foundry, keyvault
 from . import (blob, common, cosmos, errors, eventgrid, eventhub, functions, functions_host, messaging, queue, search,
                servicebus, table)
 
@@ -26,13 +26,14 @@ _ERRORS = (errors.AzureError, errors.HttpResponseError, errors.ResourceExistsErr
 # classes below; a service is added when its library is done
 FINISHED = ("azure.blob-storage", "azure.table-storage", "azure.queue-storage", "azure.service-bus",
             "azure.event-hubs", "azure.event-grid", "azure.functions",
-            "azure.cosmos-db", "azure.ai-search", "azure.key-vault")
+            "azure.cosmos-db", "azure.ai-search", "azure.key-vault",
+            "azure.foundry")
 _COMMON = (common.MatchConditions, common.DefaultAzureCredential, common.AzureNamedKeyCredential,
            common.AzureSasCredential, common.AzureKeyCredential)
 
 
 # Why one tuple: a new service is added here and nowhere else in this file
-_SERVICES = (keyvault,)
+_SERVICES = (keyvault, foundry)
 
 
 def build(world):

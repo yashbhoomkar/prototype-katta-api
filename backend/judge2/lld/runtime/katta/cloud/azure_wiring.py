@@ -100,6 +100,8 @@ def call(node, names, consts):
         if how == "from_connection_string":
             at = 0
         arg = node.args[at] if at is not None and len(node.args) > at else keywords.get(keyword)
+        if arg is None and keyword == "base_url":
+            arg = keywords.get("azure_endpoint")
         if arg is None and keyword is not None:
             arg = keywords.get("conn_str") or keywords.get("connection_string")
         # Why a marker and not None: a client made with its address in a variable still works with one part
@@ -137,3 +139,8 @@ _add("secrets_manager", "secrets", "secret", attr="_secrets",
      account=[("list_properties_of_secrets", "SecretClient", True)])
 # Why apart: a CryptographyClient is made for one key, named in its id
 CLASSES["CryptographyClient"] = ("secrets_manager", 0, "key")
+
+
+_add("ml_model", "ml-model", "model",
+     classes=[("OpenAI AzureOpenAI", None, "base_url"), ("ChatCompletionsClient EmbeddingsClient "
+              "ImageEmbeddingsClient AIProjectClient", 0, "endpoint")])
