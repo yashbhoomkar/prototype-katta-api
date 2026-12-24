@@ -29,11 +29,7 @@ def pool_name(value):
 def service(world):
     """The Cognito user pool service of one world."""
 
-    def holders(parts, name):
-        found = [(n, name) for n, _ in parts if n == name]
-        return found or ([(parts[0][0], name)] if len(parts) == 1 else [])
-
-    find, parts, call = managed.road(world, "identity", "user pool", "identity", holders)
+    find, parts, call = managed.road(world, "identity", "user pool", "identity", managed.named_or_only)
 
     def pool(params, key, op):
         name = pool_name(params[key])

@@ -153,3 +153,44 @@ test('users are changed and removed through boto3; a wrong password raises NotAu
     return [refused, [a["Value"] for a in got], names, gone, unsimulated]`, [pool()])
   assert.deepStrictEqual(response, ['NotAuthorizedException', ['a@example.com', 'Pune'], ['asha'], true, 'NotImplemented'])
 })
+
+const MODEL = 'answers:\n  - {contains: refund, text: Refunds take five days.}\npredictions:\n  - {input: {age: 30}, output: 0.2}\n'
+const model = (component) => drawn(K.mlPart('brain', MODEL), component)
+
+test('every listed Bedrock and SageMaker operation exists or says where to set it', () => {
+  listed(['aws.bedrock', 'aws.sagemaker-ai'], [model('aws.bedrock')])
+})
+
+test('converse and invoke_endpoint answer as ml_model() does, at the same cost', async () => {
+  const theirs = await run(`def handle():
+    b = boto3.client("bedrock-runtime")
+    r = b.converse(modelId="anthropic.claude-3-haiku-20240307-v1:0", messages=[{"role": "user", "content": [{"text": "How long do refunds take?"}]}])
+    s = boto3.client("sagemaker-runtime").invoke_endpoint(EndpointName="brain", ContentType="application/json", Body=json.dumps({"instances": [{"age": 30}]}))
+    return [r["output"]["message"]["content"][0]["text"], r["usage"], json.loads(s["Body"].read())["predictions"]]`, [model('aws.bedrock')])
+  const ours = await run(`from katta import ml_model
+def handle():
+    m = ml_model("brain")
+    r = m.generate("How long do refunds take?")
+    return [r["text"], r["usage"], m.predict([{"age": 30}])["predictions"]]`, [model('aws.bedrock')])
+  assert.deepStrictEqual(theirs.response, ours.response)
+  assert.deepStrictEqual(theirs.trace.hops.map((h) => h.latency_us), ours.trace.hops.map((h) => h.latency_us))
+})
+
+test('the last message chooses the answer; invoke_model speaks each family\'s body; a bad request is refused', async () => {
+  const { response } = await run(`def handle():
+    b = boto3.client("bedrock-runtime")
+    turns = [{"role": "user", "content": [{"text": "refund?"}]}, {"role": "assistant", "content": [{"text": "Five days."}]}, {"role": "user", "content": [{"text": "thanks"}]}]
+    later = b.converse(modelId="brain", system=[{"text": "Be short."}], messages=turns, inferenceConfig={"maxTokens": 1})
+    ask = [{"role": "user", "content": [{"type": "text", "text": "refund"}]}]
+    claude = json.loads(b.invoke_model(modelId="brain", body=json.dumps({"anthropic_version": "bedrock-2023-05-31", "max_tokens": 50, "messages": ask}))["body"].read())
+    titan = json.loads(b.invoke_model(modelId="brain", body=json.dumps({"inputText": "refund"}))["body"].read())
+    codes = []
+    for call in (lambda: b.converse(modelId="brain", messages=[]), lambda: b.invoke_model(modelId="brain", body="x"),
+                 lambda: b.converse_stream(modelId="brain", messages=turns)):
+        try:
+            call()
+        except ClientError as e:
+            codes.append(e.response["Error"]["Code"])
+    return [later["stopReason"], later["usage"]["outputTokens"], claude["content"][0]["text"], titan["results"][0]["outputText"], codes]`, [model('aws.bedrock')])
+  assert.deepStrictEqual(response, ['end_turn', 1, 'Refunds take five days.', 'Refunds take five days.', ['ValidationException', 'ValidationException', 'NotImplemented']])
+})

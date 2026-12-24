@@ -18,7 +18,7 @@ _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueNam
              "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
              # the managed services (secrets and keys share the secret store)
              "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
-             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity"}
+             "DestinationKeyId": "secrets_manager", "stateMachineArn": "workflow", "executionArn": "workflow", "UserPoolId": "identity", "ClientId": "identity", "modelId": "ml_model", "EndpointName": "ml_model"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -184,6 +184,7 @@ NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "f
          "scheduler": "schedule", "stream": "stream", "cdn": "distribution", "secrets_manager": "secret"}
 NOUNS["workflow"] = "state machine"
 NOUNS["identity"] = "user pool"
+NOUNS["ml_model"] = "model"
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
           "secrets_manager": _of("secrets", "_secrets"),
@@ -210,5 +211,6 @@ def _named_or_only(kind):
 
 
 OWNERS["identity"] = _named_or_only("identity")
+OWNERS["ml_model"] = _named_or_only("ml-model")
 # Why empty: the generic client of each has the client's own key (`blob`)
 GENERIC = {"function": None, "scheduler": None, "cdn": None}

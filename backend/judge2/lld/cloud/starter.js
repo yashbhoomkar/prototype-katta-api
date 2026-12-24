@@ -169,6 +169,28 @@ const AWS_ROWS = Object.freeze({
     declares: () => true,
     down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
   }),
+  'aws.bedrock': aws({
+    kind: 'Bedrock model',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("bedrock-runtime")`,
+    rows: (v, name) => [
+      [`${v}.converse(modelId="${name}", messages=[{"role": "user", "content": [{"text": "How long do refunds take?"}]}])["output"]["message"]`, 'the answer the .yaml gives for a word in the last message'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.sagemaker-ai': aws({
+    kind: 'SageMaker endpoint',
+    name: (stem) => stem,
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("sagemaker-runtime")`,
+    rows: (v, name) => [
+      [`${v}.invoke_endpoint(EndpointName="${name}", ContentType="application/json", Body='{"instances": [{"age": 30}]}')["Body"].read()`, 'JSON: {"predictions": [...]}'],
+    ],
+    declares: () => true,
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------

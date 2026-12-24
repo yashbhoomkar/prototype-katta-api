@@ -32,6 +32,13 @@ def road(world, kind, noun, generic, holders, code="ResourceNotFoundException"):
                        nothing=f"there is no AWS {noun} part on the canvas")
 
 
+def named_or_only(parts, name):
+    """The part called `name`; with one part of the kind on the canvas, any name means it. Why: a user pool's ids and a
+    model's id are made by AWS, and code reads them from its settings."""
+    found = [(n, name) for n, _ in parts if n == name]
+    return found or ([(parts[0][0], name)] if len(parts) == 1 else [])
+
+
 def by_part_name(parts, name):
     """The holder of a resource that is named after its part (a state machine, a user pool, a model)."""
     return [(n, name) for n, _ in parts if n == name]
