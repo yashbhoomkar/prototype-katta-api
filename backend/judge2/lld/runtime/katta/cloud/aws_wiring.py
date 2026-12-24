@@ -14,7 +14,10 @@ import ast
 # keyword -> client. Why CopySource too: a copy reads another bucket, which needs its own arrow
 _KEYWORDS = {"Bucket": "blob", "TableName": "kv", "QueueUrl": "queue", "QueueName": "queue", "TopicArn": "topic",
              "FunctionName": "function", "EventBusName": "topic",
-             "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn"}
+             "StreamName": "stream", "StreamARN": "stream", "DistributionId": "cdn",
+             # the managed services (secrets and keys share the secret store)
+             "SecretId": "secrets_manager", "KeyId": "secrets_manager", "SourceKeyId": "secrets_manager",
+             "DestinationKeyId": "secrets_manager"}
 # Why: these hold the name inside them (an ARN or a URL), which ends with it
 _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[0],
         "EventBusName": lambda text: text.rsplit("event-bus/", 1)[-1],
@@ -22,11 +25,21 @@ _CUT = {"FunctionName": lambda text: text.split(":function:", 1)[-1].split(":")[
         "TableName": lambda text: text.split("table/", 1)[-1].split("/")[0] if text.startswith("arn:") else text,
         "QueueUrl": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
         "url": lambda text: text.rstrip("/").rsplit("/", 1)[-1],
-        "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1]}
+        "TopicArn": lambda text: text.rsplit(":", 1)[-1], "arn": lambda text: text.rsplit(":", 1)[-1],
+        "SecretId": lambda text: text.split(":secret:", 1)[-1].removesuffix("-AbCdEf"),
+        "KeyId": lambda text: _key(text), "SourceKeyId": lambda text: _key(text),
+        "DestinationKeyId": lambda text: _key(text)}
+# Why: a KeyId is the name, `alias/name` or the ARN of either
+def _key(text):
+    text = text.split(":", 5)[-1] if text.startswith("arn:") else text
+    return text.removeprefix("alias/").removeprefix("key/")
+
+
 # Why apart from _KEYWORDS: `Name` means a schedule only on these calls
 _SCHEDULES = frozenset(("get_schedule", "update_schedule", "delete_schedule"))
 # Why every part of the kind: a listing is a call to the account
-_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream"}
+_LISTS = {"list_queues": "queue", "list_topics": "topic", "list_subscriptions": "topic", "list_schedules": "scheduler", "list_streams": "stream",
+          "list_secrets": "secrets_manager", "batch_get_secret_value": "secrets_manager"}
 # Why skipped when made while running: a queue URL comes from get_queue_url, get_queue_by_name or list_queues, and the
 # arrow is checked there
 _GIVEN = ("QueueUrl", "url")
@@ -160,9 +173,10 @@ def _of(kind, attr):
 
 
 NOUNS = {"blob": "bucket", "kv": "table", "queue": "queue", "topic": "topic", "function": "function",
-         "scheduler": "schedule", "stream": "stream", "cdn": "distribution"}
+         "scheduler": "schedule", "stream": "stream", "cdn": "distribution", "secrets_manager": "secret"}
 OWNERS = {"blob": _of("object-storage", "buckets"), "kv": _of("key-value-store", "tables"), "queue": _of("queue", "queues"),
           "topic": _of("pubsub", "topics"), "stream": _of("event-stream", "topics"),
+          "secrets_manager": _of("secrets", "_secrets"),
           # Why by part name: a function's name is its part's
           "cdn": lambda world, name: [n for n, _ in world.parts_of_kind("cdn") if n == name],
           "function": lambda world, name: [n for n, _ in world.parts_of_kind("function") if n == name],

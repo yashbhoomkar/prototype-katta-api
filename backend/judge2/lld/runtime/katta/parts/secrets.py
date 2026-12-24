@@ -12,10 +12,11 @@ change the password in the database too, resource policies, KMS keys and deletio
 from .base import PartConfigError, config_line
 from .managed import ManagedPart, refusal, settings
 from .registry import register
+from .secrets_native import SecretsNative
 
 
 @register("secrets")
-class SecretsPart(ManagedPart):
+class SecretsPart(SecretsNative, ManagedPart):
     def __init__(self, name, spec, env):
         super().__init__(name, env, env.latency["call_ms"])
         self._lat = env.latency

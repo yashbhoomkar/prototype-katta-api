@@ -121,6 +121,31 @@ const AWS_ROWS = Object.freeze({
     ],
     down: ['ClientError'], slow: ['ClientError'],
   }),
+  // ---- the managed services. Why `declares`: their files name what they hold, not the part, so the part's name is not looked for
+  'aws.secrets-manager': aws({
+    kind: 'Secrets Manager secret store',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("secretsmanager")`,
+    rows: (v) => [
+      [`value = ${v}.get_secret_value(SecretId="db_password")["SecretString"]`, 'a name the .yaml lists; VersionStage="AWSPREVIOUS" reads the one before'],
+      [`${v}.put_secret_value(SecretId="db_password", SecretString="new-sample")`, 'a new version; also rotate_secret(SecretId=...)'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['db_password']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
+  'aws.kms': aws({
+    kind: 'KMS key store',
+    uses: () => ['boto3'],
+    open: (v) => `${v} = boto3.client("kms")`,
+    rows: (v) => [
+      [`${v}.encrypt(KeyId="alias/db_password", Plaintext=b"hello")["CiphertextBlob"]`, 'a name the .yaml lists is a key; a stand-in, not real cryptography'],
+      [`${v}.generate_data_key(KeyId="alias/db_password", KeySpec="AES_256")`, '"Plaintext" and "CiphertextBlob"; also decrypt, sign and verify'],
+    ],
+    declares: (text) => /^secrets:/m.test(text),
+    needs: [['db_password']],
+    down: ['EndpointConnectionError'], slow: ['ReadTimeoutError'],
+  }),
 })
 
 // ---- Azure -----------------------------------------------------------------------------------------------------------
