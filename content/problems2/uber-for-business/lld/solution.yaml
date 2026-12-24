@@ -7,6 +7,9 @@ summary: >-
   that pass only under the limit, all in one transaction.
 how:
   - >-
+    `ride_server.py` holds the routes and status codes; `rides.py` holds the queries (`RideStore`) and the rule
+    for counting a ride (`RideService`).
+  - >-
     The transaction reads the company's limits and inserts the ride. A `ride_id` that is already there is answered
     with what is left now.
   - >-
@@ -15,7 +18,7 @@ how:
   - >-
     Then it does the same for the company's month, as the last step.
   - >-
-    A month is shown from its counter with one read in `ride_server.py`.
+    A month is shown from its counter with one read (`RideStore.month_of`).
 why:
   - >-
     The check and the change are one statement, so two rides cannot both take the last money.

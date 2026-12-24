@@ -7,10 +7,13 @@ summary: >-
   the seat maps. No copy of the data is kept in a cache.
 how:
   - >-
+    `booking_server.py` holds the routes and status codes; `bookings.py` holds the booking, the queries
+    (`BookingStore`) and the rule for taking a seat (`BookingService`).
+  - >-
     A booking goes to `booking_server.py`, which inserts one row into `bookings_db`. The database gives the row
     a number, and the booking id is made from it.
   - >-
-    If the show and seat are already there, the insert fails. The server reads who holds the seat: the same fan
+    If the show and seat are already there, the insert fails. `BookingService` reads who holds the seat: the same fan
     gets the same booking back, another fan gets 409.
   - >-
     A seat map reads the sold seats of one show in `seat_id` order, using the index that the unique rule in

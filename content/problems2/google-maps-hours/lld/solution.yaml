@@ -5,6 +5,9 @@ summary: >-
   partition in a cache for a short time. A question reads that copy and works out the answer.
 how:
   - >-
+    `hours_server.py` holds the routes and status codes; `hours.py` holds the rules of when a place is open (`Place`) and
+    the reads and writes of the table and cache (`PlaceStore`).
+  - >-
     Saving a week writes one item in `places` under the place id. Closing a date writes one more item beside it.
     Neither needs to read first, and after the write the server removes the cached copy.
   - >-

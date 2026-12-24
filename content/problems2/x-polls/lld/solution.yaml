@@ -5,7 +5,10 @@ summary: >-
   option goes up by one. The result adds the rows up and is kept in a cache for 3 seconds.
 how:
   - >-
-    A vote first looks at the poll, which `poll_server.py` keeps in the cache because it never changes, and refuses
+    `poll_server.py` holds the routes and status codes; `polls.py` holds what a poll allows (`Poll`), the queries and the
+    cache (`PollStore`) and the rules of a vote and a result (`PollService`).
+  - >-
+    A vote first looks at the poll, which `PollStore` keeps in the cache because it never changes, and refuses
     an unknown poll, an unknown option or a closed poll.
   - >-
     It then inserts the vote. If the person already has a row, nothing is inserted and the answer is 409.

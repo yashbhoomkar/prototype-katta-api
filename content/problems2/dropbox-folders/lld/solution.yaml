@@ -7,6 +7,9 @@ summary: >-
   the folders above the target.
 how:
   - >-
+    `folder_server.py` holds the routes and status codes; `folders.py` holds the walk upwards (`Chain`), the queries
+    (`EntryStore`) and the rules of making, listing, moving and deleting (`FolderService`).
+  - >-
     A path is never stored. The server walks from the entry up to root and joins the names.
   - >-
     A unique index on the folder and the name refuses the same name twice, and also serves one page of a listing.

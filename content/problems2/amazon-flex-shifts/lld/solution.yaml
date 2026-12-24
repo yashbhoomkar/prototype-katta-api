@@ -5,7 +5,10 @@ summary: >-
   locks the driver's row and the shift's row in one transaction.
 how:
   - >-
-    A place is asked for. `shift_server.py` locks the driver's row, made if it is new, and then the shift's row.
+    `shift_server.py` holds the routes and status codes; `shifts.py` holds the queries (`ShiftStore`) and the rules
+    for taking and giving back a place (`ShiftService`).
+  - >-
+    A place is asked for. `ShiftStore.lock` locks the driver's row, made if it is new, and then the shift's row.
   - >-
     If the driver already has a booking in this shift, the answer is 201 again. Otherwise it looks for a booking of
     the driver that starts before this shift ends and ends after it starts.

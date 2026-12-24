@@ -7,6 +7,9 @@ summary: >-
   and the count is worked out from them.
 how:
   - >-
+    `visit_server.py` holds the routes and status codes; `visitors.py` holds the register maths (`Registers`), the reads and
+    writes of the table and cache (`RegisterStore`) and the rules of a visit and a count (`VisitorCounter`).
+  - >-
     A hash of the person gives a register and a rank. If the cache already knows a rank that high, nothing is written.
     Otherwise the item that holds the register is read and written again with the higher rank, if no one changed it.
   - >-

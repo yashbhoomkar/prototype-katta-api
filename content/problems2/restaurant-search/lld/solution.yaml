@@ -7,6 +7,9 @@ summary: >-
   answers for a short time.
 how:
   - >-
+    `api_a.py` and `api_b.py` hold the routes and status codes; `listings.py` holds what both share: the queries
+    (`ListingStore`), the search and its cache (`Search`, `SearchCache`) and the queue message (`IndexJobs`).
+  - >-
     A listing or an open or close is written to `listings_db` in `api_a.py` or `api_b.py`, which then puts the
     restaurant id on the queue.
   - >-

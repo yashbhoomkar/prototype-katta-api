@@ -5,6 +5,9 @@ summary: >-
   only rows that still carry that day, so a second run finds nothing to do.
 how:
   - >-
+    `renew_server.py` holds the routes and `renew_worker.py` the worker's handler; `renewals.py` holds the dates, the
+    queries (`MemberStore`) and the rules they share (`Memberships`).
+  - >-
     Joining inserts one row whose key is made from the customer. A second join finds the key taken.
   - >-
     `POST /renewals/run` saves the day, sends one message and answers.
