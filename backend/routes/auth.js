@@ -21,7 +21,8 @@ const createAuthRoutes = (options, requireAuth) => {
   router.get('/config', getConfig)
   // sign-in answers with the user's name and email and sets a cookie, so it is never cached
   // only /me is guarded by a session: sign-in can't require one, and sign-out must work even with an expired one
-  router.post('/google', noStore, signInLimiter, requireOrigin, googleSignIn)
+  // Origin first: another website's blind posts must not use up the sign-ins of everyone behind the visitor's address
+  router.post('/google', noStore, requireOrigin, signInLimiter, googleSignIn)
   // who-am-I is personal data: no-store so a shared cache can't hand one person's identity to another
   router.get('/me', noStore, requireAuth, getMe)
   router.post('/signout', noStore, requireOrigin, signOut)

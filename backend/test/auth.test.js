@@ -456,6 +456,9 @@ test('auth responses with user data are no-store, and /config keeps its public c
 test('sign-in is limited to 120 a minute per address, with Retry-After, and the other auth routes are not', async () => {
   let verified = 0
   const url = await serve({ verifyToken: async () => { verified += 1; throw new Error('bad token') } })
+  // posts another website makes in a visitor's browser are refused before the count, or they would lock out the visitor's whole office
+  const blind = await Promise.all(Array.from({ length: 121 }, async () => (await fetch(`${url}/v1/auth/google`, { method: 'POST', headers: { Origin: 'https://elsewhere.example' } })).status))
+  assert.ok(blind.every((s) => s === 403))
   // 120 is the chosen limit, so all of these must still reach the verifier
   const statuses = await Promise.all(Array.from({ length: 120 }, async () => (await signIn(url, 'forged')).status))
   assert.ok(statuses.every((s) => s === 401))
