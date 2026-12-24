@@ -1,0 +1,29 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-conditional-take
+title: One conditional update takes every product, inside a transaction
+summary: >-
+  Keep a row for each product of a warehouse. Find a warehouse that has everything, then take all products with one
+  update that only changes rows with enough pieces. If one row is missing, undo the whole transaction.
+how:
+  - >-
+    One query finds the first `warehouse_id` that has enough of every product.
+  - >-
+    A transaction saves the reservation under its `order_key`, which is unique, so a second request of the same order
+    stops there.
+  - >-
+    One update takes all products, with the condition that each row still has enough. If it changed fewer rows than
+    the order has products, the transaction is rolled back and `picking_server.py` looks for a warehouse again.
+  - >-
+    A release turns the mark `released` only if it was not set, and gives the pieces back in the same transaction.
+why:
+  - >-
+    The check and the change are one statement, so two orders cannot both take the last pieces.
+  - >-
+    The transaction makes "all or none" the job of the database, also when a server dies half way.
+tradeoffs:
+  - >-
+    A very popular product makes many orders wait for the same row, one after the other.
+  - >-
+    All tables must stay in one database for one transaction. Spread over many machines, keep the rows of one
+    warehouse together.

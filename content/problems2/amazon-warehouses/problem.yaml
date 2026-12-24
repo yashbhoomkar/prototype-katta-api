@@ -1,0 +1,276 @@
+# Problem 53, amazon-warehouses, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 53 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: amazon-warehouses
+title: Design Amazon warehouse picking
+difficulty: hard
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  **Amazon** keeps products in many warehouses. An order needs several products, and all of them must come from one warehouse.
+
+  Design the service behind it. Warehouse staff save how many pieces they have. The order service reserves all
+  products of an order at once, and releases a reservation when the order is cancelled.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: staff
+    name: Warehouse scanner
+    description: Saves how many pieces of a product a warehouse has.
+  - id: orders
+    name: Order service
+    description: Reserves and releases.
+  - id: viewer
+    name: Stock screen
+    description: Looks up one count.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Save the count of a product
+    method: PUT
+    path: /warehouses/{warehouse_id}/stock/{product}
+    called_by:
+      - staff
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        warehouse_id:
+          type: string
+          description: The warehouse
+        product:
+          type: string
+          description: The product
+      body:
+        type: object
+        fields:
+          count:
+            type: integer
+            min: 0
+            max: 1000000
+            description: The pieces that are free to reserve, 0 to 1,000,000
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          count:
+            type: integer
+            description: The pieces that are free now
+    errors:
+      - status: 400
+        code: invalid_count
+        when: count is below 0 or above 1000000; the old count stays
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            warehouse_id: w-1
+            product: milk
+          body:
+            count: 10
+        response:
+          status: 200
+          body:
+            count: 10
+    safe_to_retry: true
+    rules:
+      - The count replaces the old free count.
+    work_per_request:
+      - Check the count.
+      - Save it so that it survives the loss of any one machine or zone.
+  - title: Reserve all products of an order
+    method: POST
+    path: /reservations
+    called_by:
+      - orders
+    traffic_share: 0.5
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          order_key:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: Made by the order service for one order; it sends the same one when it asks again
+          needs:
+            type: list
+            description: The products of the order, 1 to 20
+            items:
+              type: object
+              fields:
+                product:
+                  type: string
+                  min_length: 1
+                  max_length: 64
+                  description: A product, each one at most once
+                count:
+                  type: integer
+                  min: 1
+                  max: 1000
+                  description: How many pieces
+            max_items: 20
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          reservation_id:
+            type: string
+            description: Names this reservation
+          warehouse_id:
+            type: string
+            description: The warehouse that gives all products
+    errors:
+      - status: 409
+        code: no_warehouse_has_all
+        when: no single warehouse has enough free pieces of every product; nothing is taken
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            order_key: k-1
+            needs:
+              - product: milk
+                count: 2
+        response:
+          status: 201
+          body:
+            reservation_id: r-1
+            warehouse_id: w-1
+    safe_to_retry: true
+    work_per_request:
+      - Find a warehouse that has every product.
+      - Take all products there in one step or none.
+      - Save the reservation so that it survives the loss of any one machine or zone.
+  - title: Release a reservation
+    method: DELETE
+    path: /reservations/{reservation_id}
+    called_by:
+      - orders
+    traffic_share: 0.1
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        reservation_id:
+          type: string
+          description: The reservation
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          released:
+            type: boolean
+            description: "Always true: the pieces are free again"
+    errors:
+      - status: 404
+        code: not_found
+        when: no reservation has this id
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            reservation_id: r-1
+        response:
+          status: 200
+          body:
+            released: true
+    safe_to_retry: true
+    rules:
+      - Releasing again gives the same answer and adds nothing.
+    work_per_request:
+      - Find the reservation.
+      - Give its pieces back once and save that.
+  - title: Show the free count
+    method: GET
+    path: /warehouses/{warehouse_id}/stock/{product}
+    called_by:
+      - viewer
+    traffic_share: 0.3
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        warehouse_id:
+          type: string
+          description: The warehouse
+        product:
+          type: string
+          description: The product
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          count:
+            type: integer
+            description: The pieces that are free to reserve
+    errors:
+      - status: 404
+        code: not_found
+        when: no count was ever saved for this product in this warehouse
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            warehouse_id: w-1
+            product: milk
+        response:
+          status: 200
+          body:
+            count: 8
+    safe_to_retry: true
+    work_per_request:
+      - One lookup.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 1500
+  note: A sale. Half of the requests reserve.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: stock_row
+      record_bytes: 100
+      initial_records: 1200000
+      growth_per_day: 500
+      note: One product in one warehouse. 3000 warehouses with 400 products each.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.05
+  top_share: 0.4
+  note: Some products are ordered far more often than others.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 80
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - All products of a reservation come from one warehouse, all of them or none. The free count never goes below zero.
+  - If several warehouses have everything, the one whose warehouse_id is first in ABC order is taken.
+  - An order_key reserves once. Sending it again changes nothing and answers the same reservation_id and warehouse_id, also after a release.
+  - A refused reservation is not remembered, so its order_key may be used again.
+  - A body with no product, more than 20, the same product twice or a count below 1 is refused with status 422.
+  - All counts and answers show every change that was already answered.

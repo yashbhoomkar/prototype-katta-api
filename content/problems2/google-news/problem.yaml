@@ -1,0 +1,200 @@
+# Problem 65, google-news, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 65 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: google-news
+title: Design Google News
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Thousands of newspapers send their articles to **Google News**. Readers see one page with the newest, without the same story twice.
+
+  Design the service behind it. It takes the articles of the newspapers and shows the newest ones, by topic, page by page.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: paper
+    name: Newspaper's system
+    description: Sends new articles.
+  - id: reader
+    name: Reader's browser
+    description: Reads the news.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Add an article
+    method: POST
+    path: /articles
+    called_by:
+      - paper
+    traffic_share: 0.01
+    target:
+      p99_ms: 200
+    request:
+      body:
+        type: object
+        fields:
+          source:
+            type: string
+            min_length: 1
+            max_length: 64
+            description: The newspaper
+          url:
+            type: string
+            description: The address of the article, starts with http:// or https://, at most 500 characters
+          title:
+            type: string
+            min_length: 1
+            max_length: 200
+            description: The headline
+          topic:
+            type: string
+            description: tech, sport, money or world
+          published_at:
+            type: integer
+            min: 0
+            max: 4102444800
+            description: When it was published, in seconds since 1970
+    response:
+      status: 201
+      body:
+        type: object
+        fields:
+          article_id:
+            type: string
+            description: Names the article
+          new:
+            type: boolean
+            description: False if this url was already known
+    errors:
+      - status: 400
+        code: invalid_url
+        when: url does not start with http:// or https:// or has more than 500 characters; nothing is saved
+      - status: 400
+        code: invalid_topic
+        when: topic is not tech, sport, money or world; nothing is saved
+    examples:
+      - name: a request that succeeds
+        request:
+          body:
+            source: s-1
+            url: https://news.example/tech/1
+            title: one
+            topic: tech
+            published_at: 100
+        response:
+          status: 201
+          body:
+            article_id: a-1
+            new: true
+    safe_to_retry: false
+    rules:
+      - One url is one article. A url that is already known answers its article_id with new false and changes nothing.
+    work_per_request:
+      - Check the address and the topic.
+      - Save the article so that it survives the loss of any one machine or zone.
+  - title: Show a page of the news
+    method: GET
+    path: /news/{topic}
+    called_by:
+      - reader
+    traffic_share: 0.99
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        topic:
+          type: string
+          description: tech, sport, money, world, or all
+      query:
+        after:
+          type: string
+          description: start for the first page, afterwards the next of the page before
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          articles:
+            type: list
+            description: Newest first, at most 20
+            items:
+              type: object
+              fields:
+                article_id:
+                  type: string
+                  description: The article
+                title:
+                  type: string
+                  description: Its headline
+            max_items: 20
+          next:
+            type: string
+            description: The after of the next page, or end when there is no older article
+    errors:
+      - status: 400
+        code: invalid_topic
+        when: topic is not tech, sport, money, world or all
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            topic: all
+          query:
+            after: start
+        response:
+          status: 200
+          body:
+            articles:
+              - article_id: a-1
+                title: one
+            next: end
+    safe_to_retry: true
+    rules:
+      - A page has 20 articles. The topic all has every article.
+    work_per_request:
+      - Read one page of the topic.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 20000
+  note: A big news morning. Nearly every request reads.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: article
+      record_bytes: 500
+      initial_records: 100000000
+      growth_per_day: 100000
+      note: One article of one newspaper.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.9
+  note: Almost everybody reads the first page of a topic.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 1000
+  replicas: 5
+  nodes: 16
+  shards: 80
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - Articles are ordered by published_at, the newest first, also when an article arrives late. Articles with the same published_at are ordered by their url, in ABC order.
+  - The next page goes on after the last article of the page before, also if newer articles arrived in between.
+  - next is end on the last page, also when that page is full. A topic without articles answers an empty list and next end.
+  - A new article shows within 60 seconds.

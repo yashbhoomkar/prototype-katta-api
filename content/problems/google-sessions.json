@@ -1,0 +1,89 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/google-sessions/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "google-sessions",
+  "number": 68,
+  "title": "Design Google sign-in sessions",
+  "difficulty": "medium",
+  "topics": [
+    "caching",
+    "consistency"
+  ],
+  "updated": "2026-12-23",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You are signed in to **Google** on three devices. \"Sign out everywhere\" must work at once when a phone is stolen."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. It signs a device in, says on every request of an app whose session it is, and signs out one device or all of them."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "Every request of the app checks a session.",
+            "After a sign-out was answered, the ended token works for 5 seconds at the most.",
+            "Signing out everywhere ends the sessions that exist at that moment. A later sign-in works.",
+            "A session ends after 30 days without use. It may end up to one hour earlier than that, never later."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "120,000 requests a second",
+              "note": "A weekday morning. Nearly every request is a check."
+            },
+            {
+              "label": "Sign a device in",
+              "value": "2 % of the requests",
+              "note": "`POST /people/{person_id}/sessions`"
+            },
+            {
+              "label": "Check a session",
+              "value": "96 % of the requests",
+              "note": "`GET /sessions/{token}`"
+            },
+            {
+              "label": "Sign one device out",
+              "value": "1 % of the requests",
+              "note": "`DELETE /sessions/{token}`"
+            },
+            {
+              "label": "Sign out everywhere",
+              "value": "1 % of the requests",
+              "note": "`DELETE /people/{person_id}/sessions`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

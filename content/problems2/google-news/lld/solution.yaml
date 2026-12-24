@@ -1,0 +1,28 @@
+# Why this file exists: the reference solution of this problem, read by the web's Solution tab. The design it names
+# is judged by the calibration, so the code a reader sees is code that passes.
+design: sql-page-cached
+title: A table with a unique url, and pages kept in a cache
+summary: >-
+  Keep the articles in a SQL table where the url is unique. Read a page by an index and keep it in a cache for a short
+  time.
+how:
+  - >-
+    A new article is one insert. If the url is already there, the insert does nothing and the known article is answered.
+  - >-
+    A page is read in the order of the index, 20 articles and one more to know whether an older one exists.
+  - >-
+    `next` holds the time and the url of the last article shown, so the next page starts after it.
+  - >-
+    `news_server.py` keeps each page in the cache for 30 seconds.
+why:
+  - >-
+    Nearly every request reads one of a few first pages, so the cache answers it without the database.
+  - >-
+    The unique url decides inside the database, so two newspapers that send it at once make one article.
+  - >-
+    A new article may take 60 seconds to show, so a kept page needs no removal.
+tradeoffs:
+  - >-
+    A new article is not on the page at once.
+  - >-
+    When a kept page runs out, many servers may read it from the database at the same moment.

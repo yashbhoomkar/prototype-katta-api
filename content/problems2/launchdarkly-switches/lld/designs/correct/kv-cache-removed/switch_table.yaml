@@ -1,0 +1,5 @@
+# switch_table.yaml -- key-value table. Sizes (partitions) are set on the canvas.
+tables:
+  switches:
+    # Why the name: every question is about one switch by its name.
+    partition_key: {name: name, type: S}

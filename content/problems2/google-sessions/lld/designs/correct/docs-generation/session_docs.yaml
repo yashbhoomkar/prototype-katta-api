@@ -1,0 +1,8 @@
+# session_docs.yaml -- document collections. Sizes (shards, replicas) are set on the canvas.
+collections:
+  # Why no index: the person is the document's _id.
+  people: {}
+  sessions:
+    indexes:
+      # Why: signing out everywhere counts the live sessions of one person.
+      - keys: {person_id: 1, generation: 1, used_at: 1}

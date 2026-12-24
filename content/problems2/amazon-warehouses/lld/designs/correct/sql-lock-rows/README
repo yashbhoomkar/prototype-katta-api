@@ -1,0 +1,1 @@
+Correct: a row for each product of a warehouse; a reservation locks the rows it needs in the order of their names, checks them and takes them.

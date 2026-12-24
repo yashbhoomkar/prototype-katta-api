@@ -1,0 +1,80 @@
+{
+  "_why": [
+    "Made by backend/scripts/problem-gen. The page draws content/problems2/doordash-delivery-area/problem.yaml; this entry puts the problem in the list."
+  ],
+  "format": 1,
+  "slug": "doordash-delivery-area",
+  "number": 37,
+  "title": "Design the DoorDash delivery area",
+  "difficulty": "medium",
+  "topics": [
+    "databases",
+    "caching"
+  ],
+  "updated": "2026-12-24",
+  "related": {
+    "articles": []
+  },
+  "sections": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "blocks": [
+        {
+          "t": "p",
+          "x": "You type an address in **DoorDash** and see at once which restaurants deliver there. Each restaurant draws its delivery area as a list of map squares."
+        },
+        {
+          "t": "p",
+          "x": "Design the service behind it. Restaurants save their area, and the app asks which restaurants deliver to a square."
+        },
+        {
+          "t": "p",
+          "x": "The numbers and the design here are our own estimates, not the company's."
+        }
+      ]
+    },
+    {
+      "id": "requirements",
+      "title": "Requirements",
+      "blocks": [
+        {
+          "t": "list",
+          "items": [
+            "A square is written \"x_y\", two whole numbers from 0 to 9999 without leading zeros, for example 5_5.",
+            "A new area replaces the old one completely. An empty list removes the area.",
+            "Of two changes at the same moment one whole area wins, never a mix.",
+            "A change shows within 60 seconds. A failed change leaves the old area.",
+            "A square that no restaurant delivers to has an empty list."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "constraints",
+      "title": "Constraints",
+      "blocks": [
+        {
+          "t": "numbers",
+          "items": [
+            {
+              "label": "Peak traffic",
+              "value": "30,000 requests a second",
+              "note": "Dinner time. Almost every request asks who delivers to an address."
+            },
+            {
+              "label": "Save the delivery area",
+              "value": "1 % of the requests",
+              "note": "`PUT /restaurants/{restaurant_id}/area`"
+            },
+            {
+              "label": "Who delivers here",
+              "value": "99 % of the requests",
+              "note": "`GET /squares/{square_id}/restaurants`"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

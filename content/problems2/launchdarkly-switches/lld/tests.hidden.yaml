@@ -1,0 +1,13 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-lds-05
+  title: Two people change one switch at once
+  why: One of the two values stays, for everybody.
+  kind: race
+  catches: [ wrong/ends-wrong, wrong/parts-mixed ]
+  steps:
+    - { send: PUT /switches/s-1, body: { percent: 0 }, expect: { status: 200 } }
+    - { at_once: [ { send: PUT /switches/s-1, body: { percent: 100 } }, { send: PUT /switches/s-1, body: { percent: 100 } } ] }
+    - { advance: 11s }
+    - { send: GET /switches/s-1/people/p-1, expect: { status: 200, body: { on: $a } } }
+    - { send: GET /switches/s-1/people/p-2, expect: { status: 200, body: { on: $b } } }
+  check: { name: equals, params: { values: [ $a, $b, true ] } }

@@ -1,0 +1,31 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-ufb-06
+  title: Two workers and the last money of the month
+  why: Exactly one ride may go through.
+  kind: race
+  catches: [ wrong/one-limit, wrong/read-then-write ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: 2000, company_month_cents: 2000 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1500 } }, { send: POST /companies/co-1/rides, body: { ride_id: r-2, worker_id: w-2, day: 2026-12-01, cents: 1500 } } ] }
+  check: { name: exactly_one_success, params: { status: 201 } }
+
+- id: L-S-ufb-07
+  title: One worker and two rides at once
+  why: The month must show one ride.
+  kind: race
+  catches: [ wrong/one-company, wrong/one-limit, wrong/read-then-write ]
+  steps:
+    - { send: PUT /companies/co-1/limits, body: { worker_day_cents: 2000, company_month_cents: 9000 }, expect: { status: 200 } }
+    - { at_once: [ { send: POST /companies/co-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1500 } }, { send: POST /companies/co-1/rides, body: { ride_id: r-2, worker_id: w-1, day: 2026-12-01, cents: 1500 } } ] }
+    - { send: GET /companies/co-1/months, query: { month: 2026-12 }, expect: { status: 200, body: { spent: $s } } }
+  check: { name: equals, params: { values: [ $s, 1500 ] } }
+
+- id: L-S-ufb-08
+  title: The last cent of a limit can be used
+  why: Exactly the limit is fine, and nothing after it.
+  kind: example
+  catches: [ wrong/limit-refused, wrong/one-limit ]
+  steps:
+    - { send: PUT /companies/c-1/limits, body: { worker_day_cents: 1000, company_month_cents: 5000 }, expect: { status: 200 } }
+    - { send: POST /companies/c-1/rides, body: { ride_id: r-1, worker_id: w-1, day: 2026-12-01, cents: 1000 }, expect: { status: 201, body: { worker_left: 0, company_left: 4000 } } }
+    - { send: POST /companies/c-1/rides, body: { ride_id: r-2, worker_id: w-1, day: 2026-12-01, cents: 1 }, expect: { status: 409, body: { error: worker_limit } } }

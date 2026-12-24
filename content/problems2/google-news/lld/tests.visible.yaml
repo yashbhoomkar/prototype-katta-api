@@ -1,0 +1,85 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gnw-01
+  title: Newest first by published_at
+  why: Also when an older article arrives late.
+  kind: example
+  catches: [ wrong/by-arrival ]
+  steps:
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/tech/2, title: two, topic: tech, published_at: 200 }, expect: { status: 201, body: { article_id: $b, new: true } } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/tech/1, title: one, topic: tech, published_at: 100 }, expect: { status: 201, body: { article_id: $a, new: true } } }
+    - { advance: 61s }
+    - { send: GET /news/all, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $b, title: two }, { article_id: $a, title: one } ], next: end } } }
+
+- id: L-S-gnw-02
+  title: One url is one article
+  why: A second source sends the same page.
+  kind: example
+  catches: [ wrong/url-twice ]
+  steps:
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/tech/1, title: one, topic: tech, published_at: 100 }, expect: { status: 201, body: { article_id: $a, new: true } } }
+    - { send: POST /articles, body: { source: s-2, url: https://news.example/tech/1, title: one, topic: tech, published_at: 100 }, expect: { status: 201, body: { article_id: $a, new: false } } }
+    - { advance: 61s }
+    - { send: GET /news/all, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $a } ] } } }
+
+- id: L-S-gnw-03
+  title: Something that is not an address is refused
+  why: The endpoint lists 400 invalid_url.
+  kind: example
+  catches: [ wrong/no-url-check ]
+  steps:
+    - { send: POST /articles, body: { source: s-1, url: hello, title: one, topic: tech, published_at: 100 }, expect: { status: 400, body: { error: invalid_url } } }
+
+- id: L-S-gnw-04
+  title: An unknown topic is refused
+  why: The endpoint lists 400 invalid_topic.
+  kind: example
+  catches: [ wrong/unknown-topic-empty ]
+  steps:
+    - { send: GET /news/no-such-topic, query: { after: start }, expect: { status: 400, body: { error: invalid_topic } } }
+
+- id: L-S-gnw-05
+  title: The next page goes on where the first ended
+  why: A new article between two pages moves nothing.
+  kind: example
+  catches: [ wrong/page-by-count ]
+  steps:
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/1, title: t1, topic: tech, published_at: 11 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/2, title: t2, topic: tech, published_at: 12 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/3, title: t3, topic: tech, published_at: 13 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/4, title: t4, topic: tech, published_at: 14 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/5, title: t5, topic: tech, published_at: 15 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/6, title: t6, topic: tech, published_at: 16 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/7, title: t7, topic: tech, published_at: 17 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/8, title: t8, topic: tech, published_at: 18 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/9, title: t9, topic: tech, published_at: 19 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/10, title: t10, topic: tech, published_at: 110 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/11, title: t11, topic: tech, published_at: 111 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/12, title: t12, topic: tech, published_at: 112 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/13, title: t13, topic: tech, published_at: 113 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/14, title: t14, topic: tech, published_at: 114 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/15, title: t15, topic: tech, published_at: 115 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/16, title: t16, topic: tech, published_at: 116 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/17, title: t17, topic: tech, published_at: 117 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/18, title: t18, topic: tech, published_at: 118 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/19, title: t19, topic: tech, published_at: 119 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/20, title: t20, topic: tech, published_at: 120 }, expect: { status: 201 } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/21, title: t21, topic: tech, published_at: 121 }, expect: { status: 201 } }
+    - { advance: 61s }
+    - { send: GET /news/all, query: { after: start }, expect: { status: 200, body: { next: $n } } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/a/new, title: new, topic: tech, published_at: 9999 }, expect: { status: 201 } }
+    - { advance: 61s }
+    - { send: GET /news/all, query: { after: $n }, expect: { status: 200, body: { articles: [ { title: t1 } ], next: end } } }
+
+- id: L-S-gnw-06
+  title: Each topic has its own list
+  why: And "all" has both articles.
+  kind: example
+  catches: [ wrong/topics-mixed ]
+  steps:
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/tech/1, title: one, topic: tech, published_at: 100 }, expect: { status: 201, body: { article_id: $a } } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/sport/1, title: two, topic: sport, published_at: 200 }, expect: { status: 201, body: { article_id: $b } } }
+    - { send: POST /articles, body: { source: s-1, url: https://news.example/x/1, title: three, topic: gossip, published_at: 300 }, expect: { status: 400, body: { error: invalid_topic } } }
+    - { advance: 61s }
+    - { send: GET /news/tech, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $a } ] } } }
+    - { send: GET /news/sport, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $b } ] } } }
+    - { send: GET /news/all, query: { after: start }, expect: { status: 200, body: { articles: [ { article_id: $b }, { article_id: $a } ] } } }

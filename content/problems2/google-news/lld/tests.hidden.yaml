@@ -1,0 +1,11 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-gnw-07
+  title: Two sources send one url at the same moment
+  why: It is one article.
+  kind: race
+  catches: [ wrong/check-then-write, wrong/url-twice ]
+  steps:
+    - { at_once: [ { send: POST /articles, body: { source: s-1, url: https://news.example/tech/1, title: one, topic: tech, published_at: 100 } }, { send: POST /articles, body: { source: s-2, url: https://news.example/tech/1, title: one, topic: tech, published_at: 100 } } ] }
+    - { advance: 61s }
+    - { send: GET /news/all, query: { after: start }, expect: { status: 200, body: { articles: [ { title: $t } ] } } }
+  check: { name: equals, params: { values: [ $t, one ] } }

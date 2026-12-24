@@ -1,0 +1,67 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-igs-01
+  title: A story is there for followers
+  why: With seen = false before the first look.
+  kind: example
+  catches: [ wrong/one-list, wrong/seen-from-start ]
+  steps:
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/1.jpg }, expect: { status: 201, body: { story_id: $s } } }
+    - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [ { story_id: $s, seen: false } ] } } }
+
+- id: L-S-igs-02
+  title: A story ends after 24 hours
+  why: There at 24 hours minus a second, gone a second after.
+  kind: example
+  catches: [ wrong/ends-late, wrong/one-list, wrong/second-look-refused ]
+  steps:
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/1.jpg }, expect: { status: 201, body: { story_id: $s } } }
+    - { advance: 86399s }
+    - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [ { story_id: $s } ] } } }
+    - { advance: 2s }
+    - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [] } } }
+    - { send: POST /stories/$s/views, body: { person_id: ana }, expect: { status: 410, body: { error: ended } } }
+
+- id: L-S-igs-03
+  title: Unseen stories come first, then the oldest
+  why: Seen by Ana does not change what Ben gets.
+  kind: example
+  catches: [ wrong/newest-first, wrong/one-list, wrong/seen-from-start ]
+  steps:
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/1.jpg }, expect: { status: 201, body: { story_id: $a } } }
+    - { advance: 1s }
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/2.jpg }, expect: { status: 201, body: { story_id: $b } } }
+    - { advance: 1s }
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/3.jpg }, expect: { status: 201, body: { story_id: $c } } }
+    - { send: POST /stories/$a/views, body: { person_id: ana }, expect: { status: 200, body: { seen: true } } }
+    - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [ { story_id: $b, seen: false }, { story_id: $c, seen: false }, { story_id: $a, seen: true } ] } } }
+    - { send: GET /people/zoe/stories/for/ben, expect: { status: 200, body: { stories: [ { story_id: $a }, { story_id: $b }, { story_id: $c } ] } } }
+
+- id: L-S-igs-04
+  title: Listed errors
+  why: Something that is not an address, and an unknown story.
+  kind: example
+  catches: [ wrong/no-url-check, wrong/second-look-refused ]
+  steps:
+    - { send: POST /people/zoe/stories, body: { photo_url: hello }, expect: { status: 400, body: { error: invalid_url } } }
+    - { send: POST /stories/no-story/views, body: { person_id: ana }, expect: { status: 404, body: { error: not_found } } }
+
+- id: L-S-igs-05
+  title: Looking twice is fine
+  why: "The rules: a view counts once for each person."
+  kind: example
+  catches: [ wrong/second-look-refused ]
+  steps:
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/1.jpg }, expect: { status: 201, body: { story_id: $s } } }
+    - { send: POST /stories/$s/views, body: { person_id: ana }, expect: { status: 200, body: { seen: true } } }
+    - { send: POST /stories/$s/views, body: { person_id: ana }, expect: { status: 200, body: { seen: true } } }
+
+- id: L-S-igs-07
+  title: Two writers do not mix
+  why: Each person has their own stories.
+  kind: example
+  catches: [ wrong/one-list ]
+  steps:
+    - { send: POST /people/zoe/stories, body: { photo_url: https://pics.example/1.jpg }, expect: { status: 201, body: { story_id: $s } } }
+    - { send: POST /people/tom/stories, body: { photo_url: https://pics.example/2.jpg }, expect: { status: 201, body: { story_id: $t } } }
+    - { send: GET /people/tom/stories/for/ana, expect: { status: 200, body: { stories: [ { story_id: $t } ] } } }
+    - { send: GET /people/zoe/stories/for/ana, expect: { status: 200, body: { stories: [ { story_id: $s } ] } } }

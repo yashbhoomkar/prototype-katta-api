@@ -1,0 +1,91 @@
+# What each sample must get, and the canvas it is drawn on (23-LLD-JUDGE-PLAN.md section 8). Server only: it says what hidden tests catch.
+# Why no sizes here: a good sample brings its own in drawing.yaml; a flawed one is judged on its answers, on the smallest canvas.
+drawing:
+  parts:
+    - id: editor
+      kind: client
+      caller: editor
+    - id: customer
+      kind: client
+      caller: customer
+    - id: lb
+      kind: load-balancer
+    - id: page_server
+      kind: server
+      sizes:
+        copies: 2
+  arrows:
+    - - editor
+      - lb
+    - - customer
+      - lb
+    - - lb
+      - page_server
+  files:
+    lb.yaml: |
+      load_balancer:
+        rules:
+          - forward_to: page_server
+        target_groups:
+          page_server: {}
+  optional:
+    - file: page_db.sql
+      part:
+        id: page_db
+        kind: sql-database
+      from:
+        - page_server
+        - page_worker
+    - file: page_table.yaml
+      part:
+        id: page_table
+        kind: key-value-store
+      from:
+        - page_server
+        - page_worker
+    - file: page_docs.yaml
+      part:
+        id: page_docs
+        kind: document-database
+      from:
+        - page_server
+        - page_worker
+    - file: page_rows.cql
+      part:
+        id: page_rows
+        kind: wide-column-database
+      from:
+        - page_server
+        - page_worker
+    - file: page_cache.yaml
+      part:
+        id: page_cache
+        kind: cache
+      from:
+        - page_server
+        - page_worker
+    - file: page_jobs.yaml
+      part:
+        id: page_jobs
+        kind: queue
+      from:
+        - page_server
+        - page_worker
+    - file: page_worker.py
+      part:
+        id: page_worker
+        kind: worker
+        settings:
+          source: page_jobs
+      from:
+        - page_jobs
+
+# Why each: the sample's README says its flaw; every failure below follows from it.
+expected:
+  wrong/draft-is-live: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-01, L-S-wpv-04, L-S-wpv-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }
+  wrong/last-one-wins: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-02, L-S-wpv-06, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12] }
+  wrong/one-draft-for-all: { verdict: "Wrong Answer", fails: [L-S-wpv-01, L-S-wpv-02, L-S-wpv-04, L-S-wpv-07, L-G04, L-G05, L-G06, L-G08, L-G09, L-G10, L-G11, L-G12, L-G14] }
+  wrong/publish-anything: { verdict: "Wrong Response", fails: [L-G02, L-S-wpv-03, L-G04, L-G06, L-G09, L-G11, L-G12] }
+  wrong/read-then-write: { verdict: "Wrong Answer", fails: [L-S-wpv-06, L-G10] }
+  wrong/restore-loses-blocks: { verdict: "Wrong Answer", fails: [L-S-wpv-04, L-G04, L-G05, L-G06, L-G09, L-G12] }
+  wrong/unknown-crash: { verdict: "Runtime Error", fails: [L-G02, L-S-wpv-05, L-G04, L-G05, L-G06, L-G08, L-G09, L-G11, L-G12] }

@@ -1,0 +1,1 @@
+Correct: one row for each driver that removes itself after 2 minutes; a conditional write compares the times.

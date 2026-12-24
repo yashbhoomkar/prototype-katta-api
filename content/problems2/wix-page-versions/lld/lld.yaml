@@ -1,0 +1,60 @@
+# The LLD judge's own settings for wix-page-versions. The reader never sees it and the HLD judge never reads it.
+
+# Why these versions: raise tests_version on every change to a test, a setting or a skip. Why one seed: the same result everywhere.
+short: wpv
+tests_version: 1
+problem_version: 1
+seed: 1
+
+# Why: the requests the meter sends to measure the cost of each endpoint; reads must find records that exist.
+sample_workload:
+  requests: 100
+  min_per_endpoint: 12
+  seed: 1
+  warm_records: 100
+  record:
+    send: PUT /sites/{site_id}/draft
+    body:
+      blocks:
+        - hello
+      based_on: 0
+    keep:
+      - site_id
+  endpoints:
+    PUT /sites/{site_id}/draft:
+      - paths:
+          site_id: new{n}
+        body:
+          blocks:
+            - hello
+          based_on: 0
+    POST /sites/{site_id}/publish:
+      - body:
+          draft_version: 1
+    POST /sites/{site_id}/restore:
+      - before:
+          - send: POST /sites/{site_id}/publish
+            body:
+              draft_version: 1
+        body:
+          page_version: 1
+    GET /sites/{site_id}/page:
+      - before:
+          - send: POST /sites/{site_id}/publish
+            body:
+              draft_version: 1
+
+# Why: the clock moves of the random sequences, past every time limit of this problem. Why no catches: the generic tests are
+# proven by the first 12 problems; the flawed designs here are for this problem's own rules.
+generic:
+  settings:
+    L-G11:
+      reason: A day is far past the 60 seconds a publish may take to show.
+      sequences: 12
+      steps_per_sequence: 12
+      advances:
+        - 61s
+        - 1d
+  skips:
+    - test: L-G01
+      reason: A publish needs a draft saved before it, and a description cannot say which request saves it. The visible tests check the same answers.

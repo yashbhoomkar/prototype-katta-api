@@ -1,0 +1,1 @@
+Correct: a counter for each worker's day and each company's month; a ride adds to both with updates that only pass under the limit, in one transaction.

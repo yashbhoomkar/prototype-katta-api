@@ -1,0 +1,74 @@
+# A design that meets the requirements. It tests our tests; a reader's design is never compared with it.
+# Why: says in words what this drawing shows.
+expect: correct
+why: Document database with 30 partitions and 1 read copies, no cache, 11 servers in each of 3 zones.
+# Why zone null: a managed part whose copies the provider spreads over all zones.
+parts:
+  - id: staff
+    kind: client
+    name: Warehouse scanner
+    caller: staff
+  - id: orders
+    kind: client
+    name: Order service
+    caller: orders
+  - id: viewer
+    kind: client
+    name: Stock screen
+    caller: viewer
+  - id: lb
+    kind: load-balancer
+    name: Load balancer
+    zone: null
+    sizes:
+      nodes: 3
+  - id: api_a
+    kind: server
+    name: Servers (zone a)
+    zone: zone-a
+    sizes:
+      copies: 11
+    serves:
+      - PUT /warehouses/{warehouse_id}/stock/{product}
+      - POST /reservations
+      - DELETE /reservations/{reservation_id}
+      - GET /warehouses/{warehouse_id}/stock/{product}
+  - id: api_b
+    kind: server
+    name: Servers (zone b)
+    zone: zone-b
+    sizes:
+      copies: 11
+    serves:
+      - PUT /warehouses/{warehouse_id}/stock/{product}
+      - POST /reservations
+      - DELETE /reservations/{reservation_id}
+      - GET /warehouses/{warehouse_id}/stock/{product}
+  - id: api_c
+    kind: server
+    name: Servers (zone c)
+    zone: zone-c
+    sizes:
+      copies: 11
+    serves:
+      - PUT /warehouses/{warehouse_id}/stock/{product}
+      - POST /reservations
+      - DELETE /reservations/{reservation_id}
+      - GET /warehouses/{warehouse_id}/stock/{product}
+  - id: store
+    kind: document-database
+    name: Document database
+    zone: null
+    sizes:
+      shards: 30
+      replicas: 1
+arrows:
+  - { from: staff, to: lb }
+  - { from: orders, to: lb }
+  - { from: viewer, to: lb }
+  - { from: lb, to: api_a }
+  - { from: lb, to: api_b }
+  - { from: lb, to: api_c }
+  - { from: api_a, to: store }
+  - { from: api_b, to: store }
+  - { from: api_c, to: store }

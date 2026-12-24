@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-udl-05
+  title: Two messages at the same moment
+  why: Whichever is written last, the newest sent_at must be shown.
+  kind: race
+  catches: [ wrong/first-place-stays, wrong/last-arrival-wins, wrong/read-then-write ]
+  steps:
+    - { at_once: [ { send: PUT /drivers/d-1/location, body: { lat: 1, lng: 1, sent_at: 100 } }, { send: PUT /drivers/d-1/location, body: { lat: 2, lng: 2, sent_at: 200 } } ] }
+    - { send: GET /drivers/d-1/location, expect: { status: 200, body: { sent_at: $t } } }
+  check: { name: equals, params: { values: [ $t, 200 ] } }

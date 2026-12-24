@@ -1,0 +1,66 @@
+# The LLD tests of this problem that the reader sees. Why visible: each checks a rule or an error of problem.yaml.
+- id: L-S-gos-01
+  title: A session says who it is
+  why: Two devices are two sessions.
+  kind: invariant
+  catches: [ wrong/one-session ]
+  steps:
+    - { send: POST /people/ana/sessions, body: { device: phone }, expect: { status: 201, body: { token: $a } } }
+    - { send: POST /people/ana/sessions, body: { device: laptop }, expect: { status: 201, body: { token: $b } } }
+    - { send: GET /sessions/$a, expect: { status: 200, body: { person_id: ana, device: phone } } }
+    - { send: GET /sessions/$b, expect: { status: 200, body: { person_id: ana, device: laptop } } }
+  check: { name: distinct, params: { values: [ $a, $b ] } }
+
+- id: L-S-gos-02
+  title: Signing out ends one session
+  why: Within 5 seconds, also when it was used just before.
+  kind: example
+  catches: [ wrong/long-cache, wrong/one-session ]
+  steps:
+    - { send: POST /people/ana/sessions, body: { device: phone }, expect: { status: 201, body: { token: $a } } }
+    - { send: POST /people/ana/sessions, body: { device: laptop }, expect: { status: 201, body: { token: $b } } }
+    - { send: GET /sessions/$a, expect: { status: 200 } }
+    - { send: DELETE /sessions/$a, expect: { status: 200, body: { signed_out: true } } }
+    - { advance: 6s }
+    - { send: GET /sessions/$a, expect: { status: 401, body: { error: signed_out } } }
+    - { send: GET /sessions/$b, expect: { status: 200 } }
+
+- id: L-S-gos-03
+  title: Sign out everywhere
+  why: All old tokens stop, a new one works, and other people stay.
+  kind: example
+  catches: [ wrong/blocks-new, wrong/everywhere-misses-some, wrong/one-session ]
+  steps:
+    - { send: POST /people/ana/sessions, body: { device: phone }, expect: { status: 201, body: { token: $a } } }
+    - { send: POST /people/ana/sessions, body: { device: laptop }, expect: { status: 201, body: { token: $b } } }
+    - { send: POST /people/ben/sessions, body: { device: phone }, expect: { status: 201, body: { token: $c } } }
+    - { send: DELETE /people/ana/sessions, expect: { status: 200, body: { signed_out_count: 2 } } }
+    - { advance: 6s }
+    - { send: POST /people/ana/sessions, body: { device: phone }, expect: { status: 201, body: { token: $d } } }
+    - { send: GET /sessions/$a, expect: { status: 401, body: { error: signed_out } } }
+    - { send: GET /sessions/$b, expect: { status: 401, body: { error: signed_out } } }
+    - { send: GET /sessions/$c, expect: { status: 200, body: { person_id: ben } } }
+    - { send: GET /sessions/$d, expect: { status: 200, body: { person_id: ana } } }
+
+- id: L-S-gos-04
+  title: A session ends after 30 days without use
+  why: Use on day 29 makes it live on.
+  kind: example
+  catches: [ wrong/ends-anyway, wrong/never-ends ]
+  steps:
+    - { send: POST /people/ana/sessions, body: { device: phone }, expect: { status: 201, body: { token: $a } } }
+    - { advance: 29d }
+    - { send: GET /sessions/$a, expect: { status: 200 } }
+    - { advance: 29d }
+    - { send: GET /sessions/$a, expect: { status: 200 } }
+    - { advance: 31d }
+    - { send: GET /sessions/$a, expect: { status: 401, body: { error: signed_out } } }
+
+- id: L-S-gos-05
+  title: An unknown token is signed out
+  why: The endpoint lists only 401.
+  kind: example
+  catches: [ wrong/unknown-crash ]
+  steps:
+    - { send: GET /sessions/no-token, expect: { status: 401, body: { error: signed_out } } }
+    - { send: DELETE /sessions/no-token, expect: { status: 200 } }

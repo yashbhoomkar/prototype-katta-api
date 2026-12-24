@@ -1,0 +1,173 @@
+# Problem 35, uber-driver-location, as the reader sees it. The page, main.py and both judges read this one description.
+# Made by backend/scripts/problem-gen from problem 35 of the context repo; from here on this file is the truth.
+# Why a version: a judge records which description it judged against, so raise it on every change a reader could notice.
+version: 1
+slug: uber-driver-location
+title: Design Uber driver location
+difficulty: medium
+
+# Why only the story here: the callers and the endpoints come next, never hints about the design.
+story: |
+  Each **Uber** driver's phone sends its place every 4 seconds. The passenger watches the car come closer.
+
+  Design the service between them. It takes in the places of the drivers and shows where one driver is.
+
+  (The numbers and the design here are our own estimates, not the company's.)
+
+# Why ids: the reader draws each caller on the canvas and the endpoints name them.
+callers:
+  - id: driver
+    name: Driver's phone
+    description: Sends where it is.
+  - id: passenger
+    name: Passenger's app
+    description: Asks where the car is.
+
+# Why in full: main.py is built from these, and the LLD judge checks every answer against them.
+endpoints:
+  - title: Send the place of the car
+    method: PUT
+    path: /drivers/{driver_id}/location
+    called_by:
+      - driver
+    traffic_share: 0.7
+    target:
+      p99_ms: 200
+    request:
+      path_params:
+        driver_id:
+          type: string
+          description: The driver
+      body:
+        type: object
+        fields:
+          lat:
+            type: number
+            min: -90
+            max: 90
+            description: Degrees north, -90 to 90
+          lng:
+            type: number
+            min: -180
+            max: 180
+            description: Degrees east, -180 to 180
+          sent_at:
+            type: integer
+            description: The time on the phone when it sent this, in seconds
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          saved:
+            type: boolean
+            description: Always true, also when a newer place was already there
+    errors:
+      - status: 400
+        code: invalid_place
+        when: lat is not -90 to 90, or lng is not -180 to 180
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            driver_id: d-1
+          body:
+            lat: 52.3
+            lng: 4.9
+            sent_at: 100
+        response:
+          status: 200
+          body:
+            saved: true
+    safe_to_retry: true
+    work_per_request:
+      - Check the place.
+      - Save it unless a newer one is there.
+  - title: Where is the car
+    method: GET
+    path: /drivers/{driver_id}/location
+    called_by:
+      - passenger
+    traffic_share: 0.3
+    target:
+      p99_ms: 100
+    request:
+      path_params:
+        driver_id:
+          type: string
+          description: The driver
+    response:
+      status: 200
+      body:
+        type: object
+        fields:
+          lat:
+            type: number
+            description: Degrees north
+          lng:
+            type: number
+            description: Degrees east
+          sent_at:
+            type: integer
+            description: The sent_at of this place
+    errors:
+      - status: 404
+        code: not_found
+        when: no place of this driver came in during the last 2 minutes
+    examples:
+      - name: a request that succeeds
+        request:
+          path:
+            driver_id: d-1
+        response:
+          status: 200
+          body:
+            lat: 52.3
+            lng: 4.9
+            sent_at: 100
+    safe_to_retry: true
+    rules:
+      - A place that was saved shows in the very next answer.
+    work_per_request:
+      - Read the newest place of the driver.
+
+# Why one peak: both judges scale it themselves; each endpoint gets peak_rps x traffic_share.
+traffic:
+  peak_rps: 100000
+  note: Friday evening. Most requests are places coming in.
+
+# Why: the judges check that the data after this time still fits the stores. Our estimate.
+data:
+  horizon_days: 1095
+  entities:
+    - name: place
+      record_bytes: 100
+      initial_records: 1000000
+      growth_per_day: 500
+      note: The newest place of one driver.
+
+# Why: the hot-key tests need to know how uneven the traffic is. Our estimate.
+key_skew:
+  top_fraction: 0.01
+  top_share: 0.1
+  note: A car that a passenger waits for is asked about often.
+
+# Why: the limits that the failure tests compare against.
+targets:
+  max_error_rate: 0.01
+  recover_within_s: 30
+
+# Why: the most units one part may have. Wide enough for every kind of store that can serve this problem.
+caps:
+  copies: 5034
+  replicas: 5
+  nodes: 78
+  shards: 1400
+  parts: 30
+
+# Why: every behaviour that a test relies on is written where the reader can see it.
+rules:
+  - The newest sent_at wins, also when the messages arrive in another order.
+  - A message whose sent_at is not higher than that of the saved place leaves the saved place as it is.
+  - A place counts for 2 minutes from the moment it came in. After that the driver is not found, and the next message is saved whatever its sent_at.
+  - A lost place is fine, the next one comes soon.

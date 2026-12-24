@@ -1,0 +1,10 @@
+# The LLD tests that stay on the server. Why hidden: races and limits, other cases of the same stated rules.
+- id: L-S-wpv-06
+  title: Two editors save at the same moment
+  why: Both started from the same draft; exactly one may save.
+  kind: race
+  catches: [ wrong/last-one-wins, wrong/read-then-write ]
+  steps:
+    - { send: PUT /sites/s-1/draft, body: { blocks: [ one ], based_on: 0 }, expect: { status: 200, body: { draft_version: $a } } }
+    - { at_once: [ { send: PUT /sites/s-1/draft, body: { blocks: [ two ], based_on: $a } }, { send: PUT /sites/s-1/draft, body: { blocks: [ three ], based_on: $a } } ] }
+  check: { name: exactly_one_success, params: { status: 200 } }
